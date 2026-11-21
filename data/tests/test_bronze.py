@@ -45,9 +45,12 @@ def test_empty_records_writes_nothing(tmp_path: Path) -> None:
 
 def test_refuses_overwrite(tmp_path: Path) -> None:
     writer = make_writer(tmp_path)
-    write(writer, RECORDS)
+    uri = write(writer, RECORDS)
+    assert uri is not None
     with pytest.raises(FileExistsError):
-        write(writer, RECORDS)
+        write(writer, [{"Symbol": "OTHER"}])
+    table = pq.read_table(uri.removeprefix("file://"))
+    assert table.column("Symbol").to_pylist() == ["FPT", "FPT"]
 
 
 def test_mixed_types_and_none_keep_data(tmp_path: Path) -> None:

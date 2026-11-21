@@ -1,3 +1,4 @@
+import contextlib
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 
@@ -75,12 +76,14 @@ class BronzeWriter:
             if fs.exists(path):
                 raise FileExistsError(f"bronze file already exists, never overwritten: {uri}")
             mode = "wb"
-        try:
-            with fs.open(path, mode) as handle:
+        with fs.open(path, mode) as handle:
+            # Opened first: only a file this call created may be cleaned up below.
+            try:
                 pq.write_table(table, handle)
-        except BaseException:
-            # A truncated file would block every retry of this run_id via FileExistsError.
-            if fs.exists(path):
-                fs.rm(path)
-            raise
+            except BaseException:
+                # A truncated file would block every retry of this run_id via FileExistsError.
+                handle.close()
+                with contextlib.suppress(OSError):  # cleanup must not mask the write error
+                    fs.rm(path)
+                raise
         return uri
