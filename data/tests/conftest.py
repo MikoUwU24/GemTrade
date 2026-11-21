@@ -1,8 +1,12 @@
+import datetime
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 import psycopg
 import pytest
+
+from gemtrade_data.adapters.base import RawRecord
+from gemtrade_data.domain import DailyBar, InstrumentInfo, InstrumentKind
 
 SAFE_DATABASE_NAME = "gemtrade_test"
 DEFAULT_TEST_DATABASE_URL = (
@@ -34,3 +38,47 @@ def db_conn() -> Iterator[psycopg.Connection]:
     finally:
         conn.rollback()
         conn.close()
+
+
+class FakeSource:
+    """In-memory HistoricalSource; over simple OHLCV dict records."""
+
+    name = "fake"
+
+    def __init__(
+        self,
+        records: dict[str, list[RawRecord]],
+        fail_times: dict[str, int] | None = None,
+        instruments: list[InstrumentInfo] | None = None,
+    ) -> None:
+        self._records = records
+        self._remaining_failures = dict(fail_times or {})
+        self._instruments = instruments or []
+        self.fetch_calls: list[tuple[str, datetime.date, datetime.date]] = []
+
+    def list_instruments(self) -> list[InstrumentInfo]:
+        return list(self._instruments)
+
+    def fetch_daily(self, symbol: str, start: datetime.date, end: datetime.date) -> list[RawRecord]:
+        self.fetch_calls.append((symbol, start, end))
+        if self._remaining_failures.get(symbol, 0) > 0:
+            self._remaining_failures[symbol] -= 1
+            raise ConnectionError(f"fake outage for {symbol}")
+        return list(self._records.get(symbol, []))
+
+    def parse_daily(
+        self, symbol: str, kind: InstrumentKind, records: Sequence[RawRecord]
+    ) -> list[DailyBar]:
+        return [
+            DailyBar(
+                symbol=symbol,
+                date=datetime.date.fromisoformat(str(record["date"])),
+                open=int(str(record["open"])),
+                high=int(str(record["high"])),
+                low=int(str(record["low"])),
+                close=int(str(record["close"])),
+                volume=int(str(record["volume"])),
+                source=self.name,
+            )
+            for record in records
+        ]
