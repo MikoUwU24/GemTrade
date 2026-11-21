@@ -5,7 +5,7 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 ## Quick orientation
 
 - **At task start**, read `docs/superpowers/archive/README.md` — the living as-built record (inventory + cross-refs). Open the domain doc(s) matching your task before designing; the code is source of truth, so grep-verify names before relying on a doc.
-- Stack: _TODO — fill in once chosen (framework, DB, hosting)._
+- Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo). See `docs/architecture.md`.
 - Local setup → `README.md`.
 - Type-check / lint / test / build: `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm build` (turbo). `/ci-test` runs the whole CI flow locally and fixes failures.
 
@@ -17,7 +17,13 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 
 ## Operational gotchas
 
-_TODO — record non-obvious traps here as you hit them (env vars, ports, migrations, deploy quirks)._
+- SSI returns numbers as strings and dates as `dd/mm/yyyy` → always go through `to_int_price` / `parse_vn_date`.
+- Local Postgres is on port 5433, Valkey on 6380, compose project name `gemtrade`. Another stack on the dev machine uses project `infra` and ports 5432/6379 — never `down`/`up` it.
+- `db/schema.sql` is a reference dump (pg_dump 17). Migrations are the source of truth; never `dbmate load`.
+- dbmate runs via Docker, no local install needed.
+- `pnpm test` skips `db` and `live` tests. DB tests use the dedicated `gemtrade_test` database (`TEST_DATABASE_URL`) and never touch the dev DB: `pnpm db:up && pnpm db:test:prepare`, then `pnpm --filter @gemtrade/data test:db`.
+- `live` tests call SSI for real and need `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET` in `infra/.env`; never run them in CI.
+- Bronze file per (run, symbol) is `{run_id}-{symbol}.parquet`.
 
 ## Working norms with this user
 

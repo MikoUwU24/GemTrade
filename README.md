@@ -1,10 +1,16 @@
 # GemTrade
 
-_TODO: one-paragraph description of the product._
+GemTrade is a Vietnamese equities research and trading-signal platform. A Python data plane ingests market data (Vietnam exchanges) into a bronze/silver store and a Timescale-backed database; a TypeScript app plane serves it to users. This repo is at P0: the data foundation (instruments, trading calendar, daily OHLCV).
 
 ## Stack
 
-_TODO_
+- **Database**: Postgres 16 + TimescaleDB (migrations via dbmate)
+- **Cache / queue**: Valkey
+- **Data plane**: Python 3.12, managed with uv (`data/`)
+- **App plane**: TypeScript, pnpm + turbo workspaces (`apps/`, `packages/`)
+- **Historical source**: SSI FastConnect Data
+
+Details in `docs/architecture.md`.
 
 ## Layout
 
@@ -12,6 +18,9 @@ _TODO_
 apps/                 # deployable apps (each with its own eslint.config.mjs)
 packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
+data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
+db/                   # dbmate migrations (db/migrations) + reference schema dump
+infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate) and .env.example
 scripts/              # one-shot setup scripts (linted via `pnpm lint:scripts`)
 docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (kept as-built record)
 .claude/              # agent rules, hooks, skills, commands
@@ -21,7 +30,12 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
+cp infra/.env.example infra/.env   # then fill in SSI_CONSUMER_ID / SSI_CONSUMER_SECRET
+pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
+cd data && uv sync
 ```
+
+Requires Docker, uv and pnpm. dbmate runs through Docker, no local install needed.
 
 ## Scripts
 
@@ -32,3 +46,20 @@ pnpm install   # also installs husky pre-commit (lint-staged)
 | `pnpm type-check` | `tsc --noEmit` per workspace |
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
+| `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
+| `pnpm db:migrate` | Apply dbmate migrations to the dev database |
+| `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
+| `pnpm db:down` | Stop the stack |
+| `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
+
+## Data CLI
+
+SSI FastConnect credentials go in `infra/.env` (gitignored); the commands below need them. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
+
+```bash
+uv run gemtrade-data seed-instruments
+uv run gemtrade-data build-calendar --start 2015-01-01
+uv run gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
+```
+
+`ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
