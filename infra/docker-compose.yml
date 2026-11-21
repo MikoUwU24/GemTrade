@@ -1,0 +1,40 @@
+name: gemtrade
+
+services:
+  postgres:
+    image: timescale/timescaledb:2.17.2-pg16
+    environment:
+      POSTGRES_USER: gemtrade
+      POSTGRES_PASSWORD: gemtrade
+      POSTGRES_DB: gemtrade
+    ports:
+      - "${GEMTRADE_PG_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gemtrade"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  valkey:
+    image: valkey/valkey:8.0
+    command: ["valkey-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "${GEMTRADE_VALKEY_PORT:-6380}:6379"
+
+  dbmate:
+    image: ghcr.io/amacneil/dbmate:2.28.0
+    profiles: ["tools"]
+    volumes:
+      - ../db:/db
+    environment:
+      DATABASE_URL: postgres://gemtrade:gemtrade@postgres:5432/gemtrade?sslmode=disable
+      DBMATE_MIGRATIONS_DIR: /db/migrations
+      DBMATE_SCHEMA_FILE: /db/schema.sql
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
