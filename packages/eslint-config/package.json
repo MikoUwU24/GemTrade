@@ -1,0 +1,30 @@
+{
+  "name": "@gemtrade/eslint-config",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./base": "./base.mjs",
+    "./react": "./react.mjs"
+  },
+  "files": ["base.mjs", "react.mjs"],
+  "scripts": {
+    "smoke": "eslint --config eslint.config.mjs fixtures/"
+  },
+  "peerDependencies": {
+    "eslint": "^9"
+  },
+  "devDependencies": {
+    "eslint": "^9"
+  },
+  "dependencies": {
+    "@typescript-eslint/eslint-plugin": "^8.15.0",
+    "@typescript-eslint/parser": "^8.15.0",
+    "eslint-plugin-promise": "^7.0.0",
+    "eslint-plugin-react": "^7.35.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-sonarjs": "^4.0.3",
+    "eslint-plugin-unicorn": "^56.0.0",
+    "typescript-eslint": "^8.15.0"
+  }
+}

@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+.next/
+dist/
+.turbo/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Brainstorming companion (visual mockups + state)
+.superpowers/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Playwright
+.playwright-mcp/
+test-results/
+playwright-report/
+playwright/.cache/
+blob-report/
+
+# git worktrees
+.worktrees/
+.claude/worktrees/
+.claude/settings.local.json
+
+# Dated specs + plans are working material, kept local and consolidated into
+# docs/superpowers/archive/ instead (see the archive-before-push skill).
+docs/superpowers/specs/*
+docs/superpowers/plans/*
+!docs/superpowers/specs/.gitkeep
+!docs/superpowers/plans/.gitkeep
+
+# Agent skill bundles — vendored tooling, not project source
+.agents/
+.alicorn

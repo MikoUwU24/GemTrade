@@ -1,0 +1,34 @@
+{
+  "name": "gemtrade",
+  "private": true,
+  "scripts": {
+    "dev": "turbo --log-prefix=none dev --ui=tui",
+    "build": "turbo build",
+    "lint": "turbo lint && pnpm lint:scripts",
+    "lint:scripts": "eslint --max-warnings 0 --no-warn-ignored --no-error-on-unmatched-pattern scripts",
+    "type-check": "turbo type-check",
+    "test": "turbo test",
+    "test:e2e": "turbo test:e2e",
+    "clean": "turbo clean",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@gemtrade/eslint-config": "workspace:*",
+    "eslint": "^9",
+    "husky": "^9.1.7",
+    "lint-staged": "^15.2.10",
+    "turbo": "^2"
+  },
+  "lint-staged": {
+    "apps/**/*.{ts,tsx,js,jsx,mjs}": [
+      "eslint --fix --no-warn-ignored"
+    ],
+    "packages/**/*.{ts,tsx,js,mjs}": [
+      "eslint --fix --no-warn-ignored"
+    ],
+    "scripts/**/*.mjs": [
+      "eslint --fix --no-warn-ignored"
+    ]
+  },
+  "packageManager": "pnpm@9.15.4"
+}
