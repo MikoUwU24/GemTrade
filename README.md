@@ -54,12 +54,17 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## Data CLI
 
-SSI FastConnect credentials go in `infra/.env` (gitignored); the commands below need them. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
+Setup: `cp infra/.env.example infra/.env`, then fill in `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET` (the file is gitignored). The CLI reads only the process environment, so run it through `uv run --env-file`. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
 
 ```bash
-uv run gemtrade-data seed-instruments
-uv run gemtrade-data build-calendar --start 2015-01-01
-uv run gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
+cd data
+uv run --env-file ../infra/.env gemtrade-data seed-instruments
+uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2015-01-01
+uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
 ```
 
+Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
+
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
+
+**P0 done when** the live SSI check (`docs/superpowers/notes/p0-ssi-source.md`, step 5) confirms `DailyOhlc` returns index bars for `VNIndex`. `build-calendar` depends on it; if SSI serves indices only via `DailyIndex`, an index path must be added before P0 is done.

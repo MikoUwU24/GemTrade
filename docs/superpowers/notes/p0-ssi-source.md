@@ -26,7 +26,8 @@ Source facts used by `data/src/gemtrade_data/adapters/ssi_*.py` (read from guide
 ## Live test checklist
 
 1. Register a fixed IP with SSI and obtain ConsumerID/Secret.
-2. Put `SSI_CONSUMER_ID` and `SSI_CONSUMER_SECRET` in `infra/.env`, then export them.
-3. `cd data && uv run pytest -m live tests/test_ssi_source.py -v`.
+2. `cp infra/.env.example infra/.env` and set `SSI_CONSUMER_ID` and `SSI_CONSUMER_SECRET`. The CLI does not load the file itself; pass it with `uv run --env-file ../infra/.env` from `data/`.
+3. `cd data && uv run --env-file ../infra/.env pytest -m live tests/test_ssi_source.py -v`.
 4. Check `close > 1000` passes (confirms VND units), then resolve items 1 to 7 above and update this note.
-5. Save one real response per symbol over the fixtures if the shapes differ.
+5. BLOCKING: confirm `DailyOhlc?symbol=VNIndex` returns index bars (open item 3). Run `uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2024-01-01` and check it writes sessions. `build-calendar` fetches VNINDEX through `DailyOhlc`; if SSI serves indices only via the `DailyIndex` endpoint, P0 is not done until an index path via `DailyIndex` is added. Do not mark P0 complete before this passes.
+6. Save one real response per symbol over the fixtures if the shapes differ.
