@@ -113,3 +113,34 @@ def test_list_instruments_filter_exchange(db_conn: psycopg.Connection) -> None:
     assert [i.symbol for i in list_instruments(db_conn)] == ["AAA", "BBB"]
     assert [i.symbol for i in list_instruments(db_conn, {"HNX"})] == ["BBB"]
     assert list_instruments(db_conn, set()) == []
+
+
+def test_upsert_rejects_duplicate_keys_and_writes_nothing(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(db_conn, [_instrument("AAA")])
+    with pytest.raises(ValueError, match=r"AAA.*2026-01-05"):
+        upsert_daily_bars(db_conn, [_bar("AAA", 0, close=1), _bar("AAA", 0, close=2)])
+    assert _count_bars(db_conn) == 0
+
+
+def _compress_old_chunks(conn: psycopg.Connection) -> int:
+    rows = conn.execute(
+        "SELECT compress_chunk(c) FROM show_chunks('ohlcv_1d', older_than => DATE '2021-01-01') c"
+    ).fetchall()
+    return len(rows)
+
+
+@pytest.mark.parametrize("batch_size", [1, 1200], ids=["executemany", "copy_merge"])
+def test_upsert_into_compressed_chunk(db_conn: psycopg.Connection, batch_size: int) -> None:
+    old_day = datetime.date(2020, 3, 5)
+    upsert_instruments(db_conn, [_instrument("AAA")])
+
+    def bar(offset: int, close: int) -> DailyBar:
+        return DailyBar("AAA", old_day + datetime.timedelta(days=offset), 1, 2, 1, close, 10, "t")
+
+    upsert_daily_bars(db_conn, [bar(offset, 100) for offset in range(batch_size)])
+    assert _compress_old_chunks(db_conn) >= 1
+    upsert_daily_bars(db_conn, [bar(offset, 777) for offset in range(batch_size)])
+    row = db_conn.execute(
+        "SELECT count(*), min(close), max(close) FROM ohlcv_1d WHERE symbol = 'AAA'"
+    ).fetchone()
+    assert row == (batch_size, 777, 777)

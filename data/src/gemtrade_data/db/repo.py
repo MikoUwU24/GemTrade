@@ -59,6 +59,22 @@ def _bar_row(bar: DailyBar) -> tuple[str, datetime.date, int, int, int, int, int
     return (bar.symbol, bar.date, bar.open, bar.high, bar.low, bar.close, bar.volume, bar.source)
 
 
+def _reject_duplicate_keys(rows: Sequence[tuple[str, datetime.date, *tuple[object, ...]]]) -> None:
+    seen: set[tuple[str, datetime.date]] = set()
+    duplicates: set[tuple[str, datetime.date]] = set()
+    for symbol, day, *_ in rows:
+        key = (symbol, day)
+        if key in seen:
+            duplicates.add(key)
+        seen.add(key)
+    if duplicates:
+        listed = ", ".join(f"({symbol}, {day})" for symbol, day in sorted(duplicates))
+        raise ValueError(
+            f"duplicate (symbol, date) bars in one batch: {listed}; "
+            "run quality checks to drop duplicates before upserting"
+        )
+
+
 def upsert_instruments(conn: psycopg.Connection, instruments: Sequence[InstrumentInfo]) -> int:
     rows = [(i.symbol, i.exchange, i.name, i.kind, i.price_scale) for i in instruments]
     if not rows:
@@ -94,10 +110,8 @@ def list_instruments(
 
 
 def upsert_daily_bars(conn: psycopg.Connection, bars: Sequence[DailyBar]) -> int:
-    # Last occurrence wins, matching sequential upsert semantics and keeping the
-    # bulk merge from hitting "ON CONFLICT cannot affect row a second time".
-    latest = {(bar.symbol, bar.date): _bar_row(bar) for bar in bars}
-    rows = list(latest.values())
+    rows = [_bar_row(bar) for bar in bars]
+    _reject_duplicate_keys(rows)
     if not rows:
         return 0
     with conn.cursor() as cur:
