@@ -216,3 +216,38 @@ def test_cli_exit_code_partial(
     row = db_conn.execute("SELECT status FROM job_runs ORDER BY id DESC LIMIT 1").fetchone()
     assert row is not None
     assert row[0] == "partial"
+
+
+def test_unexpected_symbol_error_is_isolated(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    instruments = _seed(db_conn, "FPT", "VNM")
+    source = FakeSource(
+        {"FPT": _records("2024-03-04"), "VNM": _records("2024-03-04")}, parse_fails={"FPT"}
+    )
+
+    report = _run(db_conn, source, tmp_path, instruments)
+
+    assert report.symbols_failed == ["FPT"]
+    assert "malformed record" in report.failures["FPT"]
+    assert report.symbols_ok == 1
+    assert _count(db_conn) == 1
+
+
+def test_cli_exit_code_partial_on_unexpected_error(
+    db_conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(db_conn, "FPT", "VNM")
+    source = FakeSource(
+        {"FPT": _records("2024-03-04"), "VNM": _records("2024-03-04")}, parse_fails={"FPT"}
+    )
+    monkeypatch.setenv(
+        "DATABASE_URL", os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    )
+    monkeypatch.setenv("BRONZE_URI", f"file://{tmp_path}")
+    monkeypatch.setenv("SOURCE_DELAY_SEC", "0")
+
+    code = main(
+        ["ingest-daily", "--start", "2024-03-04", "--end", "2024-03-08", "--symbols", "FPT,VNM"],
+        source_factory=lambda _settings: source,
+    )
+
+    assert code == 2

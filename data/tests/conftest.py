@@ -50,10 +50,12 @@ class FakeSource:
         records: dict[str, list[RawRecord]],
         fail_times: dict[str, int] | None = None,
         instruments: list[InstrumentInfo] | None = None,
+        parse_fails: set[str] | None = None,
     ) -> None:
         self._records = records
         self._remaining_failures = dict(fail_times or {})
         self._instruments = instruments or []
+        self._parse_fails = parse_fails or set()
         self.fetch_calls: list[tuple[str, datetime.date, datetime.date]] = []
 
     def list_instruments(self) -> list[InstrumentInfo]:
@@ -69,6 +71,8 @@ class FakeSource:
     def parse_daily(
         self, symbol: str, kind: InstrumentKind, records: Sequence[RawRecord]
     ) -> list[DailyBar]:
+        if symbol in self._parse_fails:
+            raise ValueError(f"malformed record for {symbol}")
         return [
             DailyBar(
                 symbol=symbol,

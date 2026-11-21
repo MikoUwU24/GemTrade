@@ -1,3 +1,4 @@
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -6,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 
-from gemtrade_data.adapters.base import HistoricalSource, RawRecord
+from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.repo import last_bar_dates, load_trading_days, upsert_daily_bars
 from gemtrade_data.domain import InstrumentInfo, QualityIssue
@@ -14,6 +15,7 @@ from gemtrade_data.quality import check_daily_bars, valid_bars
 
 BRONZE_DATASET = "ohlcv_1d"
 VN_TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(slots=True)
@@ -23,6 +25,7 @@ class IngestReport:
     symbols_empty: list[str] = field(default_factory=list)
     bars_written: int = 0
     issues: list[QualityIssue] = field(default_factory=list)
+    failures: dict[str, str] = field(default_factory=dict)
 
 
 def vn_today() -> date:
@@ -47,6 +50,28 @@ def _fetch_with_retry(
             if attempt + 1 < max_retries:
                 sleep(delay_sec * 2**attempt)
     return None
+
+
+def _store_symbol(
+    conn: psycopg.Connection,
+    source: HistoricalSource,
+    bronze: BronzeWriter,
+    instrument: InstrumentInfo,
+    records: list[RawRecord],
+    window: tuple[date, date],
+    run_id: str,
+    run_date: date,
+    report: IngestReport,
+) -> int:
+    symbol = instrument.symbol
+    # One bronze file per (run, symbol): the writer refuses a second write for the same run id.
+    bronze.write(source.name, BRONZE_DATASET, run_date, records, f"{run_id}-{symbol}")
+    bars = source.parse_daily(symbol, instrument.kind, records)
+    issues = check_daily_bars(bars, load_trading_days(conn, *window))
+    written = upsert_daily_bars(conn, valid_bars(bars, issues))
+    conn.commit()
+    report.issues.extend(issues)
+    return written
 
 
 def ingest_daily(
@@ -94,12 +119,25 @@ def ingest_daily(
             report.symbols_empty.append(symbol)
             continue
 
-        # One bronze file per (run, symbol): the writer refuses a second write for the same run id.
-        bronze.write(source.name, BRONZE_DATASET, run_date, records, f"{run_id}-{symbol}")
-        bars = source.parse_daily(symbol, instrument.kind, records)
-        issues = check_daily_bars(bars, load_trading_days(conn, symbol_start, end))
-        report.issues.extend(issues)
-        report.bars_written += upsert_daily_bars(conn, valid_bars(bars, issues))
-        conn.commit()
+        try:
+            report.bars_written += _store_symbol(
+                conn,
+                source,
+                bronze,
+                instrument,
+                records,
+                (symbol_start, end),
+                run_id,
+                run_date,
+                report,
+            )
+        except SourceAuthError:
+            raise
+        except Exception as exc:
+            conn.rollback()
+            logger.exception("ingest failed for %s", symbol)
+            report.symbols_failed.append(symbol)
+            report.failures[symbol] = repr(exc)
+            continue
         report.symbols_ok += 1
     return report

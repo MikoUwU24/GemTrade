@@ -135,6 +135,7 @@ def _ingest_daily(
                 "symbols_failed": report.symbols_failed,
                 "symbols_empty": report.symbols_empty,
                 "issues": len(report.issues),
+                "failures": report.failures,
             },
         )
 

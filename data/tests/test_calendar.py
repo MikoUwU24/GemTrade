@@ -5,7 +5,7 @@ import pytest
 from conftest import FakeSource
 
 from gemtrade_data.db.job_runs import JobOutcome
-from gemtrade_data.db.repo import load_trading_days
+from gemtrade_data.db.repo import load_trading_days, replace_calendar
 from gemtrade_data.jobs.calendar import build_calendar
 
 pytestmark = pytest.mark.db
@@ -29,3 +29,14 @@ def test_calendar_marks_days_with_index_bars(db_conn: psycopg.Connection) -> Non
         datetime.date(2024, 3, 5),
         datetime.date(2024, 3, 7),
     }
+
+
+def test_empty_index_refuses_and_keeps_calendar(db_conn: psycopg.Connection) -> None:
+    start, end = datetime.date(2024, 3, 4), datetime.date(2024, 3, 8)
+    replace_calendar(db_conn, start, end, {start}, "seed")
+    db_conn.commit()
+
+    with pytest.raises(ValueError, match="VNINDEX returned no bars"):
+        build_calendar(db_conn, FakeSource({}), start, end)
+
+    assert load_trading_days(db_conn, start, end) == {start}
