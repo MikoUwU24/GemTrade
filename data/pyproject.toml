@@ -39,5 +39,5 @@ select = ["E", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["s3fs", "fsspec"]
+module = ["s3fs", "fsspec", "fsspec.*", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
