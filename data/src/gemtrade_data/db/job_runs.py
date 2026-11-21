@@ -5,11 +5,13 @@ from typing import Literal
 import psycopg
 from psycopg.types.json import Jsonb
 
+JobStatus = Literal["success", "partial", "failed"]
+
 
 @dataclass(frozen=True, slots=True)
 class JobOutcome:
     rows: int
-    status: Literal["success", "partial"]
+    status: JobStatus
     detail: dict[str, object]
 
 

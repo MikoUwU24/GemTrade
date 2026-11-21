@@ -101,6 +101,37 @@ def test_invalid_message_raises_auth_error() -> None:
         _client(handler).get("/api/v2/Market/DailyOhlc", {})
 
 
+@pytest.mark.parametrize("status_code", [400, 403, 404])
+def test_non_json_4xx_raises_auth_error(status_code: int) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        return httpx.Response(status_code, text="<html>Forbidden</html>")
+
+    with pytest.raises(SourceAuthError, match="registered IP"):
+        _client(handler).get("/api/v2/Market/DailyOhlc", {})
+
+
+def test_json_403_raises_auth_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        return httpx.Response(403, json={"message": "IP not allowed", "status": 403})
+
+    with pytest.raises(SourceAuthError, match="IP not allowed"):
+        _client(handler).get("/api/v2/Market/DailyOhlc", {})
+
+
+def test_http_429_raises_source_unavailable() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        return httpx.Response(429, text="slow down")
+
+    with pytest.raises(SourceUnavailable):
+        _client(handler).get("/api/v2/Market/DailyOhlc", {})
+
+
 def test_http_5xx_raises_source_unavailable() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == TOKEN_PATH:

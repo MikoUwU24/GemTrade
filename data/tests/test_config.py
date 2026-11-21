@@ -50,3 +50,8 @@ def test_storage_options_for_s3() -> None:
         "secret": "s",
         "client_kwargs": {"endpoint_url": "https://r2"},
     }
+
+
+def test_empty_bronze_uri_falls_back_to_default() -> None:
+    s = Settings.from_env({"DATABASE_URL": "postgres://x", "BRONZE_URI": ""})
+    assert s.bronze_uri == "file://./.bronze"

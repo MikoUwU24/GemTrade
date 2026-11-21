@@ -41,7 +41,7 @@ class Settings:
             raise ValueError("DATABASE_URL is not set; export it (see .env.example) and retry")
         return cls(
             database_url=database_url,
-            bronze_uri=env.get("BRONZE_URI", DEFAULT_BRONZE_URI),
+            bronze_uri=_optional(env, "BRONZE_URI") or DEFAULT_BRONZE_URI,
             s3_endpoint_url=_optional(env, "S3_ENDPOINT_URL"),
             s3_access_key_id=_optional(env, "S3_ACCESS_KEY_ID"),
             s3_secret_access_key=_optional(env, "S3_SECRET_ACCESS_KEY"),

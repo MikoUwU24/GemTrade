@@ -251,3 +251,52 @@ def test_cli_exit_code_partial_on_unexpected_error(
     )
 
     assert code == 2
+
+
+def _cli_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv(
+        "DATABASE_URL", os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    )
+    monkeypatch.setenv("BRONZE_URI", f"file://{tmp_path}")
+    monkeypatch.setenv("SOURCE_DELAY_SEC", "0")
+
+
+def _last_job_status(conn: psycopg.Connection) -> str:
+    row = conn.execute("SELECT status FROM job_runs ORDER BY id DESC LIMIT 1").fetchone()
+    assert row is not None
+    return str(row[0])
+
+
+def test_cli_exit_code_failed_when_every_symbol_fails(
+    db_conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(db_conn, "FPT", "VNM")
+    source = FakeSource({}, fail_times={"FPT": 99, "VNM": 99})
+    _cli_env(monkeypatch, tmp_path)
+
+    code = main(
+        ["ingest-daily", "--start", "2024-03-04", "--end", "2024-03-08"],
+        source_factory=lambda _settings: source,
+    )
+
+    assert code == 1
+    assert _last_job_status(db_conn) == "failed"
+
+
+def test_cli_fails_when_no_instruments_seeded(
+    db_conn: psycopg.Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _cli_env(monkeypatch, tmp_path)
+    db_conn.commit()  # release the fixture's TRUNCATE locks before the CLI opens its own connection
+
+    code = main(
+        ["ingest-daily", "--start", "2024-03-04", "--end", "2024-03-08"],
+        source_factory=lambda _settings: FakeSource({}),
+    )
+
+    assert code == 1
+    assert "seed-instruments" in capsys.readouterr().err
+    assert _last_job_status(db_conn) == "failed"

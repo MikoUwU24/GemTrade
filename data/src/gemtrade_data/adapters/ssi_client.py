@@ -11,6 +11,7 @@ MAX_PAGE_INDEX = 10
 REQUEST_TIMEOUT_SEC = 30.0
 HTTP_UNAUTHORIZED = 401
 HTTP_TOO_MANY_REQUESTS = 429
+HTTP_CLIENT_ERROR = 400
 HTTP_SERVER_ERROR = 500
 SUCCESS_STATUSES = (200, "200", "Success")
 AUTH_HINT = "check SSI_CONSUMER_ID / SSI_CONSUMER_SECRET in infra/.env and the registered IP"
@@ -23,6 +24,14 @@ def _parse_total(raw: object) -> int | None:
         return int(raw)
     except ValueError:
         return None
+
+
+def _client_error_message(path: str, code: int, detail: str = "") -> str:
+    suffix = f" ({detail})" if detail else ""
+    return (
+        f"SSI rejected the request for {path} with HTTP {code}{suffix}; {AUTH_HINT} "
+        "(a 403 usually means the registered IP changed; update it on iBoard)"
+    )
 
 
 class SsiFcDataClient:
@@ -109,13 +118,18 @@ class SsiFcDataClient:
         try:
             envelope: dict[str, object] = response.json()
         except ValueError as exc:
+            if code >= HTTP_CLIENT_ERROR:
+                raise SourceAuthError(_client_error_message(path, code)) from exc
             raise SourceUnavailable(
                 f"SSI returned non-JSON (HTTP {code}) for {path}; retry later"
             ) from exc
         message = str(envelope.get("message") or "")
-        if message == "Success" or envelope.get("status") in SUCCESS_STATUSES:
+        is_success = message == "Success" or envelope.get("status") in SUCCESS_STATUSES
+        if is_success:
             return envelope
         lowered = message.lower()
+        if code >= HTTP_CLIENT_ERROR and "quota" not in lowered:
+            raise SourceAuthError(_client_error_message(path, code, message))
         if "quota" in lowered:
             raise SourceUnavailable(
                 f"SSI quota exceeded for {path} ({message}); slow down and retry"

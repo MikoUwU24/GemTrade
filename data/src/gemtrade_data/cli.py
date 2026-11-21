@@ -12,7 +12,7 @@ from gemtrade_data.adapters.ssi_source import build_ssi_source
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import Settings
 from gemtrade_data.db.connection import connect
-from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
 from gemtrade_data.domain import Exchange, InstrumentInfo
 from gemtrade_data.jobs.calendar import build_calendar
@@ -81,6 +81,12 @@ def _summarize(report: IngestReport) -> str:
     return "\n".join(lines)
 
 
+def _ingest_status(report: IngestReport) -> JobStatus:
+    if not report.symbols_failed:
+        return "success"
+    return "partial" if report.symbols_ok else "failed"
+
+
 def _seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> JobOutcome:
     return run_job(
         conn,
@@ -115,6 +121,11 @@ def _ingest_daily(
         instruments = _select_instruments(
             list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
         )
+        if not instruments:
+            raise ValueError(
+                "no instruments selected; run `gemtrade-data seed-instruments` first "
+                "(or check --exchanges / --symbols)"
+            )
         report = ingest_daily(
             conn,
             source,
@@ -129,7 +140,7 @@ def _ingest_daily(
         print(_summarize(report))
         return JobOutcome(
             rows=report.bars_written,
-            status="partial" if report.symbols_failed else "success",
+            status=_ingest_status(report),
             detail={
                 "symbols_ok": report.symbols_ok,
                 "symbols_failed": report.symbols_failed,
@@ -166,5 +177,7 @@ def main(
         outcome = _run(args, settings, source_factory(settings), uuid.uuid4().hex)
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
+        return EXIT_FAILED
+    if outcome.status == "failed":
         return EXIT_FAILED
     return EXIT_PARTIAL if outcome.status == "partial" else EXIT_SUCCESS
