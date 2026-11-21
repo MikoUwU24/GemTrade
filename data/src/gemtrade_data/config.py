@@ -3,7 +3,23 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 DEFAULT_BRONZE_URI = "file://./.bronze"
-DEFAULT_VNSTOCK_DELAY_SEC = 3.5
+DEFAULT_SOURCE_DELAY_SEC = 1.0
+DEFAULT_SSI_BASE_URL = "https://fc-data.ssi.com.vn"
+
+
+def _optional(env: Mapping[str, str], name: str) -> str | None:
+    return env.get(name) or None
+
+
+def _parse_delay(raw: str | None) -> float:
+    if not raw:
+        return DEFAULT_SOURCE_DELAY_SEC
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise ValueError(
+            f"SOURCE_DELAY_SEC={raw!r} is not a number; set it to seconds such as 1.0"
+        ) from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -13,7 +29,10 @@ class Settings:
     s3_endpoint_url: str | None
     s3_access_key_id: str | None
     s3_secret_access_key: str | None
-    vnstock_delay_sec: float
+    source_delay_sec: float
+    ssi_base_url: str
+    ssi_consumer_id: str | None
+    ssi_consumer_secret: str | None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -23,10 +42,13 @@ class Settings:
         return cls(
             database_url=database_url,
             bronze_uri=env.get("BRONZE_URI", DEFAULT_BRONZE_URI),
-            s3_endpoint_url=env.get("S3_ENDPOINT_URL"),
-            s3_access_key_id=env.get("S3_ACCESS_KEY_ID"),
-            s3_secret_access_key=env.get("S3_SECRET_ACCESS_KEY"),
-            vnstock_delay_sec=float(env.get("VNSTOCK_DELAY_SEC", DEFAULT_VNSTOCK_DELAY_SEC)),
+            s3_endpoint_url=_optional(env, "S3_ENDPOINT_URL"),
+            s3_access_key_id=_optional(env, "S3_ACCESS_KEY_ID"),
+            s3_secret_access_key=_optional(env, "S3_SECRET_ACCESS_KEY"),
+            source_delay_sec=_parse_delay(env.get("SOURCE_DELAY_SEC")),
+            ssi_base_url=_optional(env, "SSI_BASE_URL") or DEFAULT_SSI_BASE_URL,
+            ssi_consumer_id=_optional(env, "SSI_CONSUMER_ID"),
+            ssi_consumer_secret=_optional(env, "SSI_CONSUMER_SECRET"),
         )
 
     def storage_options(self) -> dict[str, object] | None:

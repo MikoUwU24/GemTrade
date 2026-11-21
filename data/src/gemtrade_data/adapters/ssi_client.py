@@ -1,0 +1,115 @@
+from collections.abc import Mapping
+from typing import Any
+
+import httpx
+
+from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+
+TOKEN_PATH = "/api/v2/Market/AccessToken"
+PAGE_SIZE = 1000
+MAX_PAGE_INDEX = 10
+REQUEST_TIMEOUT_SEC = 30.0
+HTTP_UNAUTHORIZED = 401
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVER_ERROR = 500
+SUCCESS_STATUSES = (200, "200", "Success")
+AUTH_HINT = "check SSI_CONSUMER_ID / SSI_CONSUMER_SECRET in infra/.env and the registered IP"
+
+
+class SsiFcDataClient:
+    """HTTP access to SSI FastConnect Data; returns envelopes, never domain types."""
+
+    def __init__(
+        self,
+        base_url: str,
+        consumer_id: str,
+        consumer_secret: str,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self._consumer_id = consumer_id
+        self._consumer_secret = consumer_secret
+        self._token: str | None = None
+        self._http = httpx.Client(
+            base_url=base_url.rstrip("/"), transport=transport, timeout=REQUEST_TIMEOUT_SEC
+        )
+
+    def get(self, path: str, params: Mapping[str, str]) -> dict[str, object]:
+        response = self._authorized_get(path, params)
+        if response.status_code == HTTP_UNAUTHORIZED:
+            self._token = None
+            response = self._authorized_get(path, params)
+            if response.status_code == HTTP_UNAUTHORIZED:
+                raise SourceAuthError(
+                    f"SSI rejected the access token for {path} twice; {AUTH_HINT}"
+                )
+        return self._unwrap(path, response)
+
+    def get_all_pages(self, path: str, params: Mapping[str, str]) -> list[dict[str, object]]:
+        items: list[dict[str, object]] = []
+        for page_index in range(1, MAX_PAGE_INDEX + 1):
+            envelope = self.get(
+                path, {**params, "pageIndex": str(page_index), "pageSize": str(PAGE_SIZE)}
+            )
+            page = envelope.get("data")
+            if not isinstance(page, list) or not page:
+                return items
+            items.extend(page)
+            total = envelope.get("totalRecord")
+            if isinstance(total, int) and len(items) >= total:
+                return items
+        raise ValueError(
+            f"{path} has more than {MAX_PAGE_INDEX * PAGE_SIZE} records for {dict(params)}; "
+            "narrow the date range and retry"
+        )
+
+    def _authorized_get(self, path: str, params: Mapping[str, str]) -> httpx.Response:
+        token = self._token or self._fetch_token()
+        return self._send(
+            "GET", path, params=dict(params), headers={"Authorization": f"Bearer {token}"}
+        )
+
+    def _fetch_token(self) -> str:
+        response = self._send(
+            "POST",
+            TOKEN_PATH,
+            json={"consumerID": self._consumer_id, "consumerSecret": self._consumer_secret},
+        )
+        if response.status_code == HTTP_UNAUTHORIZED:
+            raise SourceAuthError(f"SSI refused the consumer credentials; {AUTH_HINT}")
+        data = self._unwrap(TOKEN_PATH, response).get("data")
+        token = data.get("accessToken") if isinstance(data, dict) else None
+        if not isinstance(token, str) or not token:
+            raise SourceAuthError(f"SSI returned no accessToken; {AUTH_HINT}")
+        self._token = token
+        return token
+
+    def _send(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        try:
+            return self._http.request(method, path, **kwargs)
+        except httpx.HTTPError as exc:
+            raise SourceUnavailable(
+                f"SSI request {method} {path} failed ({exc}); check the network and retry"
+            ) from exc
+
+    @staticmethod
+    def _unwrap(path: str, response: httpx.Response) -> dict[str, object]:
+        code = response.status_code
+        if code == HTTP_TOO_MANY_REQUESTS or code >= HTTP_SERVER_ERROR:
+            raise SourceUnavailable(f"SSI returned HTTP {code} for {path}; wait and retry")
+        try:
+            envelope: dict[str, object] = response.json()
+        except ValueError as exc:
+            raise SourceUnavailable(
+                f"SSI returned non-JSON (HTTP {code}) for {path}; retry later"
+            ) from exc
+        message = str(envelope.get("message") or "")
+        if message == "Success" or envelope.get("status") in SUCCESS_STATUSES:
+            return envelope
+        lowered = message.lower()
+        if "quota" in lowered:
+            raise SourceUnavailable(
+                f"SSI quota exceeded for {path} ({message}); slow down and retry"
+            )
+        if "invalid" in lowered:
+            raise SourceAuthError(f"SSI reported invalid credentials ({message}); {AUTH_HINT}")
+        raise SourceUnavailable(f"SSI error for {path}: {message or envelope!r}; retry later")
