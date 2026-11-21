@@ -8,8 +8,8 @@ Workflow: idea → `docs/superpowers/specs/` (dated, local) → `docs/superpower
 
 | Doc | Covers | Status |
 |---|---|---|
-| _(none yet)_ | | |
+| [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with SSI FastConnect adapter, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | In progress (code complete; live SSI check pending) |
 
 ## Cross-references
 
-_(none yet — add one bullet per doc: builds on / supersedes / amends / consumes)_
+- `data-foundation.md` builds on `docs/architecture.md` §5–§6 and `docs/technical-design.md` §3/§6; it amends architecture ADR-11 for history (SSI FastConnect instead of vnstock). P1 (history API, indicators, Dagster) consumes its tables and CLI.
