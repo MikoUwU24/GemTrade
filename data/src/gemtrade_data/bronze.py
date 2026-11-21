@@ -15,18 +15,26 @@ def _utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def _normalise(records: Sequence[RawRecord]) -> list[RawRecord]:
+    # from_pylist reads column names from the first row only, so later keys would be lost.
+    columns = list(dict.fromkeys(key for record in records for key in record))
+    return [{column: record.get(column) for column in columns} for record in records]
+
+
 def _stringify(records: Sequence[RawRecord]) -> list[RawRecord]:
     return [
-        {key: None if value is None else str(value) for key, value in r.items()} for r in records
+        {key: None if value is None else str(value) for key, value in record.items()}
+        for record in records
     ]
 
 
 def _to_table(records: Sequence[RawRecord]) -> pa.Table:
+    rows = _normalise(records)
     try:
-        return pa.Table.from_pylist(list(records))
+        return pa.Table.from_pylist(rows)
     except (pa.ArrowInvalid, pa.ArrowTypeError):
         # Bronze keeps the data over the types: mixed-type columns become strings.
-        return pa.Table.from_pylist(_stringify(records))
+        return pa.Table.from_pylist(_stringify(rows))
 
 
 class BronzeWriter:
@@ -67,6 +75,12 @@ class BronzeWriter:
             if fs.exists(path):
                 raise FileExistsError(f"bronze file already exists, never overwritten: {uri}")
             mode = "wb"
-        with fs.open(path, mode) as handle:
-            pq.write_table(table, handle)
+        try:
+            with fs.open(path, mode) as handle:
+                pq.write_table(table, handle)
+        except BaseException:
+            # A truncated file would block every retry of this run_id via FileExistsError.
+            if fs.exists(path):
+                fs.rm(path)
+            raise
         return uri

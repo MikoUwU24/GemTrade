@@ -62,3 +62,27 @@ def test_mixed_types_and_none_keep_data(tmp_path: Path) -> None:
     assert table.num_rows == 3
     assert table.column("Open").to_pylist() == ["28600", None, "28800.5"]
     assert table.column("Volume").to_pylist() == ["100", "n/a", None]
+
+
+def test_later_row_extra_key_survives(tmp_path: Path) -> None:
+    records: list[dict[str, object]] = [{"a": "1"}, {"a": "2", "b": "3"}]
+    uri = write(make_writer(tmp_path), records)
+    assert uri is not None
+    table = pq.read_table(uri.removeprefix("file://"))
+    assert table.column("b").to_pylist() == [None, "3"]
+
+
+def test_failed_write_leaves_no_file_and_retry_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writer = make_writer(tmp_path)
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pq, "write_table", boom)
+        with pytest.raises(OSError, match="disk full"):
+            write(writer, RECORDS)
+    assert list(tmp_path.rglob("*.parquet")) == []
+    assert write(writer, RECORDS) is not None
