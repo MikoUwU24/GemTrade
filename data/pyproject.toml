@@ -26,7 +26,7 @@ packages = ["src/gemtrade_data"]
 dev = ["pytest", "ruff", "mypy"]
 
 [tool.pytest.ini_options]
-markers = ["db: cần DATABASE_URL", "live: gọi nguồn dữ liệu thật"]
+markers = ["db: cần TEST_DATABASE_URL (gemtrade_test)", "live: gọi nguồn dữ liệu thật"]
 addopts = "-m 'not live'"
 
 [tool.ruff]
