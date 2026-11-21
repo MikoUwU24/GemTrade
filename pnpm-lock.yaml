@@ -24,6 +24,8 @@ importers:
         specifier: ^2
         version: 2.11.13
 
+  data: {}
+
   packages/eslint-config:
     dependencies:
       '@typescript-eslint/eslint-plugin':
