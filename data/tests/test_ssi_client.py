@@ -143,5 +143,49 @@ def test_get_all_pages_beyond_page_10_raises_value_error() -> None:
             return _token_response()
         return httpx.Response(200, json=_envelope([{"n": 1}] * 1000, total=50_000))
 
-    with pytest.raises(ValueError, match="date range"):
+    with pytest.raises(ValueError, match="narrow the request"):
         _client(handler).get_all_pages("/api/v2/Market/DailyOhlc", {})
+
+
+def test_get_all_pages_stops_on_short_page_when_total_counts_nested_rows() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        calls.append(request.url.params["pageIndex"])
+        wrapper: list[dict[str, object]] = [{"RepeatedInfo": [{"Symbol": "FPT"}]}]
+        if request.url.params["pageIndex"] == "2":
+            wrapper = [{"RepeatedInfo": []}]
+        return httpx.Response(200, json=_envelope(wrapper, total=400))
+
+    items = _client(handler).get_all_pages("/api/v2/Market/SecuritiesDetails", {"market": "HOSE"})
+    assert calls == ["1"]
+    assert len(items) == 1
+
+
+def test_get_all_pages_accepts_string_total_record() -> None:
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        calls.append(request.url.params["pageIndex"])
+        items: list[dict[str, object]] = [{"n": i} for i in range(1000)]
+        body = _envelope(items)
+        body["totalRecord"] = "1000"
+        return httpx.Response(200, json=body)
+
+    assert len(_client(handler).get_all_pages("/api/v2/Market/DailyOhlc", {})) == 1000
+    assert calls == ["1"]
+
+
+def test_get_all_pages_unparsable_total_is_unknown() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return _token_response()
+        body = _envelope([{"n": 1}] * (1000 if request.url.params["pageIndex"] == "1" else 3))
+        body["totalRecord"] = "n/a"
+        return httpx.Response(200, json=body)
+
+    assert len(_client(handler).get_all_pages("/api/v2/Market/DailyOhlc", {})) == 1003

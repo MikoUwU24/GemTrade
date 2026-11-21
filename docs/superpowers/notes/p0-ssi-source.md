@@ -21,6 +21,7 @@ Source facts used by `data/src/gemtrade_data/adapters/ssi_*.py` (read from guide
 5. Real rate limit (unpublished); `SOURCE_DELAY_SEC` defaults to 1.0.
 6. `SecuritiesDetails` market `DER` and CW/futures handling (deferred to P2).
 7. Volume field: the parser reads `Volume`; confirm against a real response (`TotalMatchVol` also exists).
+8. `totalRecord` semantics on `SecuritiesDetails`: it may count nested `RepeatedInfo` securities rather than wrapper items. `get_all_pages` therefore also treats a page shorter than 1000 items as the last page; confirm paging behaviour live.
 
 ## Live test checklist
 

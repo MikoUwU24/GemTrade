@@ -16,6 +16,15 @@ SUCCESS_STATUSES = (200, "200", "Success")
 AUTH_HINT = "check SSI_CONSUMER_ID / SSI_CONSUMER_SECRET in infra/.env and the registered IP"
 
 
+def _parse_total(raw: object) -> int | None:
+    if isinstance(raw, bool) or not isinstance(raw, (int, str)):
+        return None
+    try:
+        return int(raw)
+    except ValueError:
+        return None
+
+
 class SsiFcDataClient:
     """HTTP access to SSI FastConnect Data; returns envelopes, never domain types."""
 
@@ -54,12 +63,13 @@ class SsiFcDataClient:
             if not isinstance(page, list) or not page:
                 return items
             items.extend(page)
-            total = envelope.get("totalRecord")
-            if isinstance(total, int) and len(items) >= total:
+            total = _parse_total(envelope.get("totalRecord"))
+            # A short page is the last one even when totalRecord counts nested rows.
+            if len(page) < PAGE_SIZE or (total is not None and len(items) >= total):
                 return items
         raise ValueError(
-            f"{path} has more than {MAX_PAGE_INDEX * PAGE_SIZE} records for {dict(params)}; "
-            "narrow the date range and retry"
+            f"{path} still returned data after page {MAX_PAGE_INDEX} for {dict(params)}; "
+            "narrow the request (for dated endpoints, use a shorter date range) and retry"
         )
 
     def _authorized_get(self, path: str, params: Mapping[str, str]) -> httpx.Response:
