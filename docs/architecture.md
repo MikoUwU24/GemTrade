@@ -12,7 +12,8 @@
 |---|---|
 | Kiểu kiến trúc | **Modular monolith** (web/API, TypeScript) + **data plane riêng** (Python). Không microservices. |
 | CSDL chính | **PostgreSQL 16 + TimescaleDB** — một DB cho cả OLTP (user, lệnh, cảnh báo) và time-series (OHLCV). |
-| Nguồn realtime | **DNSE** (MQTT/WSS) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). |
+| Nguồn realtime | **DNSE LightSpeed** (WebSocket) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). |
+| Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. |
 | Real-time bus | **Redis (Valkey)**: Pub/Sub để fan-out giá, Streams để xử lý tick/bar, cache giá mới nhất, rate-limit. |
 | Giao thức tới client | **WebSocket JSON**, gộp 1 frame/giây/client; REST cho lịch sử và nguồn sự thật của dữ liệu người dùng. |
 | Kho dữ liệu lạnh / phân tích | **Parquet trên Cloudflare R2** (free 10 GB, không phí egress) + **DuckDB** để query/backtest. |
@@ -20,7 +21,7 @@
 | Điều phối pipeline | P0: CLI + cron. Từ P1: **Dagster OSS** (1 container) điều phối cả DAG cuối ngày, gọi job TS qua HTTP nội bộ. |
 | Frontend | **React + Vite (SPA)**, biểu đồ **TradingView Lightweight Charts** (Apache-2.0, miễn phí). |
 | Email | **Resend / Brevo free tier** + gom nhóm (digest) + chống trùng. |
-| Hạ tầng | **1 VPS**: Oracle Cloud Always Free (ARM 24 GB) cho dev/demo, Hetzner 8 GB (~8 USD/tháng) khi cần ổn định + Docker Compose + Caddy (phục vụ cả SPA, cùng origin) + Cloudflare free. |
+| Hạ tầng | Dev/demo: **laptop + Docker Compose**, demo công khai qua **Cloudflare Tunnel**. Production (từ P8): **1 VPS 8 GB** — Hetzner CAX21 (~6,5 EUR/tháng) hoặc VPS Việt Nam 8 GB — + Docker Compose + Caddy (phục vụ cả SPA, cùng origin) + Cloudflare free (ADR-20). |
 | Chi phí mục tiêu | **0–10 USD/tháng** cho tới ~1.000 người dùng; ~30–50 USD/tháng cho ~10.000. |
 
 Ý tưởng then chốt giúp tiết kiệm: **thị trường Việt Nam nhỏ** (~1.600 mã trên HOSE/HNX/UPCoM, giao dịch ~4,5 giờ/ngày). Toàn bộ dữ liệu nóng vừa trong RAM của một máy rẻ. Các hệ thống trong báo cáo GR1 dùng Kafka, Hadoop, microservices vì họ phục vụ hàng triệu người dùng toàn cầu — chúng ta **học từ thiết kế của họ nhưng không sao chép quy mô**.
@@ -91,9 +92,9 @@ Các đặc thù này quyết định tính đúng đắn của paper trading v�
 ```mermaid
 flowchart LR
   subgraph SRC[Nguồn dữ liệu]
-    RT[Realtime feed<br/>SSI FastConnect / DNSE MQTT]
-    HIST[OHLCV lịch sử<br/>vnstock / API CTCK]
-    FUND[BCTC, sự kiện DN<br/>vnstock / CafeF]
+    RT[Realtime feed<br/>DNSE LightSpeed / SSI FastConnect]
+    HIST[OHLCV lịch sử<br/>DNSE REST / SSI FastConnect]
+    FUND[BCTC, sự kiện DN<br/>chốt ở P1]
     REPLAY[Replay simulator / Binance WS<br/>dev & test 24/7]
   end
 
@@ -175,9 +176,10 @@ flowchart LR
 
 | Loại | Chính | Dự phòng / đối chiếu | Ghi chú / rủi ro |
 |---|---|---|---|
-| Realtime VN | **DNSE** market data (MQTT over WSS, server push) | **SSI FastConnect Data** (SignalR) | Mở tài khoản miễn phí. Điều khoản thường **chỉ dùng cá nhân / không phân phối lại** → phù hợp đồ án; xem lại nếu thương mại hóa. |
-| OHLCV lịch sử, BCTC, sự kiện DN | **vnstock** (VCI/TCBS) | SSI REST; Yahoo `.VN` (chỉ đối chiếu nến ngày HOSE) | vnstock hạn chế dùng thương mại; endpoint không chính thức có thể đổi. |
-| Chỉ số VN (VN-Index, VN30, HNX-Index) | DNSE (realtime), vnstock (lịch sử) | SSI | Benchmark cho dashboard. |
+| Realtime VN | **DNSE LightSpeed** market data (WebSocket `wss://ws-openapi.dnse.com.vn/v1/stream`, server push) | **SSI FastConnect Data** (SignalR) | Mở tài khoản miễn phí. Điều khoản thường **chỉ dùng cá nhân / không phân phối lại** → phù hợp đồ án; xem lại nếu thương mại hóa. |
+| OHLCV lịch sử | **DNSE LightSpeed REST** (`GET /price/ohlc`, 50.000 request/giờ) | **SSI FastConnect Data** (`DailyOhlc`, cần IP cố định đã đăng ký) | vnstock đã bị gỡ khỏi PyPI (11/2026). API chính thức, cần tài khoản chứng khoán; độ sâu lịch sử cần kiểm chứng. |
+| BCTC, sự kiện DN | Xác định ở P1 (SSI/DNSE/CafeF) | — | vnstock không còn dùng được. |
+| Chỉ số VN (VN-Index, VN30, HNX-Index) | DNSE (realtime và lịch sử, `type=INDEX`) | SSI | Benchmark cho dashboard. |
 | Benchmark quốc tế, tỷ giá | **Yahoo Finance** (`yfinance`, batch hằng ngày) | — | Không dùng Yahoo cho realtime: không có API chính thức, phủ mã VN kém, bị rate-limit 429. |
 | Dev / test 24/7 | **Replay simulator** + **Binance public WS** (crypto) | — | Có luồng tick thật ngoài giờ giao dịch VN. |
 
@@ -282,9 +284,9 @@ Dữ liệu đi qua **3 chặng**, mỗi chặng có hợp đồng riêng:
 
 | Adapter | Giao thức | Vai trò |
 |---|---|---|
-| `dnse` | MQTT over WSS (`paho-mqtt`) | **Active** trong giờ giao dịch |
+| `dnse` | WebSocket LightSpeed (HMAC API key) | **Active** trong giờ giao dịch |
 | `ssi` | SignalR streaming | **Standby** (đã kết nối, không publish) |
-| `vnstock_poll` | Poll REST 5 giây/lần, snapshot bảng giá | Dự phòng cuối cùng (chế độ suy giảm) |
+| `rest_poll` | Poll REST 5 giây/lần, snapshot bảng giá | Dự phòng cuối cùng (chế độ suy giảm) |
 | `replay` | Đọc Parquet bronze, tốc độ ×1/×10/×60 | Dev, demo, load test |
 | `binance` | WebSocket công khai | Dev/test 24/7 |
 
@@ -571,13 +573,13 @@ stateDiagram-v2
 | Reverse proxy/TLS | **Caddy** | HTTPS tự động | 0 |
 | CDN/DNS/WAF | **Cloudflare free** | Cache nến lịch sử, chống DDoS cơ bản, proxy WebSocket | 0 |
 | Hosting SPA | Caddy trên VPS, cùng origin với API; Cloudflare cache asset | Cookie phiên đơn giản, không CORS | 0 |
-| VPS | Hetzner CX22 (2 vCPU, 4 GB) **hoặc** Oracle Cloud Always Free (ARM 4 OCPU / 24 GB) | Xem bên dưới | ~5 USD hoặc 0 |
+| VPS | Dev/demo: laptop + Cloudflare Tunnel. Production: Hetzner CAX21 (ARM 4 vCPU / 8 GB) **hoặc** VPS Việt Nam 8 GB | Xem bên dưới | 0 khi dev; ~180–600 nghìn đồng/tháng khi deploy |
 | Observability | Prometheus + Grafana (hoặc Grafana Cloud free), Uptime Kuma, Sentry free tier | Đủ dùng | 0 |
 | CI | GitHub Actions | Repo đã có `.github/` | 0 |
 
-**Về VPS:** Oracle Always Free rất mạnh nhưng có rủi ro hết capacity khi tạo máy và bị thu hồi máy nhàn rỗi; Hetzner ổn định, ~5 USD/tháng. Đề xuất: **dev/demo trên Oracle, production nếu có trên Hetzner**. Dự phòng: toàn bộ stack là Docker Compose nên di chuyển giữa nhà cung cấp mất < 1 giờ + restore backup từ R2.
+**Về VPS:** không dùng Oracle Cloud Free (không đăng ký được tài khoản, 11/2026). Từ S1 tới S8 mọi thứ chạy trên laptop; job hằng đêm chạy khi máy mở, `--incremental` tự nạp bù ngày bị lỡ; buổi demo dùng Cloudflare Tunnel để có URL công khai. Chỉ thuê VPS 8 GB từ P8 (deploy): Hetzner CAX21 nếu thanh toán được bằng thẻ/PayPal, nếu không thì VPS Việt Nam trả bằng chuyển khoản. Azure for Students (100 USD/năm, không cần thẻ) chỉ đủ cho máy nhỏ ngắn hạn. Toàn bộ stack là Docker Compose nên di chuyển giữa nhà cung cấp mất < 1 giờ + restore backup từ R2.
 
-**Ngân sách bộ nhớ (máy 8 GB):** Postgres 2 GB · Valkey 256 MB · api 300 MB · worker 250 MB · processor 400 MB · ingestor + archiver 300 MB · Dagster (webserver + daemon + run) ~1,2 GB · backtest 500 MB · Caddy + Prometheus/Grafana 500 MB · còn ~2 GB cho OS và dư phòng. Oracle Free 24 GB thừa sức; máy 4 GB không đủ khi có Dagster (ADR-18).
+**Ngân sách bộ nhớ (máy 8 GB):** Postgres 2 GB · Valkey 256 MB · api 300 MB · worker 250 MB · processor 400 MB · ingestor + archiver 300 MB · Dagster (webserver + daemon + run) ~1,2 GB · backtest 500 MB · Caddy + Prometheus/Grafana 500 MB · còn ~2 GB cho OS và dư phòng. Máy 4 GB không đủ khi có Dagster (ADR-18); laptop dev cần ≥ 16 GB RAM.
 
 ---
 
@@ -631,7 +633,7 @@ Cloudflare: DNS + proxy/cache + R2 (bronze, backup)
 
 | Nấc | Quy mô | Kiến trúc | Chi phí/tháng |
 |---|---|---|---|
-| **S0 – Dev/Demo** | 1–10 người | Laptop / Oracle Free, replay mode | 0 |
+| **S0 – Dev/Demo** | 1–10 người | Laptop + Cloudflare Tunnel, replay mode | 0 |
 | **S1 – Launch** | ≤ 1.000 người dùng, ≤ 300 đồng thời | 1 VPS, mọi thứ trong Compose | ~5 USD |
 | **S2 – Growth** | ≤ 10.000 người dùng, ≤ 3.000 đồng thời | VPS 2 (8 GB) cho Postgres + 2–3 replica API/WS; Dagster | ~30–50 USD |
 | **S3 – Scale** | > 10.000 đồng thời | Postgres managed + replica; Redpanda thay Redis Streams; processor partition; cân nhắc ClickHouse cho tick | > 150 USD — lúc này cần mô hình doanh thu |
@@ -685,7 +687,7 @@ packages/
 data/                     # uv workspace (Python)
   pyproject.toml
   gemtrade_data/
-    adapters/             # ssi, dnse, vnstock, replay
+    adapters/             # ssi, dnse, replay
     ingestor/
     processor/            # bars, indicators (incremental), alerts, matching
     batch/                # jobs / dagster assets
@@ -733,7 +735,8 @@ Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời
 |---|---|---|
 | Nguồn dữ liệu free đổi API / chặn | Cao | Adapter pattern, ≥ 2 nguồn cho OHLCV, bronze lưu thô, replay mode để không phụ thuộc khi demo |
 | Điều khoản dữ liệu không cho phân phối lại | Trung bình | Giữ ở phạm vi học thuật/cá nhân; giới hạn người dùng; ghi rõ nguồn |
-| Oracle Free thu hồi máy / hết capacity | Trung bình | Toàn bộ là Docker Compose + backup R2 → dựng lại trên Hetzner 8 GB < 1 giờ; spike đo RAM cuối P1 |
+| Laptop không chạy 24/7 nên lỡ job hằng đêm | Thấp | Job idempotent, `--incremental` nạp bù; chỉ production (P8) mới cần VPS 24/7 |
+| VPS production hỏng / phải đổi nhà cung cấp | Trung bình | Toàn bộ là Docker Compose + backup R2 → dựng lại trên VPS khác < 1 giờ; spike đo RAM cuối P1 |
 | Lệch chỉ số giữa TS và Python | Trung bình | Golden test vectors chung |
 | Email vào spam / hết quota | Trung bình | SPF/DKIM/DMARC, digest, in-app làm kênh chính |
 | Ôm đồm quá nhiều module | Cao | Lộ trình theo lát cắt dọc, mỗi giai đoạn có demo |
@@ -761,7 +764,9 @@ Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời
 | ADR-15 | Khớp lệnh ở `worker` (TS), luật trong `packages/trading-core` dùng chung API/UI/matcher | Khớp trong processor Python | Luật giao dịch viết một lần; backtest Python chỉ cần tập con, kiểm bằng golden fixtures |
 | ADR-16 | LO xét khớp khi nến 1m đóng; lệnh thị trường khớp ngay | Khớp theo quote mỗi giây | Xác định, replay/backtest giống hệt; trễ ≤ 60 giây chấp nhận được với giả lập |
 | ADR-17 | Hai loại tài khoản (cơ sở, phái sinh) chung đường ống, khác nhau qua `AccountPolicy` | Hai hệ thống giao dịch riêng | Một sổ cái, một API; thêm loại tài khoản không sửa code cũ |
-| ADR-18 | Dagster từ P1 trên máy ≥ 8 GB (Oracle Free 24 GB / Hetzner 8 GB) | APScheduler trên 4 GB | DAG cuối ngày nhiều bước, nhiều ngôn ngữ cần quan sát được |
+| ADR-18 | Dagster từ P1 trên máy ≥ 8 GB (laptop khi dev, VPS 8 GB khi deploy) | APScheduler trên 4 GB | DAG cuối ngày nhiều bước, nhiều ngôn ngữ cần quan sát được |
+| ADR-19 | Nguồn nến ngày lịch sử: DNSE LightSpeed REST chính, SSI FastConnect Data dự phòng, cùng interface `HistoricalSource` | vnstock (bị gỡ khỏi PyPI); chỉ SSI | SSI bắt đăng ký IP cố định, DNSE thì không; DNSE vốn đã là nguồn realtime nên một tài khoản dùng cho cả hai |
+| ADR-20 | Dev/demo trên laptop + Cloudflare Tunnel; production VPS 8 GB (Hetzner CAX21 / VPS Việt Nam) từ P8 | Oracle Cloud Always Free | Không đăng ký được Oracle; laptop đủ cho phát triển, chỉ trả tiền VPS ~2 tháng cuối |
 
 ---
 

@@ -42,11 +42,12 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P0.1–0.2 Docker Compose (Timescale, Valkey, dbmate) + migration `instruments`, `cw_details`, `future_details`, `trading_calendar`, `job_runs`, `ohlcv_1d` | technical-design §6 |
 | P0.3 Workspace Python `data/` (uv, ruff, mypy, pytest) trong turbo | TD-13 |
 | P0.4 Kiểm tra chất lượng nến ngày | architecture §5.4 |
-| P0.5 Adapter vnstock + **spike dữ liệu CW/HĐTL** | technical-design §9 #1 |
+| P0.5 Adapter SSI FastConnect Data (vnstock đã bị gỡ khỏi PyPI) | technical-design §9 #1 |
+| P0.5b Adapter **DNSE LightSpeed REST** làm nguồn mặc định (không cần IP cố định) + spike CW/HĐTL | ADR-19 |
 | P0.6–0.7 Bronze writer, repository, `job_runs` | |
 | P0.8 CLI `seed-instruments`, `build-calendar`, `ingest-daily` | BR-20 |
 | P0.9 CI cho Python | |
-| Việc song song: **mở tài khoản DNSE/SSI**, đăng ký Oracle Cloud Free | rủi ro lịch trình |
+| Việc song song: **mở tài khoản DNSE, lấy API key LightSpeed** (SSI tùy chọn) | rủi ro lịch trình |
 
 **Demo:** nạp từ 2024 (> 500k dòng), chạy lại không đổi số dòng, giá FPT khớp bảng giá công khai; backfill 2015 chạy qua đêm.
 
@@ -172,7 +173,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P8.1 Prometheus, Grafana, Uptime Kuma, sức khỏe dữ liệu | architecture §11 |
 | P8.2 Load test replay ×60 + k6 | architecture §10 |
 | P8.3 Backup + diễn tập restore | |
-| P8.4 Deploy Oracle Free, CI/CD | ADR-18 |
+| P8.4 Thuê VPS 8 GB (Hetzner CAX21 / VPS Việt Nam), deploy, CI/CD | ADR-18, ADR-20 |
 | P8.5 Rate limit, rà soát bảo mật, điều khoản | BR-07 |
 | P8.6 Tài liệu as-built, báo cáo đồ án | |
 
@@ -184,9 +185,9 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Kiểm tra cuối sprint | Nếu không đạt |
 |---|---|
-| S1: có dữ liệu CW/HĐTL từ vnstock? | Nhập tay danh mục ở P2.10 |
+| S1: có dữ liệu CW/HĐTL từ DNSE? | Nhập tay danh mục ở P2.10 |
 | S3: spike DNSE thành công? | P2 dùng replay + Binance; nguồn thật làm song song |
-| S3: RAM đủ cho Dagster trên máy đích? | Chuyển Hetzner 8 GB |
+| S3: RAM laptop đủ cho cả stack + Dagster? | Tắt bớt service khi dev; đo lại trước khi chọn VPS ở P8 |
 | S5: còn chậm > 1 tuần? | Cắt F-18 (thi đấu) ngay, không đợi cuối kỳ |
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
 

@@ -145,7 +145,7 @@ flowchart LR
 | TD-08 ✅ | **Hàng đợi việc:** bảng Postgres + `FOR UPDATE SKIP LOCKED` cho mọi việc nền (thông báo, backtest). Không thêm broker. | pg-boss, BullMQ, RabbitMQ | Ít phụ thuộc; mỗi bảng việc có schema rõ ràng |
 | TD-09 ✅ | **API:** Fastify 5 + `fastify-type-provider-zod`; OpenAPI tự sinh (`@fastify/swagger`); lỗi theo RFC 9457 `application/problem+json` với `code` ổn định (vd. `ORDER_PRICE_OUT_OF_BAND`); phân trang bằng cursor. Prefix `/api/v1`. | tRPC, GraphQL | REST dễ cache qua Cloudflare và dễ trình bày; tRPC khó dùng cho bot Telegram/WS |
 | TD-10 ✅ | **Cùng origin:** Caddy phục vụ cả SPA (file tĩnh) và `/api`, `/ws` trên một domain; Cloudflare proxy + cache asset. | SPA trên Cloudflare Pages, API domain khác | Cookie phiên đơn giản (không CORS, không `SameSite=None`), WS dùng cookie luôn |
-| TD-11 ✅ | **Điều phối job:** Dagster OSS từ P1 (P0 dùng CLI + cron). DAG cuối ngày gọi job TS qua HTTP nội bộ (`POST /internal/jobs/{name}`, chỉ lắng nghe trong mạng Docker, có token). | APScheduler; mỗi ngôn ngữ một scheduler | Một DAG thấy được toàn bộ phụ thuộc EOD; điểm cộng DE. Chạy trên Oracle Always Free 24 GB / Hetzner 8 GB (✅ Q3) |
+| TD-11 ✅ | **Điều phối job:** Dagster OSS từ P1 (P0 dùng CLI + cron). DAG cuối ngày gọi job TS qua HTTP nội bộ (`POST /internal/jobs/{name}`, chỉ lắng nghe trong mạng Docker, có token). | APScheduler; mỗi ngôn ngữ một scheduler | Một DAG thấy được toàn bộ phụ thuộc EOD; điểm cộng DE. Chạy trên laptop khi dev, VPS 8 GB khi deploy (✅ Q3) |
 | TD-12 ✅ | **Log/metric:** `pino` (TS), `structlog` (Py), JSON, có `trace_id`; metric Prometheus (`prom-client`, `prometheus_client`). | — | Như architecture §11 |
 | TD-13 ✅ | **Kiểm thử:** Vitest + fast-check (TS), pytest + Hypothesis (Py), Playwright (E2E). Golden fixtures trong `packages/contracts/fixtures/{indicators,rules,metrics,matching}/`. Test DB thật bằng Postgres trong Docker (CI dùng service container), không mock SQL. | Mock repository | Lỗi hay nằm ở SQL và ràng buộc DB |
 
@@ -427,7 +427,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 
 | # | Rủi ro | Spike | Khi nào |
 |---|---|---|---|
-| 1 | vnstock có dữ liệu CW (giá thực hiện, tỷ lệ) và HĐTL lịch sử không | Script tải thử 1 ngày | P0 |
+| 1 | DNSE có dữ liệu CW (`securityGroupId=EW`) và HĐTL lịch sử (`type=DERIVATIVE`) không (vnstock đã bị gỡ) | Gọi thử `/market/instruments` và `/price/ohlc` | P0 |
 | 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 |
 | 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 |
 | 4 | Gộp frame 1/giây đủ mượt cho bảng giá 400 dòng | Đo FPS trình duyệt khi replay ×10 | P2 |
@@ -467,4 +467,4 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 |---|---|---|
 | Q1 | Khớp lệnh chạy ở TS hay Python? | ✅ **TS** — `apps/worker` (matcher), luật viết một lần trong `packages/trading-core` |
 | Q2 | LO xét khớp theo nến 1 phút hay theo quote mỗi giây? | ✅ **Nến 1 phút**; lệnh thị trường khớp ngay |
-| Q3 | Máy chạy và orchestrator? | ✅ **Oracle Always Free (24 GB) cho dev/demo, Hetzner 8 GB khi cần ổn định; Dagster từ P1** |
+| Q3 | Máy chạy và orchestrator? | ✅ **Laptop + Cloudflare Tunnel cho dev/demo; VPS 8 GB (Hetzner CAX21 / VPS Việt Nam) khi deploy ở P8; Dagster từ P1** (đổi 11/2026: không đăng ký được Oracle — architecture ADR-20) |
