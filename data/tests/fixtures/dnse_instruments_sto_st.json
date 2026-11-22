@@ -1,0 +1,11 @@
+{
+  "data": [
+    {"symbol": "FPT", "marketId": "STO", "securityGroupId": "ST", "symbolType": "ST",
+     "shortName": "FPT", "name": "CTCP FPT"},
+    {"symbol": "ACB", "marketId": "STO", "securityGroupId": "ST", "symbolType": "ST",
+     "shortName": "ACB"}
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 500
+}

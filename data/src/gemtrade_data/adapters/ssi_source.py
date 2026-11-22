@@ -1,10 +1,11 @@
-from collections.abc import Iterator, Mapping, Sequence
-from datetime import date, timedelta
+from collections.abc import Mapping, Sequence
+from datetime import date
 from decimal import Decimal
 
 from gemtrade_data.adapters.base import RawRecord
 from gemtrade_data.adapters.prices import PRICE_SCALE, parse_vn_date, to_int_price
 from gemtrade_data.adapters.ssi_client import SsiFcDataClient
+from gemtrade_data.adapters.windows import date_windows
 from gemtrade_data.config import Settings
 from gemtrade_data.domain import DailyBar, Exchange, InstrumentInfo, InstrumentKind
 
@@ -25,14 +26,6 @@ REPEATED_KEYS = ("RepeatedInfo", "repeatedinfoList")
 
 def _format_date(value: date) -> str:
     return value.strftime("%d/%m/%Y")
-
-
-def _date_windows(start: date, end: date) -> Iterator[tuple[date, date]]:
-    window_start = start
-    while window_start <= end:
-        window_end = min(window_start + timedelta(days=WINDOW_DAYS - 1), end)
-        yield window_start, window_end
-        window_start = window_end + timedelta(days=1)
 
 
 def _nested_securities(page_item: Mapping[str, object]) -> list[Mapping[str, object]]:
@@ -74,7 +67,7 @@ class SsiSource:
     def fetch_daily(self, symbol: str, start: date, end: date) -> list[RawRecord]:
         ssi_symbol = INDEX_SYMBOLS.get(symbol, symbol)
         records: list[RawRecord] = []
-        for window_start, window_end in _date_windows(start, end):
+        for window_start, window_end in date_windows(start, end, WINDOW_DAYS):
             records.extend(
                 self._client.get_all_pages(
                     DAILY_OHLC_PATH,
