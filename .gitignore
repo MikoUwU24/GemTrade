@@ -44,3 +44,8 @@ docs/superpowers/plans/*
 # Agent skill bundles — vendored tooling, not project source
 .agents/
 .alicorn
+
+# Data pipeline local artifacts
+infra/.env
+data/.venv/
+data/.bronze/

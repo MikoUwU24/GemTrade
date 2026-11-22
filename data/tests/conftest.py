@@ -1,0 +1,92 @@
+import datetime
+import os
+from collections.abc import Iterator, Sequence
+
+import psycopg
+import pytest
+
+from gemtrade_data.adapters.base import RawRecord
+from gemtrade_data.domain import DailyBar, InstrumentInfo, InstrumentKind
+
+SAFE_DATABASE_NAME = "gemtrade_test"
+DEFAULT_TEST_DATABASE_URL = (
+    "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable"
+)
+TRUNCATE_SQL = (
+    "TRUNCATE ohlcv_1d, cw_details, future_details, instruments, trading_calendar, job_runs CASCADE"
+)
+
+
+@pytest.fixture
+def db_conn() -> Iterator[psycopg.Connection]:
+    # Never falls back to DATABASE_URL: run_job commits, so the TRUNCATE below would
+    # permanently wipe whatever database it points at.
+    url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    try:
+        conn = psycopg.connect(url, autocommit=False, connect_timeout=3)
+    except psycopg.OperationalError as exc:
+        pytest.skip(f"test database unreachable ({exc}); run `pnpm db:test:prepare`")
+    try:
+        row = conn.execute("SELECT current_database()").fetchone()
+        database_name = row[0] if row else None
+        if database_name != SAFE_DATABASE_NAME:
+            pytest.fail(
+                f"refusing to TRUNCATE database {database_name!r}; expected {SAFE_DATABASE_NAME!r}"
+            )
+        conn.execute(TRUNCATE_SQL)
+        yield conn
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+class FakeSource:
+    """In-memory HistoricalSource; over simple OHLCV dict records."""
+
+    name = "fake"
+
+    def __init__(
+        self,
+        records: dict[str, list[RawRecord]],
+        fail_times: dict[str, int] | None = None,
+        instruments: list[InstrumentInfo] | None = None,
+        parse_fails: set[str] | None = None,
+        fetch_errors: dict[str, Exception] | None = None,
+    ) -> None:
+        self._records = records
+        self._remaining_failures = dict(fail_times or {})
+        self._instruments = instruments or []
+        self._parse_fails = parse_fails or set()
+        self._fetch_errors = fetch_errors or {}
+        self.fetch_calls: list[tuple[str, datetime.date, datetime.date]] = []
+
+    def list_instruments(self) -> list[InstrumentInfo]:
+        return list(self._instruments)
+
+    def fetch_daily(self, symbol: str, start: datetime.date, end: datetime.date) -> list[RawRecord]:
+        self.fetch_calls.append((symbol, start, end))
+        if symbol in self._fetch_errors:
+            raise self._fetch_errors[symbol]
+        if self._remaining_failures.get(symbol, 0) > 0:
+            self._remaining_failures[symbol] -= 1
+            raise ConnectionError(f"fake outage for {symbol}")
+        return list(self._records.get(symbol, []))
+
+    def parse_daily(
+        self, symbol: str, kind: InstrumentKind, records: Sequence[RawRecord]
+    ) -> list[DailyBar]:
+        if symbol in self._parse_fails:
+            raise ValueError(f"malformed record for {symbol}")
+        return [
+            DailyBar(
+                symbol=symbol,
+                date=datetime.date.fromisoformat(str(record["date"])),
+                open=int(str(record["open"])),
+                high=int(str(record["high"])),
+                low=int(str(record["low"])),
+                close=int(str(record["close"])),
+                volume=int(str(record["volume"])),
+                source=self.name,
+            )
+            for record in records
+        ]

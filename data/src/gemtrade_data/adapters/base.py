@@ -1,0 +1,27 @@
+from collections.abc import Sequence
+from datetime import date
+from typing import Protocol
+
+from gemtrade_data.domain import DailyBar, InstrumentInfo, InstrumentKind
+
+RawRecord = dict[str, object]
+
+
+class SourceUnavailable(ConnectionError):  # noqa: N818 - name fixed by the Task 8 contract
+    """Transient failure (network, HTTP 429/5xx, quota); the job may retry."""
+
+
+class SourceAuthError(RuntimeError):
+    """Credentials rejected even after a token refresh; retrying will not help."""
+
+
+class HistoricalSource(Protocol):
+    name: str
+
+    def list_instruments(self) -> list[InstrumentInfo]: ...
+
+    def fetch_daily(self, symbol: str, start: date, end: date) -> list[RawRecord]: ...
+
+    def parse_daily(
+        self, symbol: str, kind: InstrumentKind, records: Sequence[RawRecord]
+    ) -> list[DailyBar]: ...

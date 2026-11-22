@@ -1,0 +1,29 @@
+{
+  "data": [
+    {
+      "RepeatedInfo": [
+        {
+          "Symbol": "FPT",
+          "SymbolName": "FPT Corp",
+          "SecType": "ST",
+          "Exchange": "HOSE"
+        },
+        {
+          "Symbol": "E1VFVN30",
+          "SymbolName": "Quy ETF VFMVN30",
+          "SecType": "EF",
+          "Exchange": "HOSE"
+        },
+        {
+          "Symbol": "CFPT2401",
+          "SymbolName": "CW FPT 2401",
+          "SecType": "CW",
+          "Exchange": "HOSE"
+        }
+      ]
+    }
+  ],
+  "message": "Success",
+  "status": "Success",
+  "totalRecord": 1
+}
