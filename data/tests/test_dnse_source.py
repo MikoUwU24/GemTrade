@@ -196,6 +196,34 @@ def test_fetch_daily_rejects_misaligned_arrays() -> None:
         _source(_serve([], [payload])).fetch_daily("FPT", date(2024, 3, 4), date(2024, 3, 8))
 
 
+@pytest.mark.parametrize("payload", [{"nextTime": 0}, {"s": "no_data", "nextTime": 0}])
+def test_fetch_daily_treats_payload_without_bar_keys_as_empty(payload: dict[str, object]) -> None:
+    source = _source(_serve([], [payload]))
+    assert source.fetch_daily("FPT", date(2024, 3, 4), date(2024, 3, 8)) == []
+
+
+def test_fetch_daily_rejects_null_time_naming_symbol() -> None:
+    payload = _ohlc([FPT_FIRST_DAY])
+    payload["t"] = [None]
+    with pytest.raises(ValueError, match="FPT"):
+        _source(_serve([], [payload])).fetch_daily("FPT", date(2024, 3, 4), date(2024, 3, 8))
+
+
+def test_fetch_daily_accepts_integral_float_time() -> None:
+    payload = _ohlc([FPT_FIRST_DAY])
+    payload["t"] = [float(FPT_FIRST_DAY)]
+    records = _source(_serve([], [payload])).fetch_daily("FPT", date(2024, 3, 4), date(2024, 3, 8))
+    assert [r["t"] for r in records] == [FPT_FIRST_DAY]
+
+
+def test_fetch_daily_dedupes_by_vn_trading_date() -> None:
+    same_day = [FPT_FIRST_DAY, FPT_FIRST_DAY + 7 * 3600]
+    records = _source(_serve([], [_ohlc(same_day)])).fetch_daily(
+        "FPT", date(2024, 3, 4), date(2024, 3, 8)
+    )
+    assert [r["t"] for r in records] == [FPT_FIRST_DAY]
+
+
 def test_fetch_daily_rejects_missing_key() -> None:
     payload = _ohlc([FPT_FIRST_DAY])
     del payload["v"]

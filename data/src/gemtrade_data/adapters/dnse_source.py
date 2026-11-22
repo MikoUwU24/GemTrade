@@ -41,7 +41,7 @@ def _epoch(day: date, at: time) -> int:
     return int(datetime.combine(day, at, tzinfo=VN_TZ).timestamp())
 
 
-def _as_number_list(payload: Mapping[str, object], key: str, symbol: str) -> list[object]:
+def _column(payload: Mapping[str, object], key: str, symbol: str) -> list[object]:
     column = payload.get(key)
     if not isinstance(column, list):
         raise ValueError(
@@ -51,17 +51,33 @@ def _as_number_list(payload: Mapping[str, object], key: str, symbol: str) -> lis
     return column
 
 
-def _to_bars(payload: Mapping[str, object], symbol: str) -> list[RawRecord]:
-    columns = {key: _as_number_list(payload, key, symbol) for key in BAR_KEYS}
+def _epoch_seconds(value: object, symbol: str) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    raise ValueError(
+        f"DNSE OHLC for {symbol} has a non-integer bar time {value!r}; "
+        "the response shape changed, check DNSE_API_VERSION"
+    )
+
+
+def _to_bars(payload: Mapping[str, object], symbol: str) -> list[tuple[int, RawRecord]]:
+    if not any(key in payload for key in BAR_KEYS):
+        return []
+    columns = {key: _column(payload, key, symbol) for key in BAR_KEYS}
     if len({len(column) for column in columns.values()}) > 1:
         lengths = {key: len(column) for key, column in columns.items()}
         raise ValueError(
             f"DNSE OHLC for {symbol} has arrays of unequal length {lengths}; "
             "refusing to misalign bars, retry later or report to DNSE"
         )
-    return [
-        dict(zip(BAR_KEYS, values, strict=True)) for values in zip(*columns.values(), strict=True)
-    ]
+    bars: list[tuple[int, RawRecord]] = []
+    for values in zip(*columns.values(), strict=True):
+        record: RawRecord = dict(zip(BAR_KEYS, values, strict=True))
+        epoch = _epoch_seconds(record["t"], symbol)
+        bars.append((epoch, {**record, "t": epoch}))
+    return bars
 
 
 def _next_time(payload: Mapping[str, object]) -> int:
@@ -97,23 +113,26 @@ class DnseSource:
         return list(by_symbol.values())
 
     def fetch_daily(self, symbol: str, start: date, end: date) -> list[RawRecord]:
-        by_time: dict[int, RawRecord] = {}
+        by_day: dict[date, tuple[int, RawRecord]] = {}
         for window_start, window_end in date_windows(start, end, WINDOW_DAYS):
             window_from = _epoch(window_start, time.min)
             window_to = _epoch(window_end, time(23, 59, 59))
-            for bar in self._window_bars(symbol, window_from, window_to):
-                by_time.setdefault(int(str(bar["t"])), bar)
-        return [by_time[t] for t in sorted(by_time)]
+            for epoch, bar in self._window_bars(symbol, window_from, window_to):
+                # Key by VN date: DNSE has stamped the same session at 00:00 and 07:00 local time.
+                by_day.setdefault(datetime.fromtimestamp(epoch, VN_TZ).date(), (epoch, bar))
+        return [bar for _, bar in sorted(by_day.values(), key=lambda item: item[0])]
 
     def parse_daily(
         self, symbol: str, kind: InstrumentKind, records: Sequence[RawRecord]
     ) -> list[DailyBar]:
         return [self._to_daily_bar(symbol, kind, record) for record in records]
 
-    def _window_bars(self, symbol: str, window_from: int, window_to: int) -> list[RawRecord]:
+    def _window_bars(
+        self, symbol: str, window_from: int, window_to: int
+    ) -> list[tuple[int, RawRecord]]:
         dnse_symbol = INDEX_SYMBOLS.get(symbol, symbol)
         security_type = "INDEX" if symbol in INDEX_SYMBOLS else "STOCK"
-        bars: list[RawRecord] = []
+        bars: list[tuple[int, RawRecord]] = []
         cursor = window_from
         for _ in range(MAX_REQUESTS_PER_WINDOW):
             payload = self._client.get(
@@ -127,7 +146,9 @@ class DnseSource:
                 },
             )
             bars.extend(
-                b for b in _to_bars(payload, symbol) if window_from <= int(str(b["t"])) <= window_to
+                (epoch, bar)
+                for epoch, bar in _to_bars(payload, symbol)
+                if window_from <= epoch <= window_to
             )
             following = _next_time(payload)
             if not cursor < following <= window_to:

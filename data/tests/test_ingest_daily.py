@@ -232,6 +232,21 @@ def test_unexpected_symbol_error_is_isolated(db_conn: psycopg.Connection, tmp_pa
     assert _count(db_conn) == 1
 
 
+def test_unexpected_fetch_error_is_isolated(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    instruments = _seed(db_conn, "FPT", "VNM")
+    source = FakeSource(
+        {"FPT": _records("2024-03-04"), "VNM": _records("2024-03-04")},
+        fetch_errors={"FPT": ValueError("DNSE OHLC for FPT has no 't' array")},
+    )
+
+    report = _run(db_conn, source, tmp_path, instruments)
+
+    assert report.symbols_failed == ["FPT"]
+    assert "no 't' array" in report.failures["FPT"]
+    assert report.symbols_ok == 1
+    assert _count(db_conn) == 1
+
+
 def test_cli_exit_code_partial_on_unexpected_error(
     db_conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

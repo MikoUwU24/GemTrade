@@ -142,6 +142,11 @@ def test_bad_signature_is_auth_error_naming_date_header_and_clock() -> None:
     assert "clock" in str(info.value)
 
 
+def test_forbidden_without_quota_code_is_auth_error() -> None:
+    with pytest.raises(SourceAuthError, match="403"):
+        _client(_json_handler(403, {"message": "Forbidden"})).get("/p", {})
+
+
 def test_client_error_with_non_json_body_is_auth_error() -> None:
     transport = httpx.MockTransport(lambda request: httpx.Response(404, text="not found"))
     with pytest.raises(SourceAuthError, match="404"):

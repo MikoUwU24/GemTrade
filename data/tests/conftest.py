@@ -51,11 +51,13 @@ class FakeSource:
         fail_times: dict[str, int] | None = None,
         instruments: list[InstrumentInfo] | None = None,
         parse_fails: set[str] | None = None,
+        fetch_errors: dict[str, Exception] | None = None,
     ) -> None:
         self._records = records
         self._remaining_failures = dict(fail_times or {})
         self._instruments = instruments or []
         self._parse_fails = parse_fails or set()
+        self._fetch_errors = fetch_errors or {}
         self.fetch_calls: list[tuple[str, datetime.date, datetime.date]] = []
 
     def list_instruments(self) -> list[InstrumentInfo]:
@@ -63,6 +65,8 @@ class FakeSource:
 
     def fetch_daily(self, symbol: str, start: datetime.date, end: datetime.date) -> list[RawRecord]:
         self.fetch_calls.append((symbol, start, end))
+        if symbol in self._fetch_errors:
+            raise self._fetch_errors[symbol]
         if self._remaining_failures.get(symbol, 0) > 0:
             self._remaining_failures[symbol] -= 1
             raise ConnectionError(f"fake outage for {symbol}")

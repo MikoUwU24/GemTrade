@@ -103,15 +103,23 @@ def ingest_daily(
         if position > 0:
             sleep(delay_sec)
 
-        records = _fetch_with_retry(
-            source,
-            symbol,
-            symbol_start,
-            end,
-            max_retries=max_retries,
-            delay_sec=delay_sec,
-            sleep=sleep,
-        )
+        try:
+            records = _fetch_with_retry(
+                source,
+                symbol,
+                symbol_start,
+                end,
+                max_retries=max_retries,
+                delay_sec=delay_sec,
+                sleep=sleep,
+            )
+        except SourceAuthError:
+            raise
+        except Exception as exc:
+            logger.exception("fetch failed for %s", symbol)
+            report.symbols_failed.append(symbol)
+            report.failures[symbol] = repr(exc)
+            continue
         if records is None:
             report.symbols_failed.append(symbol)
             continue
