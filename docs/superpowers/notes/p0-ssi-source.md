@@ -2,6 +2,8 @@
 
 Source facts used by `data/src/gemtrade_data/adapters/ssi_*.py` (read from guide.ssi.com.vn on 2026-11-21). vnstock was removed from PyPI, so SSI replaces it.
 
+SSI is now the fallback source (ADR-19; DNSE is the default). Its live checklist below is optional for closing P0.
+
 ## Facts used
 
 - Token: `POST {base}/api/v2/Market/AccessToken`, JSON `{"consumerID", "consumerSecret"}`, token at `data.accessToken`. Default base `https://fc-data.ssi.com.vn`.

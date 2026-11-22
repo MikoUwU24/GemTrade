@@ -2,15 +2,16 @@ import argparse
 import sys
 import uuid
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import cast, get_args
 
 import psycopg
 
 from gemtrade_data.adapters.base import HistoricalSource
-from gemtrade_data.adapters.ssi_source import build_ssi_source
+from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
-from gemtrade_data.config import Settings
+from gemtrade_data.config import HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
@@ -25,6 +26,12 @@ EXIT_PARTIAL = 2
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="gemtrade-data")
+    parser.add_argument(
+        "--source",
+        choices=get_args(HistoricalSourceName),
+        default=None,
+        help="historical source; overrides HISTORICAL_SOURCE",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed-instruments")
 
@@ -39,6 +46,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest.add_argument("--exchanges", type=lambda raw: raw.split(","), default=None)
     ingest.add_argument("--incremental", action="store_true")
     return parser.parse_args(argv)
+
+
+def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:
+    if source is None:
+        return settings
+    return replace(settings, historical_source=source)
 
 
 def _select_instruments(
@@ -169,12 +182,13 @@ def _run(
 
 def main(
     argv: Sequence[str] | None = None,
-    source_factory: Callable[[Settings], HistoricalSource] = build_ssi_source,
+    source_factory: Callable[[Settings], HistoricalSource] | None = None,
 ) -> int:
     args = _parse_args(argv)
     try:
-        settings = Settings.from_env()
-        outcome = _run(args, settings, source_factory(settings), uuid.uuid4().hex)
+        settings = _apply_source_override(Settings.from_env(), args.source)
+        build = source_factory or build_source
+        outcome = _run(args, settings, build(settings), uuid.uuid4().hex)
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
         return EXIT_FAILED

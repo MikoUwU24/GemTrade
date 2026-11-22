@@ -8,7 +8,7 @@ GemTrade is a Vietnamese equities research and trading-signal platform. A Python
 - **Cache / queue**: Valkey
 - **Data plane**: Python 3.12, managed with uv (`data/`)
 - **App plane**: TypeScript, pnpm + turbo workspaces (`apps/`, `packages/`)
-- **Historical source**: SSI FastConnect Data
+- **Historical source**: DNSE LightSpeed REST (default), SSI FastConnect Data as fallback (`HISTORICAL_SOURCE` env or `--source {dnse,ssi}`)
 
 Details in `docs/architecture.md`.
 
@@ -30,7 +30,7 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
-cp infra/.env.example infra/.env   # then fill in SSI_CONSUMER_ID / SSI_CONSUMER_SECRET
+cp infra/.env.example infra/.env   # then fill in DNSE_API_KEY / DNSE_API_SECRET (or SSI_CONSUMER_ID / SSI_CONSUMER_SECRET for the SSI fallback)
 pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
 cd data && uv sync
 ```
@@ -54,7 +54,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## Data CLI
 
-Setup: `cp infra/.env.example infra/.env`, then fill in `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET` (the file is gitignored). The CLI reads only the process environment, so run it through `uv run --env-file`. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
+Setup: `cp infra/.env.example infra/.env`, then fill in `DNSE_API_KEY` / `DNSE_API_SECRET` (the default source; for the SSI fallback set `HISTORICAL_SOURCE=ssi` or pass `--source ssi`, with `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET`) (the file is gitignored). The CLI reads only the process environment, so run it through `uv run --env-file`. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
 
 ```bash
 cd data
@@ -67,4 +67,4 @@ Exit codes: 0 success, 1 failed (including every symbol failing or no instrument
 
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
 
-**P0 done when** the live SSI check (`docs/superpowers/notes/p0-ssi-source.md`, step 5) confirms `DailyOhlc` returns index bars for `VNIndex`. `build-calendar` depends on it; if SSI serves indices only via `DailyIndex`, an index path must be added before P0 is done.
+**P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.
