@@ -55,3 +55,40 @@ def test_storage_options_for_s3() -> None:
 def test_empty_bronze_uri_falls_back_to_default() -> None:
     s = Settings.from_env({"DATABASE_URL": "postgres://x", "BRONZE_URI": ""})
     assert s.bronze_uri == "file://./.bronze"
+
+
+def test_dnse_defaults() -> None:
+    s = Settings.from_env({"DATABASE_URL": "postgres://x"})
+    assert s.historical_source == "dnse"
+    assert s.dnse_base_url == "https://openapi.dnse.com.vn"
+    assert s.dnse_date_header == "Date"
+    assert s.dnse_api_version == "2026-07-23"
+    assert s.dnse_api_key is None
+    assert s.dnse_api_secret is None
+
+
+def test_dnse_keys_and_overrides_read_from_env() -> None:
+    s = Settings.from_env(
+        {
+            "DATABASE_URL": "postgres://x",
+            "DNSE_API_KEY": "k",
+            "DNSE_API_SECRET": "s",
+            "DNSE_BASE_URL": "https://dnse.test",
+            "DNSE_DATE_HEADER": "X-Aux-Date",
+            "DNSE_API_VERSION": "2030-01-01",
+        }
+    )
+    assert (s.dnse_api_key, s.dnse_api_secret) == ("k", "s")
+    assert s.dnse_base_url == "https://dnse.test"
+    assert s.dnse_date_header == "X-Aux-Date"
+    assert s.dnse_api_version == "2030-01-01"
+
+
+def test_historical_source_ssi_accepted() -> None:
+    s = Settings.from_env({"DATABASE_URL": "postgres://x", "HISTORICAL_SOURCE": "ssi"})
+    assert s.historical_source == "ssi"
+
+
+def test_unknown_historical_source_names_variable() -> None:
+    with pytest.raises(ValueError, match="HISTORICAL_SOURCE"):
+        Settings.from_env({"DATABASE_URL": "postgres://x", "HISTORICAL_SOURCE": "vnstock"})
