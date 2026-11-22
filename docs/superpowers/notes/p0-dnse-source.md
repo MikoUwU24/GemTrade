@@ -35,6 +35,8 @@ Sources:
 - `nextTime` semantics: does it page long ranges, and does it ever repeat?
 - Maximum bars per request.
 - How far back daily history goes.
+- What `/price/ohlc` returns for a window that ends before a symbol's listing date (empty arrays, `no_data`, or an error).
+- What it returns for an unknown or delisted symbol. If it is a 4xx, the client treats it as an auth error and the whole run fails fast.
 - Do `securityGroupId=EW` and `type=DERIVATIVE` give CW and futures (technical-design section 9, item 1)?
 
 ## Live checklist
@@ -45,3 +47,5 @@ Sources:
 4. **Blocking:** `uv run --env-file ../infra/.env gemtrade-data seed-instruments`, then `... build-calendar --start 2024-01-01`, must succeed (VNINDEX via `type=INDEX`).
 5. Record answers to the open questions in this note; save one real response per endpoint over the fixtures if shapes differ.
 6. Find the earliest available daily bar (`ingest-daily --symbols FPT --start 2010-01-01`) and record it.
+7. Run `ingest-daily --symbols <a 2020s IPO> --start 2015-01-01` and the same with an unknown symbol; record both responses (see open questions).
+8. Fetch one full year for a liquid symbol: expect about 245-250 bars with the first bar in early January. Fewer bars or a late first bar means silent truncation, since `nextTime` is only followed forward.

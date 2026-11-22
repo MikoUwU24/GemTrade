@@ -27,7 +27,7 @@
 | **Người dùng (User)** | Đã đăng ký và xác thực email | Mọi chức năng cá nhân: watchlist, giao dịch giả lập, cảnh báo, bộ lọc đã lưu, dashboard, backtest, tham gia thi đấu |
 | **Quản trị (Admin)** | Người vận hành | Quản lý người dùng, theo dõi job và chất lượng dữ liệu, tạo mùa thi đấu, cấu hình luật thị trường, thông báo hệ thống |
 | **Hệ thống (Scheduler)** | Tác nhân tự động | Chạy job dữ liệu, khớp lệnh, đáo hạn, thanh toán T+2, tính NAV, đánh giá cảnh báo |
-| Bên ngoài | Nguồn dữ liệu (DNSE, SSI, vnstock, Yahoo), dịch vụ email, Telegram Bot API, trình duyệt (Web Push) | — |
+| Bên ngoài | Nguồn dữ liệu (DNSE, SSI, Yahoo), dịch vụ email, Telegram Bot API, trình duyệt (Web Push) | — |
 
 ---
 

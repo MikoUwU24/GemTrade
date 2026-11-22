@@ -384,7 +384,7 @@ balances / positions / futures_positions   -- projection
 -- Thông báo, thi đấu, backtest: §4.6, §4.9, §4.10
 ```
 
-**Ảnh hưởng tới plan P0:** migration `20261120000001_reference.sql` đổi `symbols` → `instruments` (thêm `etf`, `cw`, `future`, `exchange` không đổi), thêm `cw_details`, `future_details`. Code Python P0 đổi `SymbolInfo` → `InstrumentInfo` có `kind`. Danh mục CW/HĐTL được nạp trong P0 nếu vnstock có; nếu không, để P2 (spike nguồn).
+**Ảnh hưởng tới plan P0:** migration `20261120000001_reference.sql` đổi `symbols` → `instruments` (thêm `etf`, `cw`, `future`, `exchange` không đổi), thêm `cw_details`, `future_details`. Code Python P0 đổi `SymbolInfo` → `InstrumentInfo` có `kind`. Danh mục CW/HĐTL được nạp trong P0 nếu DNSE có (`securityGroupId=EW` cho CW, `type=DERIVATIVE` cho HĐTL, xem §9 #1); nếu không, để P2 (spike nguồn).
 
 ---
 

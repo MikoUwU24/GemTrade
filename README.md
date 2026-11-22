@@ -54,14 +54,17 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## Data CLI
 
-Setup: `cp infra/.env.example infra/.env`, then fill in `DNSE_API_KEY` / `DNSE_API_SECRET` (the default source; for the SSI fallback set `HISTORICAL_SOURCE=ssi` or pass `--source ssi`, with `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET`) (the file is gitignored). The CLI reads only the process environment, so run it through `uv run --env-file`. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
+Setup: `cp infra/.env.example infra/.env`, then fill in `DNSE_API_KEY` / `DNSE_API_SECRET` (the default source; the file is gitignored). For the SSI fallback, set `SSI_CONSUMER_ID` / `SSI_CONSUMER_SECRET` and either `HISTORICAL_SOURCE=ssi` or pass `--source ssi`. The CLI reads only the process environment, so run it through `uv run --env-file`. Run from `data/` after `pnpm db:up && pnpm db:migrate`.
 
 ```bash
 cd data
 uv run --env-file ../infra/.env gemtrade-data seed-instruments
 uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2015-01-01
 uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
+uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 2024-01-01 --symbols FPT
 ```
+
+`--source` is a global option and goes BEFORE the subcommand.
 
 Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
 

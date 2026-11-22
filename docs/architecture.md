@@ -634,7 +634,7 @@ Cloudflare: DNS + proxy/cache + R2 (bronze, backup)
 | Nấc | Quy mô | Kiến trúc | Chi phí/tháng |
 |---|---|---|---|
 | **S0 – Dev/Demo** | 1–10 người | Laptop + Cloudflare Tunnel, replay mode | 0 |
-| **S1 – Launch** | ≤ 1.000 người dùng, ≤ 300 đồng thời | 1 VPS, mọi thứ trong Compose | ~5 USD |
+| **S1 – Launch** | ≤ 1.000 người dùng, ≤ 300 đồng thời | 1 VPS, mọi thứ trong Compose | ~180–600 nghìn đồng (VPS 8 GB) |
 | **S2 – Growth** | ≤ 10.000 người dùng, ≤ 3.000 đồng thời | VPS 2 (8 GB) cho Postgres + 2–3 replica API/WS; Dagster | ~30–50 USD |
 | **S3 – Scale** | > 10.000 đồng thời | Postgres managed + replica; Redpanda thay Redis Streams; processor partition; cân nhắc ClickHouse cho tick | > 150 USD — lúc này cần mô hình doanh thu |
 
