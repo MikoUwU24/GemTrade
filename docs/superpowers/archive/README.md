@@ -8,8 +8,8 @@ Workflow: idea → `docs/superpowers/specs/` (dated, local) → `docs/superpower
 
 | Doc | Covers | Status |
 |---|---|---|
-| [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with SSI FastConnect adapter, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | In progress (code complete; live SSI check pending) |
+| [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with DNSE LightSpeed (default) and SSI FastConnect (fallback) adapters, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | In progress (code complete; live DNSE check pending) |
 
 ## Cross-references
 
-- `data-foundation.md` builds on `docs/architecture.md` §5–§6 and `docs/technical-design.md` §3/§6; it amends architecture ADR-11 for history (SSI FastConnect instead of vnstock). P1 (history API, indicators, Dagster) consumes its tables and CLI.
+- `data-foundation.md` builds on `docs/architecture.md` §5–§6 and `docs/technical-design.md` §3/§6; it implements architecture ADR-19 (DNSE history default, SSI fallback; vnstock dropped) and follows ADR-20 (laptop dev, VPS 8 GB from P8). P1 (history API, indicators, Dagster) consumes its tables and CLI.
