@@ -17,6 +17,7 @@ from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
 from gemtrade_data.domain import Exchange, InstrumentInfo
 from gemtrade_data.jobs.calendar import build_calendar
+from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
 from gemtrade_data.jobs.ingest_daily import IngestReport, ingest_daily, vn_today
 
 EXIT_SUCCESS = 0
@@ -45,6 +46,9 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
     ingest.add_argument("--exchanges", type=lambda raw: raw.split(","), default=None)
     ingest.add_argument("--incremental", action="store_true")
+
+    indicators = commands.add_parser("compute-indicators")
+    indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
     return parser.parse_args(argv)
 
 
@@ -166,11 +170,28 @@ def _ingest_daily(
     return run_job(conn, "ingest_daily", f"{args.start}..{end}", ingest)
 
 
+def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    partition = ",".join(args.symbols) if args.symbols else "all"
+    return run_job(
+        conn,
+        "compute_indicators",
+        partition,
+        lambda: to_outcome(compute_indicators_daily(conn, args.symbols)),
+    )
+
+
 def _run(
-    args: argparse.Namespace, settings: Settings, source: HistoricalSource, run_id: str
+    args: argparse.Namespace,
+    settings: Settings,
+    build: Callable[[Settings], HistoricalSource],
+    run_id: str,
 ) -> JobOutcome:
     conn = connect(settings)
     try:
+        if args.command == "compute-indicators":
+            # Reads only the database, so no source credentials are required.
+            return _compute_indicators(conn, args)
+        source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
         if args.command == "build-calendar":
@@ -188,7 +209,7 @@ def main(
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
         build = source_factory or build_source
-        outcome = _run(args, settings, build(settings), uuid.uuid4().hex)
+        outcome = _run(args, settings, build, uuid.uuid4().hex)
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
         return EXIT_FAILED

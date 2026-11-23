@@ -62,6 +62,7 @@ uv run --env-file ../infra/.env gemtrade-data seed-instruments
 uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2015-01-01
 uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
 uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 2024-01-01 --symbols FPT
+uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -69,5 +70,7 @@ uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 
 Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
 
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
+
+`compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 
 **P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.
