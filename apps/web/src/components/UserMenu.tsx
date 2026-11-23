@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { useAuthApi } from "../auth/auth-api";
 import { useMe, useRefreshIdentity } from "../auth/use-me";
 
+const LOGOUT_ERROR_MESSAGE = "Không thể đăng xuất, thử lại.";
+
 export function UserMenu() {
   const { me, isLoading } = useMe();
   const auth = useAuthApi();
@@ -36,6 +38,11 @@ export function UserMenu() {
     );
   return (
     <nav className="flex items-center gap-3 text-sm">
+      {logout.isError && (
+        <span role="alert" className="text-destructive">
+          {LOGOUT_ERROR_MESSAGE}
+        </span>
+      )}
       <Link to="/account" className="underline">
         {me.nickname}
       </Link>

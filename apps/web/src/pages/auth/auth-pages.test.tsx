@@ -93,6 +93,42 @@ describe("LoginPage", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/account"));
   });
+
+});
+
+describe("LoginPage identity handling", () => {
+  it("refetches identity and drops cached user data after sign-in", async () => {
+    let isSignedIn = false;
+    const { queryClient } = renderApp("/login", [
+      route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
+      route("POST", LOGIN_PATH, () => {
+        isSignedIn = true;
+      }),
+    ]);
+    await typeInto(EMAIL_LABEL, VALID_EMAIL);
+    queryClient.setQueryData(["watchlists"], ["stale"]);
+    await typeInto(PASSWORD_LABEL, "whatever");
+    fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
+
+    await waitFor(() => expect(queryClient.getQueryData(["me"])).toEqual(SAMPLE_ME));
+    expect(queryClient.getQueryData(["watchlists"])).toBeUndefined();
+  });
+
+  it("ignores a hostile next and lands on the home page", async () => {
+    let isSignedIn = false;
+    const { router } = renderApp("/login?next=https%3A%2F%2Fevil.test", [
+      route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
+      route("POST", LOGIN_PATH, () => {
+        isSignedIn = true;
+      }),
+    ]);
+    await typeInto(EMAIL_LABEL, VALID_EMAIL);
+    await typeInto(PASSWORD_LABEL, "whatever");
+    fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    expect(router.state.location.href).toBe("/");
+  });
 });
 
 describe("VerifyEmailPage", () => {

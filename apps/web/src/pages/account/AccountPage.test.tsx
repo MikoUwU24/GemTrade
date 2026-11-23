@@ -65,7 +65,7 @@ describe("AccountPage", () => {
 
   it("deletes the account, refreshes identity and leaves for the home page", async () => {
     let deleted = false;
-    const { router } = renderApp("/account", [
+    const { router, queryClient } = renderApp("/account", [
       route("GET", ME_PATH, () => (deleted ? problem("UNAUTHENTICATED") : SAMPLE_ME)),
       route("GET", SESSIONS_PATH, sessions),
       route("DELETE", ACCOUNT_PATH, () => {
@@ -74,8 +74,12 @@ describe("AccountPage", () => {
     ]);
 
     fireEvent.change(await screen.findByLabelText(PASSWORD_LABEL), { target: { value: "right-password" } });
+    queryClient.setQueryData(["watchlists"], ["stale"]);
     fireEvent.click(screen.getByRole("button", { name: DELETE_BUTTON }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+    await waitFor(() => expect(queryClient.getQueryData(["me"])).toBeNull());
+    expect(queryClient.getQueryData(["watchlists"])).toBeUndefined();
+    expect(queryClient.getQueryState(["sessions"])).toBeUndefined();
   });
 });
