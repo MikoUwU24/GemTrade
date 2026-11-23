@@ -138,3 +138,24 @@ def test_closed_published_when_publish_fails_midway() -> None:
     sessions = [m for m in bus.sys if isinstance(m, SessionEvent)]
     assert [s.phase for s in sessions] == ["CONT", "CLOSED"]
     assert sessions[-1].ts == 3000
+
+
+def test_closed_carries_first_tick_ts_when_failing_before_first_advance() -> None:
+    bus = FakeBus()
+    readings = iter([100.0, 99.0])
+
+    def failing_sleep(_: float) -> None:
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        run_replay(
+            [_tick(t) for t in (5000, 9000)],
+            bus,
+            ReplayClock(),
+            speed=1,
+            sleep=failing_sleep,
+            monotonic=lambda: next(readings),
+        )
+    sessions = [m for m in bus.sys if isinstance(m, SessionEvent)]
+    assert [s.phase for s in sessions] == ["CONT", "CLOSED"]
+    assert sessions[-1].ts == 5000

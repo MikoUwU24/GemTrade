@@ -71,6 +71,8 @@ def run_replay(
     waits = replay_waits([tick.ts for tick in ticks], speed)
     start = monotonic()
     session_market = market or ticks[0].sym.split(":", 1)[0]
+    # CLOSED reads the clock, so it must already sit at the first tick if replay fails early.
+    clock.advance_to(ticks[0].ts)
     bus.publish_sys(_session(session_market, "CONT", ticks[0].ts))
     clock_events = 0
     failed = True

@@ -55,7 +55,10 @@ async def _frames(url: str, connect: Connect) -> AsyncGenerator[str]:
 
 def _parse_frame(raw: str) -> Tick | None:
     try:
-        return binance_trade_to_tick(unwrap_message(json.loads(raw)))
+        message = json.loads(raw)
+        if not isinstance(message, Mapping):
+            raise TypeError(f"expected a JSON object, got {type(message).__name__}")
+        return binance_trade_to_tick(unwrap_message(message))
     except (ValueError, KeyError, ArithmeticError, TypeError) as exc:
         logger.warning("skipping malformed binance frame (%r): %.200s", exc, raw)
         return None

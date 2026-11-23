@@ -144,6 +144,25 @@ def test_malformed_frame_is_skipped() -> None:
     assert len(ticks) == 1
 
 
+@pytest.mark.parametrize("payload", ["[1, 2]", '"x"', "123", "null"])
+def test_non_object_json_frame_is_skipped(payload: str) -> None:
+    frame = FIXTURE.read_text().splitlines()[0]
+    sockets = [_Socket([payload, frame], None)]
+    ticks: list[Tick] = []
+
+    async def fake_sleep(delay: float) -> None:
+        raise asyncio.CancelledError
+
+    async def run() -> None:
+        await run_trade_stream(
+            ["BTCUSDT"], ticks.append, connect=lambda _: sockets.pop(0), sleep=fake_sleep
+        )
+
+    with contextlib.suppress(asyncio.CancelledError):
+        asyncio.run(run())
+    assert len(ticks) == 1
+
+
 def test_on_tick_oserror_propagates_without_reconnect() -> None:
     frame = FIXTURE.read_text().splitlines()[0]
     sockets = [_Socket([frame], None)]
