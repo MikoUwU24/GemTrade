@@ -39,6 +39,7 @@ from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
 from gemtrade_data.marketdata.runner import run_live, run_record
+from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.processor import (
@@ -56,6 +57,7 @@ from gemtrade_data.realtime.session_hours import (
 )
 from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
 
+FILE_URI_PREFIX = "file://"
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
@@ -114,6 +116,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="replay follows tick time, for feeds replayed from old recordings",
     )
     process.add_argument("--consumer", default=ProcessorOptions.consumer)
+
+    archive = commands.add_parser(
+        "archive", help="tick archiver: md:ticks to bronze Parquet, acked after the file is on disk"
+    )
+    archive.add_argument("--consumer", default=ArchiverOptions.consumer)
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -236,6 +243,31 @@ def _run_process(args: argparse.Namespace) -> int:
     deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock)
     try:
         run_processor(deps, ProcessorOptions(consumer=args.consumer))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        client.close()
+    return EXIT_SUCCESS
+
+
+def _bronze_ticks_dir(settings: Settings) -> Path:
+    if not settings.bronze_uri.startswith(FILE_URI_PREFIX):
+        raise ValueError(
+            f"archive writes local files only; BRONZE_URI is {settings.bronze_uri!r},"
+            f" set it to {FILE_URI_PREFIX}<dir> (the compose bronze volume is /bronze)"
+        )
+    return Path(settings.bronze_uri.removeprefix(FILE_URI_PREFIX)) / "bronze"
+
+
+def _run_archive(args: argparse.Namespace) -> int:
+    settings = Settings.from_env()
+    archiver = TickArchiver(_bronze_ticks_dir(settings))
+    archiver.remove_stale_tmp()
+    client = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    try:
+        run_archiver(client, archiver, LiveClock(), ArchiverOptions(consumer=args.consumer))
     except KeyboardInterrupt:
         return EXIT_SUCCESS
     finally:
@@ -421,6 +453,12 @@ def main(
             return _run_ingest(args)
         except Exception as exc:
             print(f"ingest failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "archive":
+        try:
+            return _run_archive(args)
+        except Exception as exc:
+            print(f"archive failed: {exc!r}", file=sys.stderr)
             return EXIT_FAILED
     if args.command == "process":
         try:

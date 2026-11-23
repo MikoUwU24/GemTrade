@@ -1,7 +1,10 @@
+from pathlib import Path
+
 import pytest
 
 from gemtrade_data import cli
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
+from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver
 from gemtrade_data.realtime.processor import ProcessorDeps, ProcessorOptions
 
 
@@ -31,3 +34,24 @@ def test_process_replay_clock_and_consumer(monkeypatch: pytest.MonkeyPatch) -> N
 def test_process_without_database_url_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert cli.main(["process"]) == cli.EXIT_FAILED
+
+
+def test_archive_runs_archiver_under_bronze_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    calls: list[tuple[TickArchiver, ArchiverOptions]] = []
+    monkeypatch.setenv("DATABASE_URL", "postgres://unused")
+    monkeypatch.setenv("BRONZE_URI", f"file://{tmp_path}")
+    monkeypatch.setattr(
+        cli,
+        "run_archiver",
+        lambda client, archiver, clock, options: calls.append((archiver, options)),
+    )
+    assert cli.main(["archive", "--consumer", "a2"]) == cli.EXIT_SUCCESS
+    assert calls[0][1].consumer == "a2"
+
+
+def test_archive_rejects_object_store_bronze(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgres://unused")
+    monkeypatch.setenv("BRONZE_URI", "s3://bucket")
+    assert cli.main(["archive"]) == cli.EXIT_FAILED

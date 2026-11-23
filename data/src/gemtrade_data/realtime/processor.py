@@ -16,7 +16,6 @@ from gemtrade_data.contracts._generated import (
     Quote,
     Session,
     SessionEvent,
-    Tick,
 )
 from gemtrade_data.marketdata.bus import SYS_CHANNEL, TICK_STREAM
 from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
@@ -29,6 +28,12 @@ from gemtrade_data.realtime.reference_prices import (
     build_price_limits,
     load_instruments,
     load_reference_prices,
+)
+from gemtrade_data.realtime.stream_entries import (
+    ensure_group,
+    parse_tick,
+    read_group,
+    stream_id_key,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,7 +52,6 @@ CRYPTO_PRICE_SCALE = 8
 DEFAULT_VN_MARKET = "HOSE"
 LISTED = "listed"
 MS_PER_SECOND = 1000
-_INT_TICK_FIELDS = ("v", "ts", "px", "vol", "seq")
 _READ_PENDING = "0"
 _READ_NEW = ">"
 
@@ -133,20 +137,6 @@ class _Batch:
     bar_updates: list[BarUpdate] = field(default_factory=list)
 
 
-def parse_tick(fields: Mapping[str, str]) -> Tick:
-    """`md:ticks` stores every field as a string; the Tick model is strict about ints."""
-    values: dict[str, Any] = dict(fields)
-    for name in _INT_TICK_FIELDS:
-        if name in values:
-            values[name] = int(values[name])
-    return Tick.model_validate(values)
-
-
-def stream_id_key(entry_id: str) -> tuple[int, int]:
-    millis, _, sequence = entry_id.partition("-")
-    return (int(millis), int(sequence or 0))
-
-
 def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
     return BarEvent.model_validate(
         {"v": 1, "sym": sym, "b": list(bar.as_tuple()), "closed": closed}
@@ -210,7 +200,7 @@ class Processor:
         self._pubsub = self._valkey.pubsub()
 
     def start(self) -> None:
-        self._ensure_group()
+        ensure_group(self._valkey, GROUP)
         self._pubsub.subscribe(SYS_CHANNEL)
         self._instruments = self._deps.store.load_instruments()
         self._restore_sessions()
@@ -233,13 +223,6 @@ class Processor:
         self._flush_bars()
         return len(entries)
 
-    def _ensure_group(self) -> None:
-        try:
-            self._valkey.xgroup_create(TICK_STREAM, GROUP, id="$", mkstream=True)
-        except redis.ResponseError as exc:
-            if "BUSYGROUP" not in str(exc):
-                raise
-
     def _read_entries(self) -> list[tuple[str, dict[str, str] | None]]:
         if self._cursor == _READ_PENDING:
             entries = self._xreadgroup(block_ms=None)
@@ -249,17 +232,14 @@ class Processor:
         return self._xreadgroup(block_ms=self._options.block_ms)
 
     def _xreadgroup(self, block_ms: int | None) -> list[tuple[str, dict[str, str] | None]]:
-        response = self._valkey.xreadgroup(
+        return read_group(
+            self._valkey,
             GROUP,
             self._options.consumer,
-            {TICK_STREAM: self._cursor},
-            count=self._options.batch_size,
-            block=block_ms,
+            self._cursor,
+            self._options.batch_size,
+            block_ms,
         )
-        if not response:
-            return []
-        streams = response.items() if isinstance(response, dict) else response
-        return [entry for _, stream_entries in streams for entry in _entries(stream_entries)]
 
     def _handle_entry(self, entry_id: str, fields: Mapping[str, str] | None, batch: _Batch) -> None:
         batch.ack_ids.append(entry_id)
@@ -490,10 +470,6 @@ class Processor:
 
 def _text(value: str | bytes) -> str:
     return value.decode() if isinstance(value, bytes) else value
-
-
-def _entries(stream_entries: Any) -> list[tuple[str, dict[str, str] | None]]:
-    return [(str(entry_id), fields) for entry_id, fields in stream_entries]
 
 
 def run_processor(
