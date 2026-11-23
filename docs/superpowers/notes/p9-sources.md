@@ -3,7 +3,40 @@
 > **Ngày:** 2026-11-23 (làm sớm trong S1). **Spec:** design P9 §7, technical-design §9 #5.
 > **Nhãn:** [V] đọc trên trang/PDF của chính nhà cung cấp · [live] gọi thử hôm nay · [3P] nguồn thứ ba, chưa xác nhận.
 
-## Kết luận
+## Quyết định (2026-11-23, chủ dự án)
+
+Không nguồn free nào cho phép hiển thị cho người dùng khác. Chủ dự án **chấp nhận rủi ro điều khoản**, chỉ public web ở giai đoạn cuối (ADR-24):
+
+| Vai trò | Nguồn |
+|---|---|
+| Nguồn chính, cả 3 thị trường | **Yahoo Finance** (`yfinance`) |
+| Đối chiếu + dự phòng Mỹ | **Massive (Polygon)** grouped daily — 1 lời gọi/ngày cho toàn bộ cổ phiếu Mỹ |
+| Đối chiếu châu Âu | **Alpha Vantage** — 25 lời gọi/ngày: mã có lệnh chờ + ~20 mã xoay vòng |
+| Nhật | Chỉ Yahoo; dựa vào quality check + ngưỡng an toàn (BR-123) |
+| Giá chỉ-để-xem Mỹ | Alpaca IEX (ADR-23) |
+| Không làm | Crawl TradingView; lách cơ chế chống bot (Stooq) |
+
+### `yfinance` 1.8.0 [live, 2026-11-23]
+
+| Mã | Tiền tệ (Yahoo) | Múi giờ | Từ ngày | Số phiên | Cổ tức / split | Nến 20/11/2026 (O/H/L/C, KL) |
+|---|---|---|---|---|---|---|
+| AAPL | USD | America/New_York | 1980-12-12 | 11.579 | 93 / 5 | 352,87 / 354,34 / 340,56 / 342,56, 80.464.200 |
+| SAP.DE | EUR | Europe/Berlin | 1998-04-09 | 7.324 | 28 / 1 | 184,26 / 185,94 / 181,64 / 183,68, 3.536.426 |
+| VOD.L | **GBp** (pence) | Europe/London | 1988-10-25 | 9.762 | 69 / 4 | 109,60 / 109,85 / 108,00 / 108,35, 46.918.133 |
+| 7203.T | JPY | Asia/Tokyo | 1999-05-06 | 6.879 | 55 / 1 | 3.348 / 3.384 / 3.298 / 3.312, 26.980.700 |
+
+- Nến AAPL 20/11 **khớp từng số** với Twelve Data (key demo) → đối chiếu chéo khả thi.
+- Giá trả về là float có nhiễu (`352.910004`) → làm tròn về `price_scale` qua `Decimal` (như `to_int_price` của P0) trước khi lưu.
+- Luôn gọi `auto_adjust=False` để lấy **giá gốc** cho khớp lệnh; giá điều chỉnh chỉ cho biểu đồ.
+- Mã tiền `GBp` của Yahoo → lưu `currency = 'GBX'`.
+
+### Massive (Polygon) Basic [3P + tài liệu Massive]
+
+- Endpoint grouped daily `/v2/aggs/grouped/locale/us/market/stocks/{date}`: OHLCV + VWAP toàn bộ cổ phiếu Mỹ trong 1 lời gọi.
+- Free: 5 lời gọi/phút, chỉ dữ liệu cuối ngày, ~2 năm lịch sử [3P]; **ngày hiện tại trả 403 tới sau nửa đêm ET** [Massive KB] → job đối chiếu Mỹ chạy sau ~12:00 VN hôm sau.
+- Flat files không có ở gói free. `api.polygon.io` và `api.massive.com` dùng chung key.
+
+## Spike ban đầu — theo quy tắc cũ (đã thay bằng quyết định trên)
 
 **Theo quy tắc đã chốt** ("không có nguồn free cho phép hiển thị → hoãn thị trường đó"):
 

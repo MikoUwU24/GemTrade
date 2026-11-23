@@ -13,7 +13,7 @@
 | Kiểu kiến trúc | **Modular monolith** (web/API, TypeScript) + **data plane riêng** (Python). Không microservices. |
 | CSDL chính | **PostgreSQL 16 + TimescaleDB** — một DB cho cả OLTP (user, lệnh, cảnh báo) và time-series (OHLCV). |
 | Nguồn realtime | **DNSE LightSpeed** (WebSocket) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). Cổ phiếu Mỹ (P9): **Alpaca IEX** chỉ-để-xem theo nhu cầu (ADR-23). |
-| Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. Cổ phiếu quốc tế (P9): **Alpaca** (Mỹ), nguồn EU/JP chốt sau spike; tỷ giá **ECB** (§5.1, ADR-21…23). |
+| Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. Cổ phiếu quốc tế (P9): **Yahoo Finance** (`yfinance`) chính, **Massive/Polygon** (Mỹ) và **Alpha Vantage** (châu Âu) đối chiếu; tỷ giá **ECB** (§5.1, ADR-21…24). |
 | Real-time bus | **Redis (Valkey)**: Pub/Sub để fan-out giá, Streams để xử lý tick/bar, cache giá mới nhất, rate-limit. |
 | Giao thức tới client | **WebSocket JSON**, gộp 1 frame/giây/client; REST cho lịch sử và nguồn sự thật của dữ liệu người dùng. |
 | Kho dữ liệu lạnh / phân tích | **Parquet trên Cloudflare R2** (free 10 GB, không phí egress) + **DuckDB** để query/backtest. |
@@ -181,8 +181,8 @@ flowchart LR
 | BCTC, sự kiện DN | Xác định ở P1 (SSI/DNSE/CafeF) | — | vnstock không còn dùng được. |
 | Chỉ số VN (VN-Index, VN30, HNX-Index) | DNSE (realtime và lịch sử, `type=INDEX`) | SSI | Benchmark cho dashboard. |
 | Benchmark quốc tế | **Yahoo Finance** (`yfinance`, batch hằng ngày) | — | Không dùng Yahoo cho realtime: không có API chính thức, phủ mã VN kém, bị rate-limit 429. |
-| Cổ phiếu Mỹ (P9) | **Alpaca** — nến ngày (REST, 200 lời gọi/phút) + stream **IEX** chỉ-để-xem theo nhu cầu (≤ 30 mã, ADR-23) | REST snapshot ~15 s cho mã vượt hạn mức | Gói Basic miễn phí; IEX ≈ 2–3% khối lượng nên **không dùng để khớp** (ADR-21). Điều khoản hiển thị kiểm ở spike P9. |
-| Cổ phiếu châu Âu, Nhật (P9) | Chốt sau spike P9 — ứng viên Twelve Data, Stooq, Finnhub, Tiingo (chỉ nến ngày) | — | Không có stream free. Không có nguồn cho phép hiển thị → **hoãn thị trường đó**. |
+| Cổ phiếu Mỹ (P9) | Nến ngày: **Yahoo Finance** (`yfinance`). Giá chỉ-để-xem: **Alpaca IEX** stream theo nhu cầu (≤ 30 mã, ADR-23) | Nến ngày: **Massive/Polygon** grouped daily (1 lời gọi/ngày cho toàn bộ cổ phiếu Mỹ, free 5 lời gọi/phút, chỉ lấy được sau nửa đêm ET) — đối chiếu và dự phòng (BR-122) | Mọi nguồn free đều "chỉ dùng cá nhân" — rủi ro đã chấp nhận (ADR-24). IEX ≈ 2–3% khối lượng nên **không dùng để khớp** (ADR-21). |
+| Cổ phiếu châu Âu, Nhật (P9) | **Yahoo Finance** (`yfinance`; hậu tố `.DE`, `.L`, `.PA`, `.SW`, `.T`…) | Châu Âu: **Alpha Vantage** (25 lời gọi/ngày → đối chiếu mã có lệnh chờ + xoay vòng). Nhật: chưa có nguồn phụ | Không có stream free. LSE báo giá bằng pence (`GBp`). Kết quả spike: `docs/superpowers/notes/p9-sources.md`. |
 | Tỷ giá (P9) | **ECB** reference rates (hằng ngày, gốc EUR → suy USD/xxx) | — | Dùng cho quy đổi khi khớp lệnh và NAV tài khoản quốc tế (BR-117, BR-119). |
 | Lịch giao dịch sàn quốc tế (P9) | Thư viện **`exchange_calendars`** | — | Lịch theo sàn (TD-15). |
 | Dev / test 24/7 | **Replay simulator** + **Binance public WS** (crypto) | — | Có luồng tick thật ngoài giờ giao dịch VN. |
@@ -779,6 +779,7 @@ P9 cổ phiếu quốc tế (S11–S12, sau S10): `docs/sprint-plan.md`; quyết
 | ADR-21 | Mã quốc tế khớp theo nến ngày (phiên kế tiếp), job theo sàn | Khớp nến 1m bằng Alpaca IEX | Nguồn free không có dữ liệu trong ngày cho EU/JP; IEX ≈ 2–3% khối lượng làm BR-113 sai |
 | ADR-22 | Tài khoản quốc tế riêng, tiền gốc USD, tiền tệ qua `ledger_postings.unit` | Gộp vào tài khoản VND; đa tiền tệ đổi thủ công | Tách bạch như phái sinh, một số dư dễ hiểu, mở đường đa tiền tệ (TD-14) |
 | ADR-23 | Stream Alpaca theo nhu cầu (mã đang được xem, ≤ 30, còn lại snapshot ~15 s), trong `ingestor` | Stream cố định 30 mã; không có realtime quốc tế | Vừa hạn mức free, không thêm process, không ảnh hưởng khớp lệnh |
+| ADR-24 | Nguồn nến ngày quốc tế: **Yahoo Finance** (`yfinance`) chính; **Massive/Polygon** (Mỹ) và **Alpha Vantage** (châu Âu) đối chiếu trước khi khớp; chủ dự án **chấp nhận rủi ro điều khoản** (mọi nguồn free chỉ cho dùng cá nhân), chỉ public web ở giai đoạn cuối | Hoãn châu Âu/Nhật vì không có nguồn free cho phép hiển thị; trả phí; crawl TradingView / lách chống bot (Stooq) | Chỉ Yahoo phủ đủ 3 thị trường miễn phí; đối chiếu giảm rủi ro dữ liệu sai làm khớp sai; không lách rào kỹ thuật. Thay nguồn = đổi adapter `HistoricalSource` |
 
 ---
 

@@ -465,7 +465,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 | 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 |
 | 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 |
 | 4 | Gộp frame 1/giây đủ mượt cho bảng giá 400 dòng | Đo FPS trình duyệt khi replay ×10 | P2 |
-| 5 | Nguồn nến ngày châu Âu/Nhật miễn phí đủ hạn mức; điều khoản hiển thị của mọi nguồn quốc tế (Alpaca realtime **và** historical, nguồn EU/JP); `price_scale` JPY, GBX (pence) | Gọi thử từng ứng viên (Twelve Data, Stooq, Finnhub, Tiingo), đọc điều khoản. Không có nguồn hợp lệ → **hoãn thị trường đó** | đầu P9 (≤ 3 ngày) |
+| 5 ✅ | Nguồn nến ngày quốc tế; điều khoản; `price_scale` JPY, GBX | **Đã làm sớm trong S1 (2026-11-23)**, `docs/superpowers/notes/p9-sources.md`: không nguồn free nào cho hiển thị → chọn Yahoo chính + Massive/Alpha Vantage đối chiếu, chấp nhận rủi ro (ADR-24). `yfinance` 1.8.0 lấy được AAPL (từ 1980), SAP.DE (1998), VOD.L (1988, GBp), 7203.T (1999), có cổ tức/split; nến AAPL 20/11 khớp Twelve Data | S1 |
 
 ---
 

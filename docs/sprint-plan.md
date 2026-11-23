@@ -191,9 +191,9 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Backlog | Liên kết |
 |---|---|
-| P9.0 Spike ≤ 3 ngày: nguồn EU/JP, điều khoản hiển thị mọi nguồn, `price_scale` JPY/GBX | technical-design §9 #5 |
+| P9.0 ✅ Spike nguồn — **đã làm sớm trong S1** (2026-11-23) | technical-design §9 #5, ADR-24 |
 | P9.1 Migration `instruments`, `trading_calendar(exchange, date)`, `fx_rates`, `paper_accounts.kind`, `fills.fx_rate` | TD-14, TD-15 |
-| P9.2 Adapter Alpaca + adapter EU/JP; seed danh mục | BR-110 |
+| P9.2 Adapter Yahoo (chính) + Massive, Alpha Vantage (đối chiếu); bước đối chiếu và ngưỡng an toàn; seed danh mục | BR-110, BR-122, BR-123, ADR-24 |
 | P9.3 Tỷ giá ECB; lịch `exchange_calendars` | BR-117, TD-15 |
 | P9.4 Dagster ingest + quality theo sàn quốc tế | architecture §5.4 |
 | P9.5 `InternationalPolicy` + golden fixtures | BR-111…117 |
@@ -227,7 +227,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | S3: RAM laptop đủ cho cả stack + Dagster? | Tắt bớt service khi dev; đo lại trước khi chọn VPS ở P8 |
 | S5: còn chậm > 1 tuần? | Cắt F-18 (thi đấu) ngay, không đợi cuối kỳ |
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
-| S11: spike P9 không tìm được nguồn hợp lệ cho EU hoặc JP? | Hoãn thị trường đó; S11–S12 làm phần còn lại |
+| S11: `yfinance` gãy hoặc bị chặn kéo dài? | Mỹ chuyển sang Massive; châu Âu/Nhật hoãn khớp, demo bằng replay từ bronze |
 | S11: Alpaca không cho hiển thị IEX? | Bỏ P9.10 |
 
 ## Retro

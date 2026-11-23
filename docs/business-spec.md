@@ -14,7 +14,7 @@
 | D2 | **Giao dịch giả lập:** theo luật VN, khớp theo giá khớp thật của thị trường. | Không mô phỏng sổ lệnh/hàng đợi; giới hạn khớp theo % khối lượng thật. |
 | D3 | **Thị trường:** cổ phiếu + ETF (HOSE/HNX/UPCoM) **+ hợp đồng tương lai VN30 + chứng quyền có bảo đảm (CW)**. | Thêm tài khoản phái sinh (ký quỹ, mua/bán khống, lãi lỗ hằng ngày, đáo hạn); CW có đáo hạn và thanh toán tiền. |
 | D4 | **Mở rộng:** backtest, thêm chỉ báo (Bollinger, Stochastic, ATR, Volume MA), kênh Telegram + Web Push, bảng xếp hạng/thi đấu. | Thêm 2 module (Backtest, Competition), mở rộng Notification và Indicator. |
-| D5 | **Cổ phiếu quốc tế (P9, sau S10):** Mỹ, châu Âu, Nhật; giao dịch giả lập **khớp theo nến ngày**; giá realtime chỉ-để-xem cho mã Mỹ đang được xem; **tài khoản quốc tế riêng, tiền gốc USD, vốn 40.000 USD**. D1 giữ nguyên: chỉ dùng nguồn dữ liệu miễn phí. | Loại tài khoản thứ ba qua `AccountPolicy`; sổ cái có tiền USD; bảng tỷ giá; lịch giao dịch theo sàn; adapter nguồn mới (§6.6). |
+| D5 | **Cổ phiếu quốc tế (P9, sau S10):** Mỹ, châu Âu, Nhật; giao dịch giả lập **khớp theo nến ngày**; giá realtime chỉ-để-xem cho mã Mỹ đang được xem; **tài khoản quốc tế riêng, tiền gốc USD, vốn 40.000 USD**. D1 giữ nguyên: chỉ dùng nguồn dữ liệu miễn phí. **Nguồn: Yahoo Finance chính, Massive (Polygon) và Alpha Vantage đối chiếu — chủ dự án chấp nhận rủi ro điều khoản (chỉ cho dùng cá nhân), chỉ public web ở giai đoạn cuối** (ADR-24). | Loại tài khoản thứ ba qua `AccountPolicy`; sổ cái có tiền USD; bảng tỷ giá; lịch giao dịch theo sàn; adapter nguồn mới (§6.6). |
 
 **Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · ETF, phái sinh, crypto, forex quốc tế · khớp lệnh trong phiên cho mã quốc tế · mạng xã hội/bình luận · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
 
@@ -238,6 +238,8 @@
 | BR-119 | NAV tính bằng USD, chốt **1 lần/ngày sau khi sàn Mỹ đóng cửa**. Lãi/lỗ hiển thị tách phần do giá và phần do tỷ giá; kèm số quy đổi VND tham khảo. |
 | BR-120 | Giá realtime **chỉ để xem** cho mã Mỹ đang có người xem: tối đa 30 mã stream, còn lại cập nhật ~15 giây với nhãn "trễ ~15s". Ngoài giờ phiên Mỹ hiển thị giá đóng cửa gần nhất với nhãn "đóng cửa". Không dùng cho khớp lệnh, cảnh báo, NAV. Chỉ bật nếu điều khoản Alpaca cho phép hiển thị cho người dùng khác. |
 | BR-121 | Cảnh báo cho mã quốc tế chỉ đánh giá theo nến ngày. |
+| BR-122 | **Đối chiếu nguồn trước khi khớp:** nến ngày từ nguồn chính được so với nguồn phụ (Mỹ: toàn bộ; châu Âu: mọi mã có lệnh chờ + ~20 mã xoay vòng/ngày; Nhật: không có nguồn phụ). Giá đóng cửa lệch > **0,5%** → **tạm hoãn khớp mã đó**, báo admin; admin chọn nguồn đúng hoặc cho khớp. |
+| BR-123 | **Ngưỡng an toàn:** giá đóng cửa biến động > **30%** so với phiên trước mà không có sự kiện quyền → tạm hoãn khớp mã đó, báo admin. |
 
 **AC mẫu:** đặt LO mua 10 `NASDAQ:AAPL` giá 200,00 USD; phiên sau open 201,50, low 199,20, khối lượng 50 triệu → khớp 10 cổ phiếu giá 200,00; tiền giảm 2.000,00 + phí 2,00 = 2.002,00 USD.
 
@@ -427,7 +429,7 @@
 | Luật thị trường thay đổi (lô, biên độ, T+…) | Mọi thông số trong cấu hình có ngày hiệu lực (F-19) |
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
-| Không có nguồn dữ liệu quốc tế miễn phí cho phép hiển thị (P9) | Spike đầu P9; thị trường không có nguồn hợp lệ thì **hoãn**, không dùng nguồn vi phạm điều khoản |
+| Nguồn quốc tế (Yahoo Finance) vi phạm điều khoản khi public; API không chính thức có thể gãy hoặc chặn (P9) | Chủ dự án chấp nhận rủi ro điều khoản (ADR-24); chỉ public ở giai đoạn cuối, ghi nguồn; đối chiếu Massive/Alpha Vantage (BR-122); adapter dự phòng; demo chạy trên replay từ bronze |
 
 ---
 
