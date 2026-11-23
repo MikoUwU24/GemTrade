@@ -21,11 +21,14 @@ class InstrumentMeta:
     kind: str
     exchange: str
     price_scale: int
+    status: str = "listed"
 
 
 def load_instruments(conn: psycopg.Connection) -> dict[str, InstrumentMeta]:
-    rows = conn.execute("SELECT symbol, kind, exchange, price_scale FROM instruments").fetchall()
-    return {row[0]: InstrumentMeta(row[0], row[1], row[2], int(row[3])) for row in rows}
+    rows = conn.execute(
+        "SELECT symbol, kind, exchange, price_scale, status FROM instruments"
+    ).fetchall()
+    return {row[0]: InstrumentMeta(row[0], row[1], row[2], int(row[3]), row[4]) for row in rows}
 
 
 def load_reference_prices(conn: psycopg.Connection, trading_date: datetime.date) -> dict[str, int]:

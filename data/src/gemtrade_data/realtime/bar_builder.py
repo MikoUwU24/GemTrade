@@ -57,8 +57,8 @@ class BarBuilder:
     """Builds 1-minute bars per symbol from event time (`tick.ts`).
 
     A bar closes when a tick of a later minute arrives or when `close_due` sees the clock
-    pass its end + `late_ms`. Closed bars stay revisable while the event-time watermark (the
-    newest tick ts seen) is at most `late_ms` past their end; later ticks are dropped and
+    pass its end + `late_ms`. Closed bars stay revisable while the symbol's event-time
+    watermark (its newest tick ts) is at most `late_ms` past their end; later ticks are dropped and
     counted in `late_dropped`, because the EOD batch is the source of truth for them.
     """
 
@@ -66,7 +66,9 @@ class BarBuilder:
         self._late_ms = late_ms
         self._open: dict[str, Bar1m] = {}
         self._closed: dict[str, dict[int, Bar1m]] = {}
-        self._watermark_ms = 0
+        # Per symbol: feeds are not aligned (crypto vs VN, a lagging source), so another
+        # symbol's newer tick must not make this one's ticks late.
+        self._watermarks_ms: dict[str, int] = {}
         self.late_dropped = 0
 
     def restore(self, sym: str, bar: Bar1m, *, closed: bool) -> None:
@@ -77,8 +79,9 @@ class BarBuilder:
             self._open[sym] = bar
 
     def add(self, tick: Tick) -> list[BarUpdate]:
-        self._watermark_ms = max(self._watermark_ms, tick.ts)
-        self._evict_expired(tick.sym)
+        watermark_ms = max(self._watermarks_ms.get(tick.sym, 0), tick.ts)
+        self._watermarks_ms[tick.sym] = watermark_ms
+        self._evict_expired(tick.sym, watermark_ms)
         start_ms = minute_start(tick.ts)
         current = self._open.get(tick.sym)
         if current is not None and start_ms == current.start_ms:
@@ -88,7 +91,7 @@ class BarBuilder:
             return [self._revise(tick, retained[start_ms])]
         if current is not None and start_ms < current.start_ms:
             return self._drop_late(tick)
-        if start_ms + MINUTE_MS + self._late_ms < self._watermark_ms:
+        if start_ms + MINUTE_MS + self._late_ms < watermark_ms:
             return self._drop_late(tick)
         updates = [self._close(tick.sym, current)] if current is not None else []
         updates.append(self._update_open(tick.sym, _new_bar(tick, start_ms)))
@@ -119,18 +122,19 @@ class BarBuilder:
     def _drop_late(self, tick: Tick) -> list[BarUpdate]:
         self.late_dropped += 1
         logger.info(
-            "dropped late tick %s ts=%d (watermark %d)", tick.sym, tick.ts, self._watermark_ms
+            "dropped late tick %s ts=%d (watermark %d)",
+            tick.sym,
+            tick.ts,
+            self._watermarks_ms[tick.sym],
         )
         return []
 
-    def _evict_expired(self, sym: str) -> None:
+    def _evict_expired(self, sym: str, watermark_ms: int) -> None:
         retained = self._closed.get(sym)
         if not retained:
             return
         expired = [
-            start
-            for start, bar in retained.items()
-            if bar.end_ms + self._late_ms < self._watermark_ms
+            start for start, bar in retained.items() if bar.end_ms + self._late_ms < watermark_ms
         ]
         for start in expired:
             del retained[start]

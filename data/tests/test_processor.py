@@ -2,6 +2,7 @@ import datetime
 import itertools
 import json
 import logging
+from collections import Counter
 from collections.abc import Iterator
 
 import psycopg
@@ -63,13 +64,21 @@ def _tick(sym: str, ts: int, px: int, vol: int = 10) -> Tick:
 
 
 def _two_minutes() -> list[Tick]:
-    """FPT every 250 ms and VNINDEX every second, over minutes 0 and 1."""
+    """FPT every 250 ms and VNINDEX every second, over minutes 0 and 1.
+
+    At a shared timestamp FPT comes first, so the replay clock always equals the newest FPT
+    tick: a q:FPT payload's `ts` is then the replay time it was published at.
+    """
     ticks: list[Tick] = []
     for offset in range(0, 2 * MINUTE, 250):
+        ticks.append(_tick("FPT", T0 + offset, 124000 + (offset // 250) % 7 * 100, 10))
         if offset % 1000 == 0:
             ticks.append(_tick("VNINDEX", T0 + offset, 125000 + offset // 1000, 1))
-        ticks.append(_tick("FPT", T0 + offset, 124000 + (offset // 250) % 7 * 100, 10))
     return ticks
+
+
+def _max_per_second(quotes: list[Quote]) -> int:
+    return max(Counter(quote.ts // 1000 for quote in quotes).values())
 
 
 @pytest.fixture
@@ -131,10 +140,13 @@ def test_replay_builds_quotes_bars_and_coalesced_publishes(
     _publish(valkey, ticks)
 
     _run_until_idle(processor)
+    # Drained before the clock jumps: the jump releases the last pending quote, whose ts
+    # trails the publish time and would blur the per-second buckets below.
+    during_replay = list(_drain(listener))
     clock.advance_to(T0 + 2 * MINUTE + 5_000)
     processor.step()
     processor.step()  # one more round so the ohlcv_1m flush runs after the close
-    messages = list(_drain(listener))
+    messages = during_replay + list(_drain(listener))
     listener.close()
 
     fpt_ticks = [t for t in ticks if t.sym == "FPT"]
@@ -153,10 +165,12 @@ def test_replay_builds_quotes_bars_and_coalesced_publishes(
     channels = [channel for channel, _ in messages]
     assert "idx:VNINDEX" in channels
     assert "q:VNINDEX" not in channels
-    fpt_quotes = [Quote.model_validate_json(data) for ch, data in messages if ch == "q:FPT"]
-    span_seconds = 2 * MINUTE // 1000
-    # Coalesced: one message per replay second at most, far fewer than the 480 ticks.
-    assert 0 < len(fpt_quotes) <= span_seconds + 1
+    fpt_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "q:FPT"]
+    index_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "idx:VNINDEX"]
+    # Coalesced: at most one message per replay second per channel, out of 480 FPT ticks.
+    assert _max_per_second(fpt_quotes) == 1
+    assert _max_per_second(index_quotes) == 1
+    assert len(fpt_quotes) >= 2 * MINUTE // 1000 - 1
     closed_bars = [json.loads(d) for ch, d in messages if ch == "bar:FPT:1m"]
     assert sum(1 for event in closed_bars if event["closed"]) == 2
     assert _pending(valkey) == 0
@@ -290,3 +304,85 @@ def test_failed_upsert_keeps_closed_bars_for_the_next_flush(
 
     assert len(_bar_rows(db_conn, "FPT")) == 1
     assert valkey.hlen("proc:ohlcv_1m:pending") == 0
+
+
+def _seed_day_two(conn: psycopg.Connection) -> None:
+    upsert_instruments(conn, [InstrumentInfo("VNM", "HOSE", "Vinamilk", "stock", 0)])
+    upsert_daily_bars(
+        conn,
+        [
+            _daily("VNM", TRADING_DATE - datetime.timedelta(days=1), 60000),
+            _daily("VNM", TRADING_DATE, 61000),
+            _daily("FPT", TRADING_DATE, 125000),
+        ],
+    )
+    conn.commit()
+
+
+def test_day_rollover_seeds_untraded_symbols_from_the_new_reference(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    _seed_day_two(db_conn)
+    day_two = T0 + 86_400_000
+    processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    listener = valkey.pubsub()
+    listener.subscribe("q:VNM")
+    _publish(valkey, [_tick("FPT", T0, 124000), _tick("VNM", T0, 60500, 7)])
+    _run_until_idle(processor)
+    _publish(valkey, [_tick("FPT", day_two, 125500, 3)])
+    _run_until_idle(processor)
+    processor.close()
+
+    vnm = _quote(valkey, "VNM")
+    assert (vnm.px, vnm.ref, vnm.ceil, vnm.floor) == (61000, 61000, 65270, 56730)
+    assert (vnm.open, vnm.high, vnm.low, vnm.vol, vnm.chg, vnm.chgPct) == (0, 0, 0, 0, 0, 0.0)
+    assert valkey.hget("quote:VNM", "last_id")  # restart dedupe state survives the seed
+    published = [json.loads(data)["vol"] for ch, data in _drain(listener) if ch == "q:VNM"]
+    listener.close()
+    assert 0 not in published  # seeds are snapshot-only
+    assert _quote(valkey, "FPT").vol == 3
+
+
+def test_restart_keeps_todays_traded_quote_and_seeds_the_rest(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    _seed_day_two(db_conn)
+    first = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("FPT", T0, 124000, 5)])
+    _run_until_idle(first)
+    first.close()
+
+    second = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("VNINDEX", T0 + 1_000, 125100, 1)])
+    _run_until_idle(second)
+    assert _quote(valkey, "FPT").vol == 5
+    assert _quote(valkey, "VNM").px == 60000
+    _publish(valkey, [_tick("FPT", T0 + 2_000, 124100, 2)])
+    _run_until_idle(second)
+    second.close()
+
+    fpt = _quote(valkey, "FPT")
+    assert (fpt.vol, fpt.open, fpt.low) == (7, 124000, 124000)
+
+
+def test_session_change_rewrites_quotes_of_that_market_without_publishing(
+    valkey: redis.Redis, store: PgProcessorStore
+) -> None:
+    processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("FPT", T0, 124000), _tick("BINANCE:BTCUSDT", T0, 10**12)])
+    _run_until_idle(processor)
+    listener = valkey.pubsub()
+    listener.subscribe("q:FPT")
+    event = SessionEvent.model_validate(
+        {"v": 1, "kind": "session", "market": "HOSE", "phase": "ATC", "ts": T0 + 1}
+    )
+    valkey.publish("sys:session", event.model_dump_json())
+    processor.step()
+    processor.close()
+
+    assert _quote(valkey, "FPT").session.value == "ATC"
+    assert _quote(valkey, "FPT").vol == 10
+    assert _quote(valkey, "NEW").session.value == "ATC"
+    assert _quote(valkey, "BINANCE:BTCUSDT").session.value == "CONT"
+    assert [ch for ch, _ in _drain(listener) if ch == "q:FPT"] == []
+    listener.close()

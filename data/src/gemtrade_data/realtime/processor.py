@@ -45,6 +45,7 @@ CRYPTO_PREFIX = "BINANCE:"
 CRYPTO_PRICE_SCALE = 8
 # HOSE hours drive every VN market (session_hours.py), so its phase is the fallback.
 DEFAULT_VN_MARKET = "HOSE"
+LISTED = "listed"
 MS_PER_SECOND = 1000
 _INT_TICK_FIELDS = ("v", "ts", "px", "vol", "seq")
 _READ_PENDING = "0"
@@ -306,12 +307,31 @@ class Processor:
         self._unknown_logged.clear()
         refs = self._deps.store.load_reference_prices(today)
         self._quotes.start_day(build_price_limits(self._instruments, refs))
-        for quote in self._restored_quotes:
-            if _vn_date(quote.ts) == today:
-                self._quotes.restore(quote)
+        # open == 0 marks a seeded quote (no trade yet), which carries no state to resume.
+        resumed = [
+            quote
+            for quote in self._restored_quotes
+            if _vn_date(quote.ts) == today and quote.open > 0
+        ]
+        for quote in resumed:
+            self._quotes.restore(quote)
         self._restored_quotes = []
         self._trading_date = today
+        self._write_opening_quotes(skip={quote.sym for quote in resumed})
         logger.info("trading date %s: %d reference prices loaded", today, len(refs))
+
+    def _write_opening_quotes(self, skip: set[str]) -> None:
+        """Snapshot-only seeds (no publish): yesterday's quote must not linger until the
+        first trade, and untraded symbols still show px = ref with today's band.
+        Only `json` is written, so the restart-dedupe `last_id` survives."""
+        now_ms = self._now_ms()
+        pipe = self._valkey.pipeline(transaction=False)
+        for sym, meta in self._instruments.items():
+            if meta.status != LISTED or sym in skip:
+                continue
+            seed = self._quotes.opening_quote(sym, ts=now_ms)
+            pipe.hset(f"quote:{sym}", JSON_FIELD, seed.model_dump_json())
+        pipe.execute()
 
     def _session_of(self, sym: str) -> Session:
         if sym.startswith(CRYPTO_PREFIX):
@@ -338,14 +358,33 @@ class Processor:
 
     def _apply_session(self, event: SessionEvent) -> None:
         phase = Session(event.phase.value)
+        before = {sym: self._session_of(sym) for sym in self._instruments}
         self._sessions[event.market] = phase
         self._valkey.hset(SESSIONS_KEY, event.market, phase.value)
+        self._rewrite_quote_sessions([sym for sym, old in before.items() if old is not phase])
         if phase is not Session.CLOSED:
             return
         closing = [sym for sym in self._instruments if self._session_of(sym) is Session.CLOSED]
         updates = self._bars.close_symbols(closing)
         if updates:
             self._write(_Batch(bar_updates=updates))
+
+    def _rewrite_quote_sessions(self, symbols: Sequence[str]) -> None:
+        """Snapshot-only: the gateway gets the phase from sys:session itself, so a burst of
+        quote publishes for a phase change would carry no new information."""
+        if not symbols:
+            return
+        reads = self._valkey.pipeline(transaction=False)
+        for sym in symbols:
+            reads.hget(f"quote:{sym}", JSON_FIELD)
+        writes = self._valkey.pipeline(transaction=True)
+        for sym, raw in zip(symbols, reads.execute(), strict=True):
+            if raw is None:
+                continue
+            quote = Quote.model_validate_json(raw)
+            updated = quote.model_copy(update={"session": self._session_of(sym)})
+            writes.hset(f"quote:{sym}", JSON_FIELD, updated.model_dump_json())
+        writes.execute()
 
     def _write(self, batch: _Batch) -> None:
         now_ms = self._now_ms()

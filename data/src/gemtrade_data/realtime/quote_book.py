@@ -76,16 +76,26 @@ class QuoteBook:
         if previous is None:
             state = _QuoteState(tick.ts, tick.px, tick.px, tick.px, tick.px, tick.vol)
         else:
+            # An out-of-order tick still traded (volume, range) but is not the last price.
+            is_newest = tick.ts >= previous.ts
             state = replace(
                 previous,
-                ts=max(previous.ts, tick.ts),
-                px=tick.px,
+                ts=tick.ts if is_newest else previous.ts,
+                px=tick.px if is_newest else previous.px,
                 high=max(previous.high, tick.px),
                 low=min(previous.low, tick.px),
                 vol=previous.vol + tick.vol,
             )
         self._states[tick.sym] = state
         return self._quote(tick.sym, state)
+
+    def opening_quote(self, sym: str, ts: int) -> Quote:
+        """The quote of a symbol that has not traded yet today: px = ref, no activity.
+
+        It is not kept as state, so the first trade still opens the day normally.
+        """
+        ref = self._limits.get(sym, NO_LIMITS).ref
+        return self._quote(sym, _QuoteState(ts=ts, px=ref, open=0, high=0, low=0, vol=0))
 
     def apply_book(self, book: BookLevels) -> Quote | None:
         """Attach the top of book; ignored until the symbol has traded today."""

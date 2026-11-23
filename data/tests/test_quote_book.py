@@ -75,3 +75,17 @@ def test_book_levels_update_bid_and_ask() -> None:
 
 def test_book_for_symbol_without_trade_is_ignored() -> None:
     assert _book().apply_book(BookLevels(sym="FPT", bid=(), ask=())) is None
+
+
+def test_out_of_order_tick_adds_volume_but_keeps_newest_price() -> None:
+    book = _book()
+    book.apply(_tick(T0 + 1_000, 125000, 10))
+    quote = book.apply(_tick(T0, 120000, 5))
+    assert (quote.px, quote.ts, quote.chg) == (125000, T0 + 1_000, 900)
+    assert (quote.vol, quote.low) == (15, 120000)
+
+
+def test_opening_quote_uses_reference_and_zero_activity() -> None:
+    quote = _book().opening_quote("FPT", ts=T0)
+    assert (quote.px, quote.ref, quote.ceil, quote.floor) == (124100, 124100, 132787, 115413)
+    assert (quote.open, quote.high, quote.low, quote.vol, quote.chg) == (0, 0, 0, 0, 0)

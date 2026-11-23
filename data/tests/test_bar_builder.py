@@ -110,3 +110,11 @@ def test_any_same_minute_ticks_keep_ohlc_invariants(ticks: list[tuple[int, int, 
     assert bar.low <= bar.open <= bar.high
     assert bar.low <= bar.close <= bar.high
     assert bar.volume == sum(vol for _, _, vol in ticks)
+
+
+def test_watermark_is_per_symbol() -> None:
+    builder = BarBuilder(late_ms=5_000)
+    builder.add(_tick(T0 + 10 * MINUTE, 100, sym="BINANCE:BTCUSDT"))
+    updates = builder.add(_tick(T0 + 1_000, 200, sym="FPT"))
+    assert [(u.sym, u.bar.start_ms, u.closed) for u in updates] == [("FPT", T0, False)]
+    assert builder.late_dropped == 0
