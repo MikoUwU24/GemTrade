@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { timeframeSchema } from "@gemtrade/contracts";
+import { ToastProvider } from "./components/Toaster";
 import { UserMenu } from "./components/UserMenu";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { AccountPage } from "./pages/account/AccountPage";
@@ -23,14 +24,14 @@ import { SymbolPage } from "./pages/symbol/SymbolPage";
 function AppLayout() {
   const isLanding = useRouterState({ select: (state) => state.location.pathname === "/" });
   return (
-    <>
+    <ToastProvider>
       <header className="flex items-center justify-between gap-3 border-b p-3">
         {isLanding ? <span /> : <SymbolSearch className="max-w-sm" />}
         <UserMenu />
       </header>
       <VerifyEmailBanner />
       <Outlet />
-    </>
+    </ToastProvider>
   );
 }
 

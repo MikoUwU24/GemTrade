@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
+import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
@@ -84,6 +85,7 @@ export function SymbolPage() {
           <p className="flex-1">Đang tải…</p>
         )}
         <IndicatorPicker active={indicators} onChange={setIndicators} />
+        <SymbolWatchlist symbol={symbol} />
       </div>
     </main>
   );
