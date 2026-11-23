@@ -4,11 +4,12 @@
 `packages/contracts`; never edit them by hand. CI fails when they drift.
 """
 
+from collections.abc import Mapping
 from importlib.resources import files
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from gemtrade_data.contracts._generated import IndicatorParams
+from gemtrade_data.contracts._generated import IndicatorParams, MacdParams
 
 CATALOG_RESOURCE = "indicator_catalog.json"
 
@@ -41,6 +42,19 @@ def load_indicator_catalog() -> list[IndicatorSpec]:
     return _CATALOG_ADAPTER.validate_json(raw)
 
 
+def parse_indicator_params(raw: Mapping[str, object]) -> IndicatorParams:
+    """Validate params like the TS schema does.
+
+    JSON Schema cannot express the Zod refinement `fast < slow`, so the generated
+    model accepts it; this is the one place Python callers get the full rule.
+    """
+    params = IndicatorParams.model_validate(raw)
+    match params.root:
+        case MacdParams(fast=fast, slow=slow) if fast >= slow:
+            raise ValueError(f"MACD fast period ({fast}) must be shorter than slow period ({slow})")
+    return params
+
+
 INDICATOR_OUTPUTS: dict[str, tuple[str, ...]] = {
     spec.id: spec.outputs for spec in load_indicator_catalog()
 }
@@ -51,4 +65,5 @@ __all__ = [
     "IndicatorSpec",
     "ParameterSpec",
     "load_indicator_catalog",
+    "parse_indicator_params",
 ]

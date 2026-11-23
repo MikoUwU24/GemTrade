@@ -11,7 +11,7 @@
     "test:e2e": "turbo test:e2e",
     "clean": "turbo clean",
     "contracts:gen": "pnpm --filter @gemtrade/contracts build && node packages/contracts/scripts/gen.mjs",
-    "contracts:check": "pnpm contracts:gen && git diff --exit-code -- packages/contracts/generated data/src/gemtrade_data/contracts",
+    "contracts:check": "pnpm contracts:gen && git diff --exit-code -- packages/contracts/generated data/src/gemtrade_data/contracts && git status --porcelain -- packages/contracts/generated data/src/gemtrade_data/contracts | (! grep .)",
     "db:up": "docker compose -f infra/docker-compose.yml up -d postgres valkey",
     "db:migrate": "docker compose -f infra/docker-compose.yml run --rm dbmate --wait up",
     "db:test:prepare": "docker compose -f infra/docker-compose.yml run --rm -e DATABASE_URL=postgres://gemtrade:gemtrade@postgres:5432/gemtrade_test?sslmode=disable dbmate --wait --no-dump-schema up",
