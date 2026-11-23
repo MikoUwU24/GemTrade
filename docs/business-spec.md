@@ -14,8 +14,9 @@
 | D2 | **Giao dịch giả lập:** theo luật VN, khớp theo giá khớp thật của thị trường. | Không mô phỏng sổ lệnh/hàng đợi; giới hạn khớp theo % khối lượng thật. |
 | D3 | **Thị trường:** cổ phiếu + ETF (HOSE/HNX/UPCoM) **+ hợp đồng tương lai VN30 + chứng quyền có bảo đảm (CW)**. | Thêm tài khoản phái sinh (ký quỹ, mua/bán khống, lãi lỗ hằng ngày, đáo hạn); CW có đáo hạn và thanh toán tiền. |
 | D4 | **Mở rộng:** backtest, thêm chỉ báo (Bollinger, Stochastic, ATR, Volume MA), kênh Telegram + Web Push, bảng xếp hạng/thi đấu. | Thêm 2 module (Backtest, Competition), mở rộng Notification và Indicator. |
+| D5 | **Cổ phiếu quốc tế (P9, sau S10):** Mỹ, châu Âu, Nhật; giao dịch giả lập **khớp theo nến ngày**; giá realtime chỉ-để-xem cho mã Mỹ đang được xem; **tài khoản quốc tế riêng, tiền gốc USD, vốn 40.000 USD**. D1 giữ nguyên: chỉ dùng nguồn dữ liệu miễn phí. | Loại tài khoản thứ ba qua `AccountPolicy`; sổ cái có tiền USD; bảng tỷ giá; lịch giao dịch theo sàn; adapter nguồn mới (§6.6). |
 
-**Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · mạng xã hội/bình luận · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
+**Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · ETF, phái sinh, crypto, forex quốc tế · khớp lệnh trong phiên cho mã quốc tế · mạng xã hội/bình luận · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
 
 ---
 
@@ -56,6 +57,7 @@
 | **F-17** | Backtest chiến lược theo tín hiệu | S | P7 |
 | **F-18** | Bảng xếp hạng và thi đấu theo mùa | C | P7 |
 | **F-19** | Quản trị: người dùng, job, chất lượng dữ liệu, mùa thi đấu, cấu hình luật | M | xuyên suốt |
+| **F-20** | Giao dịch giả lập cổ phiếu Mỹ, châu Âu, Nhật (khớp theo nến ngày, tài khoản USD) | C | P9 |
 
 ---
 
@@ -135,7 +137,7 @@
 
 | Mã | Luật |
 |---|---|
-| BR-30 | Mỗi người dùng có **1 tài khoản cơ sở** (cổ phiếu, ETF, CW) với **1.000.000.000 đ** tiền ảo và **1 tài khoản phái sinh** với **500.000.000 đ**. Hai tài khoản độc lập, không chuyển tiền qua lại. |
+| BR-30 | Mỗi người dùng có **1 tài khoản cơ sở** (cổ phiếu, ETF, CW) với **1.000.000.000 đ** tiền ảo **1 tài khoản phái sinh** với **500.000.000 đ** và **1 tài khoản quốc tế** với **40.000 USD** (§6.6). Các tài khoản độc lập, không chuyển tiền qua lại. |
 | BR-31 | Người dùng có thể **reset** tài khoản (về số tiền ban đầu, xóa vị thế) tối đa 1 lần/7 ngày. Reset tạo một "giai đoạn" mới; lịch sử giai đoạn cũ vẫn xem được. Tài khoản thi đấu (§10) không reset được. |
 | BR-32 | Mọi thay đổi tiền và chứng khoán được ghi vào sổ cái bất biến; sửa sai bằng bút toán đảo, không sửa đè. |
 
@@ -205,6 +207,35 @@
 | BR-55 | Tới ngày giao dịch cuối cùng, vị thế còn mở được **tất toán bằng tiền** theo giá thanh toán cuối cùng. |
 
 **AC mẫu:** long 1 HĐ VN30F1M tại 1.300,0; đóng cửa 1.310,0 → cuối ngày tiền +1.000.000 đ (trừ phí/thuế); short 2 HĐ, giá tăng làm tỷ lệ ký quỹ vượt 90% → hệ thống đóng ít nhất 1 HĐ và gửi thông báo.
+
+### 6.6 Cổ phiếu quốc tế (tài khoản quốc tế)
+
+| Thông số | Giá trị |
+|---|---|
+| Thị trường | Mỹ (NYSE, Nasdaq), châu Âu (XETRA, LSE, Euronext, SIX, … chốt sau spike), Nhật (TSE) |
+| Danh mục mã | S&P 500 · STOXX Europe 600 (lùi về Euro Stoxx 50 nếu nguồn free không đủ hạn mức) · Nikkei 225 |
+| Định danh | `SÀN:MÃ` — ví dụ `NASDAQ:AAPL`, `XETRA:SAP`, `TSE:7203`; mã VN giữ nguyên |
+| Lô | Mỹ, châu Âu: 1 · Nhật: 100 |
+| Giờ giao dịch (giờ VN) | Nhật 7:00–13:30 · châu Âu ≈ 14:00/15:00–22:30 · Mỹ 21:30–4:00 (đổi theo giờ mùa hè từng nơi) |
+| Tiền tài khoản | USD, vốn 40.000 USD |
+| Phí | 0,1% giá trị khớp, không thuế (cấu hình) |
+
+| Mã | Luật |
+|---|---|
+| BR-110 | Danh mục mã gồm S&P 500, STOXX Europe 600 (hoặc Euro Stoxx 50), Nikkei 225; cập nhật theo đợt, admin nhập tay được. Mã định danh dạng `SÀN:MÃ`. |
+| BR-111 | Loại lệnh: **LO**, **MOO** (khớp giá mở cửa), **MOC** (khớp giá đóng cửa). Lệnh có hiệu lực **1 phiên** của sàn. Lệnh đặt trong giờ phiên thuộc **phiên kế tiếp**, trừ MOC đặt trước giờ đóng cửa thuộc phiên hiện tại. |
+| BR-112 | Khớp sau khi nến ngày của sàn được nạp và qua kiểm tra chất lượng: MOO = giá mở; MOC = giá đóng; **LO mua** khớp nếu low ≤ giá đặt, giá khớp = min(giá đặt, giá mở); **LO bán** khớp nếu high ≥ giá đặt, giá khớp = max(giá đặt, giá mở). |
+| BR-113 | Khối lượng khớp ≤ **10%** khối lượng nến ngày; phần dư hết hiệu lực cuối phiên. Mã không có nến phiên đó → lệnh không khớp. |
+| BR-114 | Chỉ mua trước bán sau; không bán khống, không mua lẻ phần cổ phiếu; không kiểm bước giá, không áp biên độ (Nhật: áp nếu nguồn cung cấp). |
+| BR-115 | Khi đặt mua: phong tỏa (giá đặt, hoặc giá đóng cửa gần nhất × 1,05 với MOO/MOC) × khối lượng × tỷ giá gần nhất + phí. Khi khớp mà tiền không đủ (giá mở tăng mạnh, tỷ giá đổi) → **giảm khối lượng khớp** theo lô, phần còn lại hết hiệu lực. Tiền không bao giờ âm. |
+| BR-116 | Thanh toán **tức thì** khi khớp (không T+1/T+2). Phí 0,1% giá trị khớp, tính bằng USD. Không thuế. |
+| BR-117 | Mã niêm yết bằng tiền khác USD được quy đổi theo tỷ giá ECB của ngày khớp (thiếu → ngày gần nhất trước đó). Tỷ giá được ghi vào lệnh khớp. |
+| BR-118 | Cổ tức tiền cộng vào tiền USD theo tỷ giá ngày GDKHQ, không trừ thuế. Chia tách cổ phiếu điều chỉnh khối lượng và giá vốn. |
+| BR-119 | NAV tính bằng USD, chốt **1 lần/ngày sau khi sàn Mỹ đóng cửa**. Lãi/lỗ hiển thị tách phần do giá và phần do tỷ giá; kèm số quy đổi VND tham khảo. |
+| BR-120 | Giá realtime **chỉ để xem** cho mã Mỹ đang có người xem: tối đa 30 mã stream, còn lại cập nhật ~15 giây với nhãn "trễ ~15s". Không dùng cho khớp lệnh, cảnh báo, NAV. |
+| BR-121 | Cảnh báo cho mã quốc tế chỉ đánh giá theo nến ngày. |
+
+**AC mẫu:** đặt LO mua 10 `NASDAQ:AAPL` giá 200,00 USD; phiên sau open 201,50, low 199,20, khối lượng 50 triệu → khớp 10 cổ phiếu giá 200,00; tiền giảm 2.000,00 + phí 2,00 = 2.002,00 USD.
 
 ---
 
@@ -302,7 +333,7 @@
 | BR-93 | Xếp hạng theo **TWR** của tài khoản thi đấu; điều kiện được xếp hạng: ≥ 5 lệnh khớp và ≥ 3 mã khác nhau trong mùa. Hòa → max drawdown nhỏ hơn đứng trên. |
 | BR-94 | Bảng xếp hạng cập nhật mỗi ngày sau 16:00; hiển thị nickname, TWR, max drawdown, số lệnh — **không hiển thị chi tiết vị thế** trong khi mùa đang diễn ra; sau khi kết thúc, top 10 công khai danh sách lệnh. |
 | BR-95 | Chống gian lận: 1 người 1 tài khoản (theo email đã xác thực); admin có thể loại người chơi kèm lý do. |
-| BR-96 | Bảng xếp hạng thường trực (ngoài mùa) cho tài khoản cá nhân: chỉ người dùng **chủ động bật** "công khai hiệu suất" mới xuất hiện; xếp theo TWR 1 tháng và 3 tháng. |
+| BR-96 | Bảng xếp hạng thường trực (ngoài mùa) cho tài khoản cá nhân: chỉ người dùng **chủ động bật** "công khai hiệu suất" mới xuất hiện; xếp theo TWR 1 tháng và 3 tháng. Tài khoản quốc tế (§6.6) xếp **chung bảng** theo TWR; mỗi dòng ghi loại tài khoản. |
 
 ---
 
@@ -347,7 +378,8 @@
 | Bộ lọc đã lưu | 20 (10 điều kiện/bộ lọc) |
 | Email | 20/người/ngày |
 | Backtest | 10 lần/ngày, 20 kết quả lưu, 10 năm, 100 mã |
-| Reset tài khoản cá nhân | 1 lần/7 ngày |
+| Reset tài khoản cá nhân | 1 lần/7 ngày (áp cho cả tài khoản quốc tế) |
+| Tài khoản quốc tế | 1/người, vốn 40.000 USD |
 | Kết nối realtime | 5 kết nối, 200 kênh/kết nối |
 | Đổi nickname | 1 lần/30 ngày |
 
@@ -376,6 +408,8 @@
 | P6 | Screener + dashboard hiệu suất | 16–17 |
 | P7 | Backtest + thi đấu | 18–19 |
 | P8 | Hoàn thiện vận hành (giám sát, load test, sao lưu, triển khai) | 20 |
+
+**P9 — Cổ phiếu quốc tế (D5, sau S10, S11–S12):** thêm cột `market`/`currency`/`timezone` cho `instruments`, lịch giao dịch theo sàn, bảng tỷ giá, tiền USD trong sổ cái, `InternationalPolicy`, job khớp theo nến ngày theo sàn, stream Alpaca chỉ-để-xem. Mọi thay đổi schema là migration cộng thêm, không đổi P0–P8. Chi tiết: `docs/technical-design.md` (TD-14, TD-15), `docs/architecture.md` (ADR-21…23).
 
 **Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-13 Web Push → F-10 phái sinh → F-17 backtest. Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
 
