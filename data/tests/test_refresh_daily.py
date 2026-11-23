@@ -11,7 +11,7 @@ from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
 
 from gemtrade_data.adapters.base import RawRecord
 from gemtrade_data.bronze import BronzeWriter
-from gemtrade_data.cli import main
+from gemtrade_data.cli import _summarize_refresh, main
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.jobs.refresh_daily import RefreshReport, find_adjustment, refresh_daily
@@ -48,6 +48,17 @@ def _scaled(records: list[RawRecord]) -> list[RawRecord]:
         }
         for record in records
     ]
+
+
+def test_refresh_summary_asks_for_indicator_recompute_when_adjusted() -> None:
+    summary = _summarize_refresh(RefreshReport(symbols_ok=2, adjusted=["FPT", "VNM"]))
+
+    assert "adjusted: FPT, VNM" in summary
+    assert "FPT, VNM changed history; run gemtrade-data compute-indicators" in summary
+
+
+def test_refresh_summary_silent_on_indicators_without_adjustments() -> None:
+    assert "compute-indicators" not in _summarize_refresh(RefreshReport(symbols_ok=1))
 
 
 def test_find_adjustment_none_when_equal() -> None:
@@ -181,7 +192,51 @@ def test_raw_capture_skipped_before_close(db_conn: psycopg.Connection, tmp_path:
 
     assert _count(db_conn, "ohlcv_1d_raw") == 0
     assert report.raw_captured == 0
-    assert _count(db_conn, "ohlcv_1d") == 5
+    assert _count(db_conn, "ohlcv_1d") == 4
+
+
+@pytest.mark.db
+def test_run_before_close_skips_forming_bar(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    _seed_stored_bars(db_conn)
+    source = RangedFakeSource({"FPT": [_record(day) for day in (*STORED_DAYS, "2026-11-24")]})
+
+    _refresh(db_conn, source, tmp_path, now=BEFORE_CLOSE)
+
+    assert source.fetch_calls == [("FPT", datetime.date(2026, 11, 10), datetime.date(2026, 11, 23))]
+    stored_dates = db_conn.execute("SELECT date FROM ohlcv_1d WHERE symbol = 'FPT'").fetchall()
+    assert RUN_DATE not in {row[0] for row in stored_dates}
+
+
+@pytest.mark.db
+def test_intraday_bar_does_not_trigger_event_next_day(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    _seed_stored_bars(db_conn)
+    intraday = [_record(day) for day in (*STORED_DAYS, "2026-11-24")]
+    _refresh(db_conn, RangedFakeSource({"FPT": intraday}), tmp_path, now=BEFORE_CLOSE)
+    final = [
+        *[_record(day) for day in STORED_DAYS],
+        _record("2026-11-24", BASE_CLOSE + 500),
+        _record("2026-11-25"),
+    ]
+    next_day = RangedFakeSource({"FPT": final})
+
+    report = refresh_daily(
+        db_conn,
+        next_day,
+        BronzeWriter(f"file://{tmp_path}"),
+        [InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0)],
+        run_id="run2",
+        now=lambda: datetime.datetime(2026, 11, 25, 16, 0, tzinfo=VN),
+        sleep=lambda _seconds: None,
+    )
+
+    assert _count(db_conn, "adjustment_events") == 0
+    assert report.adjusted == []
+    close = db_conn.execute(
+        "SELECT close FROM ohlcv_1d WHERE symbol = 'FPT' AND date = %s", (RUN_DATE,)
+    ).fetchone()
+    assert close == (BASE_CLOSE + 500,)
 
 
 @pytest.mark.db
@@ -234,3 +289,4 @@ def test_cli_refresh_daily_records_job(
     assert detail["adjusted"] == []
     assert detail["raw_captured"] == 0
     assert detail["symbols_failed"] == []
+

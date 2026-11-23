@@ -3,7 +3,8 @@
 DNSE is deterministic, so any exact change in an already-stored close means DNSE has
 re-adjusted the symbol for a corporate action: the event is recorded and the symbol's
 whole history is refetched. The run date's own bar, fetched after the close, is the real
-traded price and is kept once in ``ohlcv_1d_raw``.
+traded price and is kept once in ``ohlcv_1d_raw``. Before the close the run date's bar is
+still forming, so such a run fetches and stores nothing past the previous day.
 """
 
 import logging
@@ -75,6 +76,8 @@ class RefreshRun:
     run_id: str
     run_date: date
     capture_raw: bool
+    # Last date fetched and stored: the run date once it has closed, else the day before.
+    fetch_end: date
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,14 +164,14 @@ def _full_history_request(
     return StoreRequest(
         instrument=instrument,
         records=records,
-        window=(HISTORY_START, run.run_date),
+        window=(HISTORY_START, run.fetch_end),
         run_date=run.run_date,
         bronze_key=f"{run.run_id}-{instrument.symbol}-full",
     )
 
 
 def _load_new_symbol(run: RefreshRun, instrument: InstrumentInfo) -> SymbolOutcome:
-    records = run.fetch(instrument.symbol, HISTORY_START, run.run_date)
+    records = run.fetch(instrument.symbol, HISTORY_START, run.fetch_end)
     if records is None:
         return SymbolOutcome(status="failed")
     if not records:
@@ -179,7 +182,7 @@ def _load_new_symbol(run: RefreshRun, instrument: InstrumentInfo) -> SymbolOutco
 
 
 def _reload_adjusted_symbol(run: RefreshRun, instrument: InstrumentInfo) -> SymbolOutcome:
-    records = run.fetch(instrument.symbol, HISTORY_START, run.run_date)
+    records = run.fetch(instrument.symbol, HISTORY_START, run.fetch_end)
     if not records:
         # Raising rolls back the event and the window upsert, so the next run re-detects it.
         raise FullRefetchError(
@@ -195,17 +198,17 @@ def _refresh_known_symbol(
 ) -> SymbolOutcome:
     symbol = instrument.symbol
     window_start = last_date - timedelta(days=REFRESH_LOOKBACK_DAYS)
-    records = run.fetch(symbol, window_start, run.run_date)
+    records = run.fetch(symbol, window_start, run.fetch_end)
     if records is None:
         return SymbolOutcome(status="failed")
     if not records:
         return SymbolOutcome(status="empty")
 
-    stored_closes = load_closes(run.sinks.conn, symbol, window_start, run.run_date)
+    stored_closes = load_closes(run.sinks.conn, symbol, window_start, run.fetch_end)
     window_request = StoreRequest(
         instrument=instrument,
         records=records,
-        window=(window_start, run.run_date),
+        window=(window_start, run.fetch_end),
         run_date=run.run_date,
         bronze_key=f"{run.run_id}-{symbol}",
     )
@@ -258,12 +261,15 @@ def refresh_daily(
     sleep: Callable[[float], None] = time.sleep,
 ) -> RefreshReport:
     started = now().astimezone(VN_TIMEZONE)
+    run_date = started.date()
+    after_close = started.time() >= RAW_CAPTURE_AFTER
     run = RefreshRun(
         sinks=SymbolSinks(conn, source, bronze),
         fetch=_paced_fetch(source, delay_sec=delay_sec, max_retries=max_retries, sleep=sleep),
         run_id=run_id,
-        run_date=started.date(),
-        capture_raw=started.time() >= RAW_CAPTURE_AFTER,
+        run_date=run_date,
+        capture_raw=after_close,
+        fetch_end=run_date if after_close else run_date - timedelta(days=1),
     )
     last_dates = last_bar_dates(conn)
     report = RefreshReport()

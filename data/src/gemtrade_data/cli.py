@@ -114,6 +114,11 @@ def _summarize_refresh(report: RefreshReport) -> str:
         f"raw captured: {report.raw_captured}",
         f"adjusted: {', '.join(report.adjusted) or 'none'}",
     ]
+    if report.adjusted:
+        lines.append(
+            f"{', '.join(report.adjusted)} changed history; "
+            "run gemtrade-data compute-indicators to recompute their indicators"
+        )
     return "\n".join(lines)
 
 
