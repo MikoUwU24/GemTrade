@@ -76,8 +76,8 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo — **xong 2026-11-23** (E2E Playwright: RSI legend = `indicators_daily.rsi14`) | F-03, F-04 |
 | P1.9 Spike RAM trên máy đích — **xong một phần 2026-11-23** (Postgres + Valkey + Dagster + api; chưa có replay ×10, phần còn lại ở P2.11) | §9 #3, `docs/superpowers/notes/p1-ram-spike.md` |
 | P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) | §9 #2 |
-| P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS | architecture §5.7 |
-| P2.2 Replay + Binance, `MarketClock` | TD-04 |
+| P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS — **xong 2026-11-23** | architecture §5.7 |
+| P2.2 Replay + Binance, `MarketClock` — **xong 2026-11-23** (`md live\|record\|replay`, replay ×1/×10/×60 vào `md:ticks`; P2.0 spike DNSE chưa làm) | TD-04 |
 
 **Demo:** mở FPT bật Bollinger + RSI; Dagster UI hiển thị DAG; replay phát tick vào `md:ticks`.
 

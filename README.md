@@ -103,6 +103,18 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 
+## Realtime market data (dev)
+
+Valkey must be up (`pnpm db:up`); the CLI reads `VALKEY_URL` (default `redis://localhost:6380/0`). Run from `data/`.
+
+```bash
+uv run gemtrade-data md live --symbols BTCUSDT,ETHUSDT [--seconds 60]   # Binance trades -> md:ticks
+uv run gemtrade-data md record --symbols BTCUSDT --minutes 10 --out .bronze/replay/binance-2026-11-23.parquet
+uv run gemtrade-data md replay --file .bronze/replay/binance-2026-11-23.parquet --speed 10
+```
+
+`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
+
 ## Dagster (nightly EOD)
 
 `data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`.

@@ -35,6 +35,8 @@ from gemtrade_data.jobs.ingest_daily import (
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.clock import ReplayClock
+from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
 from gemtrade_data.marketdata.runner import run_live, run_record
 
 EXIT_SUCCESS = 0
@@ -80,6 +82,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     _add_md_source_args(record)
     record.add_argument("--minutes", type=float, required=True)
     record.add_argument("--out", type=Path, required=True)
+    replay = market.add_parser("replay")
+    replay.add_argument("--file", type=Path, required=True)
+    replay.add_argument("--speed", type=int, choices=ALLOWED_SPEEDS, default=1)
+    replay.add_argument(
+        "--market", default=None, help="SessionEvent market; defaults to the first tick's prefix"
+    )
     return parser.parse_args(argv)
 
 
@@ -94,8 +102,20 @@ def _run_md(args: argparse.Namespace) -> int:
         print(f"recorded {count} ticks to {args.out}")
         return EXIT_SUCCESS
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    if args.md_command == "replay":
+        return _run_replay(args, TickBus(client))
     count = run_live(TickBus(client), args.symbols, args.seconds)
     print(f"published {count} ticks")
+    return EXIT_SUCCESS
+
+
+def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
+    ticks = load_replay_ticks(args.file)
+    report = run_replay(ticks, bus, ReplayClock(), speed=args.speed, market=args.market)
+    print(
+        f"replayed {report.ticks_published} ticks, {report.clock_events} clock events "
+        f"in {report.wall_seconds:.1f}s at x{args.speed}"
+    )
     return EXIT_SUCCESS
 
 
