@@ -13,18 +13,24 @@ from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
-from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
-from gemtrade_data.db.repo import list_instruments, upsert_instruments
-from gemtrade_data.domain import Exchange, InstrumentInfo
-from gemtrade_data.jobs.calendar import build_calendar
-from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
+from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.entrypoints import (
+    compute_indicators,
+    load_selected_instruments,
+    rebuild_calendar,
+    refresh_outcome,
+    report_status,
+    run_refresh,
+    seed_instruments,
+)
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
     IngestReport,
     ingest_daily,
     vn_today,
 )
-from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
+from gemtrade_data.jobs.refresh_daily import RefreshReport
 
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
@@ -68,21 +74,6 @@ def _apply_source_override(settings: Settings, source: HistoricalSourceName | No
     return replace(settings, historical_source=source)
 
 
-def _select_instruments(
-    all_instruments: list[InstrumentInfo], symbols: list[str] | None
-) -> list[InstrumentInfo]:
-    if symbols is None:
-        return all_instruments
-    wanted = set(symbols)
-    selected = [instrument for instrument in all_instruments if instrument.symbol in wanted]
-    unknown = wanted - {instrument.symbol for instrument in selected}
-    if unknown:
-        raise ValueError(
-            f"unknown symbols {sorted(unknown)}; run `gemtrade-data seed-instruments` first"
-        )
-    return selected
-
-
 def _parse_exchanges(raw: list[str] | None) -> list[Exchange] | None:
     if raw is None:
         return None
@@ -122,18 +113,12 @@ def _summarize_refresh(report: RefreshReport) -> str:
     return "\n".join(lines)
 
 
-def _ingest_status(report: IngestReport | RefreshReport) -> JobStatus:
-    if not report.symbols_failed:
-        return "success"
-    return "partial" if report.symbols_ok else "failed"
-
-
 def _seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> JobOutcome:
     return run_job(
         conn,
         "seed_instruments",
         "all",
-        lambda: JobOutcome(upsert_instruments(conn, source.list_instruments()), "success", {}),
+        lambda: seed_instruments(conn, source),
     )
 
 
@@ -145,7 +130,7 @@ def _build_calendar(
         conn,
         "build_calendar",
         f"{args.start}..{end}",
-        lambda: build_calendar(conn, source, args.start, end),
+        lambda: rebuild_calendar(conn, source, start=args.start, end=end),
     )
 
 
@@ -159,14 +144,9 @@ def _ingest_daily(
     end = args.end or vn_today()
 
     def ingest() -> JobOutcome:
-        instruments = _select_instruments(
-            list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
+        instruments = load_selected_instruments(
+            conn, args.symbols, _parse_exchanges(args.exchanges)
         )
-        if not instruments:
-            raise ValueError(
-                "no instruments selected; run `gemtrade-data seed-instruments` first "
-                "(or check --exchanges / --symbols)"
-            )
         report = ingest_daily(
             conn,
             source,
@@ -181,7 +161,7 @@ def _ingest_daily(
         print(_summarize(report))
         return JobOutcome(
             rows=report.bars_written,
-            status=_ingest_status(report),
+            status=report_status(report),
             detail={
                 "symbols_ok": report.symbols_ok,
                 "symbols_failed": report.symbols_failed,
@@ -202,37 +182,17 @@ def _refresh_daily(
     run_id: str,
 ) -> JobOutcome:
     def refresh() -> JobOutcome:
-        instruments = _select_instruments(
-            list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
-        )
-        if not instruments:
-            raise ValueError(
-                "no instruments selected; run `gemtrade-data seed-instruments` first "
-                "(or check --exchanges / --symbols)"
-            )
-        report = refresh_daily(
+        report = run_refresh(
             conn,
             source,
-            BronzeWriter(settings.bronze_uri, settings.storage_options()),
-            instruments,
+            settings,
             run_id=run_id,
             now=lambda: datetime.now(VN_TIMEZONE),
-            delay_sec=settings.source_delay_sec,
+            symbols=args.symbols,
+            exchanges=_parse_exchanges(args.exchanges),
         )
         print(_summarize_refresh(report))
-        return JobOutcome(
-            rows=report.bars_written,
-            status=_ingest_status(report),
-            detail={
-                "symbols_ok": report.symbols_ok,
-                "symbols_failed": report.symbols_failed,
-                "symbols_empty": report.symbols_empty,
-                "raw_captured": report.raw_captured,
-                "adjusted": report.adjusted,
-                "issues": len(report.issues),
-                "failures": report.failures,
-            },
-        )
+        return refresh_outcome(report)
 
     return run_job(conn, "refresh_daily", vn_today().isoformat(), refresh)
 
@@ -243,7 +203,7 @@ def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> J
         conn,
         "compute_indicators",
         partition,
-        lambda: to_outcome(compute_indicators_daily(conn, args.symbols)),
+        lambda: compute_indicators(conn, symbols=args.symbols),
     )
 
 
