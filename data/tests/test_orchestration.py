@@ -169,6 +169,28 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
 
 
 @pytest.mark.db
+def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    db_conn.commit()
+    source = RangedFakeSource(
+        {"FPT": _records()},
+        instruments=[_stock("FPT")],
+        fetch_errors={"FPT": ValueError("fake parse outage for FPT")},
+    )
+
+    result = _materialize(source, tmp_path)
+
+    assert not result.success
+    assert _materialized(result) == {"instruments"}
+    [failure] = result.get_step_failure_events()
+    user_failure = failure.step_failure_data.user_failure_data
+    assert user_failure is not None
+    assert user_failure.metadata["symbols_failed"].value == ["FPT"]
+    assert "FPT" in user_failure.metadata["failures"].value
+    statuses = dict(db_conn.execute("SELECT job, status FROM job_runs").fetchall())
+    assert statuses == {"seed_instruments": "success", "refresh_daily": "failed"}
+
+
+@pytest.mark.db
 def test_quality_check_fails_on_bad_bar(db_conn: psycopg.Connection, tmp_path: Path) -> None:
     upsert_instruments(db_conn, [_stock("OLD")])
     upsert_daily_bars(db_conn, [DailyBar("OLD", HOLIDAY, PRICE, PRICE, PRICE, PRICE, 1, "fake")])

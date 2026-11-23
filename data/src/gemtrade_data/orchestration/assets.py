@@ -2,7 +2,16 @@ from collections.abc import Callable
 from datetime import date
 
 import psycopg
-from dagster import AssetExecutionContext, Failure, ResourceParam, asset
+from dagster import (
+    AssetExecutionContext,
+    Failure,
+    IntMetadataValue,
+    JsonMetadataValue,
+    MetadataValue,
+    ResourceParam,
+    TextMetadataValue,
+    asset,
+)
 
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.jobs.entrypoints import (
@@ -17,6 +26,7 @@ EOD_GROUP = "eod"
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
 
 Gemtrade = ResourceParam[EodServices]
+MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
 
 
 def run_recorded(
@@ -35,16 +45,27 @@ def run_recorded(
     if outcome.status == "failed":
         raise Failure(
             description=f"{job} failed for every item; see job_runs.detail for the failures",
-            metadata={"rows": outcome.rows, "status": outcome.status},
+            metadata=outcome_metadata(outcome, tuple(outcome.detail)),
         )
     return outcome
 
 
-def outcome_metadata(outcome: JobOutcome, detail_keys: tuple[str, ...] = ()) -> dict[str, object]:
+def to_metadata_value(value: object) -> MetadataEntry:
+    """Job detail is JSON (it is stored as jsonb in job_runs), so these cases cover it."""
+    if isinstance(value, int):
+        return MetadataValue.int(value)
+    if isinstance(value, list | dict):
+        return MetadataValue.json(value)
+    return MetadataValue.text(str(value))
+
+
+def outcome_metadata(
+    outcome: JobOutcome, detail_keys: tuple[str, ...] = ()
+) -> dict[str, MetadataEntry]:
     return {
-        "rows": outcome.rows,
-        "status": outcome.status,
-        **{key: outcome.detail[key] for key in detail_keys},
+        "rows": MetadataValue.int(outcome.rows),
+        "status": MetadataValue.text(outcome.status),
+        **{key: to_metadata_value(outcome.detail[key]) for key in detail_keys},
     }
 
 
