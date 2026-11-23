@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 from typing import Protocol
@@ -11,6 +12,8 @@ from gemtrade_data.marketdata.binance import Connect, run_trade_stream
 from gemtrade_data.marketdata.replay import load_replay_ticks, replay_waits
 
 QUEUE_LIMIT = 100_000
+
+logger = logging.getLogger(__name__)
 
 
 class Disconnected:
@@ -37,21 +40,55 @@ class TickSource(Protocol):
     def stream(self) -> AsyncIterator[SourceItem]: ...
 
 
+class _Bridge:
+    """Feeds the stream queue without ever raising: a slow consumer must not kill the feed."""
+
+    def __init__(self, queue: "asyncio.Queue[SourceItem]") -> None:
+        self._queue = queue
+        self._overflowing = False
+
+    def offer_tick(self, tick: Tick) -> None:
+        try:
+            self._queue.put_nowait(tick)
+        except asyncio.QueueFull:
+            if not self._overflowing:
+                logger.warning("binance bridge queue full; dropping ticks until it drains")
+            self._overflowing = True
+        else:
+            self._overflowing = False
+
+    def offer_disconnect(self) -> None:
+        # The disconnect marker drives failover, so it displaces the oldest queued item.
+        while True:
+            try:
+                self._queue.put_nowait(DISCONNECTED)
+                return
+            except asyncio.QueueFull:
+                self._queue.get_nowait()
+
+
 class BinanceSource:
     name = "binance"
 
-    def __init__(self, symbols: Sequence[str], connect: Connect = websockets.connect) -> None:
+    def __init__(
+        self,
+        symbols: Sequence[str],
+        connect: Connect = websockets.connect,
+        queue_limit: int = QUEUE_LIMIT,
+    ) -> None:
         self._symbols = symbols
         self._connect = connect
+        self._queue_limit = queue_limit
 
     async def stream(self) -> AsyncIterator[SourceItem]:
-        queue: asyncio.Queue[SourceItem] = asyncio.Queue(maxsize=QUEUE_LIMIT)
+        queue: asyncio.Queue[SourceItem] = asyncio.Queue(maxsize=self._queue_limit)
+        bridge = _Bridge(queue)
         runner = asyncio.create_task(
             run_trade_stream(
                 self._symbols,
-                queue.put_nowait,
+                bridge.offer_tick,
                 connect=self._connect,
-                on_disconnect=lambda: queue.put_nowait(DISCONNECTED),
+                on_disconnect=bridge.offer_disconnect,
             )
         )
         try:
@@ -71,21 +108,37 @@ class BinanceSource:
 
 
 class ReplaySource:
-    name = "replay"
-
-    def __init__(self, path: Path, speed: int = 1, market: str | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        speed: int = 1,
+        market: str | None = None,
+        *,
+        name: str = "replay",
+        loop: bool = False,
+    ) -> None:
+        """`loop` repeats the file with timestamps shifted forward and never emits CLOSED,
+        so a dev feed looks like a live one that does not end."""
+        self.name = name
         self._path = path
         self._speed = speed
         self._market = market
+        self._loop = loop
 
     async def stream(self) -> AsyncIterator[SourceItem]:
         ticks = load_replay_ticks(self._path)
         waits = replay_waits([tick.ts for tick in ticks], self._speed)
         market = self._market or ticks[0].sym.split(":", 1)[0]
         yield _session(market, Phase.CONT, ticks[0].ts)
-        for tick, wait in zip(ticks, waits, strict=True):
-            await asyncio.sleep(wait)
-            yield tick
+        span = max(t.ts for t in ticks) - min(t.ts for t in ticks) + 1
+        offset = 0
+        while True:
+            for tick, wait in zip(ticks, waits, strict=True):
+                await asyncio.sleep(wait)
+                yield tick if offset == 0 else tick.model_copy(update={"ts": tick.ts + offset})
+            if not self._loop:
+                break
+            offset += span
         yield _session(market, Phase.CLOSED, ticks[-1].ts)
 
 

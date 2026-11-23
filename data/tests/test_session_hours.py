@@ -1,7 +1,12 @@
 import datetime
 
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
-from gemtrade_data.realtime.session_hours import CachedTradingCalendar, in_session
+from gemtrade_data.realtime.session_hours import (
+    CachedTradingCalendar,
+    always_in_session,
+    in_session,
+    resolve_session_mode,
+)
 
 
 class AlwaysTrading:
@@ -46,3 +51,15 @@ def test_calendar_loads_once_per_date() -> None:
         in_session(_vn(23, 10, minute), calendar)
     in_session(_vn(24, 10, 0), calendar)
     assert loaded == [datetime.date(2026, 11, 23), datetime.date(2026, 11, 24)]
+
+
+def test_auto_mode_picks_policy_from_market_prefix() -> None:
+    assert resolve_session_mode("auto", ["BINANCE"]) == "always"
+    assert resolve_session_mode("auto", ["HOSE", "HNX"]) == "hose"
+    assert resolve_session_mode("hose", ["BINANCE"]) == "hose"
+    assert resolve_session_mode("always", ["HOSE"]) == "always"
+
+
+def test_always_policy_is_in_session_on_saturday_evening() -> None:
+    assert always_in_session(_vn(28, 20, 0))
+    assert not in_session(_vn(28, 20, 0), AlwaysTrading())

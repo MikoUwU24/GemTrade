@@ -1,6 +1,5 @@
 import argparse
 import asyncio
-import contextlib
 import os
 import sys
 import uuid
@@ -42,7 +41,13 @@ from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, r
 from gemtrade_data.marketdata.runner import run_live, run_record
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
-from gemtrade_data.realtime.session_hours import CachedTradingCalendar, load_trading_day
+from gemtrade_data.realtime.session_hours import (
+    CachedTradingCalendar,
+    always_in_session,
+    hose_policy,
+    load_trading_day,
+    resolve_session_mode,
+)
 from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
 
 EXIT_SUCCESS = 0
@@ -88,6 +93,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest_live.add_argument("--primary", choices=INGEST_PRIMARIES, required=True)
     ingest_live.add_argument("--standby", choices=INGEST_STANDBYS, default="none")
     ingest_live.add_argument("--replay-file", type=Path, default=None)
+    ingest_live.add_argument("--standby-file", type=Path, default=None)
+    ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
     ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
     ingest_live.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
 
@@ -136,38 +143,70 @@ def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
     return EXIT_SUCCESS
 
 
-def _build_ingest_source(name: str, args: argparse.Namespace) -> TickSource:
-    if name == "binance":
+def _build_ingest_source(
+    kind: str, name: str, replay_file: Path | None, args: argparse.Namespace
+) -> TickSource:
+    if kind == "binance":
         if not args.symbols:
             raise ValueError("--symbols is required when binance is an ingest source")
         return BinanceSource(args.symbols)
-    if args.replay_file is None:
-        raise ValueError("--replay-file is required when replay is an ingest source")
-    return ReplaySource(args.replay_file, args.replay_speed)
+    if replay_file is None:
+        flag = "--replay-file" if name == kind else "--standby-file"
+        raise ValueError(f"{flag} is required when replay is an ingest source")
+    # Looping, so a dev feed behaves like a live one that never reports market close.
+    return ReplaySource(replay_file, args.replay_speed, name=name, loop=True)
+
+
+def _source_market(kind: str, replay_file: Path | None) -> str:
+    if kind == "binance" or replay_file is None:
+        return "BINANCE"
+    return load_replay_ticks(replay_file)[0].sym.split(":", 1)[0]
+
+
+def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]]:
+    """(kind, source name, replay file) per source; same-kind pairs get a `-standby` suffix."""
+    specs = [(args.primary, args.primary, args.replay_file)]
+    if args.standby != "none":
+        standby_name = f"{args.standby}-standby" if args.standby == args.primary else args.standby
+        standby_file = args.standby_file
+        if args.standby == "replay" and standby_file is None and args.primary != "replay":
+            standby_file = args.replay_file
+        if args.standby == args.primary and standby_file == args.replay_file:
+            raise ValueError("a same-kind --standby needs its own --standby-file")
+        specs.append((args.standby, standby_name, standby_file))
+    return specs
 
 
 def _run_ingest(args: argparse.Namespace) -> int:
-    if args.primary == args.standby:
-        raise ValueError("--primary and --standby must differ")
-    standby = None if args.standby == "none" else args.standby
-    sources = [_build_ingest_source(name, args) for name in (args.primary, standby) if name]
+    specs = _ingest_specs(args)
+    sources = [_build_ingest_source(*spec[:2], spec[2], args) for spec in specs]
+    standby = specs[1][1] if len(specs) > 1 else None
     settings = Settings.from_env()
 
     def load_day(day: date) -> bool:
         with connect(settings) as conn:
             return load_trading_day(conn, day)
 
+    markets = [_source_market(kind, file) for kind, _, file in specs]
+    mode = resolve_session_mode(args.session, markets)
+    session = (
+        always_in_session if mode == "always" else hose_policy(CachedTradingCalendar(load_day))
+    )
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
     ingest = run_ingestor(
         sources,
-        FailoverController(args.primary, standby),
+        FailoverController(specs[0][1], standby),
         TickBus(client),
         LiveClock(),
-        calendar=CachedTradingCalendar(load_day),
+        session=session,
     )
-    with contextlib.suppress(KeyboardInterrupt):
+    try:
         asyncio.run(ingest)
-    return EXIT_SUCCESS
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    # run_ingestor only returns once every source has ended for good.
+    print("ingest stopped: every source was lost", file=sys.stderr)
+    return EXIT_FAILED
 
 
 def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:

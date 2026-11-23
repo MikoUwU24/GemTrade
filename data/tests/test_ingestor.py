@@ -2,15 +2,16 @@ import asyncio
 import contextlib
 import datetime
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 
 import pytest
 import redis
 
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Side, Tick
-from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.bus import BusFullError, TickBus
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
+from gemtrade_data.realtime.session_hours import always_in_session
 from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
 
 pytestmark = pytest.mark.redis
@@ -19,20 +20,26 @@ MONDAY_10_VN = datetime.datetime(2026, 11, 23, 3, 0, tzinfo=datetime.UTC)
 
 
 class FixedClock:
+    def __init__(self, start: datetime.datetime = MONDAY_10_VN) -> None:
+        self._now = start
+
+    def advance(self, milliseconds: int) -> None:
+        self._now += datetime.timedelta(milliseconds=milliseconds)
+
     def now(self) -> datetime.datetime:
-        return MONDAY_10_VN
+        return self._now
 
     def trading_date(self) -> datetime.date:
-        return datetime.date(2026, 11, 23)
+        return self._now.date()
 
 
-class AlwaysTrading:
-    def is_trading_day(self, day: datetime.date) -> bool:
-        return True
+Step = SourceItem | float | Callable[[], None]
 
 
 class ScriptedSource:
-    def __init__(self, name: str, items: Sequence[SourceItem], delay_s: float = 0.0) -> None:
+    """Yields items; floats sleep, callables run (e.g. to advance the fake clock)."""
+
+    def __init__(self, name: str, items: Sequence[Step], delay_s: float = 0.0) -> None:
         self.name = name
         self._items = items
         self._delay_s = delay_s
@@ -40,7 +47,12 @@ class ScriptedSource:
     async def stream(self) -> AsyncIterator[SourceItem]:
         await asyncio.sleep(self._delay_s)
         for item in self._items:
-            yield item
+            if callable(item):
+                item()
+            elif isinstance(item, float):
+                await asyncio.sleep(item)
+            else:
+                yield item
             await asyncio.sleep(0)
         await asyncio.sleep(3600)
 
@@ -50,7 +62,11 @@ def _tick(src: str, index: int) -> Tick:
 
 
 def _run(
-    valkey: redis.Redis, sources: Sequence[ScriptedSource], controller: FailoverController
+    valkey: redis.Redis,
+    sources: Sequence[ScriptedSource],
+    controller: FailoverController,
+    clock: FixedClock | None = None,
+    timeout_s: float = 0.6,
 ) -> None:
     async def go() -> None:
         with contextlib.suppress(TimeoutError):
@@ -59,11 +75,11 @@ def _run(
                     sources,
                     controller,
                     TickBus(valkey),
-                    FixedClock(),
-                    calendar=AlwaysTrading(),
+                    clock or FixedClock(),
+                    session=always_in_session,
                     check_interval_s=0.01,
                 ),
-                timeout=0.6,
+                timeout=timeout_s,
             )
 
     asyncio.run(go())
@@ -126,3 +142,85 @@ def test_active_session_events_are_forwarded_standby_ones_are_not(valkey: redis.
     while (message := pubsub.get_message(timeout=0.2)) is not None:
         markets.append(json.loads(message["data"]).get("market"))
     assert markets == ["A"]
+
+
+def test_same_source_identical_trades_are_both_published(valkey: redis.Redis) -> None:
+    same = _tick("primary", 1)
+    primary = ScriptedSource("primary", [same, same])
+    _run(valkey, [primary], FailoverController("primary", None))
+    assert _stream_srcs(valkey) == [("primary", 101), ("primary", 101)]
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        datetime.datetime(2026, 11, 28, 13, 0, tzinfo=datetime.UTC),  # Saturday 20:00 VN
+        MONDAY_10_VN,
+    ],
+)
+def test_silent_primary_hands_over_after_30s_and_standby_ticks_before_are_held_back(
+    valkey: redis.Redis, start: datetime.datetime
+) -> None:
+    clock = FixedClock(start)
+    pause = 0.05
+
+    def advance() -> None:
+        clock.advance(10_000)
+
+    primary = ScriptedSource("primary", [_tick("primary", 0)])
+    standby = ScriptedSource(
+        "standby",
+        [
+            _tick("standby", 100),
+            pause, advance, pause, _tick("standby", 101),
+            pause, advance, pause, _tick("standby", 102),
+            pause, advance, pause, _tick("standby", 103),
+        ],
+    )  # fmt: skip
+    pubsub = valkey.pubsub()
+    pubsub.subscribe("sys:session")
+    pubsub.get_message(timeout=1)
+    _run(valkey, [primary, standby], FailoverController("primary", "standby"), clock, 1.5)
+    assert _stream_srcs(valkey) == [("primary", 100), ("standby", 203)]
+    kinds = []
+    while (message := pubsub.get_message(timeout=0.2)) is not None:
+        kinds.append(json.loads(message["data"])["kind"])
+    assert kinds == ["source_switch"]
+
+
+class _FullBus(TickBus):
+    def publish_tick(self, tick: Tick) -> str:
+        raise BusFullError("full")
+
+
+def test_bus_error_stops_every_source(valkey: redis.Redis) -> None:
+    cancelled: list[str] = []
+
+    class Tracked(ScriptedSource):
+        async def stream(self) -> AsyncIterator[SourceItem]:
+            try:
+                async for item in super().stream():
+                    yield item
+            except asyncio.CancelledError:
+                cancelled.append(self.name)
+                raise
+
+    sources = [Tracked("primary", [_tick("primary", 1)]), Tracked("standby", [])]
+
+    async def go() -> None:
+        await asyncio.wait_for(
+            run_ingestor(
+                sources,
+                FailoverController("primary", "standby"),
+                _FullBus(valkey),
+                FixedClock(),
+                session=always_in_session,
+                check_interval_s=0.01,
+            ),
+            timeout=2,
+        )
+
+    with pytest.raises(BusFullError):
+        asyncio.run(go())
+    # The primary itself failed; the sibling must have been cancelled, not left running.
+    assert cancelled == ["standby"]

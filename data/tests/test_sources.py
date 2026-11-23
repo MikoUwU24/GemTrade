@@ -77,3 +77,44 @@ def test_cli_ingest_requires_replay_file(capsys: pytest.CaptureFixture[str]) -> 
 
     assert main(["ingest", "--primary", "replay"]) == 1
     assert "--replay-file" in capsys.readouterr().err
+
+
+def test_looping_replay_shifts_timestamps_forward_and_never_closes(tmp_path: Path) -> None:
+    ticks = [
+        Tick(v=1, src="x", sym="HOSE:VNM", ts=1_000 + i * 10, px=100, vol=1, side=Side.B)
+        for i in range(2)
+    ]
+    path = tmp_path / "ticks.parquet"
+    write_ticks_parquet(path, ticks)
+    items = asyncio.run(_take(ReplaySource(path, speed=60, loop=True), 7))
+    assert isinstance(items[0], SessionEvent)
+    looped = [item for item in items if isinstance(item, Tick)]
+    assert len(looped) == 6
+    stamps = [tick.ts for tick in looped]
+    assert stamps == sorted(set(stamps))
+    assert not any(isinstance(i, SessionEvent) and i.phase == Phase.CLOSED for i in items)
+
+
+def test_binance_queue_overflow_drops_and_survives() -> None:
+    sockets = [_Socket([FRAME] * 5, None)]
+    source = BinanceSource(["BTCUSDT"], connect=lambda _: sockets.pop(0), queue_limit=2)
+
+    async def go() -> list[SourceItem]:
+        stream = source.stream()
+        first = await anext(stream)
+        await asyncio.sleep(0.05)  # let the bridge overflow while we are not consuming
+        second = await anext(stream)
+        await stream.aclose()  # type: ignore[attr-defined]
+        return [first, second]
+
+    items = asyncio.run(asyncio.wait_for(go(), timeout=5))
+    assert all(isinstance(item, Tick) for item in items)
+
+
+def test_cli_ingest_allows_replay_pair_with_distinct_files(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from gemtrade_data.cli import main
+
+    assert main(["ingest", "--primary", "replay", "--replay-file", "a", "--standby", "replay"]) == 1
+    assert "--standby-file" in capsys.readouterr().err

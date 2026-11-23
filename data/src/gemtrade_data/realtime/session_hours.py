@@ -1,7 +1,7 @@
 import datetime
 import logging
-from collections.abc import Callable
-from typing import Protocol
+from collections.abc import Callable, Iterable
+from typing import Literal, Protocol
 
 import psycopg
 
@@ -13,6 +13,11 @@ SESSIONS = (
     (datetime.time(9, 0), datetime.time(11, 30)),
     (datetime.time(13, 0), datetime.time(14, 45)),
 )
+
+
+SessionPolicy = Callable[[datetime.datetime], bool]
+SessionMode = Literal["hose", "always"]
+CONTINUOUS_MARKETS = frozenset({"BINANCE"})
 
 
 class TradingCalendar(Protocol):
@@ -49,3 +54,23 @@ def in_session(now: datetime.datetime, calendar: TradingCalendar) -> bool:
     if not calendar.is_trading_day(local.date()):
         return False
     return any(start <= local.time() < end for start, end in SESSIONS)
+
+
+def always_in_session(now: datetime.datetime) -> bool:
+    """Policy for 24/7 markets such as crypto: silence is always a fault."""
+    del now
+    return True
+
+
+def hose_policy(calendar: TradingCalendar) -> SessionPolicy:
+    return lambda now: in_session(now, calendar)
+
+
+def resolve_session_mode(mode: str, market_prefixes: Iterable[str]) -> SessionMode:
+    """`auto` follows the markets in play: all-crypto feeds are 24/7, anything else is HOSE."""
+    if mode in ("hose", "always"):
+        return mode  # type: ignore[return-value]  # narrowed by the check above
+    prefixes = list(market_prefixes)
+    if prefixes and all(prefix in CONTINUOUS_MARKETS for prefix in prefixes):
+        return "always"
+    return "hose"
