@@ -1,6 +1,6 @@
 import redis
 
-from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, Tick
+from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent, Tick
 
 TICK_STREAM = "md:ticks"
 SYS_CHANNEL = "sys:session"
@@ -40,9 +40,11 @@ class TickBus:
             raise
         return entry_id.decode() if isinstance(entry_id, bytes) else str(entry_id)
 
-    def publish_sys(self, message: SessionEvent | ClockEvent) -> int:
+    def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int:
         try:
-            return int(self._client.publish(SYS_CHANNEL, message.model_dump_json()))
+            # by_alias: SourceSwitchEvent stores `from` as `from_` (reserved word in Python).
+            payload = message.model_dump_json(by_alias=True)
+            return int(self._client.publish(SYS_CHANNEL, payload))
         except redis.ResponseError as exc:
             self._raise_if_full(exc)
             raise

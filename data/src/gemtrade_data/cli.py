@@ -1,4 +1,6 @@
 import argparse
+import asyncio
+import contextlib
 import os
 import sys
 import uuid
@@ -35,14 +37,20 @@ from gemtrade_data.jobs.ingest_daily import (
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.marketdata.bus import TickBus
-from gemtrade_data.marketdata.clock import ReplayClock
+from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
 from gemtrade_data.marketdata.runner import run_live, run_record
+from gemtrade_data.realtime.failover import FailoverController
+from gemtrade_data.realtime.ingestor import run_ingestor
+from gemtrade_data.realtime.session_hours import CachedTradingCalendar, load_trading_day
+from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
 
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
 DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
+INGEST_PRIMARIES = ("binance", "replay")
+INGEST_STANDBYS = ("replay", "none")
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -73,6 +81,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+
+    ingest_live = commands.add_parser(
+        "ingest", help="realtime ingestor with active-standby failover"
+    )
+    ingest_live.add_argument("--primary", choices=INGEST_PRIMARIES, required=True)
+    ingest_live.add_argument("--standby", choices=INGEST_STANDBYS, default="none")
+    ingest_live.add_argument("--replay-file", type=Path, default=None)
+    ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
+    ingest_live.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -116,6 +133,40 @@ def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
         f"replayed {report.ticks_published} ticks, {report.clock_events} clock events "
         f"in {report.wall_seconds:.1f}s at x{args.speed}"
     )
+    return EXIT_SUCCESS
+
+
+def _build_ingest_source(name: str, args: argparse.Namespace) -> TickSource:
+    if name == "binance":
+        if not args.symbols:
+            raise ValueError("--symbols is required when binance is an ingest source")
+        return BinanceSource(args.symbols)
+    if args.replay_file is None:
+        raise ValueError("--replay-file is required when replay is an ingest source")
+    return ReplaySource(args.replay_file, args.replay_speed)
+
+
+def _run_ingest(args: argparse.Namespace) -> int:
+    if args.primary == args.standby:
+        raise ValueError("--primary and --standby must differ")
+    standby = None if args.standby == "none" else args.standby
+    sources = [_build_ingest_source(name, args) for name in (args.primary, standby) if name]
+    settings = Settings.from_env()
+
+    def load_day(day: date) -> bool:
+        with connect(settings) as conn:
+            return load_trading_day(conn, day)
+
+    client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    ingest = run_ingestor(
+        sources,
+        FailoverController(args.primary, standby),
+        TickBus(client),
+        LiveClock(),
+        calendar=CachedTradingCalendar(load_day),
+    )
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(ingest)
     return EXIT_SUCCESS
 
 
@@ -291,6 +342,12 @@ def main(
             return _run_md(args)
         except Exception as exc:
             print(f"md {args.md_command} failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "ingest":
+        try:
+            return _run_ingest(args)
+        except Exception as exc:
+            print(f"ingest failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)

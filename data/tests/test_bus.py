@@ -1,8 +1,10 @@
+import json
+
 import pytest
 import redis
 from conftest import handle_valkey_unreachable
 
-from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, Tick
+from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent, Tick
 from gemtrade_data.marketdata.bus import BusFullError, TickBus
 
 TICK = Tick(v=1, src="dnse", sym="FPT", ts=1763620215123, px=125300, vol=1500, side="B", seq=7)
@@ -88,3 +90,26 @@ def test_publish_tick_decodes_bytes_ids() -> None:
             return b"1-0"
 
     assert TickBus(BytesClient()).publish_tick(TICK) == "1-0"  # type: ignore[arg-type]
+
+
+def test_publish_sys_serializes_source_switch_with_from_key() -> None:
+    class Recorder:
+        payload = ""
+
+        def publish(self, channel: str, payload: str) -> int:
+            self.payload = payload
+            return 0
+
+    recorder = Recorder()
+    TickBus(recorder).publish_sys(  # type: ignore[arg-type]
+        SourceSwitchEvent.model_validate(
+            {"v": 1, "kind": "source_switch", "from": "dnse", "to": "rest_poll", "ts": 5}
+        )
+    )
+    assert json.loads(recorder.payload) == {
+        "v": 1,
+        "kind": "source_switch",
+        "from": "dnse",
+        "to": "rest_poll",
+        "ts": 5,
+    }

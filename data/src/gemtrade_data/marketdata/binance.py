@@ -71,11 +71,13 @@ async def run_trade_stream(
     connect: Connect = websockets.connect,
     sleep: Sleep = asyncio.sleep,
     rng: random.Random | None = None,
+    on_disconnect: Callable[[], None] | None = None,
 ) -> None:
     """Forward Binance trades to `on_tick` forever, reconnecting with backoff on any drop.
 
     Only connect/receive failures trigger a reconnect. Errors from `on_tick` (e.g. a full bus)
-    are deliberately not caught: they must stop the run.
+    are deliberately not caught: they must stop the run. `on_disconnect` fires each time the
+    connection is lost, before the backoff sleep.
     """
     url = stream_url(symbols)
     source = rng or random.Random()
@@ -97,4 +99,6 @@ async def run_trade_stream(
                     on_tick(tick)
         finally:
             await frames.aclose()
+        if on_disconnect is not None:
+            on_disconnect()
         await sleep(next(delays))
