@@ -33,10 +33,10 @@ importers:
         specifier: ^9
         version: 9.9.5
       '@gemtrade/contracts':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/contracts
       '@gemtrade/db':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/db
       fastify:
         specifier: ^5
@@ -52,7 +52,7 @@ importers:
         version: 4.6.7
     devDependencies:
       '@gemtrade/eslint-config':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../../packages/eslint-config
       '@types/node':
         specifier: ^24
