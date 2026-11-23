@@ -50,6 +50,9 @@ jobs:
         working-directory: data
         run: uv sync --frozen
 
+      - name: Contracts drift
+        run: pnpm contracts:check
+
       - name: Lint
         run: pnpm lint
 
