@@ -25,6 +25,29 @@ class FakeBus:
         return 0
 
 
+class FakeWall:
+    def __init__(self) -> None:
+        self.t = 100.0
+
+    def now(self) -> float:
+        return self.t
+
+    def advance(self, seconds: float) -> None:
+        self.t += seconds
+
+
+class SlowBus(FakeBus):
+    def __init__(self, wall: FakeWall, cost: float, fail_on: int | None = None) -> None:
+        super().__init__()
+        self._wall, self._cost, self._fail_on = wall, cost, fail_on
+
+    def publish_tick(self, tick: Tick) -> str:
+        if self._fail_on is not None and len(self.ticks) + 1 == self._fail_on:
+            raise RuntimeError("boom")
+        self._wall.advance(self._cost)
+        return super().publish_tick(tick)
+
+
 def _tick(ts: int) -> Tick:
     return Tick(v=1, src="binance", sym="BINANCE:BTCUSDT", ts=ts, px=1, vol=1, side="B")
 
@@ -41,7 +64,15 @@ def test_replay_waits_rejects_bad_speed() -> None:
 def test_run_replay_publishes_events_and_sleeps() -> None:
     ts_list = [1_000, 1_400, 2_100, 2_100, 1_900, 9_000]
     bus, clock, slept = FakeBus(), ReplayClock(), []
-    report = run_replay([_tick(t) for t in ts_list], bus, clock, speed=10, sleep=slept.append)
+    wall = FakeWall()
+    report = run_replay(
+        [_tick(t) for t in ts_list],
+        bus,
+        clock,
+        speed=10,
+        sleep=lambda s: (slept.append(s), wall.advance(s))[0],
+        monotonic=wall.now,
+    )
     assert report.ticks_published == len(ts_list) == len(bus.ticks)
     clock_events = [m for m in bus.sys if isinstance(m, ClockEvent)]
     assert report.clock_events == len(clock_events) == 3  # replay seconds 1, 2 and 9
@@ -75,3 +106,35 @@ def test_cli_replay_bad_file_exits_1(tmp_path: Path, capsys: pytest.CaptureFixtu
     pq.write_table(pa.table({"ts": [1]}), path)
     assert main(["md", "replay", "--file", str(path), "--speed", "10"]) == 1
     assert str(path) in capsys.readouterr().err
+
+
+def test_no_accumulated_drift_with_slow_publish() -> None:
+    ts_list = [i * 1000 for i in range(50)]
+    wall = FakeWall()
+    bus = SlowBus(wall, cost=0.05)
+    report = run_replay(
+        [_tick(t) for t in ts_list],
+        bus,
+        ReplayClock(),
+        speed=10,
+        sleep=wall.advance,
+        monotonic=wall.now,
+    )
+    assert report.wall_seconds <= sum(replay_waits(ts_list, 10)) + 0.05 + 1e-9
+
+
+def test_closed_published_when_publish_fails_midway() -> None:
+    wall = FakeWall()
+    bus = SlowBus(wall, cost=0.0, fail_on=3)
+    with pytest.raises(RuntimeError, match="boom"):
+        run_replay(
+            [_tick(t) for t in (1000, 2000, 3000, 4000)],
+            bus,
+            ReplayClock(),
+            speed=10,
+            sleep=wall.advance,
+            monotonic=wall.now,
+        )
+    sessions = [m for m in bus.sys if isinstance(m, SessionEvent)]
+    assert [s.phase for s in sessions] == ["CONT", "CLOSED"]
+    assert sessions[-1].ts == 3000

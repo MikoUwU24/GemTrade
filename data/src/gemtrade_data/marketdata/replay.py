@@ -1,4 +1,5 @@
 import itertools
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ ALLOWED_SPEEDS = (1, 10, 60)
 MAX_WAIT_SECONDS = 5.0
 REQUIRED_COLUMNS = ("v", "src", "sym", "ts", "px", "vol", "side")
 MS_PER_SECOND = 1000
+
+logger = logging.getLogger(__name__)
 
 
 class ReplayBus(Protocol):
@@ -63,16 +66,48 @@ def run_replay(
     speed: int,
     market: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    monotonic: Callable[[], float] = time.monotonic,
 ) -> ReplayReport:
     waits = replay_waits([tick.ts for tick in ticks], speed)
-    started = time.monotonic()
+    start = monotonic()
     session_market = market or ticks[0].sym.split(":", 1)[0]
     bus.publish_sys(_session(session_market, "CONT", ticks[0].ts))
+    clock_events = 0
+    failed = True
+    try:
+        clock_events = _publish_paced(ticks, waits, bus, clock, start, sleep, monotonic)
+        failed = False
+    finally:
+        closed = _session(session_market, "CLOSED", int(clock.now().timestamp() * MS_PER_SECOND))
+        if failed:
+            # The original error is the one the operator needs; do not mask it.
+            try:
+                bus.publish_sys(closed)
+            except Exception:
+                logger.exception("could not publish CLOSED session event after a failed replay")
+        else:
+            bus.publish_sys(closed)
+    return ReplayReport(len(ticks), clock_events, monotonic() - start)
+
+
+def _publish_paced(
+    ticks: Sequence[Tick],
+    waits: Sequence[float],
+    bus: ReplayBus,
+    clock: ReplayClock,
+    start: float,
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
+) -> int:
+    # Pace against a wall-clock schedule so publish latency does not accumulate as drift.
+    scheduled = 0.0
     last_second = -1
     clock_events = 0
     for tick, wait in zip(ticks, waits, strict=True):
-        if wait > 0:
-            sleep(wait)
+        scheduled += wait
+        delay = start + scheduled - monotonic()
+        if delay > 0:
+            sleep(delay)
         clock.advance_to(tick.ts)
         second = int(clock.now().timestamp())
         if second != last_second:
@@ -80,9 +115,7 @@ def run_replay(
             clock_events += 1
             last_second = second
         bus.publish_tick(tick)
-    closed_ts = int(clock.now().timestamp() * MS_PER_SECOND)
-    bus.publish_sys(_session(session_market, "CLOSED", closed_ts))
-    return ReplayReport(len(ticks), clock_events, time.monotonic() - started)
+    return clock_events
 
 
 def _session(market: str, phase: str, ts: int) -> SessionEvent:

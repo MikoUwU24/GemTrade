@@ -113,7 +113,7 @@ uv run gemtrade-data md record --symbols BTCUSDT --minutes 10 --out .bronze/repl
 uv run gemtrade-data md replay --file .bronze/replay/binance-2026-11-23.parquet --speed 10
 ```
 
-`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
+`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); pacing follows a wall-clock schedule so publish latency does not accumulate as drift (the 10-minute demo recording takes 60 s at x10); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`, which is also sent when the replay fails or is interrupted) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
 
 ## Dagster (nightly EOD)
 
