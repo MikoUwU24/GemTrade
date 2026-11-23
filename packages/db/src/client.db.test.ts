@@ -38,6 +38,26 @@ describe("createDb", () => {
     expect(rows[0]?.n).toBe(Number.MAX_SAFE_INTEGER);
   });
 
+  it("returns date as an unshifted string", async () => {
+    const { rows } = await sql<{ d: string }>`SELECT '2024-01-02'::date AS d`.execute(db);
+    expect(rows[0]?.d).toBe("2024-01-02");
+  });
+
+  it("types date columns as strings through the query builder", async () => {
+    await db.deleteFrom("trading_calendar").where("date", "=", "2099-01-02").execute();
+    await db
+      .insertInto("trading_calendar")
+      .values({ date: "2099-01-02", is_trading_day: true, source: "db-test" })
+      .execute();
+    const row = await db
+      .selectFrom("trading_calendar")
+      .select("date")
+      .where("source", "=", "db-test")
+      .executeTakeFirstOrThrow();
+    await db.deleteFrom("trading_calendar").where("source", "=", "db-test").execute();
+    expect(row.date).toBe("2099-01-02");
+  });
+
   it("rejects bigint beyond the safe integer range", async () => {
     await expect(sql`SELECT 9007199254740992::bigint AS n`.execute(db)).rejects.toThrow(
       /safe integer/,

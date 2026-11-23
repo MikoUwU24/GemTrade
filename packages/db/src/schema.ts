@@ -26,11 +26,11 @@ export type Numeric = ColumnType<string, number | string, number | string>;
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AdjustmentEvents {
-  detected_on: Timestamp;
+  detected_on: string;
   factor: Numeric;
   new_close: number;
   old_close: number;
-  ref_date: Timestamp;
+  ref_date: string;
   source: string;
   symbol: string;
 }
@@ -39,15 +39,15 @@ export interface CwDetails {
   conversion_ratio: Numeric;
   exercise_price: number;
   issuer: string;
-  last_trading_date: Timestamp;
-  maturity_date: Timestamp;
+  last_trading_date: string;
+  maturity_date: string;
   symbol: string;
   underlying: string;
 }
 
 export interface FutureDetails {
-  contract_month: Timestamp;
-  last_trading_date: Timestamp;
+  contract_month: string;
+  last_trading_date: string;
   multiplier: number;
   symbol: string;
   underlying_index: string;
@@ -59,7 +59,7 @@ export interface IndicatorsDaily {
   bb_middle: number | null;
   bb_upper: number | null;
   computed_at: Generated<Timestamp>;
-  date: Timestamp;
+  date: string;
   ema12: number | null;
   ema26: number | null;
   macd: number | null;
@@ -99,7 +99,7 @@ export interface JobRuns {
 
 export interface Ohlcv1d {
   close: number;
-  date: Timestamp;
+  date: string;
   high: number;
   ingested_at: Generated<Timestamp>;
   low: number;
@@ -112,7 +112,7 @@ export interface Ohlcv1d {
 export interface Ohlcv1dRaw {
   captured_at: Generated<Timestamp>;
   close: number;
-  date: Timestamp;
+  date: string;
   high: number;
   low: number;
   open: number;
@@ -126,7 +126,7 @@ export interface SchemaMigrations {
 }
 
 export interface TradingCalendar {
-  date: Timestamp;
+  date: string;
   is_trading_day: boolean;
   source: string;
 }
