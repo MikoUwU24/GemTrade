@@ -40,7 +40,7 @@
 | **F-01** | Tài khoản: đăng ký, xác thực email, đăng nhập, quên mật khẩu, xóa tài khoản | M | P2 |
 | **F-02** | Bảng giá realtime theo sàn / nhóm (VN30, ngành) / watchlist | M | P2 |
 | **F-03** | Trang chi tiết mã: biểu đồ, thông tin cơ bản, chỉ số tài chính | M | P1 |
-| **F-04** | Dữ liệu lịch sử OHLCV đa khung, giá điều chỉnh | M | P0–P1 |
+| **F-04** | Dữ liệu lịch sử OHLCV đa khung, **giá điều chỉnh** | M | P0–P1 |
 | **F-05** | Chỉ báo kỹ thuật: SMA, EMA, RSI, MACD | M | P1 |
 | **F-06** | Chỉ báo mở rộng: Bollinger Bands, Stochastic, ATR, Volume MA | S | P1 |
 | **F-07** | Watchlist (nhiều danh sách, đồng bộ đa thiết bị) | M | P2 |
@@ -105,7 +105,7 @@
 | Mã | Luật |
 |---|---|
 | BR-20 | Lịch sử nến ngày từ 2015 (hoặc ngày niêm yết nếu sau); nến 1 phút giữ tối thiểu 1 năm. |
-| BR-21 | Giá điều chỉnh tính theo sự kiện quyền (cổ tức tiền, cổ tức cổ phiếu, thưởng, phát hành thêm, tách/gộp). Giá gốc luôn được giữ. Chỉ báo mặc định tính trên giá điều chỉnh. |
+| BR-21 | Biểu đồ và chỉ báo dùng **giá điều chỉnh** (theo nguồn DNSE). Giá gốc được lưu từ 2026-11-23 (`ohlcv_1d_raw`). Khi nguồn điều chỉnh lại lịch sử, hệ thống phát hiện và cập nhật trong đêm. |
 | BR-22 | Phái sinh và CW không có giá điều chỉnh. Biểu đồ hợp đồng tương lai có thêm chuỗi liên tục "VN30F1M" (nối hợp đồng gần nhất, chuyển kỳ vào ngày giao dịch cuối cùng). |
 | BR-23 | Nến đang hình thành được cập nhật realtime; nến ngày được đối chiếu và chốt sau phiên (≤ 16:00). |
 

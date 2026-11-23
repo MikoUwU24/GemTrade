@@ -3,7 +3,7 @@ import sys
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import cast, get_args
 
 import psycopg
@@ -18,7 +18,13 @@ from gemtrade_data.db.repo import list_instruments, upsert_instruments
 from gemtrade_data.domain import Exchange, InstrumentInfo
 from gemtrade_data.jobs.calendar import build_calendar
 from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
-from gemtrade_data.jobs.ingest_daily import IngestReport, ingest_daily, vn_today
+from gemtrade_data.jobs.ingest_daily import (
+    VN_TIMEZONE,
+    IngestReport,
+    ingest_daily,
+    vn_today,
+)
+from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
 
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
@@ -46,6 +52,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
     ingest.add_argument("--exchanges", type=lambda raw: raw.split(","), default=None)
     ingest.add_argument("--incremental", action="store_true")
+
+    refresh = commands.add_parser("refresh-daily")
+    refresh.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+    refresh.add_argument("--exchanges", type=lambda raw: raw.split(","), default=None)
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
@@ -83,7 +93,7 @@ def _parse_exchanges(raw: list[str] | None) -> list[Exchange] | None:
     return cast(list[Exchange], raw)
 
 
-def _summarize(report: IngestReport) -> str:
+def _summarize(report: IngestReport | RefreshReport) -> str:
     errors = sum(1 for issue in report.issues if issue.severity == "error")
     warnings = len(report.issues) - errors
     lines = [
@@ -98,7 +108,16 @@ def _summarize(report: IngestReport) -> str:
     return "\n".join(lines)
 
 
-def _ingest_status(report: IngestReport) -> JobStatus:
+def _summarize_refresh(report: RefreshReport) -> str:
+    lines = [
+        _summarize(report),
+        f"raw captured: {report.raw_captured}",
+        f"adjusted: {', '.join(report.adjusted) or 'none'}",
+    ]
+    return "\n".join(lines)
+
+
+def _ingest_status(report: IngestReport | RefreshReport) -> JobStatus:
     if not report.symbols_failed:
         return "success"
     return "partial" if report.symbols_ok else "failed"
@@ -170,6 +189,49 @@ def _ingest_daily(
     return run_job(conn, "ingest_daily", f"{args.start}..{end}", ingest)
 
 
+def _refresh_daily(
+    conn: psycopg.Connection,
+    source: HistoricalSource,
+    settings: Settings,
+    args: argparse.Namespace,
+    run_id: str,
+) -> JobOutcome:
+    def refresh() -> JobOutcome:
+        instruments = _select_instruments(
+            list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
+        )
+        if not instruments:
+            raise ValueError(
+                "no instruments selected; run `gemtrade-data seed-instruments` first "
+                "(or check --exchanges / --symbols)"
+            )
+        report = refresh_daily(
+            conn,
+            source,
+            BronzeWriter(settings.bronze_uri, settings.storage_options()),
+            instruments,
+            run_id=run_id,
+            now=lambda: datetime.now(VN_TIMEZONE),
+            delay_sec=settings.source_delay_sec,
+        )
+        print(_summarize_refresh(report))
+        return JobOutcome(
+            rows=report.bars_written,
+            status=_ingest_status(report),
+            detail={
+                "symbols_ok": report.symbols_ok,
+                "symbols_failed": report.symbols_failed,
+                "symbols_empty": report.symbols_empty,
+                "raw_captured": report.raw_captured,
+                "adjusted": report.adjusted,
+                "issues": len(report.issues),
+                "failures": report.failures,
+            },
+        )
+
+    return run_job(conn, "refresh_daily", vn_today().isoformat(), refresh)
+
+
 def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     partition = ",".join(args.symbols) if args.symbols else "all"
     return run_job(
@@ -196,6 +258,8 @@ def _run(
             return _seed_instruments(conn, source)
         if args.command == "build-calendar":
             return _build_calendar(conn, source, args)
+        if args.command == "refresh-daily":
+            return _refresh_daily(conn, source, settings, args, run_id)
         return _ingest_daily(conn, source, settings, args, run_id)
     finally:
         conn.close()

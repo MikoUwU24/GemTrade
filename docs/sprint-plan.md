@@ -61,10 +61,10 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P1.2 Golden vectors 8 chỉ báo | BR-24, BR-25 |
 | P1.3 `packages/indicators-ts` | F-05, F-06 |
 | P1.4 Indicator Python (batch + tăng dần) | |
-| P1.5 Sự kiện quyền + `ohlcv_1d_adjusted` (dbt) | BR-21 |
+| P1.5 Theo dõi giá điều chỉnh DNSE (`refresh-daily`, `ohlcv_1d_raw`, `adjustment_events`) | BR-21 |
 | P1.7 `packages/db` (Kysely) + `apps/api`: `/bars`, `/instruments`, OpenAPI | TD-02, TD-09 |
 
-**Demo:** `curl /api/v1/bars?symbol=FPT&tf=1D&adjusted=true`; test golden xanh ở cả hai ngôn ngữ.
+**Demo:** `curl /api/v1/bars?symbol=FPT&tf=1D`; test golden xanh ở cả hai ngôn ngữ.
 
 ## S3 — Biểu đồ, Dagster, mở đầu realtime (P1 phần 2 → P2)
 
@@ -73,7 +73,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | Backlog | Liên kết |
 |---|---|
 | P1.6 Dagster: asset hóa job P0 + chỉ báo + sự kiện quyền + data quality | TD-11 |
-| P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, gốc/điều chỉnh, 8 chỉ báo | F-03, F-04 |
+| P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo | F-03, F-04 |
 | P1.9 Spike RAM trên máy đích | §9 #3 |
 | P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) | §9 #2 |
 | P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS | architecture §5.7 |

@@ -1,14 +1,17 @@
 import datetime
+import json
+import os
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
-from conftest import RangedFakeSource
+from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
 
 from gemtrade_data.adapters.base import RawRecord
 from gemtrade_data.bronze import BronzeWriter
+from gemtrade_data.cli import main
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.jobs.refresh_daily import RefreshReport, find_adjustment, refresh_daily
@@ -205,3 +208,29 @@ def test_event_on_run_date_detected(db_conn: psycopg.Connection, tmp_path: Path)
         "SELECT detected_on, ref_date, old_close, new_close FROM adjustment_events"
     ).fetchone()
     assert row == (RUN_DATE, D3, BASE_CLOSE, int(BASE_CLOSE * ADJUSTMENT_RATIO))
+
+
+@pytest.mark.db
+def test_cli_refresh_daily_records_job(
+    db_conn: psycopg.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_instrument(db_conn)
+    source = RangedFakeSource({"FPT": [_record(day) for day in STORED_DAYS]})
+    monkeypatch.setenv(
+        "DATABASE_URL", os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    )
+    monkeypatch.setenv("BRONZE_URI", f"file://{tmp_path}")
+    monkeypatch.setenv("SOURCE_DELAY_SEC", "0")
+
+    code = main(["refresh-daily", "--symbols", "FPT"], source_factory=lambda _settings: source)
+
+    assert code == 0
+    row = db_conn.execute(
+        "SELECT job, status, detail FROM job_runs ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert row is not None
+    assert (row[0], row[1]) == ("refresh_daily", "success")
+    detail = row[2] if isinstance(row[2], dict) else json.loads(row[2])
+    assert detail["adjusted"] == []
+    assert detail["raw_captured"] == 0
+    assert detail["symbols_failed"] == []

@@ -181,7 +181,7 @@ flowchart LR
 | Vấn đề | Lựa chọn ✅ |
 |---|---|
 | Khung 5m/15m/1h | Continuous aggregate từ `ohlcv_1m`; 1W/1M từ `ohlcv_1d` |
-| Giá điều chỉnh | **Chỉ áp cho 1D/1W/1M.** Khung trong ngày luôn là giá gốc (sự kiện quyền chỉ xảy ra giữa các phiên). Gold `ohlcv_1d_adjusted` do dbt dựng lại cho mã có sự kiện mới (architecture §5.5) |
+| Giá điều chỉnh | DNSE trả sẵn giá điều chỉnh cho 1D/1W/1M. `refresh-daily` phát hiện điều chỉnh lại bằng so sánh chính xác (`close` các ngày trước ngày chạy) và tải lại toàn bộ lịch sử mã đó; không dùng dbt `ohlcv_1d_adjusted`. Giá gốc ngày chạy lưu một lần trong `ohlcv_1d_raw` (chỉ khi chạy sau 15:30). Khung trong ngày vẫn là giá gốc. Trong phiên, giá tham chiếu từ stream (P2) cho hệ số tạm thời (architecture §5.5) |
 | Chuỗi liên tục `VN30F1M` | View `futures_continuous_1d` / `_1m`: với mỗi ngày chọn hợp đồng gần nhất chưa qua ngày giao dịch cuối (BR-22); không điều chỉnh chênh lệch khi chuyển kỳ |
 | Chỉ báo trên biểu đồ | Client tính bằng `packages/indicators-ts` từ nến đã tải; client tự tải thêm `3n` nến trước khung nhìn để khởi động và ẩn phần warm-up (BR-25) |
 | Chỉ báo cho screener/cảnh báo/backtest | Python: batch (polars) cho 1D vào `indicators_daily`; tăng dần O(1) trong `processor` cho 1m |

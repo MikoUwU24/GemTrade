@@ -231,9 +231,9 @@ Các quyết định quan trọng:
 
 | Job | Lịch | Việc làm |
 |---|---|---|
-| `eod_ohlcv` | 15:30 ngày giao dịch | Tải OHLCV ngày chính thức → so khớp với bar realtime → ghi silver. |
+| `refresh-daily` | sau 15:30 ngày giao dịch | Tải cửa sổ 10 ngày gần nhất → so `close` với DB, nếu đổi thì ghi `adjustment_events` và tải lại toàn bộ lịch sử mã → upsert silver; lưu nến ngày chạy vào `ohlcv_1d_raw`. |
 | `corporate_actions` | 16:00 hằng ngày | Tải sự kiện DN mới → tính lại hệ số điều chỉnh cho mã bị ảnh hưởng. |
-| `indicators_daily` | sau `eod_ohlcv` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
+| `indicators_daily` | sau `refresh-daily` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
 | `fundamentals` | 1 lần/ngày (dữ liệu đổi theo quý) | Tải BCTC → chuẩn hóa → tính EPS TTM, ROE, BVPS. |
 | `screener_snapshot` | sau 2 job trên + mỗi phút trong phiên cho các trường phụ thuộc giá | Ghép fundamentals + indicators + giá → bảng gold. |
 | `portfolio_nav` | 15:45 | Chụp NAV mọi danh mục giả lập + benchmark. |
@@ -249,11 +249,11 @@ Các quyết định quan trọng:
 
 ### 5.5 Giá điều chỉnh (adjusted price)
 
-Sai lầm Yahoo Finance mà báo cáo nêu là điều phải tránh có chủ đích:
-- Lưu **giá gốc** trong silver, không bao giờ sửa đè.
-- Bảng `corporate_actions(symbol, ex_date, type, ratio, cash_amount)` → tính `adj_factor` lũy kế theo ngày.
-- Gold `ohlcv_1d_adjusted` = giá gốc × `adj_factor`; tính lại **chỉ cho mã có sự kiện mới** (không full refresh).
-- API trả về cả hai chế độ: `?adjusted=true|false`. Indicator mặc định tính trên giá điều chỉnh.
+DNSE chỉ trả giá điều chỉnh lùi (back-adjusted), nên hệ thống hiển thị **chỉ giá điều chỉnh** và không tự tính hệ số:
+- `ohlcv_1d` giữ giá điều chỉnh theo nguồn. Job `refresh-daily` (chạy sau 15:30) tải cửa sổ gần nhất và so `close` các ngày trước ngày chạy với DB bằng so sánh chính xác; nếu khác, nguồn đã điều chỉnh lại → ghi `adjustment_events(symbol, detected_on, ref_date, old_close, new_close, factor)` và tải lại toàn bộ lịch sử mã đó.
+- Giá gốc được lưu từ 2026-11-23 trong `ohlcv_1d_raw`: nến của ngày chạy, chỉ khi chạy sau 15:30, `ON CONFLICT DO NOTHING`.
+- Không có `ohlcv_1d_adjusted` do dbt dựng, không có `?adjusted=true|false`. Chỉ báo tính trên giá điều chỉnh.
+- Chạy `refresh-daily` trước 15:30 sẽ upsert nến đang hình thành; nếu không có lần chạy sau đóng cửa, đêm sau sẽ ghi một sự kiện điều chỉnh giả (tự khỏi nhờ tải lại toàn bộ).
 
 ### 5.6 Dung lượng ước tính
 

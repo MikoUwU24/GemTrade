@@ -62,12 +62,15 @@ uv run --env-file ../infra/.env gemtrade-data seed-instruments
 uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2015-01-01
 uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
 uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 2024-01-01 --symbols FPT
+uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
 
 Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
+
+`refresh-daily [--symbols] [--exchanges]` is the nightly command (replaces `ingest-daily --incremental`): it refetches a 10-day window, detects DNSE re-adjustments by exact `close` comparison (event in `adjustment_events`, full-history refetch of that symbol) and keeps the run date's raw bar in `ohlcv_1d_raw`. Schedule it after 15:30 VN: a run before 15:30 upserts the still-forming bar, and without a post-close run the next day's run sees a changed close and records a spurious adjustment event (self-healing via the full refetch). Exit codes as above.
 
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
 
