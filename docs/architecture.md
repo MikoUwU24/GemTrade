@@ -12,7 +12,7 @@
 |---|---|
 | Kiểu kiến trúc | **Modular monolith** (web/API, TypeScript) + **data plane riêng** (Python). Không microservices. |
 | CSDL chính | **PostgreSQL 16 + TimescaleDB** — một DB cho cả OLTP (user, lệnh, cảnh báo) và time-series (OHLCV). |
-| Nguồn realtime | **DNSE LightSpeed** (WebSocket) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). |
+| Nguồn realtime | **DNSE LightSpeed** (WebSocket) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). Cổ phiếu Mỹ (P9): **Alpaca IEX** chỉ-để-xem theo nhu cầu (ADR-23). |
 | Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. Cổ phiếu quốc tế (P9): **Alpaca** (Mỹ), nguồn EU/JP chốt sau spike; tỷ giá **ECB** (§5.1, ADR-21…23). |
 | Real-time bus | **Redis (Valkey)**: Pub/Sub để fan-out giá, Streams để xử lý tick/bar, cache giá mới nhất, rate-limit. |
 | Giao thức tới client | **WebSocket JSON**, gộp 1 frame/giây/client; REST cho lịch sử và nguồn sự thật của dữ liệu người dùng. |
@@ -240,7 +240,7 @@ Các quyết định quan trọng:
 | `indicators_daily` | sau `eod_ohlcv` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
 | `fundamentals` | 1 lần/ngày (dữ liệu đổi theo quý) | Tải BCTC → chuẩn hóa → tính EPS TTM, ROE, BVPS. |
 | `screener_snapshot` | sau 2 job trên + mỗi phút trong phiên cho các trường phụ thuộc giá | Ghép fundamentals + indicators + giá → bảng gold. |
-| `portfolio_nav` | 15:45 | Chụp NAV mọi danh mục giả lập + benchmark. |
+| `portfolio_nav` | 15:45 | Chụp NAV mọi tài khoản giả lập VN + benchmark (tài khoản quốc tế: `portfolio_nav_international`). |
 | `data_quality` | sau mỗi job | Gap theo lịch giao dịch, giá ngoài biên độ, volume âm, OHLC sai quan hệ (low ≤ open,close ≤ high), trùng khóa. |
 | `compact_bronze` | 02:00 | Gộp file Parquet nhỏ thành file theo ngày; xóa tick quá 30 ngày khỏi Postgres (nếu có lưu). |
 | `backup` | 03:00 | `pg_dump` / WAL archiving → R2. |
@@ -409,7 +409,7 @@ Ngoài `Tick` còn `Book` (top 3 giá mua/bán, đổi khi nguồn cung cấp), 
 ```sql
 -- Danh mục tham chiếu
 symbols(symbol PK, exchange, name, industry_code, company_type, listed_shares, status)
-trading_calendar(date PK, exchange, is_trading_day, note)
+trading_calendar(date PK, exchange, is_trading_day, note)   -- P9: PK (exchange, date), thêm opens_at/closes_at (TD-15)
 market_rules(exchange, effective_from, price_band_pct, lot_size, tick_size_table JSONB)
 
 -- Time-series (Timescale hypertable)
@@ -719,7 +719,7 @@ Turbo pipeline gọi được `uv run pytest` qua script trong `package.json` c�
 
 Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời gian: `docs/business-spec.md` §14 và `docs/superpowers/plans/2026-11-20-gemtrade-roadmap.md`.
 
-P9 cổ phiếu quốc tế (S11–S12, sau S10): `docs/sprint-plan.md`; design ở `docs/superpowers/specs/2026-11-23-international-stocks-design.md` (local).
+P9 cổ phiếu quốc tế (S11–S12, sau S10): `docs/sprint-plan.md`; quyết định trong `docs/business-spec.md` (D5, §6.6), technical-design (TD-14, TD-15) và ADR-21…23; khi ship sẽ có as-built ở `docs/superpowers/archive/`.
 
 ---
 
@@ -772,7 +772,7 @@ P9 cổ phiếu quốc tế (S11–S12, sau S10): `docs/sprint-plan.md`; design 
 | ADR-14 | Giá lưu dạng số nguyên + `price_scale` theo mã | float | Không sai số làm tròn; dùng chung cho VND (scale 0), chỉ số (2), HĐTL (1), crypto (8) |
 | ADR-15 | Khớp lệnh ở `worker` (TS), luật trong `packages/trading-core` dùng chung API/UI/matcher | Khớp trong processor Python | Luật giao dịch viết một lần; backtest Python chỉ cần tập con, kiểm bằng golden fixtures |
 | ADR-16 | LO xét khớp khi nến 1m đóng; lệnh thị trường khớp ngay | Khớp theo quote mỗi giây | Xác định, replay/backtest giống hệt; trễ ≤ 60 giây chấp nhận được với giả lập |
-| ADR-17 | Hai loại tài khoản (cơ sở, phái sinh) chung đường ống, khác nhau qua `AccountPolicy` | Hai hệ thống giao dịch riêng | Một sổ cái, một API; thêm loại tài khoản không sửa code cũ |
+| ADR-17 | Hai loại tài khoản (cơ sở, phái sinh; ADR-22 thêm loại thứ ba: quốc tế) chung đường ống, khác nhau qua `AccountPolicy` | Hai hệ thống giao dịch riêng | Một sổ cái, một API; thêm loại tài khoản không sửa code cũ |
 | ADR-18 | Dagster từ P1 trên máy ≥ 8 GB (laptop khi dev, VPS 8 GB khi deploy) | APScheduler trên 4 GB | DAG cuối ngày nhiều bước, nhiều ngôn ngữ cần quan sát được |
 | ADR-19 | Nguồn nến ngày lịch sử: DNSE LightSpeed REST chính, SSI FastConnect Data dự phòng, cùng interface `HistoricalSource` | vnstock (bị gỡ khỏi PyPI); chỉ SSI | SSI bắt đăng ký IP cố định, DNSE thì không; DNSE vốn đã là nguồn realtime nên một tài khoản dùng cho cả hai |
 | ADR-20 | Dev/demo trên laptop + Cloudflare Tunnel; production VPS 8 GB (Hetzner CAX21 / VPS Việt Nam) từ P8 | Oracle Cloud Always Free | Không đăng ký được Oracle; laptop đủ cho phát triển, chỉ trả tiền VPS ~2 tháng cuối |

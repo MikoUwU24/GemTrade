@@ -84,7 +84,7 @@
 ### Bảng giá (F-02)
 - Cột: mã, giá trần/sàn/tham chiếu, giá khớp, +/− và %, tổng khối lượng, 3 bước giá mua/bán tốt nhất (nếu nguồn có), cao/thấp trong ngày, khối ngoại (nếu nguồn có).
 - Màu chuẩn VN: tím = trần, xanh lam = sàn, vàng = tham chiếu, xanh lá = tăng, đỏ = giảm.
-- Bộ lọc nhanh: HOSE, HNX, UPCoM, VN30, phái sinh, chứng quyền, ngành, watchlist.
+- Bộ lọc nhanh: HOSE, HNX, UPCoM, VN30, phái sinh, chứng quyền, ngành, watchlist; từ P9 thêm US, EU, JP.
 - Hiển thị trạng thái phiên (ATO, liên tục, nghỉ trưa, ATC, đóng cửa) và độ trễ dữ liệu.
 - Ngoài giờ giao dịch: hiển thị giá đóng cửa phiên gần nhất.
 
@@ -236,7 +236,7 @@
 | BR-117 | Mã niêm yết bằng tiền khác USD được quy đổi theo tỷ giá ECB của ngày khớp (thiếu → ngày gần nhất trước đó). Tỷ giá được ghi vào lệnh khớp. |
 | BR-118 | Cổ tức tiền cộng vào tiền USD theo tỷ giá ngày GDKHQ, không trừ thuế. Chia tách cổ phiếu điều chỉnh khối lượng và giá vốn. |
 | BR-119 | NAV tính bằng USD, chốt **1 lần/ngày sau khi sàn Mỹ đóng cửa**. Lãi/lỗ hiển thị tách phần do giá và phần do tỷ giá; kèm số quy đổi VND tham khảo. |
-| BR-120 | Giá realtime **chỉ để xem** cho mã Mỹ đang có người xem: tối đa 30 mã stream, còn lại cập nhật ~15 giây với nhãn "trễ ~15s". Không dùng cho khớp lệnh, cảnh báo, NAV. |
+| BR-120 | Giá realtime **chỉ để xem** cho mã Mỹ đang có người xem: tối đa 30 mã stream, còn lại cập nhật ~15 giây với nhãn "trễ ~15s". Ngoài giờ phiên Mỹ hiển thị giá đóng cửa gần nhất với nhãn "đóng cửa". Không dùng cho khớp lệnh, cảnh báo, NAV. Chỉ bật nếu điều khoản Alpaca cho phép hiển thị cho người dùng khác. |
 | BR-121 | Cảnh báo cho mã quốc tế chỉ đánh giá theo nến ngày. |
 
 **AC mẫu:** đặt LO mua 10 `NASDAQ:AAPL` giá 200,00 USD; phiên sau open 201,50, low 199,20, khối lượng 50 triệu → khớp 10 cổ phiếu giá 200,00; tiền giảm 2.000,00 + phí 2,00 = 2.002,00 USD.
@@ -415,7 +415,7 @@
 
 **P9 — Cổ phiếu quốc tế (D5, sau S10, S11–S12):** thêm cột `market`/`currency`/`timezone` cho `instruments`, lịch giao dịch theo sàn, bảng tỷ giá, tiền USD trong sổ cái, `InternationalPolicy`, job khớp theo nến ngày theo sàn, stream Alpaca chỉ-để-xem. Mọi thay đổi schema là migration cộng thêm, không đổi P0–P8. Chi tiết: `docs/technical-design.md` (TD-14, TD-15), `docs/architecture.md` (ADR-21…23).
 
-**Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-13 Web Push → F-10 phái sinh → F-17 backtest. Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
+**Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-13 Web Push → F-10 phái sinh → F-17 backtest. F-20 (quốc tế, P9) nằm sau S10 nên không thuộc thứ tự cắt của P0–P8; trong P9, cắt P9.10 (stream Mỹ) trước. Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
 
 ---
 
@@ -427,6 +427,7 @@
 | Luật thị trường thay đổi (lô, biên độ, T+…) | Mọi thông số trong cấu hình có ngày hiệu lực (F-19) |
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
+| Không có nguồn dữ liệu quốc tế miễn phí cho phép hiển thị (P9) | Spike đầu P9; thị trường không có nguồn hợp lệ thì **hoãn**, không dùng nguồn vi phạm điều khoản |
 
 ---
 
@@ -435,5 +436,6 @@
 1. Vốn ảo ban đầu: **1 tỷ** (cơ sở) và **500 triệu** (phái sinh).
 2. Thi đấu: mùa mặc định **1 tháng**, xếp hạng theo **TWR**.
 3. Lộ trình **≈ 20 tuần** (P0–P8) với thứ tự cắt ở §14.
+4. (2026-11-23) **D5:** cổ phiếu quốc tế ở P9 sau S10; tài khoản quốc tế **40.000 USD**; xếp **chung bảng** xếp hạng; thị trường không có nguồn free hợp lệ thì hoãn.
 
 Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.

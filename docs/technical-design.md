@@ -89,9 +89,9 @@ Tất cả là **hàm thuần** trong `packages/trading-core` → test bằng b�
 | Sản phẩm | Cổ phiếu Mỹ, châu Âu, Nhật (BR-110) |
 | Vốn ảo ban đầu | 40.000 USD (`unit = 'USD'`, đơn vị cent) |
 | Chiều giao dịch | Long-only, không đòn bẩy, không fractional (BR-114) |
-| Kiểm tra khi đặt lệnh | Phong tỏa theo BR-115 (giá đặt hoặc giá đóng cửa gần nhất × 1,05 × tỷ giá gần nhất + phí) |
+| Kiểm tra khi đặt lệnh | Phong tỏa theo BR-115: (giá đặt với LO, hoặc giá đóng cửa gần nhất × 1,05 với MOO/MOC) × khối lượng × tỷ giá gần nhất + phí |
 | Ngăn sổ cái | `cash.available`, `cash.held` (USD), `sec.available`, `sec.held` — không có `sec.pending` (thanh toán tức thì, BR-116) |
-| Khớp | Theo nến ngày phiên kế tiếp, job theo sàn (BR-111…113, ADR-21); `riskCheck` trả `[]` |
+| Khớp | Theo nến ngày phiên kế tiếp (trừ MOC đặt trước giờ đóng cửa: phiên hiện tại, BR-111), job theo sàn (BR-111…113, ADR-21); `riskCheck` trả `[]` |
 | Phí | 0,1% giá trị khớp, không thuế |
 | Giờ giao dịch | Theo `trading_calendar` của sàn (TD-15) |
 | NAV | Tiền USD + Σ khối lượng × giá đóng cửa gần nhất × tỷ giá; chốt sau khi sàn Mỹ đóng cửa (BR-119) |
@@ -151,7 +151,7 @@ flowchart LR
 |---|---|---|---|
 | TD-01 ✅ | **Contracts:** Zod trong `packages/contracts` là nguồn sự thật cho message Redis, frame WS, DSL điều kiện, DSL lọc, payload thông báo. Script `contracts:gen` xuất JSON Schema (`z.toJSONSchema`) → `datamodel-code-generator` sinh pydantic vào `data/gemtrade_data/contracts/_generated.py`. CI chạy `contracts:check` (sinh lại, `git diff --exit-code`). | Viết tay hai phía; protobuf | Một nguồn, hai ngôn ngữ; JSON đủ nhanh ở quy mô này |
 | TD-02 ✅ | **Truy cập DB phía TS:** Kysely + `kysely-codegen` (sinh type từ DB sau migrate). **Python:** psycopg 3 + SQL thuần. | Prisma, Drizzle (đều muốn sở hữu schema) | dbmate đã là chủ schema; query builder có type là đủ |
-| TD-03 ✅ | **Tiền và giá:** số nguyên. TS dùng `number` cho VND (an toàn tới 9×10¹⁵), có hàm `assertSafeInt`; `bigint` của Postgres được parse thành `number` có kiểm tra. Giá = số nguyên × 10^-`price_scale`. Mọi phép chia (phí, ký quỹ, hệ số điều chỉnh) **làm tròn tại một chỗ** với quy tắc ghi trong rule set (mặc định: phí/thuế làm tròn lên tới đồng). | `float`, `decimal.js` mọi nơi | Đúng tuyệt đối, đơn giản; quy tắc làm tròn có golden test |
+| TD-03 ✅ | **Tiền và giá:** số nguyên. TS dùng `number` cho VND (an toàn tới 9×10¹⁵), có hàm `assertSafeInt`; `bigint` của Postgres được parse thành `number` có kiểm tra. Giá = số nguyên × 10^-`price_scale`. Mọi phép chia (phí, ký quỹ, hệ số điều chỉnh) **làm tròn tại một chỗ** với quy tắc ghi trong rule set (mặc định: phí/thuế làm tròn lên tới đơn vị nhỏ nhất của tiền tệ — đồng, hoặc cent với USD). | `float`, `decimal.js` mọi nơi | Đúng tuyệt đối, đơn giản; quy tắc làm tròn có golden test |
 | TD-04 ✅ | **Thời gian:** cột `timestamptz` (UTC) + `trading_date date` (giờ VN). Interface `MarketClock { now(): Date; tradingDate(): string; session(): SessionPhase }` có 2 cài đặt: `LiveClock` (đồng hồ hệ thống, giờ `Asia/Ho_Chi_Minh`) và `ReplayClock` (thời gian lấy từ `sys:session` do replay phát ra). Hàm nghiệp vụ nhận `now` qua tham số. | Gọi `Date.now()` rải rác | Replay ×10/×60 và test cho kết quả giống hệt giờ thật |
 | TD-05 ✅ | **Luật thị trường:** bảng `market_rule_sets(id, scope, effective_from, params jsonb)`; `scope` ∈ `HOSE`, `HNX`, `UPCOM`, `CW`, `VN30F`, `FEES`. `params` được validate bằng Zod schema `RuleSetParams`. Seed từ `seed.json`; admin sửa = **thêm** bản mới có ngày hiệu lực tương lai (không sửa bản cũ, không hồi tố). Process nạp khi khởi động và khi nhận `PUBLISH rules:changed`. | Hằng số trong code; file JSON thuần | Admin chỉnh được (F-19), có lịch sử, cả hai ngôn ngữ đọc được |
 | TD-06 ✅ | **Đồng thời trên một tài khoản:** mọi transaction thay đổi tiền/chứng khoán bắt đầu bằng `SELECT … FROM paper_accounts WHERE id = $1 FOR UPDATE`. | Optimistic version; actor trong RAM | API, matcher, job EOD cùng ghi vào một tài khoản — khóa dòng là cách đơn giản và đúng nhất; vài trăm user không có tranh chấp đáng kể |
