@@ -13,7 +13,7 @@
 | Kiểu kiến trúc | **Modular monolith** (web/API, TypeScript) + **data plane riêng** (Python). Không microservices. |
 | CSDL chính | **PostgreSQL 16 + TimescaleDB** — một DB cho cả OLTP (user, lệnh, cảnh báo) và time-series (OHLCV). |
 | Nguồn realtime | **DNSE LightSpeed** (WebSocket) chính, **SSI FastConnect** dự phòng; Yahoo Finance chỉ cho benchmark quốc tế (§5.7). |
-| Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. |
+| Nguồn lịch sử (nến ngày) | **DNSE LightSpeed REST** chính (không cần IP cố định), **SSI FastConnect Data** dự phòng (cần IP đăng ký) — ADR-19. Cổ phiếu quốc tế (P9): **Alpaca** (Mỹ), nguồn EU/JP chốt sau spike; tỷ giá **ECB** (§5.1, ADR-21…23). |
 | Real-time bus | **Redis (Valkey)**: Pub/Sub để fan-out giá, Streams để xử lý tick/bar, cache giá mới nhất, rate-limit. |
 | Giao thức tới client | **WebSocket JSON**, gộp 1 frame/giây/client; REST cho lịch sử và nguồn sự thật của dữ liệu người dùng. |
 | Kho dữ liệu lạnh / phân tích | **Parquet trên Cloudflare R2** (free 10 GB, không phí egress) + **DuckDB** để query/backtest. |
@@ -180,7 +180,11 @@ flowchart LR
 | OHLCV lịch sử | **DNSE LightSpeed REST** (`GET /price/ohlc`, 50.000 request/giờ) | **SSI FastConnect Data** (`DailyOhlc`, cần IP cố định đã đăng ký) | vnstock đã bị gỡ khỏi PyPI (11/2026). API chính thức, cần tài khoản chứng khoán; độ sâu lịch sử cần kiểm chứng. |
 | BCTC, sự kiện DN | Xác định ở P1 (SSI/DNSE/CafeF) | — | vnstock không còn dùng được. |
 | Chỉ số VN (VN-Index, VN30, HNX-Index) | DNSE (realtime và lịch sử, `type=INDEX`) | SSI | Benchmark cho dashboard. |
-| Benchmark quốc tế, tỷ giá | **Yahoo Finance** (`yfinance`, batch hằng ngày) | — | Không dùng Yahoo cho realtime: không có API chính thức, phủ mã VN kém, bị rate-limit 429. |
+| Benchmark quốc tế | **Yahoo Finance** (`yfinance`, batch hằng ngày) | — | Không dùng Yahoo cho realtime: không có API chính thức, phủ mã VN kém, bị rate-limit 429. |
+| Cổ phiếu Mỹ (P9) | **Alpaca** — nến ngày (REST, 200 lời gọi/phút) + stream **IEX** chỉ-để-xem theo nhu cầu (≤ 30 mã, ADR-23) | REST snapshot ~15 s cho mã vượt hạn mức | Gói Basic miễn phí; IEX ≈ 2–3% khối lượng nên **không dùng để khớp** (ADR-21). Điều khoản hiển thị kiểm ở spike P9. |
+| Cổ phiếu châu Âu, Nhật (P9) | Chốt sau spike P9 — ứng viên Twelve Data, Stooq, Finnhub, Tiingo (chỉ nến ngày) | — | Không có stream free. Không có nguồn cho phép hiển thị → **hoãn thị trường đó**. |
+| Tỷ giá (P9) | **ECB** reference rates (hằng ngày, gốc EUR → suy USD/xxx) | — | Dùng cho quy đổi khi khớp lệnh và NAV tài khoản quốc tế (BR-117, BR-119). |
+| Lịch giao dịch sàn quốc tế (P9) | Thư viện **`exchange_calendars`** | — | Lịch theo sàn (TD-15). |
 | Dev / test 24/7 | **Replay simulator** + **Binance public WS** (crypto) | — | Có luồng tick thật ngoài giờ giao dịch VN. |
 
 **Bắt buộc: lớp adapter nguồn (`SourceAdapter`)** — mỗi nguồn là một plugin chuyển đổi về schema chung. Khi một nguồn chết, đổi adapter, không đổi pipeline.
@@ -240,6 +244,9 @@ Các quyết định quan trọng:
 | `data_quality` | sau mỗi job | Gap theo lịch giao dịch, giá ngoài biên độ, volume âm, OHLC sai quan hệ (low ≤ open,close ≤ high), trùng khóa. |
 | `compact_bronze` | 02:00 | Gộp file Parquet nhỏ thành file theo ngày; xóa tick quá 30 ngày khỏi Postgres (nếu có lưu). |
 | `backup` | 03:00 | `pg_dump` / WAL archiving → R2. |
+| `intl_eod_{sàn}` (P9) | Sau giờ đóng cửa của từng sàn: JP ≈ 15:00, EU ≈ 00:00–01:00, US ≈ 05:00 hôm sau | Nạp nến ngày + quality check → `match-international` (khớp lệnh theo nến ngày, ADR-21) → cổ tức/split. |
+| `fx_rates` (P9) | ≈ 23:00 (sau khi ECB công bố) | Nạp tỷ giá ngày. |
+| `portfolio_nav_international` (P9) | Sau `intl_eod_us` | Chụp NAV tài khoản quốc tế bằng USD (BR-119). |
 
 **Orchestration theo giai đoạn:**
 1. **Giai đoạn 1:** `APScheduler` trong một process Python + bảng `job_runs` (trạng thái, thời lượng, số dòng) để theo dõi. Rẻ nhất.
@@ -708,9 +715,11 @@ Turbo pipeline gọi được `uv run pytest` qua script trong `package.json` c�
 
 ---
 
-## 13. Lộ trình (≈ 20 tuần)
+## 13. Lộ trình (≈ 20 tuần + P9)
 
 Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời gian: `docs/business-spec.md` §14 và `docs/superpowers/plans/2026-11-20-gemtrade-roadmap.md`.
+
+P9 cổ phiếu quốc tế (S11–S12, sau S10): `docs/sprint-plan.md`; design ở `docs/superpowers/specs/2026-11-23-international-stocks-design.md` (local).
 
 ---
 
@@ -767,6 +776,9 @@ Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời
 | ADR-18 | Dagster từ P1 trên máy ≥ 8 GB (laptop khi dev, VPS 8 GB khi deploy) | APScheduler trên 4 GB | DAG cuối ngày nhiều bước, nhiều ngôn ngữ cần quan sát được |
 | ADR-19 | Nguồn nến ngày lịch sử: DNSE LightSpeed REST chính, SSI FastConnect Data dự phòng, cùng interface `HistoricalSource` | vnstock (bị gỡ khỏi PyPI); chỉ SSI | SSI bắt đăng ký IP cố định, DNSE thì không; DNSE vốn đã là nguồn realtime nên một tài khoản dùng cho cả hai |
 | ADR-20 | Dev/demo trên laptop + Cloudflare Tunnel; production VPS 8 GB (Hetzner CAX21 / VPS Việt Nam) từ P8 | Oracle Cloud Always Free | Không đăng ký được Oracle; laptop đủ cho phát triển, chỉ trả tiền VPS ~2 tháng cuối |
+| ADR-21 | Mã quốc tế khớp theo nến ngày (phiên kế tiếp), job theo sàn | Khớp nến 1m bằng Alpaca IEX | Nguồn free không có dữ liệu trong ngày cho EU/JP; IEX ≈ 2–3% khối lượng làm BR-113 sai |
+| ADR-22 | Tài khoản quốc tế riêng, tiền gốc USD, tiền tệ qua `ledger_postings.unit` | Gộp vào tài khoản VND; đa tiền tệ đổi thủ công | Tách bạch như phái sinh, một số dư dễ hiểu, mở đường đa tiền tệ (TD-14) |
+| ADR-23 | Stream Alpaca theo nhu cầu (mã đang được xem, ≤ 30, còn lại snapshot ~15 s), trong `ingestor` | Stream cố định 30 mã; không có realtime quốc tế | Vừa hạn mức free, không thêm process, không ảnh hưởng khớp lệnh |
 
 ---
 
