@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { computeIndicator, warmupBars, type OhlcvSeries } from "./index.js";
 
 const TOLERANCE = 1e-6;
+const EXPECTED_FIXTURE_COUNT = 8;
 const FIXTURE_DIR = join(
   dirname(fileURLToPath(import.meta.url)),
   "../../contracts/fixtures/indicators",
@@ -39,7 +40,13 @@ function toSeries(input: Partial<OhlcvSeries>): OhlcvSeries {
   };
 }
 
-for (const file of readdirSync(FIXTURE_DIR).filter((name) => name.endsWith(".json"))) {
+const fixtureFiles = readdirSync(FIXTURE_DIR).filter((name) => name.endsWith(".json"));
+
+it("finds every indicator fixture", () => {
+  expect(fixtureFiles).toHaveLength(EXPECTED_FIXTURE_COUNT);
+});
+
+for (const file of fixtureFiles) {
   const golden = JSON.parse(readFileSync(join(FIXTURE_DIR, file), "utf8")) as {
     indicator: string;
     cases: GoldenCase[];
