@@ -23,7 +23,7 @@ const INSTRUMENTS: InstrumentsResponse = {
 
 async function renderSearch(response: InstrumentsResponse = INSTRUMENTS) {
   const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => response);
-  const client: ApiClient = { getBars: vi.fn(), searchInstruments };
+  const client: ApiClient = { send: vi.fn(), getBars: vi.fn(), searchInstruments };
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ["/"] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

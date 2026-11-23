@@ -9,6 +9,14 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { timeframeSchema } from "@gemtrade/contracts";
+import { UserMenu } from "./components/UserMenu";
+import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
+import { AccountPage } from "./pages/account/AccountPage";
+import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
+import { LoginPage } from "./pages/auth/LoginPage";
+import { RegisterPage } from "./pages/auth/RegisterPage";
+import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
+import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { SymbolSearch } from "./search/SymbolSearch";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 
@@ -16,11 +24,11 @@ function AppLayout() {
   const isLanding = useRouterState({ select: (state) => state.location.pathname === "/" });
   return (
     <>
-      {!isLanding && (
-        <header className="border-b p-3">
-          <SymbolSearch className="max-w-sm" />
-        </header>
-      )}
+      <header className="flex items-center justify-between gap-3 border-b p-3">
+        {isLanding ? <span /> : <SymbolSearch className="max-w-sm" />}
+        <UserMenu />
+      </header>
+      <VerifyEmailBanner />
       <Outlet />
     </>
   );
@@ -60,7 +68,55 @@ const symbolRoute = createRoute({
   component: SymbolPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, symbolRoute]);
+const tokenSearchSchema = z.object({ token: z.string().optional().catch(undefined) });
+
+const loginRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/login",
+  validateSearch: z.object({ next: z.string().optional().catch(undefined) }),
+  component: function LoginRoute() {
+    return <LoginPage next={loginRoute.useSearch().next} />;
+  },
+});
+
+const registerRoute = createRoute({ getParentRoute: () => rootRoute, path: "/register", component: RegisterPage });
+
+const verifyEmailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/verify-email",
+  validateSearch: tokenSearchSchema,
+  component: function VerifyEmailRoute() {
+    return <VerifyEmailPage token={verifyEmailRoute.useSearch().token} />;
+  },
+});
+
+const forgotPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/forgot-password",
+  component: ForgotPasswordPage,
+});
+
+const resetPasswordRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reset-password",
+  validateSearch: tokenSearchSchema,
+  component: function ResetPasswordRoute() {
+    return <ResetPasswordPage token={resetPasswordRoute.useSearch().token} />;
+  },
+});
+
+const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/account", component: AccountPage });
+
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  symbolRoute,
+  loginRoute,
+  registerRoute,
+  verifyEmailRoute,
+  forgotPasswordRoute,
+  resetPasswordRoute,
+  accountRoute,
+]);
 
 export function createAppRouter(options: { history?: RouterHistory } = {}) {
   return createRouter({ routeTree, history: options.history });

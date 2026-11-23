@@ -57,7 +57,7 @@ function createFakeClient(fetchBars: FetchBars = defaultFetchBars) {
   const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({
     instruments: [{ symbol: SYMBOL, exchange: "HOSE", name: "FPT Corp", kind: "stock", priceScale: 0 }],
   }));
-  const client: ApiClient = { getBars, searchInstruments };
+  const client: ApiClient = { send: vi.fn(), getBars, searchInstruments };
   return { client, getBars };
 }
 

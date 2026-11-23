@@ -11,6 +11,9 @@ import {
 import type { ZodType } from "zod";
 
 const API_PREFIX = "/api/v1";
+const HTTP_NO_CONTENT = 204;
+// The session cookie is HttpOnly and same-site; the API also rejects writes lacking a browser Origin header.
+const SAME_ORIGIN = { credentials: "same-origin" } as const;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -26,7 +29,17 @@ export class ApiError extends Error {
   }
 }
 
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface SendOptions {
+  readonly body?: unknown;
+  /** Extra request headers, e.g. `If-Match` for optimistic watchlist writes. */
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
 export interface ApiClient {
+  /** Same-origin JSON request under /api/v1. Resolves to the parsed body, or undefined for 204. */
+  send(method: HttpMethod, path: string, options?: SendOptions): Promise<unknown>;
   getBars(query: BarsQuery): Promise<BarsResponse>;
   searchInstruments(query: InstrumentsQuery): Promise<InstrumentsResponse>;
 }
@@ -57,12 +70,25 @@ export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClien
     query: Record<string, string | number | undefined>,
     schema: ZodType<T>,
   ): Promise<T> {
-    const response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}?${toQueryString(query)}`);
+    const response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}?${toQueryString(query)}`, SAME_ORIGIN);
     if (!response.ok) throw await readApiError(response);
     return schema.parse(await response.json());
   }
 
+  async function send(method: HttpMethod, path: string, options: SendOptions = {}): Promise<unknown> {
+    const hasBody = options.body !== undefined;
+    const response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
+      ...SAME_ORIGIN,
+      method,
+      headers: { ...(hasBody ? { "content-type": "application/json" } : {}), ...options.headers },
+      body: hasBody ? JSON.stringify(options.body) : undefined,
+    });
+    if (!response.ok) throw await readApiError(response);
+    return response.status === HTTP_NO_CONTENT ? undefined : response.json();
+  }
+
   return {
+    send,
     getBars: ({ symbol, tf, to, limit }) =>
       request("/bars", { symbol, tf, to, limit }, barsResponseSchema),
     searchInstruments: ({ q, limit }) =>
