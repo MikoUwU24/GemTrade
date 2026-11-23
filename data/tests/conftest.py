@@ -1,9 +1,10 @@
 import datetime
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 import psycopg
 import pytest
+import redis
 
 from gemtrade_data.adapters.base import RawRecord
 from gemtrade_data.domain import DailyBar, InstrumentInfo, InstrumentKind
@@ -106,3 +107,34 @@ class RangedFakeSource(FakeSource):
 
     def set_records(self, symbol: str, records: list[RawRecord]) -> None:
         self._records[symbol] = records
+
+
+DEFAULT_TEST_VALKEY_URL = "redis://localhost:6380/15"
+SAFE_VALKEY_DB = 15
+
+
+def handle_valkey_unreachable(exc: Exception, environ: Mapping[str, str]) -> None:
+    """Fail instead of skip when CI declares Valkey mandatory, so a dead service is loud."""
+    message = f"test valkey unreachable ({exc}); start the `gemtrade` compose stack"
+    if environ.get("REQUIRE_VALKEY") == "1":
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+@pytest.fixture
+def valkey() -> Iterator[redis.Redis]:
+    url = os.environ.get("TEST_VALKEY_URL", DEFAULT_TEST_VALKEY_URL)
+    client = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=3)
+    try:
+        client.ping()
+    except redis.exceptions.RedisError as exc:
+        client.close()
+        handle_valkey_unreachable(exc, os.environ)
+    try:
+        db = client.connection_pool.connection_kwargs.get("db")
+        if db != SAFE_VALKEY_DB:
+            pytest.fail(f"refusing to FLUSHDB database {db!r}; expected {SAFE_VALKEY_DB}")
+        client.flushdb()
+        yield client
+    finally:
+        client.close()

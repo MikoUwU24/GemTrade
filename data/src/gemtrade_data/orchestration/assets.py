@@ -1,0 +1,121 @@
+from collections.abc import Callable
+from datetime import date
+
+import psycopg
+from dagster import (
+    AssetExecutionContext,
+    Failure,
+    IntMetadataValue,
+    JsonMetadataValue,
+    MetadataValue,
+    ResourceParam,
+    TextMetadataValue,
+    asset,
+)
+
+from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.jobs.entrypoints import (
+    compute_indicators,
+    rebuild_calendar,
+    refresh_market,
+    seed_instruments,
+)
+from gemtrade_data.orchestration.resources import EodServices
+
+EOD_GROUP = "eod"
+REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
+
+Gemtrade = ResourceParam[EodServices]
+MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
+
+
+def run_recorded(
+    conn: psycopg.Connection, job: str, partition: str, work: Callable[[], JobOutcome]
+) -> JobOutcome:
+    """Record the run in `job_runs` like the CLI, and turn a failed run into a Dagster Failure.
+
+    `partial` is a success here: the healthy symbols are valid, so downstream must still run.
+    """
+    try:
+        outcome = run_job(conn, job, partition, work)
+    except Exception as exc:
+        raise Failure(
+            description=f"{job} raised {exc!r}; see job_runs for the recorded failure",
+        ) from exc
+    if outcome.status == "failed":
+        raise Failure(
+            description=f"{job} failed for every item; see job_runs.detail for the failures",
+            metadata=outcome_metadata(outcome, tuple(outcome.detail)),
+        )
+    return outcome
+
+
+def to_metadata_value(value: object) -> MetadataEntry:
+    """Job detail is JSON (it is stored as jsonb in job_runs), so these cases cover it."""
+    if isinstance(value, int):
+        return MetadataValue.int(value)
+    if isinstance(value, list | dict):
+        return MetadataValue.json(value)
+    return MetadataValue.text(str(value))
+
+
+def outcome_metadata(
+    outcome: JobOutcome, detail_keys: tuple[str, ...] = ()
+) -> dict[str, MetadataEntry]:
+    return {
+        "rows": MetadataValue.int(outcome.rows),
+        "status": MetadataValue.text(outcome.status),
+        **{key: to_metadata_value(outcome.detail[key]) for key in detail_keys},
+    }
+
+
+@asset(group_name=EOD_GROUP)
+def instruments(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    source = gemtrade.source()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn, "seed_instruments", "all", lambda: seed_instruments(conn, source)
+        )
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+@asset(group_name=EOD_GROUP, deps=[instruments])
+def ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    source = gemtrade.source()
+    settings = gemtrade.settings()
+    run_date = gemtrade.now().date().isoformat()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "refresh_daily",
+            run_date,
+            lambda: refresh_market(
+                conn, source, settings, run_id=context.run.run_id, now=gemtrade.now
+            ),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, REFRESH_METADATA_KEYS))
+
+
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+def trading_calendar(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    source = gemtrade.source()
+    end = gemtrade.now().date()
+    start = date(end.year, 1, 1)
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "build_calendar",
+            f"{start}..{end}",
+            lambda: rebuild_calendar(conn, source, start=start, end=end),
+        )
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(conn, "compute_indicators", "all", lambda: compute_indicators(conn))
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+EOD_ASSETS = [instruments, ohlcv_1d, trading_calendar, indicators_daily]

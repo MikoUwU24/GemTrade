@@ -1,6 +1,6 @@
 # History, indicators and API — P1 sprint 2 (merged plans P1a, P1b, P1c)
 
-**Status:** Code complete and reviewed on `feat/p1-history` (2026-11-23), not yet merged. Covers P1.1–P1.5 and P1.7 of `docs/sprint-plan.md` (S2). Commits `201728b`..`384b026` (`git log --oneline 6a334e6..HEAD`).
+**Status:** Shipped 2026-11-23 (PR #4, merged to `main`). Covers P1.1–P1.5 and P1.7 of `docs/sprint-plan.md` (S2). Commits `201728b`..`384b026` (`git log --oneline 6a334e6..HEAD`).
 Verify against `packages/contracts/`, `packages/indicators-ts/`, `packages/db/`, `apps/api/`, `data/src/gemtrade_data/{indicators,jobs,contracts}/`, `db/migrations/2026120700000*` before relying on this doc.
 
 **Source files merged:** local plans `docs/superpowers/plans/2026-11-23-p1a-indicators.md`, `2026-11-23-p1b-adjustments.md`, `2026-11-23-p1c-history-api.md`; implementer reports and the whole-branch review fix wave. Builds on `data-foundation.md`.
@@ -54,7 +54,7 @@ Out of scope (S3): Dagster (P1.6), `apps/web` charts (P1.8), RAM spike (P1.9).
 ## Not done / deferred
 
 - **BR-102 open question for P7:** backtest credits cash dividends, but prices are source-adjusted, so crediting dividends again double-counts. Marked in `docs/business-spec.md`; decide in P7 planning.
-- S3 backlog: P1.6 Dagster, P1.8 `apps/web`, P1.9 RAM spike.
+- S3 backlog: done in `charts-and-orchestration.md` (Dagster now runs `refresh-daily` → `compute-indicators` nightly).
 - Still-open minors:
   - contracts: `files(__package__)` typing, catalog parsed at import, `SINGLE_OUTPUT` not frozen, `parse_indicator_params` single-case match.
   - golden/reference: wick scaling undocumented in `golden.py`; dead `is not None` filter in `ref_stochastic`; `toHlc` falls back to close when high/low are shorter.

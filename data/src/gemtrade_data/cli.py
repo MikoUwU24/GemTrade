@@ -1,34 +1,48 @@
 import argparse
+import os
 import sys
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date, datetime
+from pathlib import Path
 from typing import cast, get_args
 
 import psycopg
+import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
-from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
-from gemtrade_data.db.repo import list_instruments, upsert_instruments
-from gemtrade_data.domain import Exchange, InstrumentInfo
-from gemtrade_data.jobs.calendar import build_calendar
-from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
+from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.entrypoints import (
+    compute_indicators,
+    load_selected_instruments,
+    rebuild_calendar,
+    refresh_outcome,
+    report_status,
+    run_refresh,
+    seed_instruments,
+)
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
     IngestReport,
     ingest_daily,
     vn_today,
 )
-from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
+from gemtrade_data.jobs.refresh_daily import RefreshReport
+from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.clock import ReplayClock
+from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
+from gemtrade_data.marketdata.runner import run_live, run_record
 
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
+DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -59,28 +73,56 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+
+    market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
+    live = market.add_parser("live")
+    _add_md_source_args(live)
+    live.add_argument("--seconds", type=float, default=None, help="stop after N seconds")
+    record = market.add_parser("record")
+    _add_md_source_args(record)
+    record.add_argument("--minutes", type=float, required=True)
+    record.add_argument("--out", type=Path, required=True)
+    replay = market.add_parser("replay")
+    replay.add_argument("--file", type=Path, required=True)
+    replay.add_argument("--speed", type=int, choices=ALLOWED_SPEEDS, default=1)
+    replay.add_argument(
+        "--market", default=None, help="SessionEvent market; defaults to the first tick's prefix"
+    )
     return parser.parse_args(argv)
+
+
+def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--source", dest="md_source", choices=["binance"], default="binance")
+    parser.add_argument("--symbols", type=lambda raw: raw.upper().split(","), required=True)
+
+
+def _run_md(args: argparse.Namespace) -> int:
+    if args.md_command == "record":
+        count = run_record(args.symbols, args.minutes, args.out)
+        print(f"recorded {count} ticks to {args.out}")
+        return EXIT_SUCCESS
+    client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    if args.md_command == "replay":
+        return _run_replay(args, TickBus(client))
+    count = run_live(TickBus(client), args.symbols, args.seconds)
+    print(f"published {count} ticks")
+    return EXIT_SUCCESS
+
+
+def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
+    ticks = load_replay_ticks(args.file)
+    report = run_replay(ticks, bus, ReplayClock(), speed=args.speed, market=args.market)
+    print(
+        f"replayed {report.ticks_published} ticks, {report.clock_events} clock events "
+        f"in {report.wall_seconds:.1f}s at x{args.speed}"
+    )
+    return EXIT_SUCCESS
 
 
 def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:
     if source is None:
         return settings
     return replace(settings, historical_source=source)
-
-
-def _select_instruments(
-    all_instruments: list[InstrumentInfo], symbols: list[str] | None
-) -> list[InstrumentInfo]:
-    if symbols is None:
-        return all_instruments
-    wanted = set(symbols)
-    selected = [instrument for instrument in all_instruments if instrument.symbol in wanted]
-    unknown = wanted - {instrument.symbol for instrument in selected}
-    if unknown:
-        raise ValueError(
-            f"unknown symbols {sorted(unknown)}; run `gemtrade-data seed-instruments` first"
-        )
-    return selected
 
 
 def _parse_exchanges(raw: list[str] | None) -> list[Exchange] | None:
@@ -122,18 +164,12 @@ def _summarize_refresh(report: RefreshReport) -> str:
     return "\n".join(lines)
 
 
-def _ingest_status(report: IngestReport | RefreshReport) -> JobStatus:
-    if not report.symbols_failed:
-        return "success"
-    return "partial" if report.symbols_ok else "failed"
-
-
 def _seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> JobOutcome:
     return run_job(
         conn,
         "seed_instruments",
         "all",
-        lambda: JobOutcome(upsert_instruments(conn, source.list_instruments()), "success", {}),
+        lambda: seed_instruments(conn, source),
     )
 
 
@@ -145,7 +181,7 @@ def _build_calendar(
         conn,
         "build_calendar",
         f"{args.start}..{end}",
-        lambda: build_calendar(conn, source, args.start, end),
+        lambda: rebuild_calendar(conn, source, start=args.start, end=end),
     )
 
 
@@ -159,14 +195,9 @@ def _ingest_daily(
     end = args.end or vn_today()
 
     def ingest() -> JobOutcome:
-        instruments = _select_instruments(
-            list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
+        instruments = load_selected_instruments(
+            conn, args.symbols, _parse_exchanges(args.exchanges)
         )
-        if not instruments:
-            raise ValueError(
-                "no instruments selected; run `gemtrade-data seed-instruments` first "
-                "(or check --exchanges / --symbols)"
-            )
         report = ingest_daily(
             conn,
             source,
@@ -181,7 +212,7 @@ def _ingest_daily(
         print(_summarize(report))
         return JobOutcome(
             rows=report.bars_written,
-            status=_ingest_status(report),
+            status=report_status(report),
             detail={
                 "symbols_ok": report.symbols_ok,
                 "symbols_failed": report.symbols_failed,
@@ -202,37 +233,17 @@ def _refresh_daily(
     run_id: str,
 ) -> JobOutcome:
     def refresh() -> JobOutcome:
-        instruments = _select_instruments(
-            list_instruments(conn, _parse_exchanges(args.exchanges)), args.symbols
-        )
-        if not instruments:
-            raise ValueError(
-                "no instruments selected; run `gemtrade-data seed-instruments` first "
-                "(or check --exchanges / --symbols)"
-            )
-        report = refresh_daily(
+        report = run_refresh(
             conn,
             source,
-            BronzeWriter(settings.bronze_uri, settings.storage_options()),
-            instruments,
+            settings,
             run_id=run_id,
             now=lambda: datetime.now(VN_TIMEZONE),
-            delay_sec=settings.source_delay_sec,
+            symbols=args.symbols,
+            exchanges=_parse_exchanges(args.exchanges),
         )
         print(_summarize_refresh(report))
-        return JobOutcome(
-            rows=report.bars_written,
-            status=_ingest_status(report),
-            detail={
-                "symbols_ok": report.symbols_ok,
-                "symbols_failed": report.symbols_failed,
-                "symbols_empty": report.symbols_empty,
-                "raw_captured": report.raw_captured,
-                "adjusted": report.adjusted,
-                "issues": len(report.issues),
-                "failures": report.failures,
-            },
-        )
+        return refresh_outcome(report)
 
     return run_job(conn, "refresh_daily", vn_today().isoformat(), refresh)
 
@@ -243,7 +254,7 @@ def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> J
         conn,
         "compute_indicators",
         partition,
-        lambda: to_outcome(compute_indicators_daily(conn, args.symbols)),
+        lambda: compute_indicators(conn, symbols=args.symbols),
     )
 
 
@@ -275,6 +286,12 @@ def main(
     source_factory: Callable[[Settings], HistoricalSource] | None = None,
 ) -> int:
     args = _parse_args(argv)
+    if args.command == "md":
+        try:
+            return _run_md(args)
+        except Exception as exc:
+            print(f"md {args.md_command} failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
         build = source_factory or build_source

@@ -27,3 +27,33 @@ export {
   type ProblemCode,
   type Timeframe,
 } from "./market.js";
+export {
+  bar1mSchema,
+  bookSchema,
+  clockEventSchema,
+  indexTickSchema,
+  SESSION_PHASES,
+  sessionEventSchema,
+  sessionPhaseSchema,
+  sysMessageSchema,
+  tickSchema,
+  type Bar1m,
+  type Book,
+  type ClockEvent,
+  type IndexTick,
+  type SessionEvent,
+  type SessionPhase,
+  type SysMessage,
+  type Tick,
+} from "./market-data.js";
+export {
+  channelSchema,
+  clientMessageSchema,
+  MAX_CHANNELS_PER_CONNECTION,
+  serverMessageSchema,
+  WS_ERROR_CODES,
+  type Channel,
+  type ClientMessage,
+  type ServerMessage,
+  type WsErrorCode,
+} from "./ws.js";

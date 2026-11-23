@@ -1,0 +1,163 @@
+"""Job bodies shared by the CLI and Dagster; callers wrap them in `run_job`."""
+
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime
+
+import psycopg
+
+from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.bronze import BronzeWriter
+from gemtrade_data.config import Settings
+from gemtrade_data.db.job_runs import JobOutcome, JobStatus
+from gemtrade_data.db.repo import list_instruments, upsert_instruments
+from gemtrade_data.domain import Exchange, InstrumentInfo
+from gemtrade_data.jobs.calendar import build_calendar
+from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
+from gemtrade_data.jobs.ingest_daily import IngestReport
+from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
+
+NO_INSTRUMENTS_MESSAGE = (
+    "no instruments selected; run `gemtrade-data seed-instruments` first "
+    "(or check --exchanges / --symbols)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class QualityCounts:
+    ohlc_order: int
+    non_positive: int
+    negative_volume: int
+    bars_on_non_trading_days: int
+
+
+def select_instruments(
+    all_instruments: list[InstrumentInfo], symbols: Sequence[str] | None
+) -> list[InstrumentInfo]:
+    if symbols is None:
+        return all_instruments
+    wanted = set(symbols)
+    selected = [instrument for instrument in all_instruments if instrument.symbol in wanted]
+    unknown = wanted - {instrument.symbol for instrument in selected}
+    if unknown:
+        raise ValueError(
+            f"unknown symbols {sorted(unknown)}; run `gemtrade-data seed-instruments` first"
+        )
+    return selected
+
+
+def load_selected_instruments(
+    conn: psycopg.Connection,
+    symbols: Sequence[str] | None,
+    exchanges: Sequence[Exchange] | None = None,
+) -> list[InstrumentInfo]:
+    instruments = select_instruments(list_instruments(conn, exchanges), symbols)
+    if not instruments:
+        raise ValueError(NO_INSTRUMENTS_MESSAGE)
+    return instruments
+
+
+def report_status(report: IngestReport | RefreshReport) -> JobStatus:
+    if not report.symbols_failed:
+        return "success"
+    return "partial" if report.symbols_ok else "failed"
+
+
+def seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> JobOutcome:
+    return JobOutcome(upsert_instruments(conn, source.list_instruments()), "success", {})
+
+
+def run_refresh(
+    conn: psycopg.Connection,
+    source: HistoricalSource,
+    settings: Settings,
+    *,
+    run_id: str,
+    now: Callable[[], datetime],
+    symbols: Sequence[str] | None = None,
+    exchanges: Sequence[Exchange] | None = None,
+) -> RefreshReport:
+    return refresh_daily(
+        conn,
+        source,
+        BronzeWriter(settings.bronze_uri, settings.storage_options()),
+        load_selected_instruments(conn, symbols, exchanges),
+        run_id=run_id,
+        now=now,
+        delay_sec=settings.source_delay_sec,
+    )
+
+
+def refresh_outcome(report: RefreshReport) -> JobOutcome:
+    return JobOutcome(
+        rows=report.bars_written,
+        status=report_status(report),
+        detail={
+            "symbols_ok": report.symbols_ok,
+            "symbols_failed": report.symbols_failed,
+            "symbols_empty": report.symbols_empty,
+            "raw_captured": report.raw_captured,
+            "adjusted": report.adjusted,
+            "issues": len(report.issues),
+            "failures": report.failures,
+        },
+    )
+
+
+def refresh_market(
+    conn: psycopg.Connection,
+    source: HistoricalSource,
+    settings: Settings,
+    *,
+    run_id: str,
+    now: Callable[[], datetime],
+    symbols: Sequence[str] | None = None,
+    exchanges: Sequence[Exchange] | None = None,
+) -> JobOutcome:
+    report = run_refresh(
+        conn, source, settings, run_id=run_id, now=now, symbols=symbols, exchanges=exchanges
+    )
+    return refresh_outcome(report)
+
+
+def rebuild_calendar(
+    conn: psycopg.Connection, source: HistoricalSource, *, start: date, end: date
+) -> JobOutcome:
+    return build_calendar(conn, source, start, end)
+
+
+def compute_indicators(
+    conn: psycopg.Connection, *, symbols: Sequence[str] | None = None
+) -> JobOutcome:
+    return to_outcome(compute_indicators_daily(conn, symbols))
+
+
+def check_ohlcv_quality(conn: psycopg.Connection) -> QualityCounts:
+    violations = conn.execute(
+        """
+        SELECT count(*) FILTER (WHERE low > least(open, close) OR high < greatest(open, close)),
+               count(*) FILTER (WHERE open <= 0 OR high <= 0 OR low <= 0 OR close <= 0),
+               count(*) FILTER (WHERE volume < 0)
+        FROM ohlcv_1d
+        """
+    ).fetchone()
+    off_calendar = conn.execute(
+        "SELECT count(*) FROM ohlcv_1d o JOIN trading_calendar c USING (date) "
+        "WHERE NOT c.is_trading_day"
+    ).fetchone()
+    if violations is None or off_calendar is None:
+        raise RuntimeError("quality aggregate returned no row; check the ohlcv_1d schema")
+    return QualityCounts(violations[0], violations[1], violations[2], off_calendar[0])
+
+
+def indicator_row_gap(conn: psycopg.Connection) -> int:
+    row = conn.execute(
+        """
+        SELECT count(*) FROM ohlcv_1d
+        WHERE symbol IN (SELECT DISTINCT symbol FROM indicators_daily)
+        """
+    ).fetchone()
+    indicators = conn.execute("SELECT count(*) FROM indicators_daily").fetchone()
+    if row is None or indicators is None:
+        raise RuntimeError("row count returned no row; check the ohlcv_1d schema")
+    return int(row[0]) - int(indicators[0])

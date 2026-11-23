@@ -84,9 +84,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      valkey:
+        image: valkey/valkey:8.0
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     env:
       TEST_DATABASE_URL: postgres://gemtrade:gemtrade@localhost:5432/gemtrade_test?sslmode=disable
+      TEST_VALKEY_URL: redis://localhost:6379/15
+      REQUIRE_VALKEY: "1"
 
     steps:
       - name: Checkout
@@ -135,4 +146,4 @@ jobs:
         working-directory: data
         run: |
           uv sync --frozen
-          uv run pytest -m db
+          uv run pytest -m "db or redis"

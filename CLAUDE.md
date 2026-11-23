@@ -5,7 +5,7 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 ## Quick orientation
 
 - **At task start**, read `docs/superpowers/archive/README.md` — the living as-built record (inventory + cross-refs). Open the domain doc(s) matching your task before designing; the code is source of truth, so grep-verify names before relying on a doc.
-- Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo): `packages/contracts`, `packages/indicators-ts`, `packages/db` (Kysely), `apps/api` (Fastify). See `docs/architecture.md`.
+- Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo): `packages/contracts`, `packages/indicators-ts`, `packages/db` (Kysely), `apps/api` (Fastify), `apps/web` (React 19 + Vite, Lightweight Charts); Dagster for the nightly batch; realtime ticks via Valkey streams. See `docs/architecture.md`.
 - Local setup → `README.md`.
 - Type-check / lint / test / build: `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm build` (turbo). `/ci-test` runs the whole CI flow locally and fixes failures.
 
@@ -47,7 +47,7 @@ Three vehicles, single source of truth per rule:
 
 Sources: ryanmcdermott/clean-code-javascript, ipenywis/react-solid.
 
-Carve-outs (documented in `.claude/rules/90-carve-outs.md`): Next.js route props, setup scripts.
+Carve-outs (documented in `.claude/rules/90-carve-outs.md`): Next.js route props, setup scripts, vendored/generated code (shadcn `components/ui`, contracts/db/python codegen output), and the `params` abbreviation config.
 
 ## Agent tooling in this repo
 

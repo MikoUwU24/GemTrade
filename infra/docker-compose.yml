@@ -11,6 +11,7 @@ services:
       - "${GEMTRADE_PG_PORT:-5433}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ../db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U gemtrade"]
       interval: 5s
@@ -36,5 +37,58 @@ services:
       postgres:
         condition: service_healthy
 
+  dagster-webserver:
+    build:
+      context: ..
+      dockerfile: infra/dagster/Dockerfile
+    profiles: ["batch"]
+    command: ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", "/opt/dagster/home/workspace.yaml"]
+    ports:
+      - "127.0.0.1:3070:3000"
+    env_file: .env
+    environment: &dagster-env
+      DATABASE_URL: postgres://gemtrade:gemtrade@postgres:5432/gemtrade?sslmode=disable
+      BRONZE_URI: file:///bronze
+      DAGSTER_PG_HOST: postgres
+      DAGSTER_PG_PORT: "5432"
+      DAGSTER_PG_USER: gemtrade
+      DAGSTER_PG_PASSWORD: gemtrade
+      DAGSTER_PG_DB: dagster
+    volumes:
+      - bronze:/bronze
+      - dagster_home:/opt/dagster/home/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:3000/server_info')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  dagster-daemon:
+    build:
+      context: ..
+      dockerfile: infra/dagster/Dockerfile
+    profiles: ["batch"]
+    command: ["dagster-daemon", "run", "-w", "/opt/dagster/home/workspace.yaml"]
+    env_file: .env
+    environment: *dagster-env
+    volumes:
+      - bronze:/bronze
+      - dagster_home:/opt/dagster/home/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "dagster-daemon", "liveness-check"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
 volumes:
   pgdata:
+  bronze:
+  dagster_home:

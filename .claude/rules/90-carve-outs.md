@@ -12,3 +12,13 @@ Documented framework patterns that are exempt from specific rules. These are enc
 
 ## Per-line `eslint-disable-next-line` waivers
 Allowed for one-off genuine exceptions. Must include a reason: `// eslint-disable-next-line <rule> -- <reason>`. PR review rejects waivers without a reason.
+
+## Vendored / generated code
+Excluded or tolerated by tool configuration, never by inline disables. Each is described as it is actually configured today.
+- `apps/web/src/components/ui/**` — vendored shadcn output, regenerated rather than hand-edited. Skipped by ESLint via `globalIgnores` in `apps/web/eslint.config.mjs`; still type-checked by `tsc`.
+- `packages/contracts/generated/**` — JSON Schema and the indicator catalog emitted from the contracts source (`pnpm contracts:check` verifies they are current). Skipped by ESLint via `ignores` in `packages/contracts/eslint.config.mjs`.
+- `data/src/gemtrade_data/contracts/_generated.py` — pydantic models from `datamodel-code-generator`. Not excluded: ruff and mypy run on it like any other file, and the generator output must pass them.
+- `packages/db/src/schema.ts` — `kysely-codegen` output. Not excluded: ESLint and `tsc` run on it like any other file, and the generator output must pass them.
+
+## Rule configuration (not a carve-out)
+- `unicorn/prevent-abbreviations` sets `replacements: { params: false }` in `packages/eslint-config/base.mjs`. `params` is the domain term for indicator parameters, and `allowList` only matches whole names, so this also permits compounds such as `indicatorParamsSchema`.

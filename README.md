@@ -17,11 +17,15 @@ Details in `docs/architecture.md`.
 ```
 apps/                 # deployable apps (each with its own eslint.config.mjs)
   api/                # @gemtrade/api — Fastify 5 HTTP API (/api/v1/bars, /api/v1/instruments, OpenAPI)
+  web/                # @gemtrade/web — React 19 + Vite: symbol search, candle chart, 8 indicators
 packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
+  contracts/          # @gemtrade/contracts — Zod schemas (indicators, market API, Tick/WS) → JSON Schema + pydantic
+  indicators-ts/      # @gemtrade/indicators-ts — 8 indicators, same numbers as Python
+  db/                 # @gemtrade/db — Kysely client + generated schema types
 data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
 db/                   # dbmate migrations (db/migrations) + reference schema dump
-infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate) and .env.example
+infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate, Dagster) and .env.example
 scripts/              # one-shot setup scripts (linted via `pnpm lint:scripts`)
 docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (kept as-built record)
 .claude/              # agent rules, hooks, skills, commands
@@ -47,6 +51,8 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm type-check` | `tsc --noEmit` per workspace |
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
+| `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14` |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
@@ -55,8 +61,9 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm golden:gen` | Regenerate the indicator golden fixtures from the Python reference |
 | `pnpm db:codegen` | Regenerate `packages/db/src/schema.ts` with kysely-codegen (needs `DATABASE_URL`, e.g. the test DB) |
 | `pnpm db:codegen:check` | `db:codegen` then fail on any diff (needs `DATABASE_URL`) |
+| `pnpm batch:up` | Build and start Dagster webserver + daemon (profile `batch`, UI on 127.0.0.1:3070) |
 | `pnpm db:down` | Stop the stack |
-| `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
+| `pnpm --filter @gemtrade/data test:db` | Python DB and Valkey integration tests (needs `db:up` + `db:test:prepare`; redis tests use Valkey db 15 via `TEST_VALKEY_URL`, skipped when Valkey is down — set `REQUIRE_VALKEY=1` to fail instead) |
 | `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |
 
 ## HTTP API
@@ -99,5 +106,44 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`. `--end` defaults to today, so a backfill run during trading hours should pass `--end` ≤ yesterday; otherwise it stores today's still-forming bar.
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
+
+## Realtime market data (dev)
+
+Valkey must be up (`pnpm db:up`); the CLI reads `VALKEY_URL` (default `redis://localhost:6380/0`). Run from `data/`.
+
+```bash
+uv run gemtrade-data md live --symbols BTCUSDT,ETHUSDT [--seconds 60]   # Binance trades -> md:ticks
+uv run gemtrade-data md record --symbols BTCUSDT --minutes 10 --out .bronze/replay/binance-2026-11-23.parquet
+uv run gemtrade-data md replay --file .bronze/replay/binance-2026-11-23.parquet --speed 10
+```
+
+`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); pacing follows a wall-clock schedule so publish latency does not accumulate as drift (the 10-minute demo recording takes 60 s at x10); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`, which is also sent when the replay fails or is interrupted) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
+
+## Dagster (nightly EOD)
+
+`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`.
+
+```bash
+cd data
+DAGSTER_HOME=$(mktemp -d) uv run --env-file ../infra/.env dagster dev -p 3070   # UI on http://127.0.0.1:3070
+DAGSTER_HOME=$(mktemp -d) uv run --env-file ../infra/.env dagster asset materialize \
+  --select indicators_daily -m gemtrade_data.orchestration.definitions
+```
+
+### Dagster in Compose
+
+```bash
+pnpm batch:up   # builds infra/dagster/Dockerfile, starts dagster-webserver (http://127.0.0.1:3070) + dagster-daemon (profile `batch`)
+```
+
+Dagster stores runs, events and schedules in Postgres database `dagster` (user `gemtrade`), configured in `infra/dagster/dagster.yaml` from `DAGSTER_PG_*`. The webserver binds `127.0.0.1:3070` only. Both containers read `infra/.env` (DNSE credentials, never baked into the image) and override `DATABASE_URL` to `postgres:5432`; bronze files go to the `bronze` volume at `/bronze`.
+
+The `dagster` database is created by `db/init/01-dagster-db.sql` only on a fresh Postgres volume. On an existing volume create it once by hand:
+
+```bash
+docker exec gemtrade-postgres-1 psql -U gemtrade -c 'CREATE DATABASE dagster OWNER gemtrade'
+```
+
+Turn the schedule on (UI, or `docker exec gemtrade-dagster-webserver-1 dagster schedule start nightly_eod_schedule -w /opt/dagster/home/workspace.yaml`) and launch a run with `docker exec gemtrade-dagster-webserver-1 dagster job launch -j nightly_eod -w /opt/dagster/home/workspace.yaml`. Stop with `docker compose -f infra/docker-compose.yml --profile batch stop dagster-webserver dagster-daemon`. RAM measurements: `docs/superpowers/notes/p1-ram-spike.md`.
 
 **P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.

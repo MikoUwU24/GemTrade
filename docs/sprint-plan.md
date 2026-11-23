@@ -72,12 +72,12 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Backlog | Liên kết |
 |---|---|
-| P1.6 Dagster: asset hóa job P0 + chỉ báo + sự kiện quyền + data quality | TD-11 |
-| P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo | F-03, F-04 |
-| P1.9 Spike RAM trên máy đích | §9 #3 |
-| P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) | §9 #2 |
-| P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS | architecture §5.7 |
-| P2.2 Replay + Binance, `MarketClock` | TD-04 |
+| P1.6 Dagster: asset hóa job P0 + chỉ báo + sự kiện quyền + data quality — **xong 2026-11-23** (`nightly_eod` 16:00 T2–T6, 3 asset check; không có asset sự kiện quyền riêng vì giá đã điều chỉnh từ nguồn, `refresh-daily` lo phần điều chỉnh lại) | TD-11 |
+| P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo — **xong 2026-11-23** (E2E Playwright: RSI legend = `indicators_daily.rsi14`) | F-03, F-04 |
+| P1.9 Spike RAM trên máy đích — **xong một phần 2026-11-23** (Postgres + Valkey + Dagster + api; chưa có replay ×10, phần còn lại ở P2.11) | §9 #3, `docs/superpowers/notes/p1-ram-spike.md` |
+| P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) — **chưa làm** (cần giờ giao dịch; làm trên nhánh riêng sau PR S3) | §9 #2 |
+| P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS — **xong 2026-11-23** | architecture §5.7 |
+| P2.2 Replay + Binance, `MarketClock` — **xong 2026-11-23** (`md live\|record\|replay`, replay ×1/×10/×60 vào `md:ticks`; P2.0 spike DNSE chưa làm) | TD-04 |
 
 **Demo:** mở FPT bật Bollinger + RSI; Dagster UI hiển thị DAG; replay phát tick vào `md:ticks`.
 
@@ -95,6 +95,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P2.8 Watchlist có `version` | F-07, BR-10…12 |
 | P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL | F-02 |
 | P2.10 Danh mục CW/HĐTL | business-spec §15 |
+| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) | `docs/superpowers/notes/p1-ram-spike.md` |
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 
