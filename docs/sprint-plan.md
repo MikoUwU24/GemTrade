@@ -1,6 +1,6 @@
 # GemTrade — Kế hoạch sprint
 
-> **Trạng thái:** v0.1 · 2026-11-21 · chia lộ trình ≈ 20 tuần (P0–P8) thành 10 sprint 2 tuần + 1 tuần đệm Tết.
+> **Trạng thái:** v0.1 · 2026-11-21 · chia lộ trình ≈ 20 tuần (P0–P8) thành 10 sprint 2 tuần + 1 tuần đệm Tết; thêm 2 sprint (S11–S12: P9 cổ phiếu quốc tế, D5) + 2 tuần đệm — tổng 12 sprint.
 > **Đầu vào:** `docs/business-spec.md` (§14 lộ trình, thứ tự cắt), `docs/technical-design.md` (lựa chọn kỹ thuật, §9 spike), `docs/architecture.md`.
 > **Plan chi tiết TDD** của từng phase được viết ngay trước khi phase bắt đầu, lưu local ở `docs/superpowers/plans/` (không commit, theo quy ước repo), rồi gộp vào `docs/superpowers/archive/` khi ship.
 
@@ -28,8 +28,12 @@
 | S8 | 08/03 – 21/03 | P5 → P6 | 4 kênh thông báo; screener |
 | S9 | 22/03 – 04/04 | P6 → P7 | Dashboard hiệu suất; backtest |
 | S10 | 05/04 – 18/04 | P7 → P8 | Thi đấu; vận hành, triển khai, tài liệu |
+| S11 | 19/04 – 02/05/2027 | P9 | Spike nguồn; dữ liệu, tỷ giá, lịch theo sàn; tài khoản và khớp lệnh quốc tế |
+| S12 | 03/05 – 16/05/2027 | P9 | Cổ tức/split, NAV + bảng xếp hạng, stream Mỹ, web, cảnh báo |
 
 Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần với khối lượng của 2 tuần.
+
+Đệm P9: 17/05 – 30/05/2027.
 
 ---
 
@@ -181,6 +185,39 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 ---
 
+## S11 — Dữ liệu và khớp lệnh quốc tế (P9 phần 1)
+
+**Mục tiêu:** nến ngày, tỷ giá, lịch theo sàn cho mã quốc tế; tài khoản quốc tế đặt lệnh và khớp theo nến ngày.
+
+| Backlog | Liên kết |
+|---|---|
+| P9.0 Spike ≤ 3 ngày: nguồn EU/JP, điều khoản hiển thị mọi nguồn, `price_scale` JPY/GBX | technical-design §9 #5 |
+| P9.1 Migration `instruments`, `trading_calendar(exchange, date)`, `fx_rates`, `paper_accounts.kind`, `fills.fx_rate` | TD-14, TD-15 |
+| P9.2 Adapter Alpaca + adapter EU/JP; seed danh mục | BR-110 |
+| P9.3 Tỷ giá ECB; lịch `exchange_calendars` | BR-117, TD-15 |
+| P9.4 Dagster ingest + quality theo sàn quốc tế | architecture §5.4 |
+| P9.5 `InternationalPolicy` + golden fixtures | BR-111…117 |
+| P9.6 Job khớp theo nến ngày; API đặt lệnh quốc tế | ADR-21 |
+
+**Demo:** đặt LO mua `NASDAQ:AAPL` trên replay, chạy job khớp sau nến ngày → khớp đúng BR-112/113, tiền USD giảm đúng phí 0,1%.
+
+## S12 — Tài khoản quốc tế hoàn chỉnh (P9 phần 2)
+
+**Mục tiêu:** cổ tức/split, NAV và bảng xếp hạng chung, giá Mỹ chỉ-để-xem, giao diện web, cảnh báo.
+
+| Backlog | Liên kết |
+|---|---|
+| P9.7 Cổ tức tiền, split | BR-118 |
+| P9.8 NAV USD sau US close, TWR, bảng xếp hạng chung | BR-119, BR-96 |
+| P9.9 Cảnh báo theo nến ngày | BR-121 |
+| P9.10 Stream Alpaca theo nhu cầu, trường `freshness` — cắt được | BR-120, ADR-23 |
+| P9.11 Web: nhóm US/EU/JP, trang mã, form lệnh, tài khoản quốc tế, nhãn freshness | F-20 |
+| P9.12 Archive as-built + README | |
+
+**Demo:** tài khoản quốc tế lên bảng xếp hạng chung; trang `NASDAQ:AAPL` hiện nhãn IEX realtime / trễ ~15s.
+
+---
+
 ## Theo dõi rủi ro theo sprint
 
 | Kiểm tra cuối sprint | Nếu không đạt |
@@ -190,6 +227,8 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | S3: RAM laptop đủ cho cả stack + Dagster? | Tắt bớt service khi dev; đo lại trước khi chọn VPS ở P8 |
 | S5: còn chậm > 1 tuần? | Cắt F-18 (thi đấu) ngay, không đợi cuối kỳ |
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
+| S11: spike P9 không tìm được nguồn hợp lệ cho EU hoặc JP? | Hoãn thị trường đó; S11–S12 làm phần còn lại |
+| S11: Alpaca không cho hiển thị IEX? | Bỏ P9.10 |
 
 ## Retro
 
