@@ -1,0 +1,48 @@
+import datetime
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+import psycopg
+
+from gemtrade_data.realtime.price_band import price_band
+from gemtrade_data.realtime.quote_book import NO_LIMITS, PriceLimits
+
+_REFERENCE_SQL = """
+SELECT DISTINCT ON (symbol) symbol, close
+FROM ohlcv_1d
+WHERE date < %s
+ORDER BY symbol, date DESC
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class InstrumentMeta:
+    symbol: str
+    kind: str
+    exchange: str
+    price_scale: int
+
+
+def load_instruments(conn: psycopg.Connection) -> dict[str, InstrumentMeta]:
+    rows = conn.execute("SELECT symbol, kind, exchange, price_scale FROM instruments").fetchall()
+    return {row[0]: InstrumentMeta(row[0], row[1], row[2], int(row[3])) for row in rows}
+
+
+def load_reference_prices(conn: psycopg.Connection, trading_date: datetime.date) -> dict[str, int]:
+    """Last `ohlcv_1d.close` before `trading_date`, already scaled like the ticks (ADR-14)."""
+    rows = conn.execute(_REFERENCE_SQL, (trading_date,)).fetchall()
+    return {row[0]: int(row[1]) for row in rows}
+
+
+def build_price_limits(
+    instruments: Mapping[str, InstrumentMeta], refs: Mapping[str, int]
+) -> dict[str, PriceLimits]:
+    limits: dict[str, PriceLimits] = {}
+    for symbol, meta in instruments.items():
+        ref = refs.get(symbol, 0)
+        if ref == 0:
+            limits[symbol] = NO_LIMITS
+            continue
+        ceil, floor = price_band(ref, meta.kind, meta.exchange)
+        limits[symbol] = PriceLimits(ref=ref, ceil=ceil, floor=floor)
+    return limits

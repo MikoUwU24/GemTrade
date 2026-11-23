@@ -29,7 +29,13 @@ build-backend = "hatchling.build"
 packages = ["src/gemtrade_data"]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "mypy", "datamodel-code-generator>=0.100.0"]
+dev = [
+    "pytest",
+    "ruff",
+    "mypy",
+    "datamodel-code-generator>=0.100.0",
+    "hypothesis>=6.170.17",
+]
 
 [tool.pytest.ini_options]
 markers = [

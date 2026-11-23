@@ -41,6 +41,12 @@ from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, r
 from gemtrade_data.marketdata.runner import run_live, run_record
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
+from gemtrade_data.realtime.processor import (
+    PgProcessorStore,
+    ProcessorDeps,
+    ProcessorOptions,
+    run_processor,
+)
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
     always_in_session,
@@ -97,6 +103,17 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
     ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
     ingest_live.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
+
+    process = commands.add_parser(
+        "process", help="stream processor: 1m bars, quotes and coalesced publishes"
+    )
+    process.add_argument(
+        "--clock",
+        choices=("live", "replay"),
+        default="live",
+        help="replay follows tick time, for feeds replayed from old recordings",
+    )
+    process.add_argument("--consumer", default=ProcessorOptions.consumer)
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -207,6 +224,23 @@ def _run_ingest(args: argparse.Namespace) -> int:
     # run_ingestor only returns once every source has ended for good.
     print("ingest stopped: every source was lost", file=sys.stderr)
     return EXIT_FAILED
+
+
+def _run_process(args: argparse.Namespace) -> int:
+    settings = Settings.from_env()
+    # The processor reads stream fields and hashes as text.
+    client = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    clock = ReplayClock() if args.clock == "replay" else LiveClock()
+    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock)
+    try:
+        run_processor(deps, ProcessorOptions(consumer=args.consumer))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        client.close()
+    return EXIT_SUCCESS
 
 
 def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:
@@ -387,6 +421,12 @@ def main(
             return _run_ingest(args)
         except Exception as exc:
             print(f"ingest failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "process":
+        try:
+            return _run_process(args)
+        except Exception as exc:
+            print(f"process failed: {exc!r}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
