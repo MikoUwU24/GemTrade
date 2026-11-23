@@ -39,6 +39,7 @@ const HTTP = {
   preconditionRequired: 428,
 } as const;
 
+const PUBLISH_TIMEOUT_MS = 1000;
 const IF_MATCH_PATTERN = /^"?(\d+)"?$/;
 
 const PROBLEMS = {
@@ -97,9 +98,22 @@ function savedWatchlistOf(outcome: WatchlistOutcome, id: string): Watchlist {
 async function announceChange(redis: Redis, request: FastifyRequest, event: UserEvent): Promise<void> {
   const { userId } = requireAuth(request);
   try {
-    await publishUserEvent(redis, userId, event);
+    // ioredis queues commands while disconnected; without a cap the response would hang.
+    await withTimeout(publishUserEvent(redis, userId, event), PUBLISH_TIMEOUT_MS);
   } catch (error) {
     request.log.warn({ err: error, userId, event }, "user event publish failed; clients will not see the change live");
+  }
+}
+
+async function withTimeout<T>(work: Promise<T>, milliseconds: number): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const expiry = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`timed out after ${milliseconds} ms`)), milliseconds);
+  });
+  try {
+    return await Promise.race([work, expiry]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

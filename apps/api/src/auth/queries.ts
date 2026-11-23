@@ -55,7 +55,12 @@ export async function insertUser(db: Kysely<DB>, user: NewUser): Promise<string 
       terms_accepted_at: user.now,
       created_at: user.now,
     })
-    .onConflict((conflict) => conflict.expression(sql`lower(email)`).doNothing())
+    .onConflict((conflict) =>
+      conflict
+        .expression(sql`lower(email)`)
+        .where(sql`deleted_at`, "is", null)
+        .doNothing(),
+    )
     .returning("id")
     .executeTakeFirst();
   return row?.id;
@@ -128,7 +133,7 @@ export async function findActiveUserByEmail(
   return db
     .selectFrom("users")
     .select(["id", "email", "password_hash as passwordHash"])
-    .where("email", "=", email)
+    .where(sql<string>`lower(email)`, "=", email.toLowerCase())
     .where("deleted_at", "is", null)
     .executeTakeFirst();
 }

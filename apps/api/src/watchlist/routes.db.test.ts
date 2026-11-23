@@ -321,6 +321,28 @@ describe("delete", () => {
   });
 });
 
+describe("a Valkey publish that never settles", () => {
+  const PUBLISH_BUDGET_MS = 3000;
+  const TEST_TIMEOUT_MS = 6000;
+
+  it("still answers 201 within the publish timeout", async () => {
+    const hanging = { publish: () => new Promise<number>(() => undefined) } as unknown as Redis;
+    const slowApp = buildApp({ db, redis: hanging, mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
+    await slowApp.ready();
+    const cookie = await createUserCookie("hang", true);
+    const started = Date.now();
+    const response = await slowApp.inject({
+      method: "POST",
+      url: `${API_PREFIX}/watchlists`,
+      headers: { origin: APP_ORIGIN, cookie },
+      payload: { name: "Main", symbols: [] },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    expect(Date.now() - started).toBeLessThan(PUBLISH_BUDGET_MS);
+    await slowApp.close();
+  }, TEST_TIMEOUT_MS);
+});
+
 describe("user events", () => {
   async function nextMessageOn(channel: string, trigger: () => Promise<unknown>): Promise<unknown> {
     const subscriber = new Redis(TEST_VALKEY_URL);

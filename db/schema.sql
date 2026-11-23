@@ -474,7 +474,7 @@ CREATE INDEX users_deleted_at_idx ON public.users USING btree (deleted_at) WHERE
 -- Name: users_email_lower_key; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX users_email_lower_key ON public.users USING btree (lower(email));
+CREATE UNIQUE INDEX users_email_lower_key ON public.users USING btree (lower(email)) WHERE (deleted_at IS NULL);
 
 
 --
@@ -624,4 +624,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261207000001'),
     ('20261207000002'),
     ('20261221000001'),
-    ('20261221000002');
+    ('20261221000002'),
+    ('20261221000003');

@@ -331,6 +331,8 @@ function registerPasswordResetRoutes(app: AuthApp, options: AuthRoutesOptions): 
       await db.transaction().execute(async (trx) => {
         await consumeOneTimeToken(trx, { ...presented, userId }, now);
         await updatePassword(trx, { userId, passwordHash });
+        // Receiving the reset mail proves the mailbox is theirs.
+        await markEmailVerified(trx, userId, now);
         await deleteAllSessions(trx, userId);
       });
       clearSessionCookie(reply, options);

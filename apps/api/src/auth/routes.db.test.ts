@@ -349,6 +349,15 @@ describe("password reset", () => {
     expect(reused.json()).toMatchObject({ code: "TOKEN_USED" });
   });
 
+  it("marks the email verified, since the reset link proves mailbox ownership", async () => {
+    await registerUser();
+    await call("POST", "/forgot-password", { body: { email: EMAIL } });
+    await vi.waitFor(() => expect(mailer.sent).toHaveLength(VERIFY_AND_RESET_MAILS));
+    await call("POST", RESET_PATH, { body: { token: mailer.lastTokenFor(RESET_PATH), password: NEW_PASSWORD } });
+    const cookie = await loginCookie(EMAIL, NEW_PASSWORD);
+    expect((await call("GET", "/me", { cookie })).json()).toMatchObject({ emailVerified: true });
+  });
+
   it("expires a reset link after 1 h", async () => {
     await registerUser();
     await call("POST", "/forgot-password", { body: { email: EMAIL } });
@@ -407,6 +416,20 @@ describe("account deletion", () => {
     expect(await purgeDeletedUsers(db, now)).toBe(1);
     const remaining = await db.selectFrom("users").select("email").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
     expect(remaining.map((user) => user.email)).toEqual([OTHER_EMAIL]);
+  });
+});
+
+describe("re-registration after deletion", () => {
+  it("lets the same email register again while the deleted row awaits purging", async () => {
+    await registerUser();
+    const cookie = await loginCookie();
+    await call("DELETE", "/account", { cookie, body: { password: PASSWORD } });
+    const again = await registerUser();
+    expect(again.statusCode).toBe(HTTP.created);
+    const rows = await db.selectFrom("users").select("deleted_at").where("email", "=", EMAIL).execute();
+    expect(rows).toHaveLength(TWO_SESSIONS);
+    expect(rows.filter((row) => row.deleted_at !== null)).toHaveLength(1);
+    expect((await registerUser()).statusCode).toBe(HTTP.conflict);
   });
 });
 
