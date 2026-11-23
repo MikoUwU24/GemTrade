@@ -63,6 +63,22 @@ export const problemCodeSchema = z.enum([
   "INSTRUMENT_NOT_FOUND",
   "NOT_FOUND",
   "INTERNAL",
+  "ORIGIN_MISMATCH",
+  "UNAUTHENTICATED",
+  "EMAIL_NOT_VERIFIED",
+  "EMAIL_TAKEN",
+  "EMAIL_ALREADY_VERIFIED",
+  "PASSWORD_TOO_SHORT",
+  "PASSWORD_TOO_COMMON",
+  "INVALID_CREDENTIALS",
+  "INVALID_PASSWORD",
+  "LOGIN_LOCKED",
+  "RESEND_TOO_SOON",
+  "TOKEN_INVALID",
+  "TOKEN_USED",
+  "TOKEN_EXPIRED",
+  "NICKNAME_CHANGE_TOO_SOON",
+  "SESSION_NOT_FOUND",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

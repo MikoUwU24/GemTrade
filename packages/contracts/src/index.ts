@@ -1,4 +1,6 @@
 export {
+  deleteAccountBodySchema,
+  forgotPasswordBodySchema,
   loginBodySchema,
   meSchema,
   NICKNAME_MAX_LENGTH,
@@ -6,12 +8,19 @@ export {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   registerBodySchema,
+  resetPasswordBodySchema,
   sessionInfoSchema,
+  sessionsResponseSchema,
+  updateMeBodySchema,
   USER_ROLES,
+  verificationEmailResultSchema,
+  verifyEmailBodySchema,
   type LoginBody,
   type Me,
   type RegisterBody,
+  type ResetPasswordBody,
   type SessionInfo,
+  type VerificationEmailResult,
 } from "./auth.js";
 export {
   MAX_WATCHLIST_SYMBOLS,

@@ -68,7 +68,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves read endpoints under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://localhost:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie.
 
 ```bash
 pnpm --filter @gemtrade/api... build

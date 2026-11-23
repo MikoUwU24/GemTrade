@@ -1,6 +1,6 @@
 import { STATUS_CODES } from "node:http";
 
-import type { Problem } from "@gemtrade/contracts";
+import type { Problem, ProblemCode } from "@gemtrade/contracts";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -13,6 +13,18 @@ export class InstrumentNotFound extends Error {
   constructor(readonly symbol: string) {
     super(`No instrument with symbol ${symbol}. Search /api/v1/instruments for valid symbols.`);
     this.name = "InstrumentNotFound";
+  }
+}
+
+/** An expected outcome a route answers with a problem+json body, e.g. 429 LOGIN_LOCKED. */
+export class ProblemError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ProblemCode,
+    detail: string,
+  ) {
+    super(detail);
+    this.name = "ProblemError";
   }
 }
 
@@ -68,6 +80,15 @@ export function toProblem(error: unknown): Problem {
       status: 404,
       detail: error.message,
       code: "INSTRUMENT_NOT_FOUND",
+    };
+  }
+  if (error instanceof ProblemError) {
+    return {
+      type: ABOUT_BLANK,
+      title: STATUS_CODES[error.status] ?? "Error",
+      status: error.status,
+      detail: error.message,
+      code: error.code,
     };
   }
   if (isClientError(error)) {
