@@ -16,6 +16,7 @@ import { registerSessionResolver } from "./auth/session.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { watchlistRoutes } from "./watchlist/routes.js";
 
 export const API_PREFIX = "/api/v1";
 
@@ -65,6 +66,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   });
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure });
 
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());

@@ -80,6 +80,10 @@ export const problemCodeSchema = z.enum([
   "TOKEN_EXPIRED",
   "NICKNAME_CHANGE_TOO_SOON",
   "SESSION_NOT_FOUND",
+  "WATCHLIST_LIMIT",
+  "UNKNOWN_SYMBOL",
+  "PRECONDITION_REQUIRED",
+  "WATCHLIST_VERSION_CONFLICT",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
@@ -89,6 +93,8 @@ export const problemSchema = z.object({
   status: z.number().int(),
   detail: z.string().optional(),
   code: problemCodeSchema,
+  /** Only on 412 WATCHLIST_VERSION_CONFLICT: the version the client must reload. */
+  currentVersion: z.int().positive().optional(),
 });
 
 export type Timeframe = z.infer<typeof timeframeSchema>;
