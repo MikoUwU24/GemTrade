@@ -59,7 +59,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm db:codegen:check` | `db:codegen` then fail on any diff (needs `DATABASE_URL`) |
 | `pnpm batch:up` | Build and start Dagster webserver + daemon (profile `batch`, UI on 127.0.0.1:3070) |
 | `pnpm db:down` | Stop the stack |
-| `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
+| `pnpm --filter @gemtrade/data test:db` | Python DB and Valkey integration tests (needs `db:up` + `db:test:prepare`; redis tests use Valkey db 15 via `TEST_VALKEY_URL`, skipped when Valkey is down — set `REQUIRE_VALKEY=1` to fail instead) |
 | `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |
 
 ## HTTP API
