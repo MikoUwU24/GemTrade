@@ -11,6 +11,9 @@ dependencies = [
   "tzdata",
   "httpx>=0.28.1",
   "pydantic>=2",
+  "dagster>=1.13.31",
+  "dagster-webserver>=1.13.31",
+  "dagster-postgres>=0.29.31",
 ]
 
 [project.scripts]
@@ -42,3 +45,6 @@ strict = true
 [[tool.mypy.overrides]]
 module = ["s3fs", "fsspec", "fsspec.*", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
+
+[tool.dagster]
+module_name = "gemtrade_data.orchestration.definitions"

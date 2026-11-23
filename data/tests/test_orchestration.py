@@ -1,0 +1,183 @@
+import datetime
+import os
+from pathlib import Path
+
+import psycopg
+import pytest
+from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
+from dagster import AssetKey, ExecuteInProcessResult, materialize
+
+from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
+from gemtrade_data.config import Settings
+from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
+from gemtrade_data.domain import DailyBar, InstrumentInfo
+from gemtrade_data.orchestration.definitions import ASSETS, CHECKS, defs
+
+VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
+RUN_TIME = datetime.datetime(2026, 11, 24, 16, 0, tzinfo=VN_TIMEZONE)
+HOLIDAY = datetime.date(2026, 11, 20)
+HISTORY_DAYS = 40
+PRICE = 100
+EOD_ASSETS = {"instruments", "ohlcv_1d", "trading_calendar", "indicators_daily"}
+
+
+class FakeGemtrade:
+    """Same interface as GemtradeResource, wired to the test DB, a fake source and a fixed clock."""
+
+    def __init__(self, source: HistoricalSource, bronze_dir: Path) -> None:
+        self._source = source
+        self._settings = Settings.from_env(
+            {
+                "DATABASE_URL": os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL),
+                "BRONZE_URI": str(bronze_dir),
+                "SOURCE_DELAY_SEC": "0",
+            }
+        )
+
+    def connect(self) -> psycopg.Connection:
+        return psycopg.connect(self._settings.database_url, autocommit=False)
+
+    def settings(self) -> Settings:
+        return self._settings
+
+    def source(self) -> HistoricalSource:
+        return self._source
+
+    def now(self) -> datetime.datetime:
+        return RUN_TIME
+
+
+def _stock(symbol: str) -> InstrumentInfo:
+    return InstrumentInfo(symbol, "HOSE", f"{symbol} Corp", "stock", 0)
+
+
+def _records(skip: datetime.date | None = None) -> list[RawRecord]:
+    days = [RUN_TIME.date() - datetime.timedelta(days=offset) for offset in range(HISTORY_DAYS)]
+    return [
+        {
+            "date": day.isoformat(),
+            "open": PRICE,
+            "high": PRICE,
+            "low": PRICE,
+            "close": PRICE,
+            "volume": 100,
+        }
+        for day in sorted(days)
+        if day != skip
+    ]
+
+
+def _materialize(source: HistoricalSource, bronze_dir: Path) -> ExecuteInProcessResult:
+    return materialize(
+        [*ASSETS, *CHECKS],
+        resources={"gemtrade": FakeGemtrade(source, bronze_dir)},
+        raise_on_error=False,
+    )
+
+
+def _materialized(result: ExecuteInProcessResult) -> set[str]:
+    return {
+        event.asset_key.to_user_string()
+        for event in result.get_asset_materialization_events()
+        if event.asset_key is not None
+    }
+
+
+def _check_passed(result: ExecuteInProcessResult, check_name: str) -> bool:
+    evaluations = [
+        evaluation
+        for evaluation in result.get_asset_check_evaluations()
+        if evaluation.check_name == check_name
+    ]
+    assert len(evaluations) == 1
+    return evaluations[0].passed
+
+
+def test_definitions_load() -> None:
+    job = defs.resolve_job_def("nightly_eod")
+    schedule = defs.resolve_schedule_def("nightly_eod_schedule")
+
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == EOD_ASSETS
+    assert schedule.cron_schedule == "0 16 * * 1-5"
+    assert schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    assert {check.name for check in defs.resolve_asset_graph().asset_check_keys} == {
+        "ohlc_valid",
+        "no_bars_on_non_trading_days",
+        "rows_match_ohlcv",
+    }
+    defs.get_repository_def()
+
+
+@pytest.mark.db
+def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    db_conn.commit()
+    source = RangedFakeSource({"FPT": _records()}, instruments=[_stock("FPT")])
+
+    result = _materialize(source, tmp_path)
+
+    assert result.success
+    assert _materialized(result) == EOD_ASSETS
+    jobs = [row[0] for row in db_conn.execute("SELECT job FROM job_runs ORDER BY id")]
+    assert jobs[:2] == ["seed_instruments", "refresh_daily"]
+    assert set(jobs[2:]) == {"build_calendar", "compute_indicators"}
+    assert all(
+        _check_passed(result, name)
+        for name in ("ohlc_valid", "no_bars_on_non_trading_days", "rows_match_ohlcv")
+    )
+
+
+@pytest.mark.db
+def test_partial_refresh_still_computes_indicators(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    db_conn.commit()
+    source = RangedFakeSource(
+        {"FPT": _records()},
+        instruments=[_stock("FPT"), _stock("BAD")],
+        fetch_errors={"BAD": ValueError("fake parse outage for BAD")},
+    )
+
+    result = _materialize(source, tmp_path)
+
+    assert result.success
+    refresh = result.asset_materializations_for_node("ohlcv_1d")[0]
+    assert refresh.metadata["status"].value == "partial"
+    assert refresh.metadata["symbols_failed"].value == ["BAD"]
+    assert "indicators_daily" in _materialized(result)
+    row = db_conn.execute("SELECT count(*) FROM indicators_daily").fetchone()
+    assert row is not None and row[0] > 0
+
+
+@pytest.mark.db
+def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    db_conn.commit()
+    source = RangedFakeSource(
+        {"FPT": _records()},
+        instruments=[_stock("FPT")],
+        fetch_errors={"FPT": SourceAuthError("fake credentials rejected")},
+    )
+
+    result = _materialize(source, tmp_path)
+
+    assert not result.success
+    assert _materialized(result) == {"instruments"}
+    assert AssetKey("indicators_daily") not in {
+        event.asset_key for event in result.get_asset_materialization_events()
+    }
+    statuses = dict(db_conn.execute("SELECT job, status FROM job_runs").fetchall())
+    assert statuses == {"seed_instruments": "success", "refresh_daily": "failed"}
+
+
+@pytest.mark.db
+def test_quality_check_fails_on_bad_bar(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    upsert_instruments(db_conn, [_stock("OLD")])
+    upsert_daily_bars(db_conn, [DailyBar("OLD", HOLIDAY, PRICE, PRICE, PRICE, PRICE, 1, "fake")])
+    db_conn.commit()
+    source = RangedFakeSource({"FPT": _records(skip=HOLIDAY)}, instruments=[_stock("FPT")])
+
+    result = _materialize(source, tmp_path)
+
+    assert result.success
+    assert _check_passed(result, "no_bars_on_non_trading_days") is False
+    row = db_conn.execute("SELECT count(*) FROM ohlcv_1d WHERE date = %s", (HOLIDAY,)).fetchone()
+    assert row is not None and row[0] == 1
