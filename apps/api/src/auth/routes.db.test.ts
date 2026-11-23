@@ -37,6 +37,7 @@ const STILL_RETAINED_DAYS = 6;
 const ALMOST_IDLE_DAYS = 29;
 const SETTLE_MS = 100;
 const TWO_SESSIONS = 2;
+const CONCURRENT_GUESSES = 10;
 const VERIFY_AND_RESET_MAILS = 2;
 const VERIFY_PATH = "/verify-email";
 const RESET_PATH = "/reset-password";
@@ -221,6 +222,22 @@ describe("verification mail failure (Review Focus 5)", () => {
   });
 });
 
+describe("repeat login", () => {
+  it("drops the previous session when logging in again with its cookie", async () => {
+    await registerUser();
+    await registerUser(OTHER_EMAIL);
+    const aliceCookie = await loginCookie();
+    const aliceUserId = (await call("GET", "/me", { cookie: aliceCookie })).json().id;
+    const relogin = await call("POST", "/login", {
+      body: { email: OTHER_EMAIL, password: PASSWORD },
+      cookie: aliceCookie,
+    });
+    expect(relogin.statusCode).toBe(HTTP.noContent);
+    const aliceSessions = await db.selectFrom("sessions").select("id").where("user_id", "=", aliceUserId).execute();
+    expect(aliceSessions).toHaveLength(0);
+  });
+});
+
 describe("session lifetime (Review Focus 3)", () => {
   it("slides the 30-day expiry and drops a session idle for 30 days + 1 s", async () => {
     await registerUser();
@@ -346,6 +363,19 @@ describe("password reset", () => {
 });
 
 describe("account deletion", () => {
+  it("locks the password check after 5 wrong attempts with 429 ACCOUNT_DELETE_LOCKED", async () => {
+    await registerUser();
+    const cookie = await loginCookie();
+    for (let attempt = 0; attempt < MAX_FAILED_LOGINS; attempt += 1) {
+      const wrong = await call("DELETE", "/account", { cookie, body: { password: WRONG_PASSWORD } });
+      expect(wrong.statusCode).toBe(HTTP.forbidden);
+    }
+    const locked = await call("DELETE", "/account", { cookie, body: { password: PASSWORD } });
+    expect(locked.statusCode).toBe(HTTP.tooMany);
+    expect(locked.json()).toMatchObject({ code: "ACCOUNT_DELETE_LOCKED" });
+    expect((await call("GET", "/me", { cookie })).statusCode).toBe(HTTP.ok);
+  });
+
   it("requires the password", async () => {
     await registerUser();
     const cookie = await loginCookie();
@@ -377,6 +407,21 @@ describe("account deletion", () => {
     expect(await purgeDeletedUsers(db, now)).toBe(1);
     const remaining = await db.selectFrom("users").select("email").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
     expect(remaining.map((user) => user.email)).toEqual([OTHER_EMAIL]);
+  });
+});
+
+describe("login lockout under concurrency", () => {
+  it("lets at most 5 of 10 concurrent wrong guesses reach the password check", async () => {
+    await registerUser();
+    const guesses = Array.from({ length: CONCURRENT_GUESSES }, () =>
+      login(EMAIL, { password: WRONG_PASSWORD }),
+    );
+    const statuses = (await Promise.all(guesses)).map((response) => response.statusCode);
+    expect(statuses.filter((status) => status === HTTP.unauthorized).length).toBeLessThanOrEqual(MAX_FAILED_LOGINS);
+    expect(statuses.filter((status) => status === HTTP.tooMany)).toHaveLength(
+      CONCURRENT_GUESSES - statuses.filter((status) => status === HTTP.unauthorized).length,
+    );
+    expect((await login()).statusCode).toBe(HTTP.tooMany);
   });
 });
 

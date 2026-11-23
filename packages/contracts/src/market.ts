@@ -73,6 +73,7 @@ export const problemCodeSchema = z.enum([
   "INVALID_CREDENTIALS",
   "INVALID_PASSWORD",
   "LOGIN_LOCKED",
+  "ACCOUNT_DELETE_LOCKED",
   "RESEND_TOO_SOON",
   "TOKEN_INVALID",
   "TOKEN_USED",

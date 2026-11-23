@@ -22,7 +22,7 @@ import { z } from "zod";
 import type { Mailer, MailMessage } from "../mail/mailer.js";
 import { passwordResetMail, verificationMail } from "../mail/templates.js";
 import { ProblemError } from "../problem.js";
-import { clearFailedLogins, isLoginLocked, recordFailedLogin } from "./login-limiter.js";
+import { accountDeleteFailureKey, clearAttempts, loginFailureKey, reserveAttempt } from "./login-limiter.js";
 import { checkOneTimeToken, consumeOneTimeToken, issueOneTimeToken } from "./one-time-tokens.js";
 import { checkPasswordPolicy, hashPassword, verifyPassword } from "./password.js";
 import {
@@ -199,17 +199,16 @@ function registerLoginRoutes(app: AuthApp, options: AuthRoutesOptions): void {
       },
     },
     async (request, reply) => {
-      const attempt = { email: request.body.email, ip: request.ip };
-      if (await isLoginLocked(redis, attempt)) {
+      const failureKey = loginFailureKey({ email: request.body.email, ip: request.ip });
+      if (!(await reserveAttempt(redis, failureKey))) {
         throw new ProblemError(HTTP.tooMany, "LOGIN_LOCKED", "Too many failed logins; try again in 15 minutes.");
       }
-      const user = await findActiveUserByEmail(db, attempt.email);
+      const user = await findActiveUserByEmail(db, request.body.email);
       const passwordMatches = await verifyPassword(user?.passwordHash ?? DUMMY_PASSWORD_HASH, request.body.password);
-      if (user === undefined || !passwordMatches) {
-        await recordFailedLogin(redis, attempt);
-        throw invalidCredentials();
-      }
-      await clearFailedLogins(redis, attempt);
+      if (user === undefined || !passwordMatches) throw invalidCredentials();
+      await clearAttempts(redis, failureKey);
+      // A browser holds one gt_session cookie; the session it replaces would otherwise linger.
+      if (request.auth !== null) await deleteSession(db, request.auth.sessionId);
       const { token, hash } = newOpaqueToken();
       const userAgent = request.headers["user-agent"]?.slice(0, SESSION_USER_AGENT_MAX_LENGTH) ?? null;
       await insertSession(db, { userId: user.id, tokenHash: hash, now: clock(), userAgent, ip: request.ip });
@@ -348,14 +347,23 @@ function registerAccountRoutes(app: AuthApp, options: AuthRoutesOptions): void {
       schema: {
         summary: "Delete the account (hard-deleted after 7 days)",
         body: deleteAccountBodySchema,
-        response: { 403: problemSchema, ...NO_CONTENT },
+        response: { 403: problemSchema, 429: problemSchema, ...NO_CONTENT },
       },
     },
     async (request, reply) => {
       const { userId } = requireAuth(request);
+      const failureKey = accountDeleteFailureKey(userId);
+      if (!(await reserveAttempt(options.redis, failureKey))) {
+        throw new ProblemError(
+          HTTP.tooMany,
+          "ACCOUNT_DELETE_LOCKED",
+          "Too many wrong passwords; try deleting the account again in 15 minutes.",
+        );
+      }
       if (!(await verifyPassword(await findPasswordHash(db, userId), request.body.password))) {
         throw new ProblemError(HTTP.forbidden, "INVALID_PASSWORD", "Wrong password; the account was not deleted.");
       }
+      await clearAttempts(options.redis, failureKey);
       await db.transaction().execute(async (trx) => {
         await markUserDeleted(trx, userId, clock());
         await deleteAllSessions(trx, userId);
