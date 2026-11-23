@@ -15,6 +15,8 @@
 | **Tỷ giá** | **OK** | ECB cho phép hiển thị, phải ghi nguồn "ECB". |
 | **Lịch giao dịch** | **OK** | `exchange_calendars` phủ đủ sàn. |
 
+**Cập nhật cùng ngày — Alpha Vantage:** giống Alpaca, cần **thỏa thuận bằng văn bản**; khác ở chỗ Alpha Vantage có sẵn chương trình miễn phí không giới hạn cho dự án giáo dục → là ứng viên tốt nhất cho **châu Âu** (có LON, DEX) nếu xin được văn bản cho phép hiển thị cho người dùng. Tokyo chưa xác nhận.
+
 **Lưu ý nhất quán:** nguồn VN đang dùng (DNSE, SSI) cũng có điều khoản "chỉ dùng cá nhân / không phân phối lại"; architecture §5.1 chấp nhận vì là đồ án phi thương mại. Áp cùng chuẩn đó hay chuẩn nghiêm cho P9 là quyết định của chủ dự án (chưa chốt).
 
 ## Chi tiết từng nguồn
@@ -28,6 +30,7 @@
 | Stooq | Trước đây có US/DE/UK/FR/JP | **Chặn truy cập tự động** bằng JS proof-of-work [live]; từ ~3/2026 cần key qua CAPTCHA [3P] | Không đọc được điều khoản (bị chặn) | stooq.com |
 | EODHD (free) | Mọi sàn ở gói trả phí; free 20 lời gọi/ngày [3P] | Quá nhỏ | **Không** — cấm hiển thị trên web/app [3P] | eodhd.com/help/personal-use |
 | Marketstack (free) | Không rõ ngoài US | 100 lời gọi/tháng [V] | Không rõ; quá nhỏ | marketstack.com/pricing |
+| Alpha Vantage (free) | US + quốc tế theo hậu tố (ví dụ `TSCO.LON`, `MBG.DEX`, `RELIANCE.BSE`); **Tokyo không thấy trong tài liệu** [V] | 25 lời gọi/ngày; `TIME_SERIES_DAILY` free chỉ `compact` (100 phiên gần nhất), `full` và `DAILY_ADJUSTED` là premium [V]; **không giới hạn cho dự án giáo dục/mã nguồn mở đã xác minh** [V, /support] | **Không, trừ khi có thỏa thuận bằng văn bản** — license "for personal, non-commercial use, unless you and Alpha Vantage have agreed otherwise in writing"; "commercial use" gồm mọi mục đích "beyond investment analysis, research, testing, monitoring, and any other activities that are private and individual in nature" (§2.a.i) → web app phục vụ người khác thuộc diện này dù miễn phí. Không có điều khoản riêng về license sàn. [V, ToS PDF] | alphavantage.co/terms_of_service · /support · /documentation |
 | Yahoo Finance | — | — | **Cấm** phân phối, cấm thu thập tự động [V] | legal.yahoo.com (§2) |
 | J-Quants (Free) | TSE, trễ ~12 tuần [V] | API | **Cấm** cung cấp cho bên thứ ba kể cả phi lợi nhuận [3P, FAQ] | jpx-jquants.com |
 | ECB | USD, JPY, GBP, CHF, SEK, DKK, NOK… [live: 2026-11-20 USD 1.0990, JPY 174.35, GBP 0.83735, CHF 0.9223] | Công bố ~16:00 CET (≈ 22:00 VN) ngày làm việc | **Có**, phải ghi nguồn ECB; ECB khuyến cáo chỉ dùng tham khảo, không cho giao dịch thật [V] | ecb.europa.eu |
