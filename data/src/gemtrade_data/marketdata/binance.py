@@ -2,15 +2,15 @@ import asyncio
 import json
 import logging
 import random
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
-from decimal import Decimal
 from typing import Any, cast
 
 import websockets
 
 from gemtrade_data.contracts._generated import Side, Tick
 from gemtrade_data.marketdata.backoff import backoff_delays
+from gemtrade_data.marketdata.scaling import to_scaled
 
 logger = logging.getLogger(__name__)
 
@@ -19,11 +19,6 @@ STREAM_URL = "wss://stream.binance.com:9443/stream"
 
 Connect = Callable[[str], AbstractAsyncContextManager[Any]]
 Sleep = Callable[[float], Awaitable[None]]
-
-
-def to_scaled(value: object, scale: int) -> int:
-    # Decimal keeps "98765.43210000" exact; float would corrupt the low digits.
-    return int(Decimal(str(value)).scaleb(scale))
 
 
 def unwrap_message(message: Mapping[str, object]) -> Mapping[str, object]:
@@ -52,6 +47,20 @@ def stream_url(symbols: Sequence[str]) -> str:
     return f"{STREAM_URL}?streams={streams}"
 
 
+async def _frames(url: str, connect: Connect) -> AsyncIterator[str]:
+    async with connect(url) as socket:
+        async for raw in socket:
+            yield raw
+
+
+def _parse_frame(raw: str) -> Tick | None:
+    try:
+        return binance_trade_to_tick(unwrap_message(json.loads(raw)))
+    except (ValueError, KeyError, ArithmeticError, TypeError) as exc:
+        logger.warning("skipping malformed binance frame (%r): %.200s", exc, raw)
+        return None
+
+
 async def run_trade_stream(
     symbols: Sequence[str],
     on_tick: Callable[[Tick], None],
@@ -62,17 +71,27 @@ async def run_trade_stream(
 ) -> None:
     """Forward Binance trades to `on_tick` forever, reconnecting with backoff on any drop.
 
-    Errors from `on_tick` (e.g. a full bus) are deliberately not caught: they must stop the run.
+    Only connect/receive failures trigger a reconnect. Errors from `on_tick` (e.g. a full bus)
+    are deliberately not caught: they must stop the run.
     """
     url = stream_url(symbols)
-    delays = backoff_delays(rng=rng)
+    source = rng or random.Random()
+    delays = backoff_delays(rng=source)
     while True:
+        frames = _frames(url, connect)
         try:
-            async with connect(url) as socket:
-                async for raw in socket:
-                    delays = backoff_delays(rng=rng)
-                    on_tick(binance_trade_to_tick(unwrap_message(json.loads(raw))))
-        except (OSError, websockets.WebSocketException) as exc:
-            delay = next(delays)
-            logger.warning("binance stream dropped (%r); reconnecting in %.1fs", exc, delay)
-            await sleep(delay)
+            while True:
+                try:
+                    raw = await anext(frames)
+                except StopAsyncIteration:
+                    break
+                except (OSError, websockets.WebSocketException) as exc:
+                    logger.warning("binance stream dropped (%r)", exc)
+                    break
+                delays = backoff_delays(rng=source)
+                tick = _parse_frame(raw)
+                if tick is not None:
+                    on_tick(tick)
+        finally:
+            await frames.aclose()
+        await sleep(next(delays))

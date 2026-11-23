@@ -5,6 +5,8 @@ import json
 import random
 from pathlib import Path
 
+import pytest
+
 from gemtrade_data.contracts._generated import Tick
 from gemtrade_data.marketdata.backoff import backoff_delays
 from gemtrade_data.marketdata.binance import (
@@ -13,6 +15,7 @@ from gemtrade_data.marketdata.binance import (
     unwrap_message,
 )
 from gemtrade_data.marketdata.parquet_ticks import read_ticks_parquet, write_ticks_parquet
+from gemtrade_data.marketdata.scaling import to_scaled
 
 FIXTURE = Path(__file__).parent / "fixtures" / "binance_trades.jsonl"
 
@@ -121,3 +124,45 @@ def test_stream_reconnects_after_drop_without_raising() -> None:
     assert len(ticks) == 2
     assert len(sleeps) == 1
     assert 0.7 <= sleeps[0] <= 1.3
+
+
+def test_malformed_frame_is_skipped() -> None:
+    frame = FIXTURE.read_text().splitlines()[0]
+    sockets = [_Socket(["{not json", '{"s": "BTCUSDT"}', frame], None)]
+    ticks: list[Tick] = []
+
+    async def fake_sleep(delay: float) -> None:
+        raise asyncio.CancelledError
+
+    async def run() -> None:
+        await run_trade_stream(
+            ["BTCUSDT"], ticks.append, connect=lambda _: sockets.pop(0), sleep=fake_sleep
+        )
+
+    with contextlib.suppress(asyncio.CancelledError):
+        asyncio.run(run())
+    assert len(ticks) == 1
+
+
+def test_on_tick_oserror_propagates_without_reconnect() -> None:
+    frame = FIXTURE.read_text().splitlines()[0]
+    sockets = [_Socket([frame], None)]
+
+    def failing(_: Tick) -> None:
+        raise OSError("disk full")
+
+    async def run() -> None:
+        await run_trade_stream(["BTCUSDT"], failing, connect=lambda _: sockets.pop(0))
+
+    with pytest.raises(OSError, match="disk full"):
+        asyncio.run(run())
+
+
+@pytest.mark.parametrize("bad", ["1.234567891", "NaN", "Infinity", "-Infinity"])
+def test_to_scaled_rejects_inexact(bad: str) -> None:
+    with pytest.raises(ValueError, match="scale"):
+        to_scaled(bad, 8)
+
+
+def test_to_scaled_exact() -> None:
+    assert to_scaled("98765.43210000", 8) == 9876543210000
