@@ -30,7 +30,6 @@ test("legend RSI 14 at the last bar equals indicators_daily.rsi14", async ({ pag
   const search = page.getByRole("combobox", { name: "Tìm mã" });
   await search.fill(SYMBOL);
   await expect(page.getByRole("option").first()).toContainText(SYMBOL);
-  await search.press("ArrowDown");
   await search.press("Enter");
   await expect(page).toHaveURL(new RegExp(`/symbol/${SYMBOL}`));
 
