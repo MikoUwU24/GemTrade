@@ -12,9 +12,9 @@ export function candleAt(candles: readonly Candle[], time: string | null): Candl
   return hovered ?? candles.at(-1);
 }
 
-export function outputValuesAt(series: IndicatorSeries, time: string | undefined): { name: string; value: string }[] {
-  return Object.entries(series.outputs).map(([name, points]) => ({
-    name,
-    value: formatOptional(points.find((point) => point.time === time)?.value),
-  }));
+export function outputValuesAt(series: IndicatorSeries, time: string | undefined): { name: string; value: string; raw: number | undefined }[] {
+  return Object.entries(series.outputs).map(([name, points]) => {
+    const raw = points.find((point) => point.time === time)?.value;
+    return { name, value: formatOptional(raw), raw };
+  });
 }

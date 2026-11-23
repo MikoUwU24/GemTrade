@@ -152,6 +152,15 @@ it("invalid ind entries are ignored", async () => {
   await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["bollinger"]));
 });
 
+it("legend exposes the raw indicator value for machine comparison", async () => {
+  const { client } = createFakeClient();
+  renderAt(`/symbol/${SYMBOL}?ind=rsi:14`, client);
+  await waitFor(() => {
+    const rawValue = screen.getByLabelText("Chú giải").querySelector("[data-output][data-value]")?.getAttribute("data-value");
+    expect(Number.isFinite(Number(rawValue))).toBe(true);
+  });
+});
+
 it("unknown symbol shows not-found message", async () => {
   const { client } = createFakeClient(async () => {
     throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });

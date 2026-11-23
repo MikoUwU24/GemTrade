@@ -47,6 +47,8 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm type-check` | `tsc --noEmit` per workspace |
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
+| `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14` |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |

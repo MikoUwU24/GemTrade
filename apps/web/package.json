@@ -9,7 +9,7 @@
     "lint": "eslint --max-warnings 0 .",
     "type-check": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "echo \"Playwright e2e is set up in Task 5\" && exit 0"
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
@@ -29,15 +29,18 @@
   },
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^24",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^5",
     "eslint": "^9",
     "jsdom": "^26",
+    "pg": "^8.23.1",
     "tailwindcss": "^4",
     "typescript": "^5",
     "vite": "^7",

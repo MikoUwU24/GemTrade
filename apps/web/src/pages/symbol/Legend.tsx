@@ -34,8 +34,8 @@ export function Legend({ candles, series, time, priceScale }: LegendProperties) 
       {series.map((indicator, index) => (
         <p key={`${index}-${indicator.id}`} className="flex gap-2">
           <span className="font-medium">{indicatorLabel(indicator.params)}</span>
-          {outputValuesAt(indicator, candle?.time).map(({ name, value }) => (
-            <span key={name}>{Object.keys(indicator.outputs).length > 1 ? `${name} ${value}` : value}</span>
+          {outputValuesAt(indicator, candle?.time).map(({ name, value, raw }) => (
+            <span key={name} data-output={name} data-value={raw}>{Object.keys(indicator.outputs).length > 1 ? `${name} ${value}` : value}</span>
           ))}
         </p>
       ))}
