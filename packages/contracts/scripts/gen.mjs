@@ -5,14 +5,20 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-import { INDICATOR_CATALOG, indicatorParamsSchema } from "../dist/index.js";
+import {
+  clockEventSchema,
+  INDICATOR_CATALOG,
+  indicatorParamsSchema,
+  sessionEventSchema,
+  tickSchema,
+} from "../dist/index.js";
 
 const JSON_INDENT = 2;
 const PACKAGE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 const REPO_ROOT = join(PACKAGE_DIR, "..", "..");
 const GENERATED_DIR = join(PACKAGE_DIR, "generated");
 const CATALOG_PATH = join(GENERATED_DIR, "indicator-catalog.json");
-const PARAMS_SCHEMA_PATH = join(GENERATED_DIR, "schema", "indicator-params.schema.json");
+const BUNDLE_SCHEMA_PATH = join(GENERATED_DIR, "schema", "contracts.schema.json");
 const PYTHON_CONTRACTS_DIR = join(REPO_ROOT, "data", "src", "gemtrade_data", "contracts");
 const PYTHON_MODELS_PATH = join(PYTHON_CONTRACTS_DIR, "_generated.py");
 
@@ -29,6 +35,30 @@ const runInRepo = (command, args) => {
 
 const fromRepoRoot = (path) => relative(REPO_ROOT, path);
 
+// One bundle keeps every generated pydantic model in a single module; each entry
+// becomes a class named after its key.
+const SCHEMA_BUNDLE_MEMBERS = {
+  IndicatorParams: indicatorParamsSchema,
+  Tick: tickSchema,
+  SessionEvent: sessionEventSchema,
+  ClockEvent: clockEventSchema,
+};
+
+const buildSchemaBundle = () => {
+  const defs = Object.fromEntries(
+    Object.entries(SCHEMA_BUNDLE_MEMBERS).map(([name, schema]) => {
+      const definition = { ...z.toJSONSchema(schema), title: name };
+      delete definition.$schema;
+      return [name, definition];
+    }),
+  );
+  return {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    $ref: "#/$defs/IndicatorParams",
+    $defs: defs,
+  };
+};
+
 const generatePythonModels = () => {
   const output = fromRepoRoot(PYTHON_MODELS_PATH);
   runInRepo("uv", [
@@ -37,7 +67,7 @@ const generatePythonModels = () => {
     "data",
     "datamodel-codegen",
     "--input",
-    fromRepoRoot(PARAMS_SCHEMA_PATH),
+    fromRepoRoot(BUNDLE_SCHEMA_PATH),
     "--input-file-type",
     "jsonschema",
     "--output-model-type",
@@ -57,7 +87,7 @@ const generatePythonModels = () => {
 };
 
 writeJson(CATALOG_PATH, INDICATOR_CATALOG);
-writeJson(PARAMS_SCHEMA_PATH, z.toJSONSchema(indicatorParamsSchema));
+writeJson(BUNDLE_SCHEMA_PATH, buildSchemaBundle());
 mkdirSync(PYTHON_CONTRACTS_DIR, { recursive: true });
 copyFileSync(CATALOG_PATH, join(PYTHON_CONTRACTS_DIR, "indicator_catalog.json"));
 generatePythonModels();
