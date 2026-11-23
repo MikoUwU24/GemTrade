@@ -17,8 +17,12 @@ Details in `docs/architecture.md`.
 ```
 apps/                 # deployable apps (each with its own eslint.config.mjs)
   api/                # @gemtrade/api — Fastify 5 HTTP API (/api/v1/bars, /api/v1/instruments, OpenAPI)
+  web/                # @gemtrade/web — React 19 + Vite: symbol search, candle chart, 8 indicators
 packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
+  contracts/          # @gemtrade/contracts — Zod schemas (indicators, market API, Tick/WS) → JSON Schema + pydantic
+  indicators-ts/      # @gemtrade/indicators-ts — 8 indicators, same numbers as Python
+  db/                 # @gemtrade/db — Kysely client + generated schema types
 data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
 db/                   # dbmate migrations (db/migrations) + reference schema dump
 infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate, Dagster) and .env.example

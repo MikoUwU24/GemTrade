@@ -1,6 +1,6 @@
 # Data foundation — P0 (merged spec + plan)
 
-**Status:** In progress on `feat/p0-foundation` (code complete, reviewed, live DNSE check, price-board check and 2012 backfill done 2026-11-23; ready to merge). Sprint S1, 2026-11-23 → 2026-12-06.
+**Status:** Shipped 2026-11-23 (PR #3, merged to `main`). Sprint S1, 2026-11-23 → 2026-12-06.
 Verify against `data/src/gemtrade_data/`, `db/migrations/`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` before relying on this doc.
 
 ## Drift since first write
