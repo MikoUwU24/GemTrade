@@ -1,15 +1,24 @@
 import datetime
+import math
 from collections.abc import Sequence
 
 import psycopg
 import pytest
 
 from gemtrade_data.db.job_runs import run_job
-from gemtrade_data.db.repo import load_daily_series, upsert_daily_bars, upsert_instruments
+from gemtrade_data.db.repo import (
+    BULK_MERGE_THRESHOLD,
+    INDICATOR_COLUMNS,
+    load_daily_series,
+    upsert_daily_bars,
+    upsert_indicators_daily,
+    upsert_instruments,
+)
 from gemtrade_data.domain import DailyBar, InstrumentInfo
-from gemtrade_data.indicators.compute import OhlcvSeries
+from gemtrade_data.indicators.compute import OhlcvSeries, warmup_bars
 from gemtrade_data.jobs.indicators_daily import (
     COLUMN_SPECS,
+    ColumnSpec,
     compute_indicators_daily,
     indicator_rows,
     to_outcome,
@@ -113,3 +122,92 @@ def test_compute_indicators_roundtrip(db_conn: psycopg.Connection) -> None:
         "SELECT count(*) FROM indicators_daily WHERE sma200 IS NULL"
     ).fetchone()
     assert sma200_nulls == (199,)
+
+
+FIRST_VALUE_INDEX = {
+    "sma20": 19,
+    "sma50": 49,
+    "sma200": 199,
+    "ema12": 35,
+    "ema26": 77,
+    "rsi14": 41,
+    "macd": 86,
+    "macd_signal": 86,
+    "macd_hist": 86,
+    "bb_upper": 19,
+    "bb_middle": 19,
+    "bb_lower": 19,
+    "stoch_k": 17,
+    "stoch_d": 17,
+    "atr14": 41,
+    "volume_ma20": 19,
+}
+
+
+@pytest.mark.parametrize(
+    "position_and_spec", list(enumerate(COLUMN_SPECS)), ids=lambda p: p[1].column
+)
+def test_first_value_index_per_column(position_and_spec: tuple[int, ColumnSpec]) -> None:
+    position, spec = position_and_spec
+    rows = indicator_rows("AAA", _dates(BAR_COUNT), _ramp(BAR_COUNT))
+
+    column = _column(rows, 2 + position)
+
+    first = next(index for index, value in enumerate(column) if value is not None)
+    assert first == FIRST_VALUE_INDEX[spec.column]
+    assert first == warmup_bars(spec.indicator_id, spec.params) - 1
+
+
+def test_flat_prices_yield_finite_values() -> None:
+    count = 250
+    flat = OhlcvSeries(
+        close=[50.0] * count, high=[50.0] * count, low=[50.0] * count, volume=[7.0] * count
+    )
+
+    rows = indicator_rows("AAA", _dates(count), flat)
+
+    values = {
+        spec.column: [row[2 + position] for row in rows]
+        for position, spec in enumerate(COLUMN_SPECS)
+    }
+    for column, column_values in values.items():
+        assert all(
+            v is None or (isinstance(v, float) and math.isfinite(v)) for v in column_values
+        ), column
+    assert values["stoch_k"][-1] == 50.0
+    assert values["rsi14"][-1] == 50.0
+    assert values["bb_upper"][-1] == values["bb_lower"][-1] == values["bb_middle"][-1] == 50.0
+
+
+@pytest.mark.db
+def test_bulk_upsert_uses_copy_path(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(db_conn, [InstrumentInfo("AAA", "HOSE", None, "stock", 0)])
+    count = BULK_MERGE_THRESHOLD + 50
+    column_count = len(INDICATOR_COLUMNS)
+    stoch_d_offset = INDICATOR_COLUMNS.index("stoch_d")
+    volume_ma_offset = INDICATOR_COLUMNS.index("volume_ma20")
+
+    def build_rows(shift: float) -> list[tuple[str, datetime.date, *tuple[float | None, ...]]]:
+        built: list[tuple[str, datetime.date, *tuple[float | None, ...]]] = []
+        for index, day in enumerate(_dates(count)):
+            cells: list[float | None] = [
+                float(index * column_count + k) + shift for k in range(column_count)
+            ]
+            cells[0] = None
+            built.append(("AAA", day, *cells))
+        return built
+
+    for shift in (0.0, 0.5):
+        assert upsert_indicators_daily(db_conn, build_rows(shift)) == count
+
+    stored = db_conn.execute(
+        "SELECT count(*), max(stoch_d) FILTER (WHERE date = %s),"
+        " max(volume_ma20) FILTER (WHERE date = %s), count(sma20) FROM indicators_daily",
+        (_dates(count)[7], _dates(count)[7]),
+    ).fetchone()
+    assert stored == (
+        count,
+        7 * column_count + stoch_d_offset + 0.5,
+        7 * column_count + volume_ma_offset + 0.5,
+        0,
+    )
