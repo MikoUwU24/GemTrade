@@ -52,7 +52,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
 | `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
-| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14` |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
@@ -69,6 +69,14 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 ## HTTP API
 
 `apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://localhost:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie.
+
+### Accounts (dev)
+
+- `pnpm db:up` also starts Mailpit: SMTP on `localhost:1025`, inbox UI/API on http://127.0.0.1:8025. Verification and reset emails land there; nothing is sent to real addresses.
+- Env (see `infra/.env.example`): `VALKEY_URL` (sessions, rate limits), `APP_ORIGIN` (must equal the web origin, `http://localhost:5173`, or writes get 403), `SMTP_URL`, `MAIL_FROM`.
+- Sign up at `/register`, open the link from Mailpit, then sign in at `/login`. Watchlists are for verified users only.
+- `pnpm --filter @gemtrade/web test:e2e` creates a throwaway `e2e+<timestamp>@example.test` account in the dev DB on each run and leaves it there.
+- Purging of unverified or deleted accounts is not scheduled yet; remove stale dev rows by hand if needed.
 
 ```bash
 pnpm --filter @gemtrade/api... build
