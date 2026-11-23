@@ -21,7 +21,7 @@ packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
 data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
 db/                   # dbmate migrations (db/migrations) + reference schema dump
-infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate) and .env.example
+infra/                # docker-compose (Postgres+Timescale, Valkey, dbmate, Dagster) and .env.example
 scripts/              # one-shot setup scripts (linted via `pnpm lint:scripts`)
 docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (kept as-built record)
 .claude/              # agent rules, hooks, skills, commands
@@ -55,6 +55,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm golden:gen` | Regenerate the indicator golden fixtures from the Python reference |
 | `pnpm db:codegen` | Regenerate `packages/db/src/schema.ts` with kysely-codegen (needs `DATABASE_URL`, e.g. the test DB) |
 | `pnpm db:codegen:check` | `db:codegen` then fail on any diff (needs `DATABASE_URL`) |
+| `pnpm batch:up` | Build and start Dagster webserver + daemon (profile `batch`, UI on 127.0.0.1:3070) |
 | `pnpm db:down` | Stop the stack |
 | `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
 | `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |
@@ -110,5 +111,21 @@ DAGSTER_HOME=$(mktemp -d) uv run --env-file ../infra/.env dagster dev -p 3070   
 DAGSTER_HOME=$(mktemp -d) uv run --env-file ../infra/.env dagster asset materialize \
   --select indicators_daily -m gemtrade_data.orchestration.definitions
 ```
+
+### Dagster in Compose
+
+```bash
+pnpm batch:up   # builds infra/dagster/Dockerfile, starts dagster-webserver (http://127.0.0.1:3070) + dagster-daemon (profile `batch`)
+```
+
+Dagster stores runs, events and schedules in Postgres database `dagster` (user `gemtrade`), configured in `infra/dagster/dagster.yaml` from `DAGSTER_PG_*`. The webserver binds `127.0.0.1:3070` only. Both containers read `infra/.env` (DNSE credentials, never baked into the image) and override `DATABASE_URL` to `postgres:5432`; bronze files go to the `bronze` volume at `/bronze`.
+
+The `dagster` database is created by `db/init/01-dagster-db.sql` only on a fresh Postgres volume. On an existing volume create it once by hand:
+
+```bash
+docker exec gemtrade-postgres-1 psql -U gemtrade -c 'CREATE DATABASE dagster OWNER gemtrade'
+```
+
+Turn the schedule on (UI, or `docker exec gemtrade-dagster-webserver-1 dagster schedule start nightly_eod_schedule -w /opt/dagster/home/workspace.yaml`) and launch a run with `docker exec gemtrade-dagster-webserver-1 dagster job launch -j nightly_eod -w /opt/dagster/home/workspace.yaml`. Stop with `docker compose -f infra/docker-compose.yml --profile batch stop dagster-webserver dagster-daemon`. RAM measurements: `docs/superpowers/notes/p1-ram-spike.md`.
 
 **P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.
