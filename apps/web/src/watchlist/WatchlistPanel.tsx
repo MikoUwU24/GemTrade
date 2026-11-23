@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useCreateWatchlist, useSaveWatchlist } from "./use-watchlists";
+import { useCreateWatchlist, useIsSavingWatchlist, useSaveWatchlist } from "./use-watchlists";
 
 const LIST_LIMIT_HINT = `Tối đa ${MAX_WATCHLISTS} danh sách`;
 
@@ -14,7 +14,8 @@ interface WatchlistRowProperties {
 }
 
 function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
-  const { mutate: saveList, isPending } = useSaveWatchlist();
+  const { mutate: saveList } = useSaveWatchlist();
+  const isSaving = useIsSavingWatchlist();
   const handleRemove = useCallback(
     () =>
       saveList({
@@ -30,7 +31,7 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
         {item.symbol}
       </Link>
       {!item.tradable && <span className="text-xs text-muted-foreground">Không còn giao dịch</span>}
-      <Button variant="ghost" size="icon-xs" aria-label={`Xóa ${item.symbol}`} disabled={isPending} onClick={handleRemove}>
+      <Button variant="ghost" size="icon-xs" aria-label={`Xóa ${item.symbol}`} disabled={isSaving} onClick={handleRemove}>
         <X />
       </Button>
     </li>

@@ -1,11 +1,12 @@
 import type { Watchlist } from "@gemtrade/contracts";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useToast } from "../components/Toaster";
 import { useWatchlistApi, type SaveWatchlistInput } from "./watchlist-api";
 
 export const WATCHLISTS_QUERY_KEY = ["watchlists"] as const;
+const SAVE_MUTATION_KEY = ["watchlists", "save"] as const;
 const VERSION_CONFLICT_STATUS = 412;
 
 /** Also the entry point for the `watchlist_changed` socket event (P2d). */
@@ -26,12 +27,18 @@ function useReplaceInCache(): (saved: Watchlist) => void {
     );
 }
 
+/** Saves read the cached version; a second one before the first lands would send a stale If-Match. */
+export function useIsSavingWatchlist(): boolean {
+  return useIsMutating({ mutationKey: SAVE_MUTATION_KEY }) > 0;
+}
+
 export function useSaveWatchlist() {
   const api = useWatchlistApi();
   const queryClient = useQueryClient();
   const toast = useToast();
   const replaceInCache = useReplaceInCache();
   return useMutation({
+    mutationKey: SAVE_MUTATION_KEY,
     mutationFn: (input: SaveWatchlistInput) => api.save(input),
     onSuccess: replaceInCache,
     onError: (error) => {

@@ -17,7 +17,7 @@ const UNAUTHORIZED_STATUS = 401;
 
 export interface AuthApi {
   register(body: RegisterBody): Promise<VerificationEmailResult>;
-  resendVerification(): Promise<void>;
+  resendVerification(): Promise<VerificationEmailResult>;
   verifyEmail(token: string): Promise<void>;
   login(body: LoginBody): Promise<void>;
   logout(): Promise<void>;
@@ -39,7 +39,8 @@ export function createAuthApi(client: ApiClient): AuthApi {
   return {
     register: async (body) =>
       verificationEmailResultSchema.parse(await client.send("POST", "/auth/register", { body })),
-    resendVerification: () => post("/auth/resend-verification"),
+    resendVerification: async () =>
+      verificationEmailResultSchema.parse(await client.send("POST", "/auth/resend-verification")),
     verifyEmail: (token) => post("/auth/verify-email", { token }),
     login: (body) => post("/auth/login", body),
     logout: () => post("/auth/logout"),

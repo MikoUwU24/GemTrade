@@ -149,6 +149,25 @@ describe("WatchlistPanel list", () => {
     );
   });
 
+  it("blocks further changes while a removal is still saving", async () => {
+    let finishSave: () => void = () => undefined;
+    const { send } = renderSymbolWatchlist([
+      verifiedMe,
+      listRoute(makeWatchlist({ symbols: ["VNM", "HPG"] })),
+      route("PUT", LIST_URL, () => new Promise<unknown>((resolve) => {
+        finishSave = () => resolve(makeWatchlist({ symbols: ["HPG"], version: NEXT_VERSION }));
+      })),
+    ]);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Xóa VNM" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Xóa HPG" })).toHaveProperty("disabled", true));
+    fireEvent.click(screen.getByRole("button", { name: "Xóa HPG" }));
+    expect(screen.getByRole("button", { name: ADD_LABEL })).toHaveProperty("disabled", true);
+    expect(send.mock.calls.filter(([method]) => method === "PUT")).toHaveLength(1);
+    finishSave();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Xóa HPG" })).toHaveProperty("disabled", false));
+  });
+
   it("renders nothing for a signed-in user who has not verified email", async () => {
     const { send } = renderSymbolWatchlist([
       route("GET", "/auth/me", () => ({ ...SAMPLE_ME, emailVerified: false })),

@@ -1,7 +1,7 @@
 import { MAX_WATCHLIST_SYMBOLS, type Watchlist } from "@gemtrade/contracts";
 import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { useCreateWatchlist, useSaveWatchlist } from "./use-watchlists";
+import { useCreateWatchlist, useIsSavingWatchlist, useSaveWatchlist } from "./use-watchlists";
 
 export const FIRST_WATCHLIST_NAME = "Danh sách 1";
 const FULL_HINT = `Tối đa ${MAX_WATCHLIST_SYMBOLS} mã`;
@@ -25,7 +25,7 @@ export function AddToWatchlistButton({ symbol, target, isLoaded }: AddToWatchlis
   const save = useSaveWatchlist();
   const create = useCreateWatchlist();
   const hint = disabledHint(target, symbol);
-  const isBusy = save.isPending || create.isPending;
+  const isBusy = useIsSavingWatchlist() || create.isPending;
 
   const { mutate: saveList } = save;
   const { mutate: createList } = create;
