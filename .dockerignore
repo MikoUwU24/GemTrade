@@ -1,0 +1,6 @@
+*
+!data/pyproject.toml
+!data/uv.lock
+!data/src
+!infra/dagster
+**/__pycache__

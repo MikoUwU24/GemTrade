@@ -27,4 +27,4 @@ Sum of peaks: 1,538 + 12 + 1,200 + 165 ≈ 2.9 GB, inside the 8 GB machine budge
 - `processor`, `ingestor`, `worker` and `archiver` do not exist yet, so the "replay x10" load from the spec was not measured. Only Postgres, Valkey, Dagster and the API were.
 - Only one nightly run was sampled; the API load ran against idle-ish Postgres alongside the Dagster run, not under a realtime tick stream.
 - docker stats numbers include page cache; the API figure is RSS via `ps`.
-- Follow-up: re-measure with replay x10 plus processor/worker/ingestor/archiver in P2 (sprint-plan risk S3 to S5).
+- Follow-up: re-measure with replay x10 plus processor/worker/ingestor/archiver in P2: sprint-plan backlog row P2.11 (S4); the S3 row P1.9 is marked partially done.

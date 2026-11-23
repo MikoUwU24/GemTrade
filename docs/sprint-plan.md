@@ -74,7 +74,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 |---|---|
 | P1.6 Dagster: asset hóa job P0 + chỉ báo + sự kiện quyền + data quality | TD-11 |
 | P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo | F-03, F-04 |
-| P1.9 Spike RAM trên máy đích | §9 #3 |
+| P1.9 Spike RAM trên máy đích — **xong một phần 2026-11-23** (Postgres + Valkey + Dagster + api; chưa có replay ×10, phần còn lại ở P2.11) | §9 #3, `docs/superpowers/notes/p1-ram-spike.md` |
 | P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) | §9 #2 |
 | P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS | architecture §5.7 |
 | P2.2 Replay + Binance, `MarketClock` | TD-04 |
@@ -95,6 +95,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P2.8 Watchlist có `version` | F-07, BR-10…12 |
 | P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL | F-02 |
 | P2.10 Danh mục CW/HĐTL | business-spec §15 |
+| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) | `docs/superpowers/notes/p1-ram-spike.md` |
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 

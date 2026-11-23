@@ -429,7 +429,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 |---|---|---|---|
 | 1 | DNSE có dữ liệu CW (`securityGroupId=EW`) và HĐTL lịch sử (`type=DERIVATIVE`) không (vnstock đã bị gỡ) | Gọi thử `/market/instruments` và `/price/ohlc` | P0 |
 | 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 |
-| 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 — **đã đo một phần 2026-11-23**: nightly_eod đầy đủ trong Compose, đỉnh Postgres 1,5 GB, Dagster ~1,2 GB (webserver 451 MB + daemon 751 MB), api 165 MB; tổng ~2,9 GB trong ngân sách. Chưa có replay ×10 và processor/worker/ingestor/archiver → đo lại ở P2 (`docs/superpowers/notes/p1-ram-spike.md`) |
+| 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 — **đã đo một phần 2026-11-23**: nightly_eod đầy đủ trong Compose, đỉnh Postgres 1,5 GB, Dagster ~1,2 GB (webserver 451 MB + daemon 751 MB), api 165 MB; tổng ~2,9 GB trong ngân sách. Chưa có replay ×10 và processor/worker/ingestor/archiver → đo lại ở P2 (sprint-plan P2.11; `docs/superpowers/notes/p1-ram-spike.md`) |
 | 4 | Gộp frame 1/giây đủ mượt cho bảng giá 400 dòng | Đo FPS trình duyệt khi replay ×10 | P2 |
 
 ---
