@@ -1,0 +1,125 @@
+import type { Instrument } from "@gemtrade/contracts";
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useCallback, useId, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useApi } from "../api/context";
+import { Input } from "@/components/ui/input";
+import { useDebounced } from "./useDebounced";
+
+const DEBOUNCE_MS = 200;
+const SEARCH_LIMIT = 10;
+const NO_ACTIVE_ITEM = -1;
+
+interface SymbolSearchProperties {
+  readonly autoFocus?: boolean;
+  readonly className?: string;
+}
+
+function useInstrumentSearch(query: string): Instrument[] | undefined {
+  const api = useApi();
+  const { data } = useQuery({
+    queryKey: ["instruments", query],
+    queryFn: () => api.searchInstruments({ q: query, limit: SEARCH_LIMIT }),
+    enabled: query !== "",
+  });
+  return query === "" ? undefined : data?.instruments;
+}
+
+function useSymbolSearch() {
+  const navigate = useNavigate();
+  const [text, setText] = useState("");
+  const [activeIndex, setActiveIndex] = useState(NO_ACTIVE_ITEM);
+  const [dismissed, setDismissed] = useState(false);
+  const instruments = useInstrumentSearch(useDebounced(text.trim(), DEBOUNCE_MS));
+  const isOpen = !dismissed && instruments !== undefined;
+
+  const select = useCallback(
+    (instrument: Instrument) => {
+      setDismissed(true);
+      void navigate({ to: "/symbol/$symbol", params: { symbol: instrument.symbol } }); // fire-and-forget: navigation errors surface in the router
+    },
+    [navigate],
+  );
+
+  const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setText(event.target.value);
+    setActiveIndex(NO_ACTIVE_ITEM);
+    setDismissed(false);
+  }, []);
+
+  const handleKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      const count = instruments?.length ?? 0;
+      if (event.key === "Escape") setDismissed(true);
+      else if (event.key === "ArrowDown" && count > 0) {
+        event.preventDefault();
+        setDismissed(false);
+        setActiveIndex((current) => Math.min(current + 1, count - 1));
+      } else if (event.key === "ArrowUp" && count > 0) {
+        event.preventDefault();
+        setActiveIndex((current) => Math.max(current - 1, 0));
+      } else if (event.key === "Enter" && isOpen && instruments?.[activeIndex]) {
+        event.preventDefault();
+        select(instruments[activeIndex]);
+      }
+    },
+    [instruments, isOpen, activeIndex, select],
+  );
+
+  return { text, activeIndex, results: instruments ?? [], isOpen, select, handleChange, handleKeyDown };
+}
+
+interface ResultItemProperties {
+  readonly id: string;
+  readonly instrument: Instrument;
+  readonly isActive: boolean;
+  readonly onSelect: (instrument: Instrument) => void;
+}
+
+function ResultItem({ id, instrument, isActive, onSelect }: ResultItemProperties) {
+  const handleClick = useCallback(() => onSelect(instrument), [onSelect, instrument]);
+  return (
+    <li
+      id={id}
+      role="option"
+      aria-selected={isActive}
+      className="flex cursor-pointer gap-2 px-3 py-2 text-sm aria-selected:bg-accent"
+      onClick={handleClick}
+    >
+      <span className="font-medium">{instrument.symbol}</span>
+      <span className="text-muted-foreground">{instrument.exchange}</span>
+      <span className="truncate text-muted-foreground">{instrument.name}</span>
+    </li>
+  );
+}
+
+export function SymbolSearch({ autoFocus = false, className }: SymbolSearchProperties) {
+  const listId = useId();
+  const { text, activeIndex, results, isOpen, select, handleChange, handleKeyDown } = useSymbolSearch();
+  const activeId = isOpen && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
+
+  return (
+    <div className={`relative ${className ?? ""}`}>
+      <Input
+        role="combobox"
+        aria-label="Tìm mã"
+        aria-expanded={isOpen}
+        aria-controls={listId}
+        aria-activedescendant={activeId}
+        placeholder="Tìm mã (FPT, VNINDEX...)"
+        autoFocus={autoFocus}
+        value={text}
+        onChange={handleChange}
+        onKeyDown={handleKeyDown}
+      />
+      {isOpen && (
+        <ul id={listId} role="listbox" className="absolute z-10 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+          {results.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">Không có mã phù hợp</li>}
+          {results.map((instrument, index) => (
+            <ResultItem key={instrument.symbol} id={`${listId}-${index}`} instrument={instrument} isActive={index === activeIndex} onSelect={select} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

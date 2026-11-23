@@ -3,19 +3,44 @@ import {
   createRoute,
   createRouter,
   Outlet,
+  useRouterState,
   stripSearchParams,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { timeframeSchema } from "@gemtrade/contracts";
+import { SymbolSearch } from "./search/SymbolSearch";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 
-const rootRoute = createRootRoute({ component: Outlet });
+function AppLayout() {
+  const isLanding = useRouterState({ select: (state) => state.location.pathname === "/" });
+  return (
+    <>
+      {!isLanding && (
+        <header className="border-b p-3">
+          <SymbolSearch className="max-w-sm" />
+        </header>
+      )}
+      <Outlet />
+    </>
+  );
+}
+
+function LandingPage() {
+  return (
+    <main className="mx-auto mt-24 max-w-xl p-4">
+      <h1 className="mb-4 text-2xl font-semibold">Tìm mã</h1>
+      <SymbolSearch autoFocus className="text-lg" />
+    </main>
+  );
+}
+
+const rootRoute = createRootRoute({ component: AppLayout });
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: () => null,
+  component: LandingPage,
 });
 
 const SYMBOL_SEARCH_DEFAULTS = { tf: "1D", ind: "" } as const;
