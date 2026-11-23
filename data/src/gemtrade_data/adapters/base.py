@@ -15,6 +15,10 @@ class SourceAuthError(RuntimeError):
     """Credentials rejected even after a token refresh; retrying will not help."""
 
 
+class SourceSymbolError(LookupError):
+    """The source does not know this symbol; only that symbol fails, the run continues."""
+
+
 class HistoricalSource(Protocol):
     name: str
 

@@ -5,7 +5,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 import pytest
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.dnse_client import (
     DnseClient,
     DnseClientConfig,
@@ -140,6 +140,13 @@ def test_bad_signature_is_auth_error_naming_date_header_and_clock() -> None:
         _client(_json_handler(400, body)).get("/p", {})
     assert "DNSE_DATE_HEADER" in str(info.value)
     assert "clock" in str(info.value)
+
+
+def test_invalid_symbol_is_symbol_error_not_auth_error() -> None:
+    body = {"code": "BAD_REQUEST", "message": "invalid symbol"}
+    with pytest.raises(SourceSymbolError, match="ZZZZZ") as info:
+        _client(_json_handler(400, body)).get("/price/ohlc", {"symbol": "ZZZZZ"})
+    assert not isinstance(info.value, SourceAuthError)
 
 
 def test_forbidden_without_quota_code_is_auth_error() -> None:

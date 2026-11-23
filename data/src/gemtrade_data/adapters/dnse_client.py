@@ -9,9 +9,10 @@ from urllib.parse import quote
 
 import httpx
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 
 REQUEST_TIMEOUT_SEC = 30.0
+HTTP_BAD_REQUEST = 400
 HTTP_FORBIDDEN = 403
 HTTP_TOO_MANY_REQUESTS = 429
 HTTP_CLIENT_ERROR = 400
@@ -95,7 +96,7 @@ class DnseClient:
             raise SourceUnavailable(
                 f"DNSE request GET {path} failed ({exc}); check the network and retry"
             ) from exc
-        return self._unwrap(path, response)
+        return self._unwrap(path, params, response)
 
     def _signed_headers(self, path: str) -> dict[str, str]:
         config = self._config
@@ -115,7 +116,9 @@ class DnseClient:
         }
 
     @staticmethod
-    def _unwrap(path: str, response: httpx.Response) -> dict[str, object]:
+    def _unwrap(
+        path: str, params: Mapping[str, str | int], response: httpx.Response
+    ) -> dict[str, object]:
         status = response.status_code
         if status == HTTP_TOO_MANY_REQUESTS or status >= HTTP_SERVER_ERROR:
             raise SourceUnavailable(f"DNSE returned HTTP {status} for {path}; wait and retry")
@@ -126,6 +129,11 @@ class DnseClient:
                 raise SourceUnavailable(
                     f"DNSE quota exceeded for {path}; rerun with --incremental after the quota "
                     "resets"
+                )
+            if status == HTTP_BAD_REQUEST and detail.get("message", "").lower() == "invalid symbol":
+                raise SourceSymbolError(
+                    f"DNSE does not know symbol {params.get('symbol')} ({path}); check the "
+                    "symbol or drop it from instruments"
                 )
             raise SourceAuthError(_client_error_message(path, status, detail))
         try:
