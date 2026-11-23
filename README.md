@@ -67,7 +67,7 @@ curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix
 curl -s 'localhost:3001/api/v1/openapi.json'
 ```
 
-Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400), `INSTRUMENT_NOT_FOUND` (404), `INTERNAL` (500).
+Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400, or the 4xx status of another rejected request), `INSTRUMENT_NOT_FOUND` (404), `NOT_FOUND` (404, unknown route), `INTERNAL` (500).
 
 ## Data CLI
 

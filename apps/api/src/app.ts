@@ -9,7 +9,7 @@ import {
 import type { Kysely } from "kysely";
 
 import { marketRoutes } from "./market/routes.js";
-import { PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 
 export const API_PREFIX = "/api/v1";
 
@@ -31,6 +31,11 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   app.setErrorHandler(async (error, request, reply) => {
     const problem = toProblem(error);
     if (problem.status >= SERVER_ERROR_STATUS) request.log.error({ err: error }, "unhandled error");
+    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
+  });
+
+  app.setNotFoundHandler(async (request, reply) => {
+    const problem = notFoundProblem(request.method, request.url);
     return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
   });
 

@@ -58,7 +58,12 @@ export const instrumentsResponseSchema = z.object({
   instruments: z.array(instrumentSchema),
 });
 
-export const problemCodeSchema = z.enum(["VALIDATION_FAILED", "INSTRUMENT_NOT_FOUND", "INTERNAL"]);
+export const problemCodeSchema = z.enum([
+  "VALIDATION_FAILED",
+  "INSTRUMENT_NOT_FOUND",
+  "NOT_FOUND",
+  "INTERNAL",
+]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
 export const problemSchema = z.object({
