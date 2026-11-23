@@ -1,4 +1,3 @@
-/* eslint-disable no-magic-numbers -- wire-format fixtures are literal protocol examples */
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
@@ -11,8 +10,17 @@ import {
 } from "./ws.js";
 
 const OVER_LIMIT = 201;
-const SPEC_Q_FRAME = { t: "q", ts: 1763620215000, d: [["FPT", 125300, 1200, 0.97, 3812400]] };
-const BAR_FRAME = { t: "bar", ch: "bar:FPT:1m", b: [1, 2, 3, 1, 2, 5], closed: false };
+const QUOTE_PRICE = 125_300;
+const QUOTE_VOLUME = 1200;
+const QUOTE_CHANGE_PCT = 0.97;
+const QUOTE_TOTAL_VOLUME = 3_812_400;
+const QUOTE_ROW = ["FPT", QUOTE_PRICE, QUOTE_VOLUME, QUOTE_CHANGE_PCT, QUOTE_TOTAL_VOLUME];
+const SPEC_Q_FRAME = { t: "q", ts: 1_763_620_215_000, d: [QUOTE_ROW] };
+const BAR_HIGH = 2;
+const BAR_LOW = 3;
+const BAR_VOLUME = 5;
+const BAR_TUPLE = [1, BAR_HIGH, BAR_LOW, 1, BAR_HIGH, BAR_VOLUME];
+const BAR_FRAME = { t: "bar", ch: "bar:FPT:1m", b: BAR_TUPLE, closed: false };
 
 describe("channelSchema", () => {
   it.each(["q:FPT", "q:BINANCE:BTCUSDT", "bar:FPT:1m", "idx:VNINDEX", "user:3f2a-bc"])(

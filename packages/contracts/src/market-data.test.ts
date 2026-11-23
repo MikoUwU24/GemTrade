@@ -1,4 +1,3 @@
-/* eslint-disable no-magic-numbers -- wire-format fixtures are literal protocol examples */
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
@@ -25,9 +24,15 @@ const SPEC_TICK = {
 const BTC_PRICE = 100_000;
 const CRYPTO_PRICE_SCALE = 1e8;
 const BTC_PRICE_SCALED = BTC_PRICE * CRYPTO_PRICE_SCALE;
-const BOOK_LEVEL = [125300, 100];
-const GOOD_BAR = [1763620200000, 1, 2, 0, 1, 10];
-const FLOAT_BAR = [1763620200000, 1.5, 2, 0, 1, 10];
+const LEVEL_PRICE = 125_300;
+const LEVEL_VOLUME = 100;
+const BOOK_LEVEL = [LEVEL_PRICE, LEVEL_VOLUME];
+const BAR_OPEN_TS = 1_763_620_200_000;
+const BAR_HIGH = 2;
+const BAR_VOLUME = 10;
+const GOOD_BAR = [BAR_OPEN_TS, 1, BAR_HIGH, 0, 1, BAR_VOLUME];
+const FLOAT_OPEN = 1.5;
+const FLOAT_BAR = [BAR_OPEN_TS, FLOAT_OPEN, BAR_HIGH, 0, 1, BAR_VOLUME];
 const BAR_LENGTH = 6;
 
 describe("tickSchema", () => {
