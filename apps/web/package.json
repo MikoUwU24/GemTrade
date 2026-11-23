@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
+    "@gemtrade/indicators-ts": "workspace:*",
     "@tanstack/react-query": "^5",
     "@tanstack/react-router": "^1",
     "class-variance-authority": "^0.7.1",

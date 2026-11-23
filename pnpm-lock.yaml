@@ -72,6 +72,9 @@ importers:
       '@gemtrade/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@gemtrade/indicators-ts':
+        specifier: workspace:*
+        version: link:../../packages/indicators-ts
       '@tanstack/react-query':
         specifier: ^5
         version: 5.108.4(@types/react@19.3.0)(react@19.3.1)
