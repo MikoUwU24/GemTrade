@@ -10,7 +10,7 @@ import psycopg
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.repo import last_bar_dates, load_trading_days, upsert_daily_bars
-from gemtrade_data.domain import InstrumentInfo, QualityIssue
+from gemtrade_data.domain import DailyBar, InstrumentInfo, QualityIssue
 from gemtrade_data.quality import check_daily_bars, valid_bars
 
 BRONZE_DATASET = "ohlcv_1d"
@@ -32,7 +32,7 @@ def vn_today() -> date:
     return datetime.now(VN_TIMEZONE).date()
 
 
-def _fetch_with_retry(
+def fetch_with_retry(
     source: HistoricalSource,
     symbol: str,
     start: date,
@@ -52,26 +52,43 @@ def _fetch_with_retry(
     return None
 
 
-def _store_symbol(
-    conn: psycopg.Connection,
-    source: HistoricalSource,
-    bronze: BronzeWriter,
-    instrument: InstrumentInfo,
-    records: list[RawRecord],
-    window: tuple[date, date],
-    run_id: str,
-    run_date: date,
-    report: IngestReport,
-) -> int:
-    symbol = instrument.symbol
-    # One bronze file per (run, symbol): the writer refuses a second write for the same run id.
-    bronze.write(source.name, BRONZE_DATASET, run_date, records, f"{run_id}-{symbol}")
-    bars = source.parse_daily(symbol, instrument.kind, records)
-    issues = check_daily_bars(bars, load_trading_days(conn, *window))
-    written = upsert_daily_bars(conn, valid_bars(bars, issues))
-    conn.commit()
-    report.issues.extend(issues)
-    return written
+@dataclass(frozen=True, slots=True)
+class SymbolSinks:
+    """Where one symbol's fetched records go: the source that parses them, bronze and the DB."""
+
+    conn: psycopg.Connection
+    source: HistoricalSource
+    bronze: BronzeWriter
+
+
+@dataclass(frozen=True, slots=True)
+class StoreRequest:
+    instrument: InstrumentInfo
+    records: list[RawRecord]
+    window: tuple[date, date]
+    run_date: date
+    bronze_key: str
+
+
+@dataclass(frozen=True, slots=True)
+class StoredBars:
+    written: int
+    bars: list[DailyBar]
+    issues: list[QualityIssue]
+
+
+def store_symbol(sinks: SymbolSinks, request: StoreRequest) -> StoredBars:
+    """Write bronze, quality-check and upsert one symbol's records; the caller commits."""
+    symbol = request.instrument.symbol
+    # One bronze file per (run, symbol, fetch): the writer refuses a second write for a key.
+    sinks.bronze.write(
+        sinks.source.name, BRONZE_DATASET, request.run_date, request.records, request.bronze_key
+    )
+    bars = sinks.source.parse_daily(symbol, request.instrument.kind, request.records)
+    issues = check_daily_bars(bars, load_trading_days(sinks.conn, *request.window))
+    kept = valid_bars(bars, issues)
+    written = upsert_daily_bars(sinks.conn, kept)
+    return StoredBars(written=written, bars=kept, issues=issues)
 
 
 def ingest_daily(
@@ -92,6 +109,7 @@ def ingest_daily(
     report = IngestReport()
     last_dates = last_bar_dates(conn) if incremental else {}
     run_date = today()
+    sinks = SymbolSinks(conn, source, bronze)
 
     for position, instrument in enumerate(instruments):
         symbol = instrument.symbol
@@ -104,7 +122,7 @@ def ingest_daily(
             sleep(delay_sec)
 
         try:
-            records = _fetch_with_retry(
+            records = fetch_with_retry(
                 source,
                 symbol,
                 symbol_start,
@@ -128,17 +146,17 @@ def ingest_daily(
             continue
 
         try:
-            report.bars_written += _store_symbol(
-                conn,
-                source,
-                bronze,
-                instrument,
-                records,
-                (symbol_start, end),
-                run_id,
-                run_date,
-                report,
+            stored = store_symbol(
+                sinks,
+                StoreRequest(
+                    instrument=instrument,
+                    records=records,
+                    window=(symbol_start, end),
+                    run_date=run_date,
+                    bronze_key=f"{run_id}-{symbol}",
+                ),
             )
+            conn.commit()
         except SourceAuthError:
             raise
         except Exception as exc:
@@ -147,5 +165,7 @@ def ingest_daily(
             report.symbols_failed.append(symbol)
             report.failures[symbol] = repr(exc)
             continue
+        report.bars_written += stored.written
+        report.issues.extend(stored.issues)
         report.symbols_ok += 1
     return report
