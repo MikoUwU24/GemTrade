@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import random
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from typing import Any, cast
 
@@ -47,7 +47,7 @@ def stream_url(symbols: Sequence[str]) -> str:
     return f"{STREAM_URL}?streams={streams}"
 
 
-async def _frames(url: str, connect: Connect) -> AsyncIterator[str]:
+async def _frames(url: str, connect: Connect) -> AsyncGenerator[str]:
     async with connect(url) as socket:
         async for raw in socket:
             yield raw
