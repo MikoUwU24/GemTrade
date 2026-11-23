@@ -67,7 +67,7 @@ DNSE gives only back-adjusted daily history. Recent bars equal the traded price;
 Steps 1-8 done. Results:
 
 - Live tests: 3/3 pass with `DNSE_DATE_HEADER=Date`.
-- `seed-instruments`: 1,544 rows. `build-calendar --start 2024-01-01`: 718 trading days (2024: 250, 2025: 249).
+- `seed-instruments`: 1,544 rows. `build-calendar --start 2012-01-01`: 247-252 trading days per year. Index-only calendars were wrong: VNINDEX misses 2024-08-12 and ~30 sessions in 2020-2021 (2020-05-12, 2021-01-21..02-04, ...), VN30 misses 2025-04-03, VN30 and HNX start mid-2020. The calendar now also uses FPT, VNM, SSI and ACB.
 - `ingest-daily --start 2024-01-01`: 1,509 symbols, 687,721 bars, 0 failures, 0 quality errors. 35 UPCOM symbols returned no bars (no trades). About 328k `gap` warnings: DNSE emits no bar for a session without trades, which is common on UPCOM.
 - Rerun of the same command: row count unchanged (687,721), job `success`.
 - Duration: 12 min with `SOURCE_DELAY_SEC=0.2`, 31 min with the default 1.0. Rate limits were never hit.
