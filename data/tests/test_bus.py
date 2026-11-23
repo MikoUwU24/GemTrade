@@ -1,5 +1,6 @@
 import pytest
 import redis
+from conftest import handle_valkey_unreachable
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, Tick
 from gemtrade_data.marketdata.bus import BusFullError, TickBus
@@ -69,3 +70,21 @@ def test_publish_sys_sends_parseable_json(valkey: redis.Redis) -> None:
     second = pubsub.get_message(timeout=2)
     assert first and SessionEvent.model_validate_json(first["data"]) == session
     assert second and ClockEvent.model_validate_json(second["data"]).ts == 2000
+
+
+def test_unreachable_valkey_skips_by_default() -> None:
+    with pytest.raises(pytest.skip.Exception):
+        handle_valkey_unreachable(OSError("down"), {})
+
+
+def test_unreachable_valkey_fails_when_required() -> None:
+    with pytest.raises(pytest.fail.Exception):
+        handle_valkey_unreachable(OSError("down"), {"REQUIRE_VALKEY": "1"})
+
+
+def test_publish_tick_decodes_bytes_ids() -> None:
+    class BytesClient(FullClient):
+        def xadd(self, *args: object, **kwargs: object) -> bytes:  # type: ignore[override]
+            return b"1-0"
+
+    assert TickBus(BytesClient()).publish_tick(TICK) == "1-0"  # type: ignore[arg-type]

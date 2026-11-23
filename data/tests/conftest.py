@@ -1,6 +1,6 @@
 import datetime
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 
 import psycopg
 import pytest
@@ -113,6 +113,14 @@ DEFAULT_TEST_VALKEY_URL = "redis://localhost:6380/15"
 SAFE_VALKEY_DB = 15
 
 
+def handle_valkey_unreachable(exc: Exception, environ: Mapping[str, str]) -> None:
+    """Fail instead of skip when CI declares Valkey mandatory, so a dead service is loud."""
+    message = f"test valkey unreachable ({exc}); start the `gemtrade` compose stack"
+    if environ.get("REQUIRE_VALKEY") == "1":
+        pytest.fail(message)
+    pytest.skip(message)
+
+
 @pytest.fixture
 def valkey() -> Iterator[redis.Redis]:
     url = os.environ.get("TEST_VALKEY_URL", DEFAULT_TEST_VALKEY_URL)
@@ -121,7 +129,7 @@ def valkey() -> Iterator[redis.Redis]:
         client.ping()
     except redis.exceptions.RedisError as exc:
         client.close()
-        pytest.skip(f"test valkey unreachable ({exc}); start the `gemtrade` compose stack")
+        handle_valkey_unreachable(exc, os.environ)
     try:
         db = client.connection_pool.connection_kwargs.get("db")
         if db != SAFE_VALKEY_DB:
