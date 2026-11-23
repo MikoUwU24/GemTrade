@@ -7,3 +7,23 @@ export {
   type IndicatorSpec,
   type ParameterSpec,
 } from "./indicators.js";
+export {
+  barSchema,
+  barsQuerySchema,
+  barsResponseSchema,
+  instrumentSchema,
+  instrumentsQuerySchema,
+  instrumentsResponseSchema,
+  problemCodeSchema,
+  problemSchema,
+  timeframeSchema,
+  type Bar,
+  type BarsQuery,
+  type BarsResponse,
+  type Instrument,
+  type InstrumentsQuery,
+  type InstrumentsResponse,
+  type Problem,
+  type ProblemCode,
+  type Timeframe,
+} from "./market.js";

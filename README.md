@@ -16,6 +16,7 @@ Details in `docs/architecture.md`.
 
 ```
 apps/                 # deployable apps (each with its own eslint.config.mjs)
+  api/                # @gemtrade/api — Fastify 5 HTTP API (/api/v1/bars, /api/v1/instruments, OpenAPI)
 packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
 data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
@@ -51,6 +52,22 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
 | `pnpm db:down` | Stop the stack |
 | `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
+| `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |
+
+## HTTP API
+
+`apps/api` serves read endpoints under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`).
+
+```bash
+pnpm --filter @gemtrade/api... build
+DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js
+
+curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1D | 1W | 1M, optional to=YYYY-MM-DD, limit 1-5000
+curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix or name substring, limit 1-50
+curl -s 'localhost:3001/api/v1/openapi.json'
+```
+
+Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400), `INSTRUMENT_NOT_FOUND` (404), `INTERNAL` (500).
 
 ## Data CLI
 

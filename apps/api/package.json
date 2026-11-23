@@ -1,0 +1,30 @@
+{
+  "name": "@gemtrade/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "lint": "eslint --max-warnings 0 .",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests --exclude '**/node_modules/**' --exclude '**/*.db.test.ts'",
+    "test:db": "vitest run --dir src '.db.test.ts'"
+  },
+  "dependencies": {
+    "@fastify/swagger": "^9",
+    "@gemtrade/contracts": "workspace:*",
+    "@gemtrade/db": "workspace:*",
+    "fastify": "^5",
+    "fastify-type-provider-zod": "^7",
+    "kysely": "^0.29.9",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@gemtrade/eslint-config": "workspace:*",
+    "@types/node": "^24",
+    "eslint": "^9",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}

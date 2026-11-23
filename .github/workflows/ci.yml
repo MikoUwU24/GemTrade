@@ -127,7 +127,9 @@ jobs:
         run: DATABASE_URL="$TEST_DATABASE_URL" pnpm db:codegen:check
 
       - name: TS DB integration tests
-        run: pnpm --filter @gemtrade/db test:db
+        run: |
+          pnpm turbo run build --filter=@gemtrade/api^...
+          pnpm --filter @gemtrade/db --filter @gemtrade/api test:db
 
       - name: DB integration tests
         working-directory: data
