@@ -62,7 +62,7 @@ Out of scope (later phases): realtime, adjusted prices/corporate actions (P1), C
 
 Live check done 2026-11-23 (results in `docs/superpowers/notes/p0-dnse-source.md`): 1,544 instruments, 718-day calendar, 687,721 bars from 2024 for 1,509 symbols, rerun leaves the count unchanged. Left:
 
-1. Compare FPT's last closes with a public price board (`db/checks/p0-inventory.sql` section 5).
+1. ~~Compare FPT's last closes with a public price board~~ — done 2026-11-23: FPT 2026-11-20 O/H/L/C 45,600/46,000/44,650/45,000, volume 15,670,800 matches Investing.com and press reports exactly; closes 16–19/11 (49,400 · 48,500 · 46,950 · 45,700) match CafeF's history table.
 2. Overnight backfill: `ingest-daily --start 2012-01-01` (DNSE stock history starts 2012-03).
 
 ## Deferred to P1 (from reviews)
