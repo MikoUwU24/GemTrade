@@ -225,14 +225,14 @@ Các quyết định quan trọng:
 |---|---|---|---|
 | **Bronze** | R2: `bronze/{source}/{dataset}/dt=YYYY-MM-DD/*.parquet` | Tick thô, response JSON thô của API lịch sử/BCTC | Append-only, bất biến, giữ vĩnh viễn (rẻ) |
 | **Silver** | Postgres (Timescale) + R2 Parquet | `ohlcv_1m`, `ohlcv_1d` đã làm sạch, chống trùng, theo lịch giao dịch; `corporate_actions`; `financial_statements` chuẩn hóa | Có kiểu dữ liệu, khóa chính, đã kiểm tra chất lượng |
-| **Gold** | Postgres | `indicators_daily`, `screener_snapshot`, `portfolio_nav_daily`, `benchmark_daily`, `ohlcv_*_adjusted` | Sẵn sàng phục vụ API, tối ưu cho đọc |
+| **Gold** | Postgres | `indicators_daily`, `screener_snapshot`, `portfolio_nav_daily`, `benchmark_daily` | Sẵn sàng phục vụ API, tối ưu cho đọc |
 
 ### 5.4 Batch jobs (lịch theo giờ Việt Nam)
 
 | Job | Lịch | Việc làm |
 |---|---|---|
 | `refresh-daily` | sau 15:30 ngày giao dịch | Tải cửa sổ 10 ngày gần nhất → so `close` với DB, nếu đổi thì ghi `adjustment_events` và tải lại toàn bộ lịch sử mã → upsert silver; lưu nến ngày chạy vào `ohlcv_1d_raw`. |
-| `corporate_actions` | 16:00 hằng ngày | Tải sự kiện DN mới → tính lại hệ số điều chỉnh cho mã bị ảnh hưởng. |
+| `corporate_actions` | 16:00 hằng ngày | Tải thông tin sự kiện DN mới (cổ tức, phát hành thêm) để tham chiếu; giá điều chỉnh do nguồn trả và được phát hiện bởi `refresh-daily` (§5.5). |
 | `indicators_daily` | sau `refresh-daily` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
 | `fundamentals` | 1 lần/ngày (dữ liệu đổi theo quý) | Tải BCTC → chuẩn hóa → tính EPS TTM, ROE, BVPS. |
 | `screener_snapshot` | sau 2 job trên + mỗi phút trong phiên cho các trường phụ thuộc giá | Ghép fundamentals + indicators + giá → bảng gold. |
@@ -380,7 +380,7 @@ Ngoài `Tick` còn `Book` (top 3 giá mua/bán, đổi khi nguồn cung cấp), 
 
 | Endpoint | Dùng cho | Cache |
 |---|---|---|
-| `GET /api/v1/bars?symbol&tf&from&to&adjusted` | Nến lịch sử, lấp khoảng trống | Range kết thúc trước hôm nay: `public, max-age=86400` (Cloudflare); hôm nay: `no-store` |
+| `GET /api/v1/bars?symbol&tf&from&to` | Nến lịch sử, lấp khoảng trống | Range kết thúc trước hôm nay: `public, max-age=86400` (Cloudflare); hôm nay: `no-store` |
 | `GET /api/v1/quotes?symbols=FPT,VNM` | Snapshot cho trang không mở WS (SEO, chia sẻ link) | `max-age=1` |
 | `GET /api/v1/symbols` | Danh mục mã, `price_scale`, sàn, ngành | `max-age=3600` + ETag |
 | `GET /api/v1/session` | Trạng thái phiên, lịch giao dịch | `max-age=5` |
@@ -448,7 +448,7 @@ job_runs(id, job, partition, started_at, finished_at, status, rows, error)
 
 ### M2. Historical Data API (theo mô hình TradingView Datafeed)
 
-- `GET /api/v1/bars?symbol=FPT&tf=1D&from=&to=&adjusted=true` → mảng cột (`t[], o[], h[], l[], c[], v[]`), đúng kiểu "phản hồi dạng bảng" của UDF.
+- `GET /api/v1/bars?symbol=FPT&tf=1D&from=&to=` → mảng cột (`t[], o[], h[], l[], c[], v[]`), đúng kiểu "phản hồi dạng bảng" của UDF.
 - Khung lớn (5m…1W) đọc từ **continuous aggregates** — không tính lúc request.
 - **Cache:** nến ngày quá khứ là bất biến → `Cache-Control: public, max-age=86400` qua Cloudflare CDN (miễn phí) cho range kết thúc trước hôm nay. Phần lớn tải đọc lịch sử sẽ không chạm tới server.
 - **Phân trang lùi:** client yêu cầu thêm dữ liệu khi cuộn trái (giống Yahoo nạp dần độ phân giải).

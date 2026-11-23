@@ -317,7 +317,7 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 | Hạng mục | Lựa chọn ✅ |
 |---|---|
 | Hàng đợi | `backtest_runs(id, user_id, spec jsonb, status queued/running/done/failed, created_at, started_at, finished_at, error)`; API kiểm tra 10 lần/ngày (BR-105); worker Python lấy việc bằng SKIP LOCKED; timeout 120 giây |
-| Dữ liệu | DuckDB đọc Parquet gold `ohlcv_1d_adjusted` + `corporate_actions` (asset Dagster xuất mỗi đêm lên R2/local) — đúng tinh thần "phân tích nặng không chạm Postgres" |
+| Dữ liệu | DuckDB đọc Parquet `ohlcv_1d` (đã điều chỉnh bởi nguồn) (asset Dagster xuất mỗi đêm lên R2/local) — đúng tinh thần "phân tích nặng không chạm Postgres" |
 | Engine | Hai bước: (1) tính chỉ báo + tín hiệu **vector hóa** bằng polars cho cả vũ trụ; (2) **vòng lặp sự kiện theo ngày** để áp đúng T+2, lô, phí, thuế, biên độ, giới hạn số vị thế. ≤ 100 mã × 2.500 phiên = 250k bước → vài giây |
 | Chống nhìn trước (BR-100) | Tín hiệu ngày t chỉ được thực thi ở `open[t+1]`; test bắt buộc: chiến lược "mua nếu ngày mai tăng" phải **không** có lợi thế |
 | Vũ trụ "theo bộ lọc tại ngày bắt đầu" | Dùng `screener_snapshot_history` nếu có ngày đó; nếu chưa có (trước khi hệ thống chạy) → dùng thành phần hiện tại và hiện cảnh báo "có thiên lệch sống sót" |

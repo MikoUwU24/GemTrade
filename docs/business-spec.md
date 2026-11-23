@@ -87,7 +87,7 @@
 - Ngoài giờ giao dịch: hiển thị giá đóng cửa phiên gần nhất.
 
 ### Trang chi tiết mã (F-03)
-- Biểu đồ nến + khối lượng; khung 1m, 5m, 15m, 1h, 1D, 1W, 1M; chuyển giá gốc/giá điều chỉnh.
+- Biểu đồ nến + khối lượng; khung 1m, 5m, 15m, 1h, 1D, 1W, 1M.
 - Thông tin: tên DN, sàn, ngành, vốn hóa, P/E, P/B, ROE, EPS, số CP lưu hành; với CW: tổ chức phát hành, mã cơ sở, tỷ lệ chuyển đổi, giá thực hiện, ngày đáo hạn, trạng thái ITM/OTM; với hợp đồng tương lai: tháng đáo hạn, ngày giao dịch cuối, basis (chênh lệch với VN30).
 - Nút nhanh: thêm vào watchlist, đặt lệnh, tạo cảnh báo.
 
