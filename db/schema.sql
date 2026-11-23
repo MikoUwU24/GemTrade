@@ -37,6 +37,172 @@ CREATE TABLE _timescaledb_internal._compressed_hypertable_2 (
 
 
 --
+-- Name: _compressed_hypertable_5; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._compressed_hypertable_5 (
+);
+
+
+--
+-- Name: ohlcv_1m; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ohlcv_1m (
+    symbol text NOT NULL,
+    ts timestamp with time zone NOT NULL,
+    open bigint NOT NULL,
+    high bigint NOT NULL,
+    low bigint NOT NULL,
+    close bigint NOT NULL,
+    volume bigint NOT NULL,
+    CONSTRAINT ohlcv_1m_check CHECK (((high >= low) AND (high >= open) AND (high >= close) AND (low <= open) AND (low <= close))),
+    CONSTRAINT ohlcv_1m_volume_check CHECK ((volume >= 0))
+);
+
+
+--
+-- Name: _direct_view_6; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._direct_view_6 AS
+ SELECT symbol,
+    public.time_bucket('00:05:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('00:05:00'::interval, ts));
+
+
+--
+-- Name: _direct_view_7; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._direct_view_7 AS
+ SELECT symbol,
+    public.time_bucket('00:15:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('00:15:00'::interval, ts));
+
+
+--
+-- Name: _direct_view_8; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._direct_view_8 AS
+ SELECT symbol,
+    public.time_bucket('01:00:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('01:00:00'::interval, ts));
+
+
+--
+-- Name: _materialized_hypertable_6; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._materialized_hypertable_6 (
+    symbol text,
+    ts timestamp with time zone NOT NULL,
+    open bigint,
+    high bigint,
+    low bigint,
+    close bigint,
+    volume bigint
+);
+
+
+--
+-- Name: _materialized_hypertable_7; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._materialized_hypertable_7 (
+    symbol text,
+    ts timestamp with time zone NOT NULL,
+    open bigint,
+    high bigint,
+    low bigint,
+    close bigint,
+    volume bigint
+);
+
+
+--
+-- Name: _materialized_hypertable_8; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TABLE _timescaledb_internal._materialized_hypertable_8 (
+    symbol text,
+    ts timestamp with time zone NOT NULL,
+    open bigint,
+    high bigint,
+    low bigint,
+    close bigint,
+    volume bigint
+);
+
+
+--
+-- Name: _partial_view_6; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._partial_view_6 AS
+ SELECT symbol,
+    public.time_bucket('00:05:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('00:05:00'::interval, ts));
+
+
+--
+-- Name: _partial_view_7; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._partial_view_7 AS
+ SELECT symbol,
+    public.time_bucket('00:15:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('00:15:00'::interval, ts));
+
+
+--
+-- Name: _partial_view_8; Type: VIEW; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE VIEW _timescaledb_internal._partial_view_8 AS
+ SELECT symbol,
+    public.time_bucket('01:00:00'::interval, ts) AS ts,
+    public.first(open, ts) AS open,
+    max(high) AS high,
+    min(low) AS low,
+    public.last(close, ts) AS close,
+    (sum(volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  GROUP BY symbol, (public.time_bucket('01:00:00'::interval, ts));
+
+
+--
 -- Name: adjustment_events; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -124,6 +290,16 @@ CREATE TABLE public.indicators_daily (
 
 
 --
+-- Name: instrument_groups; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.instrument_groups (
+    code text NOT NULL,
+    symbol text NOT NULL
+);
+
+
+--
 -- Name: instruments; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -180,6 +356,33 @@ ALTER SEQUENCE public.job_runs_id_seq OWNED BY public.job_runs.id;
 
 
 --
+-- Name: ohlcv_15m; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ohlcv_15m AS
+ SELECT _materialized_hypertable_7.symbol,
+    _materialized_hypertable_7.ts,
+    _materialized_hypertable_7.open,
+    _materialized_hypertable_7.high,
+    _materialized_hypertable_7.low,
+    _materialized_hypertable_7.close,
+    _materialized_hypertable_7.volume
+   FROM _timescaledb_internal._materialized_hypertable_7
+  WHERE (_materialized_hypertable_7.ts < COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(7)), '-infinity'::timestamp with time zone))
+UNION ALL
+ SELECT ohlcv_1m.symbol,
+    public.time_bucket('00:15:00'::interval, ohlcv_1m.ts) AS ts,
+    public.first(ohlcv_1m.open, ohlcv_1m.ts) AS open,
+    max(ohlcv_1m.high) AS high,
+    min(ohlcv_1m.low) AS low,
+    public.last(ohlcv_1m.close, ohlcv_1m.ts) AS close,
+    (sum(ohlcv_1m.volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  WHERE (ohlcv_1m.ts >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(7)), '-infinity'::timestamp with time zone))
+  GROUP BY ohlcv_1m.symbol, (public.time_bucket('00:15:00'::interval, ohlcv_1m.ts));
+
+
+--
 -- Name: ohlcv_1d; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -211,6 +414,60 @@ CREATE TABLE public.ohlcv_1d_raw (
     source text NOT NULL,
     captured_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: ohlcv_1h; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ohlcv_1h AS
+ SELECT _materialized_hypertable_8.symbol,
+    _materialized_hypertable_8.ts,
+    _materialized_hypertable_8.open,
+    _materialized_hypertable_8.high,
+    _materialized_hypertable_8.low,
+    _materialized_hypertable_8.close,
+    _materialized_hypertable_8.volume
+   FROM _timescaledb_internal._materialized_hypertable_8
+  WHERE (_materialized_hypertable_8.ts < COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(8)), '-infinity'::timestamp with time zone))
+UNION ALL
+ SELECT ohlcv_1m.symbol,
+    public.time_bucket('01:00:00'::interval, ohlcv_1m.ts) AS ts,
+    public.first(ohlcv_1m.open, ohlcv_1m.ts) AS open,
+    max(ohlcv_1m.high) AS high,
+    min(ohlcv_1m.low) AS low,
+    public.last(ohlcv_1m.close, ohlcv_1m.ts) AS close,
+    (sum(ohlcv_1m.volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  WHERE (ohlcv_1m.ts >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(8)), '-infinity'::timestamp with time zone))
+  GROUP BY ohlcv_1m.symbol, (public.time_bucket('01:00:00'::interval, ohlcv_1m.ts));
+
+
+--
+-- Name: ohlcv_5m; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.ohlcv_5m AS
+ SELECT _materialized_hypertable_6.symbol,
+    _materialized_hypertable_6.ts,
+    _materialized_hypertable_6.open,
+    _materialized_hypertable_6.high,
+    _materialized_hypertable_6.low,
+    _materialized_hypertable_6.close,
+    _materialized_hypertable_6.volume
+   FROM _timescaledb_internal._materialized_hypertable_6
+  WHERE (_materialized_hypertable_6.ts < COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(6)), '-infinity'::timestamp with time zone))
+UNION ALL
+ SELECT ohlcv_1m.symbol,
+    public.time_bucket('00:05:00'::interval, ohlcv_1m.ts) AS ts,
+    public.first(ohlcv_1m.open, ohlcv_1m.ts) AS open,
+    max(ohlcv_1m.high) AS high,
+    min(ohlcv_1m.low) AS low,
+    public.last(ohlcv_1m.close, ohlcv_1m.ts) AS close,
+    (sum(ohlcv_1m.volume))::bigint AS volume
+   FROM public.ohlcv_1m
+  WHERE (ohlcv_1m.ts >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(6)), '-infinity'::timestamp with time zone))
+  GROUP BY ohlcv_1m.symbol, (public.time_bucket('00:05:00'::interval, ohlcv_1m.ts));
 
 
 --
@@ -341,6 +598,14 @@ ALTER TABLE ONLY public.indicators_daily
 
 
 --
+-- Name: instrument_groups instrument_groups_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.instrument_groups
+    ADD CONSTRAINT instrument_groups_pkey PRIMARY KEY (code, symbol);
+
+
+--
 -- Name: instruments instruments_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -370,6 +635,14 @@ ALTER TABLE ONLY public.ohlcv_1d
 
 ALTER TABLE ONLY public.ohlcv_1d_raw
     ADD CONSTRAINT ohlcv_1d_raw_pkey PRIMARY KEY (symbol, date);
+
+
+--
+-- Name: ohlcv_1m ohlcv_1m_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ohlcv_1m
+    ADD CONSTRAINT ohlcv_1m_pkey PRIMARY KEY (symbol, ts);
 
 
 --
@@ -429,6 +702,48 @@ ALTER TABLE ONLY public.watchlists
 
 
 --
+-- Name: _materialized_hypertable_6_symbol_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_6_symbol_ts_idx ON _timescaledb_internal._materialized_hypertable_6 USING btree (symbol, ts DESC);
+
+
+--
+-- Name: _materialized_hypertable_6_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_6_ts_idx ON _timescaledb_internal._materialized_hypertable_6 USING btree (ts DESC);
+
+
+--
+-- Name: _materialized_hypertable_7_symbol_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_7_symbol_ts_idx ON _timescaledb_internal._materialized_hypertable_7 USING btree (symbol, ts DESC);
+
+
+--
+-- Name: _materialized_hypertable_7_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_7_ts_idx ON _timescaledb_internal._materialized_hypertable_7 USING btree (ts DESC);
+
+
+--
+-- Name: _materialized_hypertable_8_symbol_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_8_symbol_ts_idx ON _timescaledb_internal._materialized_hypertable_8 USING btree (symbol, ts DESC);
+
+
+--
+-- Name: _materialized_hypertable_8_ts_idx; Type: INDEX; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE INDEX _materialized_hypertable_8_ts_idx ON _timescaledb_internal._materialized_hypertable_8 USING btree (ts DESC);
+
+
+--
 -- Name: auth_tokens_user_id_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -443,6 +758,13 @@ CREATE INDEX indicators_daily_date_idx ON public.indicators_daily USING btree (d
 
 
 --
+-- Name: instrument_groups_symbol_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX instrument_groups_symbol_idx ON public.instrument_groups USING btree (symbol);
+
+
+--
 -- Name: job_runs_job_started_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -454,6 +776,13 @@ CREATE INDEX job_runs_job_started_idx ON public.job_runs USING btree (job, start
 --
 
 CREATE INDEX ohlcv_1d_date_idx ON public.ohlcv_1d USING btree (date DESC);
+
+
+--
+-- Name: ohlcv_1m_ts_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ohlcv_1m_ts_idx ON public.ohlcv_1m USING btree (ts DESC);
 
 
 --
@@ -492,6 +821,41 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._compres
 
 
 --
+-- Name: _compressed_hypertable_5 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._compressed_hypertable_5 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: _materialized_hypertable_6 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._materialized_hypertable_6 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: _materialized_hypertable_7 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._materialized_hypertable_7 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: _materialized_hypertable_8 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._materialized_hypertable_8 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: ohlcv_1m ts_cagg_invalidation_trigger; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ts_cagg_invalidation_trigger AFTER INSERT OR DELETE OR UPDATE ON public.ohlcv_1m FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.continuous_agg_invalidation_trigger('4');
+
+
+--
 -- Name: indicators_daily ts_insert_blocker; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -503,6 +867,13 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.indicators_daily FOR EA
 --
 
 CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.ohlcv_1d FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: ohlcv_1m ts_insert_blocker; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.ohlcv_1m FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
 
 
 --
@@ -562,6 +933,14 @@ ALTER TABLE ONLY public.indicators_daily
 
 
 --
+-- Name: instrument_groups instrument_groups_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.instrument_groups
+    ADD CONSTRAINT instrument_groups_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
 -- Name: ohlcv_1d_raw ohlcv_1d_raw_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -575,6 +954,14 @@ ALTER TABLE ONLY public.ohlcv_1d_raw
 
 ALTER TABLE ONLY public.ohlcv_1d
     ADD CONSTRAINT ohlcv_1d_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: ohlcv_1m ohlcv_1m_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ohlcv_1m
+    ADD CONSTRAINT ohlcv_1m_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
 
 
 --
@@ -625,4 +1012,6 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261207000002'),
     ('20261221000001'),
     ('20261221000002'),
-    ('20261221000003');
+    ('20261221000003'),
+    ('20261222000001'),
+    ('20261222000002');

@@ -14,8 +14,8 @@ DEFAULT_TEST_DATABASE_URL = (
     "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable"
 )
 TRUNCATE_SQL = (
-    "TRUNCATE ohlcv_1d, ohlcv_1d_raw, adjustment_events, indicators_daily, cw_details,"
-    " future_details, instruments, trading_calendar, job_runs CASCADE"
+    "TRUNCATE ohlcv_1m, instrument_groups, ohlcv_1d, ohlcv_1d_raw, adjustment_events,"
+    " indicators_daily, cw_details, future_details, instruments, trading_calendar, job_runs CASCADE"
 )
 
 

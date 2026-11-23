@@ -83,6 +83,11 @@ export interface IndicatorsDaily {
   volume_ma20: number | null;
 }
 
+export interface InstrumentGroups {
+  code: string;
+  symbol: string;
+}
+
 export interface Instruments {
   exchange: string;
   kind: string;
@@ -103,6 +108,16 @@ export interface JobRuns {
   rows: number | null;
   started_at: Generated<Timestamp>;
   status: string;
+}
+
+export interface Ohlcv15m {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
 }
 
 export interface Ohlcv1d {
@@ -127,6 +142,36 @@ export interface Ohlcv1dRaw {
   source: string;
   symbol: string;
   volume: number;
+}
+
+export interface Ohlcv1h {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
+}
+
+export interface Ohlcv1m {
+  close: number;
+  high: number;
+  low: number;
+  open: number;
+  symbol: string;
+  ts: Timestamp;
+  volume: number;
+}
+
+export interface Ohlcv5m {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
 }
 
 export interface SchemaMigrations {
@@ -183,10 +228,15 @@ export interface DB {
   cw_details: CwDetails;
   future_details: FutureDetails;
   indicators_daily: IndicatorsDaily;
+  instrument_groups: InstrumentGroups;
   instruments: Instruments;
   job_runs: JobRuns;
+  ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
+  ohlcv_1h: Ohlcv1h;
+  ohlcv_1m: Ohlcv1m;
+  ohlcv_5m: Ohlcv5m;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
   trading_calendar: TradingCalendar;
