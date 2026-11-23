@@ -127,6 +127,40 @@ uv run gemtrade-data md replay --file .bronze/replay/binance-2026-11-23.parquet 
 
 `md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); pacing follows a wall-clock schedule so publish latency does not accumulate as drift (the 10-minute demo recording takes 60 s at x10); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`, which is also sent when the replay fails or is interrupted) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
 
+## Realtime pipeline (Compose)
+
+Three long-running services share the Dagster image (it already installs the data package; no second Dockerfile) and live in profile `realtime`:
+
+| Service | Command | Reads / writes |
+|---|---|---|
+| `ingestor` | `gemtrade-data ingest ...` | source(s) -> `md:ticks`, `sys:session`; `/replay` mounted read-only |
+| `processor` | `gemtrade-data process --clock {live,replay}` | `md:ticks` -> `bar1m:*`, `md:bars:1m`, `quote:*`, Postgres |
+| `archiver` | `gemtrade-data archive` | `md:ticks` -> Parquet under `/bronze/bronze/<source>/ticks/dt=.../` (volume `bronze`), acked after the file is on disk; SIGTERM flushes first (`stop_grace_period: 30s`) |
+
+```bash
+pnpm realtime:up   # builds and starts ingestor + processor + archiver (live Binance BTCUSDT,ETHUSDT by default)
+docker compose -f infra/docker-compose.yml --profile realtime stop ingestor processor archiver
+```
+
+Compose variables (shell or `infra/.env`; `.env.example` lists them):
+
+- `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Adding another source later (e.g. DNSE) only changes this variable.
+- `REALTIME_PROCESSOR_CLOCK`: `live` (default) or `replay` (needed when the feed replays an old recording, so bars follow tick time).
+- `REALTIME_REPLAY_DIR`: host directory mounted at `/replay` (default `data/.bronze/replay`).
+
+Replay a 10-minute recording at x10 through the whole pipeline:
+
+```bash
+REALTIME_INGEST_ARGS="--primary replay --replay-file /replay/binance-2026-11-23.parquet --replay-speed 10 --session always" \
+REALTIME_PROCESSOR_CLOCK=replay pnpm realtime:up
+```
+
+The archiver flushes a Parquet file at 50,000 rows or 5 minutes, so its `XINFO GROUPS md:ticks` `pending` counts the buffered, not yet durable entries (up to ~50k); `lag` is the number to watch. Crypto bars are not written to `ohlcv_1m` by design; check `HGET quote:BINANCE:BTCUSDT json`, `bar1m:*` and `XLEN md:bars:1m`.
+
+Measured on the dev stack (replay x10 of `binance-2026-11-23.parquet`, 91,913 ticks): `quote:BINANCE:BTCUSDT` priced within seconds; `md:bars:1m` filled (14 closed bars after ~2 minutes of wall time); first tick Parquet (~490 KB, 50k rows) after ~50 s; processor and archiver `lag` 0-1, processor `pending` 0-3. Steady state: ingestor ~15% CPU / 255 MiB, processor ~22% / 57 MiB, archiver ~14% / 160 MiB. The ingestor sustains about 500 ticks/s in this setup, so a x10 replay of that recording takes about 3 minutes instead of 1.
+
+Failover check (`--primary binance --standby replay --session always`, live Binance primary): the ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
+
 ## Dagster (nightly EOD)
 
 `data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`.

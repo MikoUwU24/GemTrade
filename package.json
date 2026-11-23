@@ -19,6 +19,7 @@
     "db:codegen": "kysely-codegen --dialect postgres --url \"$DATABASE_URL\" --include-pattern 'public.*' --type-mapping '{\"int8\":\"number\",\"date\":\"string\"}' --out-file packages/db/src/schema.ts",
     "db:codegen:check": "pnpm db:codegen && git diff --exit-code -- packages/db/src/schema.ts",
     "batch:up": "docker compose -f infra/docker-compose.yml --profile batch up -d --build",
+    "realtime:up": "docker compose -f infra/docker-compose.yml --profile realtime up -d --build ingestor processor archiver",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "prepare": "husky"
   },

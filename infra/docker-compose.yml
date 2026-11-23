@@ -94,6 +94,60 @@ services:
       retries: 5
       start_period: 30s
 
+  # The three realtime services reuse the Dagster image: it already installs the data package
+  # (`gemtrade-data` on PATH) and a second Dockerfile would duplicate the heavy uv layer.
+  ingestor:
+    build: &data-build
+      context: ..
+      dockerfile: infra/dagster/Dockerfile
+    image: gemtrade-data:local
+    profiles: ["realtime"]
+    # Arguments come from one variable so adding the DNSE source later is an env change only.
+    command: >-
+      gemtrade-data ingest
+      ${REALTIME_INGEST_ARGS:---primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always}
+    env_file: .env
+    environment: &realtime-env
+      DATABASE_URL: postgres://gemtrade:gemtrade@postgres:5432/gemtrade?sslmode=disable
+      VALKEY_URL: redis://valkey:6379/0
+      BRONZE_URI: file:///bronze
+    volumes:
+      - ${REALTIME_REPLAY_DIR:-../data/.bronze/replay}:/replay:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+    restart: unless-stopped
+
+  processor:
+    build: *data-build
+    image: gemtrade-data:local
+    profiles: ["realtime"]
+    # Old recordings need `replay` so bars follow tick time instead of the wall clock.
+    command: gemtrade-data process --clock ${REALTIME_PROCESSOR_CLOCK:-live}
+    environment: *realtime-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+    restart: unless-stopped
+
+  archiver:
+    build: *data-build
+    image: gemtrade-data:local
+    profiles: ["realtime"]
+    command: gemtrade-data archive
+    environment: *realtime-env
+    volumes:
+      - bronze:/bronze
+    depends_on:
+      valkey:
+        condition: service_started
+    stop_grace_period: 30s
+    restart: unless-stopped
+
 volumes:
   pgdata:
   bronze:
