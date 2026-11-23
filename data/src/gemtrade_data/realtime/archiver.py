@@ -1,8 +1,9 @@
 import datetime
 import logging
 import os
+import time
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +31,7 @@ DEFAULT_MAX_ROWS = 50_000
 DEFAULT_MAX_AGE_MS = 300_000
 MS_PER_SECOND = 1000
 TMP_SUFFIX = ".tmp"
+ACK_CHUNK_SIZE = 1000
 _READ_PENDING = "0"
 _READ_NEW = ">"
 
@@ -66,6 +68,10 @@ class TickArchiver:
     @property
     def buffered_rows(self) -> int:
         return len(self._buffer)
+
+    @property
+    def is_full(self) -> bool:
+        return len(self._buffer) >= self._max_rows
 
     @property
     def flushed_entry_ids(self) -> list[str]:
@@ -119,8 +125,17 @@ class TickArchiver:
         except BaseException:
             tmp.unlink(missing_ok=True)
             raise
-        _fsync_directory(target_dir)
+        self._fsync_chain(target_dir)
         return target
+
+    def _fsync_chain(self, directory: Path) -> None:
+        # mkdir(parents=True) may have created several levels; each new entry lives in its
+        # parent, so every level up to the root must be synced or a first flush can vanish.
+        while True:
+            _fsync_directory(directory)
+            if directory == self._bronze_dir or directory == directory.parent:
+                return
+            directory = directory.parent
 
 
 def _file_id(entry_id: str) -> str:
@@ -145,6 +160,8 @@ class ArchiverOptions:
     consumer: str = "archiver-1"
     batch_size: int = 1000
     block_ms: int = 1000
+    max_flush_failures: int = 3
+    retry_delay_s: float = 1.0
 
 
 def run_archiver(
@@ -163,22 +180,27 @@ def run_archiver(
     opts = options or ArchiverOptions()
     ensure_group(client, GROUP)
     cursor = _READ_PENDING
+    failures = 0
     while not should_stop():
-        entries = read_group(
-            client,
-            GROUP,
-            opts.consumer,
-            cursor,
-            opts.batch_size,
-            None if cursor != _READ_NEW else opts.block_ms,
-        )
-        if cursor != _READ_NEW:
-            # Pending entries stay pending until flushed, so advance past what was read.
-            cursor = entries[-1][0] if entries else _READ_NEW
-        _buffer_entries(client, archiver, entries)
+        # A full buffer means flushing is failing; reading more would only grow it until
+        # Valkey trims entries we have not archived.
+        if not archiver.is_full:
+            entries = read_group(
+                client,
+                GROUP,
+                opts.consumer,
+                cursor,
+                opts.batch_size,
+                None if cursor != _READ_NEW else opts.block_ms,
+            )
+            if cursor != _READ_NEW:
+                # Pending entries stay pending until flushed, so advance past what was read.
+                cursor = entries[-1][0] if entries else _READ_NEW
+            _buffer_entries(client, archiver, entries)
         if archiver.should_flush(_now_ms(clock)):
-            _flush_and_ack(client, archiver)
+            failures = _flush_with_retry_budget(client, archiver, failures, opts)
     if archiver.buffered_rows:
+        # Final flush on stop (SIGTERM): a failure exits non-zero, entries stay pending.
         _flush_and_ack(client, archiver)
 
 
@@ -195,19 +217,41 @@ def _buffer_entries(client: redis.Redis, archiver: TickArchiver, entries: Stream
             logger.exception("malformed md:ticks entry %s skipped: %s", entry_id, dict(fields))
             unusable.append(entry_id)
     if unusable:
-        client.xack(TICK_STREAM, GROUP, *unusable)
+        ack_entries(client, unusable)
+
+
+def _flush_with_retry_budget(
+    client: redis.Redis, archiver: TickArchiver, failures: int, opts: ArchiverOptions
+) -> int:
+    """Returns the consecutive failure count; re-raises once it reaches the budget so the
+    supervisor restarts us and the next start resumes from the pending entries."""
+    try:
+        _flush_and_ack(client, archiver)
+    except Exception:
+        failures += 1
+        logger.exception(
+            "bronze tick flush failed (%d/%d); %d rows stay buffered",
+            failures,
+            opts.max_flush_failures,
+            archiver.buffered_rows,
+        )
+        if failures >= opts.max_flush_failures:
+            raise
+        time.sleep(opts.retry_delay_s)
+        return failures
+    return 0
 
 
 def _flush_and_ack(client: redis.Redis, archiver: TickArchiver) -> None:
-    try:
-        paths = archiver.flush()
-    except Exception:
-        # Any failure leaves the buffer intact and the entries pending, so retrying is safe.
-        logger.exception("bronze tick flush failed; %d rows stay buffered", archiver.buffered_rows)
-        return
+    paths = archiver.flush()
     ids = archiver.flushed_entry_ids
-    client.xack(TICK_STREAM, GROUP, *ids)
+    ack_entries(client, ids)
     logger.info("archived %d ticks into %d files", len(ids), len(paths))
+
+
+def ack_entries(client: redis.Redis, entry_ids: Sequence[str]) -> None:
+    for start in range(0, len(entry_ids), ACK_CHUNK_SIZE):
+        client.xack(TICK_STREAM, GROUP, *entry_ids[start : start + ACK_CHUNK_SIZE])
 
 
 def _now_ms(clock: MarketClock) -> int:

@@ -1,7 +1,9 @@
 import argparse
 import asyncio
 import os
+import signal
 import sys
+import threading
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -15,7 +17,7 @@ import redis
 from gemtrade_data.adapters.base import HistoricalSource
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
-from gemtrade_data.config import HistoricalSourceName, Settings
+from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
@@ -250,27 +252,32 @@ def _run_process(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
-def _bronze_ticks_dir(settings: Settings) -> Path:
-    if not settings.bronze_uri.startswith(FILE_URI_PREFIX):
+def _bronze_ticks_dir(bronze_uri: str) -> Path:
+    if not bronze_uri.startswith(FILE_URI_PREFIX):
         raise ValueError(
-            f"archive writes local files only; BRONZE_URI is {settings.bronze_uri!r},"
+            f"archive writes local files only; BRONZE_URI is {bronze_uri!r},"
             f" set it to {FILE_URI_PREFIX}<dir> (the compose bronze volume is /bronze)"
         )
-    return Path(settings.bronze_uri.removeprefix(FILE_URI_PREFIX)) / "bronze"
+    return Path(bronze_uri.removeprefix(FILE_URI_PREFIX)) / "bronze"
 
 
 def _run_archive(args: argparse.Namespace) -> int:
-    settings = Settings.from_env()
-    archiver = TickArchiver(_bronze_ticks_dir(settings))
+    # Not Settings.from_env(): the archiver needs no database, so DATABASE_URL stays optional.
+    archiver = TickArchiver(_bronze_ticks_dir(os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI))
     archiver.remove_stale_tmp()
     client = redis.Redis.from_url(
         os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
     )
+    stop = threading.Event()
+    previous = signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
     try:
-        run_archiver(client, archiver, LiveClock(), ArchiverOptions(consumer=args.consumer))
+        run_archiver(
+            client, archiver, LiveClock(), ArchiverOptions(consumer=args.consumer), stop.is_set
+        )
     except KeyboardInterrupt:
         return EXIT_SUCCESS
     finally:
+        signal.signal(signal.SIGTERM, previous)
         client.close()
     return EXIT_SUCCESS
 
