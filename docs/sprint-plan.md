@@ -57,12 +57,12 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Backlog | Liên kết |
 |---|---|
-| P1.1 `packages/contracts` (Zod → JSON Schema → pydantic, `contracts:check`) | TD-01 |
-| P1.2 Golden vectors 8 chỉ báo | BR-24, BR-25 |
-| P1.3 `packages/indicators-ts` | F-05, F-06 |
-| P1.4 Indicator Python (batch + tăng dần) | |
-| P1.5 Theo dõi giá điều chỉnh DNSE (`refresh-daily`, `ohlcv_1d_raw`, `adjustment_events`) | BR-21 |
-| P1.7 `packages/db` (Kysely) + `apps/api`: `/bars`, `/instruments`, OpenAPI | TD-02, TD-09 |
+| P1.1 `packages/contracts` (Zod → JSON Schema → pydantic, `contracts:check`) ✅ 23/11/2026 | TD-01 |
+| P1.2 Golden vectors 8 chỉ báo ✅ 23/11/2026 | BR-24, BR-25 |
+| P1.3 `packages/indicators-ts` ✅ 23/11/2026 | F-05, F-06 |
+| P1.4 Indicator Python (batch + tăng dần) ✅ 23/11/2026 | |
+| P1.5 Theo dõi giá điều chỉnh DNSE (`refresh-daily`, `ohlcv_1d_raw`, `adjustment_events`) ✅ 23/11/2026 | BR-21 |
+| P1.7 `packages/db` (Kysely) + `apps/api`: `/bars`, `/instruments`, OpenAPI ✅ 23/11/2026 | TD-02, TD-09 |
 
 **Demo:** `curl /api/v1/bars?symbol=FPT&tf=1D`; test golden xanh ở cả hai ngôn ngữ.
 

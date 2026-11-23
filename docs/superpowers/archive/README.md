@@ -9,7 +9,9 @@ Workflow: idea → `docs/superpowers/specs/` (dated, local) → `docs/superpower
 | Doc | Covers | Status |
 |---|---|---|
 | [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with DNSE LightSpeed (default) and SSI FastConnect (fallback) adapters, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | Done on `feat/p0-foundation`, not yet merged (live check, price-board check and 2012 backfill done 2026-11-23) |
+| [`history-and-indicators.md`](history-and-indicators.md) | P1 sprint 2: `packages/contracts` (Zod catalog, JSON Schema, pydantic generation, drift check), golden vectors, `packages/indicators-ts` and Python indicator streams, `indicators_daily` + `compute-indicators`, `ohlcv_1d_raw` / `adjustment_events` + `refresh-daily`, `packages/db` (Kysely) and `apps/api` (`/bars`, `/instruments`, problem+json, OpenAPI); decisions, rulings, deferred list. | Code complete on `feat/p1-history`, not yet merged (2026-11-23) |
 
 ## Cross-references
 
 - `data-foundation.md` builds on `docs/architecture.md` §5–§6 and `docs/technical-design.md` §3/§6; it implements architecture ADR-19 (DNSE history default, SSI fallback; vnstock dropped) and follows ADR-20 (laptop dev, VPS 8 GB from P8). P1 (history API, indicators, Dagster) consumes its tables and CLI.
+- `history-and-indicators.md` builds on `data-foundation.md` (consumes `ohlcv_1d`, `job_runs`, the CLI and the DNSE adapter; amends its "adjusted prices stale until refetched" caveat via `refresh-daily`) and implements `docs/architecture.md` §5.5 and TD-01/TD-02/TD-03/TD-09. P2 and P7 consume `indicators_daily` (real units) and the `/api/v1` contract; S3 (Dagster, web) builds on both.

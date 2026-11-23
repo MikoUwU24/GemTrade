@@ -50,6 +50,11 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
+| `pnpm contracts:gen` | Regenerate JSON Schema, catalog copy and pydantic models from `packages/contracts` (needs `uv` on PATH) |
+| `pnpm contracts:check` | `contracts:gen` then fail on any diff or untracked generated file (CI drift check; needs `uv`) |
+| `pnpm golden:gen` | Regenerate the indicator golden fixtures from the Python reference |
+| `pnpm db:codegen` | Regenerate `packages/db/src/schema.ts` with kysely-codegen (needs `DATABASE_URL`, e.g. the test DB) |
+| `pnpm db:codegen:check` | `db:codegen` then fail on any diff (needs `DATABASE_URL`) |
 | `pnpm db:down` | Stop the stack |
 | `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
 | `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |

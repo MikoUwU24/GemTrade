@@ -5,7 +5,7 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 ## Quick orientation
 
 - **At task start**, read `docs/superpowers/archive/README.md` — the living as-built record (inventory + cross-refs). Open the domain doc(s) matching your task before designing; the code is source of truth, so grep-verify names before relying on a doc.
-- Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo). See `docs/architecture.md`.
+- Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo): `packages/contracts`, `packages/indicators-ts`, `packages/db` (Kysely), `apps/api` (Fastify). See `docs/architecture.md`.
 - Local setup → `README.md`.
 - Type-check / lint / test / build: `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm build` (turbo). `/ci-test` runs the whole CI flow locally and fixes failures.
 
@@ -13,10 +13,15 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 
 _TODO — add per-app conventions as they emerge (routing, data fetching, state, shared types location)._
 
-- Shared TS types / validators / constants → `packages/shared/` (once created).
+- Shared TS types / validators / constants → `packages/contracts/` (Zod; generates JSON Schema + pydantic via `pnpm contracts:gen`).
 
 ## Operational gotchas
 
+- `pnpm db:migrate` rewrites `db/schema.sql` with dev-DB chunk noise (timescaledb internal tables). Revert it; regenerate only from a freshly migrated empty DB.
+- TS DB tests are `*.db.test.ts`, run by `test:db` per package (`@gemtrade/db`, `@gemtrade/api`) against `gemtrade_test`; plain `test` excludes them. Needs `pnpm db:up && pnpm db:test:prepare && pnpm build`.
+- `contracts:gen` / `contracts:check` need `uv` on PATH; `db:codegen` needs `DATABASE_URL`.
+- `indicators_daily` stores real price units (floats), not scaled ints. Do not apply `priceScale` to it.
+- Nightly schedule: `refresh-daily` after 15:30 VN (before that it skips the run-date bar), then `compute-indicators`.
 - SSI returns numbers as strings and dates as `dd/mm/yyyy` → always go through `to_int_price` / `parse_vn_date`.
 - Local Postgres is on port 5433, Valkey on 6380, compose project name `gemtrade`. Another stack on the dev machine uses project `infra` and ports 5432/6379 — never `down`/`up` it.
 - `db/schema.sql` is a reference dump (pg_dump 17). Migrations are the source of truth; never `dbmate load`.
