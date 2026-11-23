@@ -17,7 +17,7 @@
 | Nguồn sự thật của schema? | `db/migrations/*.sql` (dbmate). Không ORM sinh schema. |
 | Nguồn sự thật của message / DSL? | Zod trong `packages/contracts` → sinh JSON Schema → sinh pydantic cho Python. |
 | Nguồn sự thật của luật thị trường? | Bảng `market_rule_sets` (có ngày hiệu lực), seed từ `packages/contracts/market-rules/seed.json`. |
-| Giá và tiền lưu thế nào? | Số nguyên. Tiền = VND (`bigint`). Giá = số nguyên + `price_scale` theo mã (cổ phiếu 0, chỉ số 2, HĐTL 1). |
+| Giá và tiền lưu thế nào? | Số nguyên. Tiền = số nguyên theo đơn vị nhỏ nhất của tiền tệ: VND, hoặc USD cent cho tài khoản quốc tế (`bigint`, TD-14). Giá = số nguyên + `price_scale` theo mã (cổ phiếu 0, chỉ số 2, HĐTL 1). |
 | Thời gian? | DB lưu `timestamptz` (UTC). Ngày giao dịch là `date` theo giờ VN. Logic nghiệp vụ **không bao giờ gọi đồng hồ hệ thống trực tiếp** — nhận `now` từ `MarketClock` (để replay chạy đúng). |
 | Chống trùng ở đâu? | Mọi tác động có khóa idempotency trong DB: `orders(account_id, client_order_id)`, `fills(order_id, bar_ts)`, `alert_events(alert_id, bar_ts)`, `ledger_journals(idempotency_key)`. |
 | Hai ngôn ngữ cùng tính một thứ thì sao? | Có **golden fixtures** chung trong `packages/contracts/fixtures/` (chỉ báo, phí/thuế/bước giá, chỉ số hiệu suất); cả hai bộ test đọc cùng file. |
@@ -81,6 +81,20 @@ Tất cả là **hàm thuần** trong `packages/trading-core` → test bằng b�
 | Ký quỹ | Không | **Tính ra, không ghi sổ:** `Σ |net_qty| × giá × 100.000 × IM%` |
 | Job cuối ngày | `sec.pending` đến hạn → `sec.available`; quyền cổ tức; đáo hạn CW | MTM; đáo hạn hợp đồng |
 | Trong phiên | — | `riskCheck` sau mỗi nến 1m của hợp đồng |
+
+**Tài khoản quốc tế (P9, D5)** là cài đặt thứ ba `InternationalPolicy` (`kind = 'international'`), không sửa hai policy trên (ADR-17):
+
+| Khía cạnh | `InternationalPolicy` |
+|---|---|
+| Sản phẩm | Cổ phiếu Mỹ, châu Âu, Nhật (BR-110) |
+| Vốn ảo ban đầu | 40.000 USD (`unit = 'USD'`, đơn vị cent) |
+| Chiều giao dịch | Long-only, không đòn bẩy, không fractional (BR-114) |
+| Kiểm tra khi đặt lệnh | Phong tỏa theo BR-115 (giá đặt hoặc giá đóng cửa gần nhất × 1,05 × tỷ giá gần nhất + phí) |
+| Ngăn sổ cái | `cash.available`, `cash.held` (USD), `sec.available`, `sec.held` — không có `sec.pending` (thanh toán tức thì, BR-116) |
+| Khớp | Theo nến ngày phiên kế tiếp, job theo sàn (BR-111…113, ADR-21); `riskCheck` trả `[]` |
+| Phí | 0,1% giá trị khớp, không thuế |
+| Giờ giao dịch | Theo `trading_calendar` của sàn (TD-15) |
+| NAV | Tiền USD + Σ khối lượng × giá đóng cửa gần nhất × tỷ giá; chốt sau khi sàn Mỹ đóng cửa (BR-119) |
 
 ---
 
@@ -148,6 +162,8 @@ flowchart LR
 | TD-11 ✅ | **Điều phối job:** Dagster OSS từ P1 (P0 dùng CLI + cron). DAG cuối ngày gọi job TS qua HTTP nội bộ (`POST /internal/jobs/{name}`, chỉ lắng nghe trong mạng Docker, có token). | APScheduler; mỗi ngôn ngữ một scheduler | Một DAG thấy được toàn bộ phụ thuộc EOD; điểm cộng DE. Chạy trên laptop khi dev, VPS 8 GB khi deploy (✅ Q3) |
 | TD-12 ✅ | **Log/metric:** `pino` (TS), `structlog` (Py), JSON, có `trace_id`; metric Prometheus (`prom-client`, `prometheus_client`). | — | Như architecture §11 |
 | TD-13 ✅ | **Kiểm thử:** Vitest + fast-check (TS), pytest + Hypothesis (Py), Playwright (E2E). Golden fixtures trong `packages/contracts/fixtures/{indicators,rules,metrics,matching}/`. Test DB thật bằng Postgres trong Docker (CI dùng service container), không mock SQL. | Mock repository | Lỗi hay nằm ở SQL và ràng buộc DB |
+| TD-14 ✅ | **Tiền tệ trong sổ cái (P9):** dùng `ledger_postings.unit` sẵn có, thêm giá trị `'USD'`; **không** thêm cột `currency`. Bất biến Σ amount theo `unit` = 0 giữ nguyên. Lệnh khớp mã niêm yết bằng EUR/JPY/GBP… chỉ ghi chân USD theo tỷ giá ngày khớp (BR-117), tỷ giá lưu ở `fills.fx_rate`. Mã quốc tế có tiền tố sàn (`NASDAQ:AAPL`) nên không trùng `unit` tiền tệ. | Cột `currency` riêng; tài khoản hệ thống FX có chân EUR/JPY | Ít schema nhất; nâng lên đa tiền tệ sau không phải migrate |
+| TD-15 ✅ | **Lịch giao dịch theo sàn (P9):** `trading_calendar(exchange, date, is_trading_day, opens_at, closes_at, source)`, PK `(exchange, date)`; dòng VN cũ gán sàn tương ứng. Lịch sàn quốc tế dựng bằng thư viện `exchange_calendars`. Nạp dữ liệu và khớp lệnh quốc tế chạy theo sàn. | Theo thị trường (một lịch `EU` chung) | XETRA, LSE, Euronext, SIX có ngày nghỉ và giờ đóng cửa khác nhau |
 
 ---
 
@@ -233,7 +249,7 @@ Bút toán kép đơn giản:
 ledger_journals(id, account_id, kind, ref_type, ref_id, trading_date, occurred_at,
                 idempotency_key UNIQUE)
 ledger_postings(journal_id, account_id, bucket, unit, amount bigint, available_on date NULL)
--- unit = 'VND' hoặc mã chứng khoán/hợp đồng
+-- unit = 'VND', 'USD' (tài khoản quốc tế, TD-14) hoặc mã chứng khoán/hợp đồng
 -- account_id = 0: tài khoản hệ thống (bucket: sys.capital, sys.market, sys.fees, sys.tax, sys.mtm, sys.corporate)
 ```
 
@@ -249,6 +265,13 @@ ledger_postings(journal_id, account_id, bucket, unit, amount bigint, available_o
 | sys `sys.fees` | VND | +9.750 |
 | user `sec.pending` (available_on = T+2) | FPT | +100 |
 | sys `sys.market` | FPT | −100 |
+
+#### Tài khoản quốc tế (P9)
+
+- **Không qua matcher nến 1m.** Job `match-international --exchange <sàn> --date <ngày>` (TS, gọi từ DAG Dagster) chạy sau khi nến ngày của sàn được nạp và qua quality check: xét mọi lệnh mở của sàn có phiên hiệu lực = ngày đó, khớp theo BR-112 (MOO/MOC/LO trên O/H/L/C), khối lượng ≤ 10% `volume` nến ngày (BR-113), làm tròn theo lô, giảm khối lượng nếu thiếu tiền (BR-115); lệnh còn lại `expired`, giải tỏa.
+- **Idempotent** như matcher: `fills(order_id, bar_ts)` với `bar_ts` = ngày giao dịch (00:00 giờ sàn, lưu UTC); chạy lại cùng ngày không tạo trùng.
+- **Bút toán mẫu** — mua 10 `XETRA:SAP` giá 180,00 EUR, tỷ giá EUR/USD 1,08: giá trị = 1.944,00 USD, phí 0,1% = 1,944 → làm tròn lên 1,95 USD (TD-03) → user `cash.held` USD −194.595 (cent, giải tỏa phần đã phong tỏa tương ứng), sys `sys.market` USD +194.400, sys `sys.fees` USD +195, user `sec.available` `XETRA:SAP` +10, sys `sys.market` `XETRA:SAP` −10; `fills.fx_rate = 1.08`.
+- Cổ tức/split quốc tế (BR-118) trong job `apply-corporate-actions` theo sàn; NAV quốc tế chốt sau job khớp của sàn Mỹ (BR-119).
 
 #### Job cuối ngày giao dịch (TS, gọi từ DAG Dagster)
 
@@ -371,6 +394,17 @@ future_details(symbol PK REFERENCES instruments, underlying_index, contract_mont
 instrument_groups(code, symbol, PRIMARY KEY (code, symbol))
 market_rule_sets(id, scope, effective_from, params jsonb, created_by, created_at)
 
+-- P9 (D5, migration cộng thêm; dòng VN nhận giá trị mặc định)
+instruments  + market ('VN'|'US'|'EU'|'JP') DEFAULT 'VN', currency text DEFAULT 'VND',
+               timezone text DEFAULT 'Asia/Ho_Chi_Minh'; CHECK exchange mở rộng sàn quốc tế
+               (NYSE, NASDAQ, XETRA, LSE, EURONEXT, SIX, TSE, … chốt sau spike)
+trading_calendar(exchange, date, is_trading_day, opens_at timestamptz NULL, closes_at timestamptz NULL,
+                 source, PRIMARY KEY (exchange, date))                     -- TD-15
+fx_rates(date, base, quote, rate numeric(18,8), source, PRIMARY KEY (date, base, quote))
+paper_accounts.kind + 'international'
+fills          + fx_rate numeric(18,8) NULL                                  -- TD-14
+market_rule_sets.scope + 'US', 'EU', 'JP', 'FX'
+
 -- Giao dịch
 paper_accounts(id, user_id, kind ('base'|'derivatives'), purpose ('personal'|'competition'),
                season_id NULL, period_no, initial_cash bigint, status ('active'|'frozen'|'closed'))
@@ -431,6 +465,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 | 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 |
 | 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 |
 | 4 | Gộp frame 1/giây đủ mượt cho bảng giá 400 dòng | Đo FPS trình duyệt khi replay ×10 | P2 |
+| 5 | Nguồn nến ngày châu Âu/Nhật miễn phí đủ hạn mức; điều khoản hiển thị của mọi nguồn quốc tế (Alpaca realtime **và** historical, nguồn EU/JP); `price_scale` JPY, GBX (pence) | Gọi thử từng ứng viên (Twelve Data, Stooq, Finnhub, Tiingo), đọc điều khoản. Không có nguồn hợp lệ → **hoãn thị trường đó** | đầu P9 (≤ 3 ngày) |
 
 ---
 
