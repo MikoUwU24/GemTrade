@@ -137,11 +137,13 @@
 
 | Mã | Luật |
 |---|---|
-| BR-30 | Mỗi người dùng có **1 tài khoản cơ sở** (cổ phiếu, ETF, CW) với **1.000.000.000 đ** tiền ảo **1 tài khoản phái sinh** với **500.000.000 đ** và **1 tài khoản quốc tế** với **40.000 USD** (§6.6). Các tài khoản độc lập, không chuyển tiền qua lại. |
+| BR-30 | Mỗi người dùng có **1 tài khoản cơ sở** (cổ phiếu, ETF, CW) với **1.000.000.000 đ** tiền ảo, **1 tài khoản phái sinh** với **500.000.000 đ** và **1 tài khoản quốc tế** với **40.000 USD** (§6.6). Các tài khoản độc lập, không chuyển tiền qua lại. |
 | BR-31 | Người dùng có thể **reset** tài khoản (về số tiền ban đầu, xóa vị thế) tối đa 1 lần/7 ngày. Reset tạo một "giai đoạn" mới; lịch sử giai đoạn cũ vẫn xem được. Tài khoản thi đấu (§10) không reset được. |
 | BR-32 | Mọi thay đổi tiền và chứng khoán được ghi vào sổ cái bất biến; sửa sai bằng bút toán đảo, không sửa đè. |
 
 ### 6.2 Luật chung khi đặt lệnh
+
+> Áp cho tài khoản VN. Tài khoản quốc tế: xem §6.6.
 
 | Mã | Luật |
 |---|---|
@@ -209,6 +211,8 @@
 **AC mẫu:** long 1 HĐ VN30F1M tại 1.300,0; đóng cửa 1.310,0 → cuối ngày tiền +1.000.000 đ (trừ phí/thuế); short 2 HĐ, giá tăng làm tỷ lệ ký quỹ vượt 90% → hệ thống đóng ít nhất 1 HĐ và gửi thông báo.
 
 ### 6.6 Cổ phiếu quốc tế (tài khoản quốc tế)
+
+> **Phạm vi luật:** §6.2–§6.5 áp cho tài khoản VN (cơ sở, phái sinh). Tài khoản quốc tế áp **BR-31, BR-32, BR-38, BR-39, BR-50**; **BR-110…121 thay cho BR-33…37 và BR-40…45**.
 
 | Thông số | Giá trị |
 |---|---|

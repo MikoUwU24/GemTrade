@@ -58,11 +58,11 @@
 
 ### 1.2 Về kỹ thuật: một khung chung, hai "chính sách"
 
-Hai loại tài khoản **dùng chung** toàn bộ đường ống: bảng `paper_accounts`, `orders`, `fills`, sổ cái, API đặt/hủy lệnh, matcher, thông báo. Khác biệt được gói trong một interface `AccountPolicy` với hai cài đặt (mẫu Strategy — thêm loại tài khoản mới không phải sửa code cũ):
+Các loại tài khoản (cơ sở, phái sinh, và từ P9 quốc tế) **dùng chung** toàn bộ đường ống: bảng `paper_accounts`, `orders`, `fills`, sổ cái, API đặt/hủy lệnh, matcher, thông báo. Khác biệt được gói trong một interface `AccountPolicy` với một cài đặt cho mỗi loại (mẫu Strategy — thêm loại tài khoản mới không phải sửa code cũ):
 
 ```ts
 interface AccountPolicy {
-  readonly kind: 'base' | 'derivatives';
+  readonly kind: 'base' | 'derivatives' | 'international';
   allowsInstrument(instrument: InstrumentKind): boolean;
   checkOrder(order: OrderDraft, state: AccountState, rules: RuleSet): CheckResult;     // tiền/CP khả dụng vs ký quỹ
   holdsFor(order: AcceptedOrder, rules: RuleSet): Posting[];                            // phong tỏa khi đặt lệnh
@@ -476,7 +476,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 - Không event sourcing toàn hệ thống — chỉ sổ cái giao dịch là bất biến.
 - Không message broker thứ hai, không Kubernetes, không service mesh.
 - Không SSR/SEO.
-- Không đa tiền tệ (chỉ VND).
+- Không đa tiền tệ trong một tài khoản: tài khoản VN dùng VND, tài khoản quốc tế chỉ giữ USD (TD-14).
 
 ---
 
