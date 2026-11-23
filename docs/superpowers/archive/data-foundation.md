@@ -1,6 +1,6 @@
 # Data foundation — P0 (merged spec + plan)
 
-**Status:** In progress on `feat/p0-foundation` (code complete, reviewed, live DNSE check passed 2026-11-23; demo items left — see "Not done yet"). Sprint S1, 2026-11-23 → 2026-12-06.
+**Status:** In progress on `feat/p0-foundation` (code complete, reviewed, live DNSE check, price-board check and 2012 backfill done 2026-11-23; ready to merge). Sprint S1, 2026-11-23 → 2026-12-06.
 Verify against `data/src/gemtrade_data/`, `db/migrations/`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` before relying on this doc.
 
 ## Drift since first write
@@ -58,12 +58,12 @@ Out of scope (later phases): realtime, adjusted prices/corporate actions (P1), C
 - DNSE signatures fail if the system clock is off by more than ~1 minute.
 - SSI rate limits are unpublished; `SOURCE_DELAY_SEC` defaults to 1.0.
 
-## Not done yet (blocks calling P0 done)
+## Demo items (all done 2026-11-23)
 
 Live check done 2026-11-23 (results in `docs/superpowers/notes/p0-dnse-source.md`): 1,544 instruments, 718-day calendar, 687,721 bars from 2024 for 1,509 symbols, rerun leaves the count unchanged. Left:
 
 1. ~~Compare FPT's last closes with a public price board~~ — done 2026-11-23: FPT 2026-11-20 O/H/L/C 45,600/46,000/44,650/45,000, volume 15,670,800 matches Investing.com and press reports exactly; closes 16–19/11 (49,400 · 48,500 · 46,950 · 45,700) match CafeF's history table.
-2. Overnight backfill: `ingest-daily --start 2012-01-01` (DNSE stock history starts 2012-03).
+2. ~~Overnight backfill~~ — done 2026-11-23 (job 18, 20.5 min, not overnight): `ingest-daily --start 2012-01-01` stored 3,508,535 bars for 1,539 symbols; 4 empty (CNA, EGL, TBW, UTT); YTC failed once and succeeded on rerun (job 19, 1,342 bars). Total `ohlcv_1d` 3,509,877 rows from 2012-01-03. Checks: 0 OHLC-order / non-positive / negative-volume violations, 0 bars on non-trading days, 247–252 trading days per full year 2012–2025.
 
 ## Deferred to P1 (from reviews)
 
