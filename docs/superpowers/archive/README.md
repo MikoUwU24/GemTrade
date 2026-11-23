@@ -8,7 +8,7 @@ Workflow: idea → `docs/superpowers/specs/` (dated, local) → `docs/superpower
 
 | Doc | Covers | Status |
 |---|---|---|
-| [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with DNSE LightSpeed (default) and SSI FastConnect (fallback) adapters, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | In progress (code complete; live DNSE check pending) |
+| [`data-foundation.md`](data-foundation.md) | P0 data foundation: Compose (Postgres+Timescale, Valkey, dbmate), schema (instruments, calendar, job_runs, ohlcv_1d), Python `data/` workspace with DNSE LightSpeed (default) and SSI FastConnect (fallback) adapters, quality checks, append-only Parquet bronze, Postgres repo, job bookkeeping and the `gemtrade-data` CLI; CI for Python. | In progress (live DNSE check passed 2026-11-23; price-board check and 2012 backfill left) |
 
 ## Cross-references
 

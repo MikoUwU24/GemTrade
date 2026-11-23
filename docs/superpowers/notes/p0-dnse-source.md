@@ -25,19 +25,31 @@ Sources:
 - `GET /price/ohlc?symbol=&type=STOCK|DERIVATIVE|INDEX&resolution=1D&from=<epoch s>&to=<epoch s>` returns `{"t","o","h","l","c","v","nextTime"}` as parallel arrays. Stock prices are in thousands of VND (spec example ACB `23.8`). `nextTime` is the timestamp of the next bar when the data is not enough to satisfy the request; 0 if no more data.
 - `GET /market/instruments?marketId=STO|STX|UPX&securityGroupId=ST|EF&limit=&page=` (page 1-based) returns `{"data":[{"symbol","marketId","securityGroupId","symbolType","listedDate","shortName","name","indexName"}],"total","page","pageSize"}`.
 - Limits: OHLC 50,000/hour and 100,000/day; instruments 1,000/hour. 429 body `{"error":"Rate Limit Exceeded"}`. Quota exhaustion is HTTP 403 `{"status":"error","message":"Quota exceeded","code":"OA-401"}`. 401 `OA-401` is a bad key; 400 `OA-400` is a bad signature or date. Error bodies may omit any of `code`, `message`, `error`.
-- Index symbol codes for `/price/ohlc` are not documented. Mapping used: VNINDEX to VNINDEX, VN30 to VN30, HNXINDEX to HNX, UPCOMINDEX to UPCOM (unverified).
+- Index symbol codes for `/price/ohlc` are not documented. Mapping used: VNINDEX to VNINDEX, VN30 to VN30, HNXINDEX to HNX, UPCOMINDEX to UPCOM (verified live 2026-11-23; `HNXINDEX` and `UPCOMINDEX` themselves return 400 `invalid symbol`).
 
-## Open questions
+## Live answers (2026-11-23)
 
-- Which date header name does the live API accept (`Date` or `X-Aux-Date`)?
-- Price unit: confirm stock prices are thousands of VND (`PRICE_UNIT`) and what unit indices use.
-- Index symbol codes for `type=INDEX`.
-- `nextTime` semantics: does it page long ranges, and does it ever repeat?
-- Maximum bars per request.
-- How far back daily history goes.
-- What `/price/ohlc` returns for a window that ends before a symbol's listing date (empty arrays, `no_data`, or an error).
-- What it returns for an unknown or delisted symbol. If it is a 4xx, the client treats it as an auth error and the whole run fails fast.
-- Do `securityGroupId=EW` and `type=DERIVATIVE` give CW and futures (technical-design section 9, item 1)?
+Checked with a real key against `openapi.dnse.com.vn`.
+
+- **Date header:** both `Date` and `X-Aux-Date` are accepted. Default stays `Date`.
+- **Price unit:** stock, ETF and CW prices are thousands of VND (FPT `45`, ACB `19.6`, CW CACB2515 `0.1` on 2026-11-20). Indices and futures are points (VNINDEX `1710.72`, VN30F1M `1818`). `PRICE_UNIT` is correct.
+- **Prices are adjusted for corporate actions.** FPT closes at `6.66` on 2015-01-05, while the real FPT price then was several times higher. No query parameter turns adjustment off (`adjusted`, `adjust`, `isAdjusted`, `adjustment` are ignored). Volume looks adjusted too. See "Adjusted prices" below.
+- **Index codes:** `VNINDEX`, `VN30`, `HNX`, `HNX30`, `UPCOM` work with `type=INDEX`.
+- **`nextTime`:** always `0` in every probe. One request for FPT 2015-01-01..2026-11-23 returned all 2,966 bars, so a 365-day window never needs paging.
+- **History depth:** stocks start 2012-03-20 (FPT; nothing for 2000-2011). VNINDEX starts 2000-07-28 (value `100`).
+- **Before listing:** a window before a symbol's listing date returns empty arrays and `nextTime: 0` (VCK, 2015). The adapter maps this to zero bars.
+- **Unknown symbol:** HTTP 400 `{"code":"BAD_REQUEST","message":"invalid symbol"}`. The client now raises `SourceSymbolError`, so only that symbol fails and the run goes on (`partial`).
+- **CW and futures:** `securityGroupId=EW` lists covered warrants (477 on HOSE); `CW` is rejected with 400. `type=DERIVATIVE` works with `VN30F1M`; the KRX code `41I1G2000` returns `invalid symbol`.
+- **Instruments:** HOSE 412 stocks + 21 ETFs, HNX 299, UPCOM 808. `seed-instruments` wrote 1,544 rows including 4 indices.
+
+## Adjusted prices
+
+DNSE gives only back-adjusted daily history. Recent bars equal the traded price; older bars shift every time a dividend or bonus issue happens. Consequences:
+
+- Charts look right (adjusted is what TradingView-style charts show by default).
+- `ohlcv_1d` is not a raw-price archive. Bronze files keep each day's snapshot, so the adjustment at any date can be rebuilt by comparing runs.
+- After a corporate action, rows already stored for that symbol are stale. A nightly `--incremental` run does not rewrite them. P1 must add a refetch of the full history for symbols with an event (or a weekly full refresh).
+- Anything that needs raw historical prices (price-limit checks on past days, raw-price backtests) cannot come from DNSE.
 
 ## Live checklist
 
@@ -49,3 +61,17 @@ Sources:
 6. Find the earliest available daily bar (`ingest-daily --symbols FPT --start 2010-01-01`) and record it.
 7. Run `ingest-daily --symbols <a 2020s IPO> --start 2015-01-01` and the same with an unknown symbol; record both responses (see open questions).
 8. Fetch one full year for a liquid symbol: expect about 245-250 bars with the first bar in early January. Fewer bars or a late first bar means silent truncation, since `nextTime` is only followed forward.
+
+## Live run results (2026-11-23)
+
+Steps 1-8 done. Results:
+
+- Live tests: 3/3 pass with `DNSE_DATE_HEADER=Date`.
+- `seed-instruments`: 1,544 rows. `build-calendar --start 2024-01-01`: 718 trading days (2024: 250, 2025: 249).
+- `ingest-daily --start 2024-01-01`: 1,509 symbols, 687,721 bars, 0 failures, 0 quality errors. 35 UPCOM symbols returned no bars (no trades). About 328k `gap` warnings: DNSE emits no bar for a session without trades, which is common on UPCOM.
+- Rerun of the same command: row count unchanged (687,721), job `success`.
+- Duration: 12 min with `SOURCE_DELAY_SEC=0.2`, 31 min with the default 1.0. Rate limits were never hit.
+- Earliest daily bar: FPT 2012-03-20; VNINDEX 2000-07-28.
+- Full year 2025 for FPT: 249 bars, first 2025-01-02, last 2025-12-31 (no truncation).
+- Unknown symbol `ZZZZZ`: HTTP 400 `invalid symbol` → `SourceSymbolError`. Pre-listing window (VCK 2015): empty arrays → zero bars.
+- Inventory queries: `db/checks/p0-inventory.sql`.

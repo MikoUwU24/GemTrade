@@ -1,10 +1,11 @@
 # Data foundation — P0 (merged spec + plan)
 
-**Status:** In progress on `feat/p0-foundation` (code complete, reviewed; live DNSE check pending — see "Not done yet"). Sprint S1, 2026-11-23 → 2026-12-06.
+**Status:** In progress on `feat/p0-foundation` (code complete, reviewed, live DNSE check passed 2026-11-23; demo items left — see "Not done yet"). Sprint S1, 2026-11-23 → 2026-12-06.
 Verify against `data/src/gemtrade_data/`, `db/migrations/`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` before relying on this doc.
 
 ## Drift since first write
 
+- 2026-11-23 (live check): DNSE verified with a real key. Two fixes from it: an unknown symbol (HTTP 400 `invalid symbol`) now raises `SourceSymbolError` and fails only that symbol; the trading calendar is the union of VNINDEX, VN30 and HNX bars, because DNSE's VNINDEX misses 2024-08-12 and VN30 misses 2025-04-03. DNSE daily history is **adjusted for corporate actions** with no way to turn it off; stocks start 2012-03, VNINDEX 2000-07.
 - 2026-11-23: DNSE LightSpeed REST became the **default** historical source; SSI FastConnect stays as a selectable fallback (`HISTORICAL_SOURCE` / `--source`). Reason: SSI requires a registered fixed IP and the planned Oracle VPS could not be registered. Hosting changed to laptop + Cloudflare Tunnel for dev/demo, VPS 8 GB from P8 (architecture ADR-19, ADR-20). `ingest-daily` now isolates any non-auth fetch error per symbol.
 
 **Source files merged:** `docs/superpowers/plans/2026-11-20-p0-foundation.md` (local plan, 9 tasks), `docs/superpowers/plans/2026-11-23-p0-dnse-source.md` (local plan, 3 tasks), `docs/superpowers/plans/2026-11-20-gemtrade-roadmap.md` (P0 section). Spec: `docs/architecture.md` §5–§6, `docs/technical-design.md` §3 (TD-03, TD-04) and §6, `docs/business-spec.md` BR-20. Source facts: `docs/superpowers/notes/p0-dnse-source.md` (default) and `docs/superpowers/notes/p0-ssi-source.md` (fallback).
@@ -29,7 +30,9 @@ Out of scope (later phases): realtime, adjusted prices/corporate actions (P1), C
 | DB tests run only on `gemtrade_test` (`TEST_DATABASE_URL`) | `run_job` commits, so a shared DB would have made the test fixture's TRUNCATE wipe real data. Fixture refuses any other database name. |
 | Bronze is append-only, one file per (run, symbol): `bronze/{source}/{dataset}/dt=<run date VN>/{run_id}-{symbol}.parquet` | Per-symbol commit/retry; exclusive create on local FS; partial file removed only if this call created it. Columns = union of keys across rows. |
 | Quality checks run **before** upsert; errors dropped, warnings kept | Rules: `non_positive_price`, `ohlc_order`, `negative_volume`, `duplicate` (error); `non_trading_day`, `gap` (warn). `upsert_daily_bars` rejects duplicate keys outright. |
-| Trading calendar = days VNINDEX has a bar | No manual holiday list. Refuses to write if the index returns nothing for a range with weekdays. |
+| Trading calendar = days on which VNINDEX, VN30 or HNXINDEX has a bar | No manual holiday list; one index alone has holes in DNSE data. Refuses to write if all return nothing for a range with weekdays. |
+| `ohlcv_1d` holds DNSE's **adjusted** prices | DNSE offers nothing else. Charts want adjusted anyway; raw history is not available from this source. After a corporate action, stored history for that symbol is stale until refetched (P1). |
+| Unknown symbol (DNSE 400 `invalid symbol`) → `SourceSymbolError`, per-symbol failure | A stale or delisted symbol must not abort the nightly run. |
 | Error classes: `SourceUnavailable` (network, 429, 5xx, quota → retried with backoff) vs `SourceAuthError` (other 4xx, bad keys, unregistered IP, bad signature → fail fast) | A wrong key, IP or clock must not cost ~2 h of retries. |
 | Job outcome: per-symbol failures (retries exhausted, malformed payload, any non-auth fetch error) isolated → `partial` (exit 2); all symbols failed or nothing selected → `failed` (exit 1); success exit 0 | Nightly incremental runs and the 2015 backfill must not die on one bad symbol. |
 | `db/schema.sql` is a reference dump only | Produced by pg_dump 17; migrations are the source of truth; never `dbmate load`. |
@@ -38,9 +41,10 @@ Out of scope (later phases): realtime, adjusted prices/corporate actions (P1), C
 
 - `infra/docker-compose.yml` — timescaledb 2.17.2-pg16, valkey 8.0, dbmate 2.28.0 (profile `tools`).
 - `db/migrations/` — `instruments`, `cw_details`, `future_details`, `trading_calendar`, `job_runs`, `ohlcv_1d` (hypertable, 1-year chunks, compression after 180 days; upserts into compressed chunks verified).
+- `db/checks/p0-inventory.sql` — read-only acceptance queries (counts, quality, calendar, job runs).
 - `data/src/gemtrade_data/`
   - `config.py` — `Settings.from_env`; empty env values count as unset.
-  - `adapters/` — `HistoricalSource` protocol; `dnse_client.py` (signing, error mapping) + `dnse_source.py` (instruments by market × group with paging, OHLC column arrays → per-bar records; index codes VNINDEX/VN30/HNX/UPCOM unverified); `SsiFcDataClient` (lazy token, one refresh on 401, short-page paging) + `SsiSource`; `windows.py` (shared 365-day windows); `registry.py` (`build_source` by `Settings.historical_source`); `prices.py`.
+  - `adapters/` — `HistoricalSource` protocol; `dnse_client.py` (signing, error mapping) + `dnse_source.py` (instruments by market × group with paging, OHLC column arrays → per-bar records; index codes VNINDEX/VN30/HNX/UPCOM verified live); `SsiFcDataClient` (lazy token, one refresh on 401, short-page paging) + `SsiSource`; `windows.py` (shared 365-day windows); `registry.py` (`build_source` by `Settings.historical_source`); `prices.py`.
   - `quality.py`, `bronze.py`, `db/repo.py` (COPY merge above 1,000 rows), `db/job_runs.py` (`run_job`).
   - `jobs/calendar.py`, `jobs/ingest_daily.py`, `cli.py` (`seed-instruments`, `build-calendar`, `ingest-daily [--incremental]`).
 - CI: `verify` job runs Python lint/type/unit via turbo; `data-db` job runs `pytest -m db` against a Timescale service.
@@ -56,9 +60,13 @@ Out of scope (later phases): realtime, adjusted prices/corporate actions (P1), C
 
 ## Not done yet (blocks calling P0 done)
 
-1. Live DNSE checklist in `docs/superpowers/notes/p0-dnse-source.md`, especially the **blocking** step: `seed-instruments` + `build-calendar --start 2024-01-01` (VNINDEX via `type=INDEX`). Answer its open questions (date header, price unit, HNX/UPCOM index codes, `nextTime`, history depth, pre-listing / unknown-symbol responses, CW/futures). The SSI checklist is optional now.
-2. Demo: ingest from 2024 (> 500k rows), rerun leaves the row count unchanged, FPT close matches the public board; overnight backfill from 2015 (record DNSE's earliest daily bar).
+Live check done 2026-11-23 (results in `docs/superpowers/notes/p0-dnse-source.md`): 1,544 instruments, 718-day calendar, 687,721 bars from 2024 for 1,509 symbols, rerun leaves the count unchanged. Left:
+
+1. Compare FPT's last closes with a public price board (`db/checks/p0-inventory.sql` section 5).
+2. Overnight backfill: `ingest-daily --start 2012-01-01` (DNSE stock history starts 2012-03).
 
 ## Deferred to P1 (from reviews)
+
+DNSE adjusted prices: refetch a symbol's full history after a corporate action (or a weekly full refresh), since `--incremental` never rewrites old rows.
 
 DNSE: 3xx not mapped explicitly, client never closed, untested instrument-paging fallbacks (no `total`, 50-page cap). SSI: fetch-path `SourceAuthError` triggered by any SSI message containing "invalid" (confirm real text in live check); misleading "unknown symbol" message with `--symbols` + `--exchanges`; unguarded `rollback()` in `run_job` on a broken connection; staging table not `pg_temp`-qualified; `build-calendar` default end = today before market close; httpx client never closed; repeated per-bar issues for duplicate bars; `_store_symbol` has 9 parameters; test gaps (real psycopg error mid-run, `is_compressed` assertion, unmigrated test DB skip).
