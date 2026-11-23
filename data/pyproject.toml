@@ -15,6 +15,7 @@ dependencies = [
   "dagster>=1.13.31",
   "dagster-webserver>=1.13.31",
   "dagster-postgres>=0.29.31",
+  "websockets>=17.4",
 ]
 
 [project.scripts]

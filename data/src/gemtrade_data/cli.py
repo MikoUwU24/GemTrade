@@ -1,12 +1,15 @@
 import argparse
+import os
 import sys
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date, datetime
+from pathlib import Path
 from typing import cast, get_args
 
 import psycopg
+import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
 from gemtrade_data.adapters.registry import build_source
@@ -31,10 +34,13 @@ from gemtrade_data.jobs.ingest_daily import (
     vn_today,
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
+from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.runner import run_live, run_record
 
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
+DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -65,7 +71,32 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+
+    market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
+    live = market.add_parser("live")
+    _add_md_source_args(live)
+    live.add_argument("--seconds", type=float, default=None, help="stop after N seconds")
+    record = market.add_parser("record")
+    _add_md_source_args(record)
+    record.add_argument("--minutes", type=float, required=True)
+    record.add_argument("--out", type=Path, required=True)
     return parser.parse_args(argv)
+
+
+def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--source", dest="md_source", choices=["binance"], default="binance")
+    parser.add_argument("--symbols", type=lambda raw: raw.upper().split(","), required=True)
+
+
+def _run_md(args: argparse.Namespace) -> int:
+    if args.md_command == "record":
+        count = run_record(args.symbols, args.minutes, args.out)
+        print(f"recorded {count} ticks to {args.out}")
+        return EXIT_SUCCESS
+    client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    count = run_live(TickBus(client), args.symbols, args.seconds)
+    print(f"published {count} ticks")
+    return EXIT_SUCCESS
 
 
 def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:
@@ -235,6 +266,12 @@ def main(
     source_factory: Callable[[Settings], HistoricalSource] | None = None,
 ) -> int:
     args = _parse_args(argv)
+    if args.command == "md":
+        try:
+            return _run_md(args)
+        except Exception as exc:
+            print(f"md {args.md_command} failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
         build = source_factory or build_source

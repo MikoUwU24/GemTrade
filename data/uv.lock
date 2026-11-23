@@ -814,6 +814,7 @@ dependencies = [
     { name = "redis" },
     { name = "s3fs" },
     { name = "tzdata" },
+    { name = "websockets" },
 ]
 
 [package.dev-dependencies]
@@ -838,6 +839,7 @@ requires-dist = [
     { name = "redis", specifier = ">=5" },
     { name = "s3fs" },
     { name = "tzdata" },
+    { name = "websockets", specifier = ">=17.4" },
 ]
 
 [package.metadata.requires-dev]
