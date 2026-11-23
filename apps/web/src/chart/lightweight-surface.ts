@@ -1,0 +1,111 @@
+import {
+  CandlestickSeries,
+  createChart,
+  HistogramSeries,
+  LineSeries,
+  type IChartApi,
+  type ISeriesApi,
+  type MouseEventParams,
+  type SeriesType,
+  type Time,
+} from "lightweight-charts";
+import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-data";
+import { formatNumber } from "../lib/format-number";
+import type { ChartSurface } from "./surface";
+
+const PRICE_PANE_INDEX = 0;
+const VOLUME_PANE_INDEX = 1;
+const FIRST_OWN_PANE_INDEX = 2;
+const DATE_PART_WIDTH = 2;
+const MILLISECONDS_PER_SECOND = 1000;
+const ISO_DATE_LENGTH = 10;
+const UP_COLOR = "#16a34a";
+const DOWN_COLOR = "#dc2626";
+const UP_VOLUME_COLOR = "#16a34a80";
+const DOWN_VOLUME_COLOR = "#dc262680";
+const LINE_COLORS = ["#2563eb", "#f59e0b", "#9333ea", "#0891b2", "#db2777", "#65a30d", "#ea580c"];
+// MACD histogram reads better as bars around zero than as a third line.
+const HISTOGRAM_OUTPUTS = new Set(["hist"]);
+
+function toIsoDate(time: Time): string {
+  if (typeof time === "string") return time;
+  if (typeof time === "number") {
+    return new Date(time * MILLISECONDS_PER_SECOND).toISOString().slice(0, ISO_DATE_LENGTH);
+  }
+  const pad = (part: number) => String(part).padStart(DATE_PART_WIDTH, "0");
+  return `${time.year}-${pad(time.month)}-${pad(time.day)}`;
+}
+
+function paneIndexFor(pane: Pane, ownPaneOrdinal: number): number {
+  if (pane === "price") return PRICE_PANE_INDEX;
+  if (pane === "volume") return VOLUME_PANE_INDEX;
+  return FIRST_OWN_PANE_INDEX + ownPaneOrdinal;
+}
+
+function addOutputSeries(chart: IChartApi, output: { name: string; color: string; paneIndex: number }) {
+  if (HISTOGRAM_OUTPUTS.has(output.name)) {
+    return chart.addSeries(HistogramSeries, { color: output.color, priceLineVisible: false }, output.paneIndex);
+  }
+  return chart.addSeries(
+    LineSeries,
+    { color: output.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false },
+    output.paneIndex,
+  );
+}
+
+function drawIndicators(chart: IChartApi, indicators: readonly IndicatorSeries[]): ISeriesApi<SeriesType>[] {
+  const drawn: ISeriesApi<SeriesType>[] = [];
+  let ownPaneOrdinal = 0;
+  for (const indicator of indicators) {
+    const pane = paneFor(indicator.id);
+    const paneIndex = paneIndexFor(pane, ownPaneOrdinal);
+    if (pane === "own") ownPaneOrdinal += 1;
+    for (const [name, points] of Object.entries(indicator.outputs)) {
+      const color = LINE_COLORS[drawn.length % LINE_COLORS.length] ?? UP_COLOR;
+      const series = addOutputSeries(chart, { name, color, paneIndex });
+      series.setData(points.map((point) => ({ time: point.time, value: point.value })));
+      drawn.push(series);
+    }
+  }
+  return drawn;
+}
+
+/** Lightweight Charts v5 implementation of ChartSurface: candles in pane 0, volume in pane 1. */
+export function createLightweightSurface(container: HTMLElement): ChartSurface {
+  const chart = createChart(container, {
+    autoSize: true,
+    localization: { locale: "vi-VN", priceFormatter: formatNumber },
+  });
+  const candleSeries = chart.addSeries(
+    CandlestickSeries,
+    { upColor: UP_COLOR, downColor: DOWN_COLOR, borderVisible: false, wickUpColor: UP_COLOR, wickDownColor: DOWN_COLOR },
+    PRICE_PANE_INDEX,
+  );
+  const volumeSeries = chart.addSeries(HistogramSeries, { priceLineVisible: false }, VOLUME_PANE_INDEX);
+  let indicatorSeries: ISeriesApi<SeriesType>[] = [];
+
+  return {
+    setCandles(candles: Candle[]) {
+      candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+      volumeSeries.setData(
+        candles.map(({ time, open, close, volume }) => ({
+          time,
+          value: volume,
+          color: close >= open ? UP_VOLUME_COLOR : DOWN_VOLUME_COLOR,
+        })),
+      );
+    },
+    setIndicators(series: IndicatorSeries[]) {
+      for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
+      indicatorSeries = drawIndicators(chart, series);
+    },
+    onCrosshair(listener) {
+      const handleMove = (event: MouseEventParams) => listener(event.time === undefined ? null : toIsoDate(event.time));
+      chart.subscribeCrosshairMove(handleMove);
+      return () => chart.unsubscribeCrosshairMove(handleMove);
+    },
+    dispose() {
+      chart.remove();
+    },
+  };
+}

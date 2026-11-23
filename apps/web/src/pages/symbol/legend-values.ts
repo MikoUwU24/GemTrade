@@ -1,0 +1,20 @@
+import type { Candle, IndicatorSeries } from "../../chart-data";
+import { formatNumber } from "../../lib/format-number";
+
+export const MISSING_VALUE = "—";
+
+export const formatOptional = (value: number | undefined): string =>
+  value === undefined ? MISSING_VALUE : formatNumber(value);
+
+/** Candle under the crosshair, or the last candle when the cursor is outside the chart. */
+export function candleAt(candles: readonly Candle[], time: string | null): Candle | undefined {
+  const hovered = time === null ? undefined : candles.find((candle) => candle.time === time);
+  return hovered ?? candles.at(-1);
+}
+
+export function outputValuesAt(series: IndicatorSeries, time: string | undefined): { name: string; value: string }[] {
+  return Object.entries(series.outputs).map(([name, points]) => ({
+    name,
+    value: formatOptional(points.find((point) => point.time === time)?.value),
+  }));
+}

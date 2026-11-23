@@ -1,3 +1,3 @@
 export { toCandles, type Candle } from "./candles";
 export { computeOverlay, paneFor, type IndicatorSeries, type LinePoint, type Pane } from "./indicators";
-export { barsLimit, formatInd, parseInd } from "./ind-parameter";
+export { barsLimit, canAddIndicator, formatInd, MAX_SMA_LINES, parseInd } from "./ind-parameter";

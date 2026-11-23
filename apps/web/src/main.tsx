@@ -4,6 +4,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { ApiProvider } from "./api/context";
 import { createApiClient } from "./api/client";
+import { createLightweightSurface } from "./chart/lightweight-surface";
+import { ChartSurfaceProvider } from "./chart/surface-context";
 import { router } from "./router";
 import "./styles.css";
 
@@ -16,7 +18,9 @@ createRoot(rootElement).render(
   <StrictMode>
     <ApiProvider client={apiClient}>
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
+        <ChartSurfaceProvider factory={createLightweightSurface}>
+          <RouterProvider router={router} />
+        </ChartSurfaceProvider>
       </QueryClientProvider>
     </ApiProvider>
   </StrictMode>,

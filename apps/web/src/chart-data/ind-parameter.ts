@@ -1,7 +1,7 @@
-import { INDICATOR_CATALOG, indicatorParamsSchema, type IndicatorParams } from "@gemtrade/contracts";
+import { INDICATOR_CATALOG, indicatorParamsSchema, type IndicatorId, type IndicatorParams } from "@gemtrade/contracts";
 import { warmupBars } from "@gemtrade/indicators-ts";
 
-const MAX_SMA_LINES = 5;
+export const MAX_SMA_LINES = 5;
 const MAX_PER_OTHER_ID = 1;
 const BASE_VISIBLE_BARS = 1000;
 const MAX_BARS_LIMIT = 5000;
@@ -20,16 +20,17 @@ function parseEntry(entry: string): IndicatorParams | null {
   return parsed.success ? parsed.data : null;
 }
 
-function isWithinLimit(accepted: readonly IndicatorParams[], next: IndicatorParams): boolean {
-  const sameId = accepted.filter((item) => item.id === next.id).length;
-  return sameId < (next.id === "sma" ? MAX_SMA_LINES : MAX_PER_OTHER_ID);
+/** Up to 5 SMA lines may be active at once; every other indicator at most once. */
+export function canAddIndicator(accepted: readonly IndicatorParams[], id: IndicatorId): boolean {
+  const sameId = accepted.filter((item) => item.id === id).length;
+  return sameId < (id === "sma" ? MAX_SMA_LINES : MAX_PER_OTHER_ID);
 }
 
 export function parseInd(raw: string | undefined): IndicatorParams[] {
   const accepted: IndicatorParams[] = [];
   for (const entry of (raw ?? "").split(",")) {
     const parsed = parseEntry(entry);
-    if (parsed && isWithinLimit(accepted, parsed)) accepted.push(parsed);
+    if (parsed && canAddIndicator(accepted, parsed.id)) accepted.push(parsed);
   }
   return accepted;
 }

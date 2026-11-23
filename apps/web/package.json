@@ -19,6 +19,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
+    "lightweight-charts": "^5",
     "lucide-react": "^1.78.0",
     "radix-ui": "^1.8.1",
     "react": "^19",
@@ -29,6 +30,8 @@
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
     "@tailwindcss/vite": "^4",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
