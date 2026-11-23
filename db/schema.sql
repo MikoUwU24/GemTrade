@@ -29,10 +29,25 @@ SET default_tablespace = '';
 SET default_table_access_method = heap;
 
 --
--- Name: _compressed_hypertable_4; Type: TABLE; Schema: _timescaledb_internal; Owner: -
+-- Name: _compressed_hypertable_2; Type: TABLE; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE TABLE _timescaledb_internal._compressed_hypertable_4 (
+CREATE TABLE _timescaledb_internal._compressed_hypertable_2 (
+);
+
+
+--
+-- Name: adjustment_events; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.adjustment_events (
+    symbol text NOT NULL,
+    detected_on date NOT NULL,
+    ref_date date NOT NULL,
+    old_close bigint NOT NULL,
+    new_close bigint NOT NULL,
+    factor numeric(20,12) NOT NULL,
+    source text NOT NULL
 );
 
 
@@ -64,6 +79,33 @@ CREATE TABLE public.future_details (
     last_trading_date date NOT NULL,
     multiplier integer NOT NULL,
     CONSTRAINT future_details_multiplier_check CHECK ((multiplier > 0))
+);
+
+
+--
+-- Name: indicators_daily; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.indicators_daily (
+    symbol text NOT NULL,
+    date date NOT NULL,
+    sma20 double precision,
+    sma50 double precision,
+    sma200 double precision,
+    ema12 double precision,
+    ema26 double precision,
+    rsi14 double precision,
+    macd double precision,
+    macd_signal double precision,
+    macd_hist double precision,
+    bb_upper double precision,
+    bb_middle double precision,
+    bb_lower double precision,
+    stoch_k double precision,
+    stoch_d double precision,
+    atr14 double precision,
+    volume_ma20 double precision,
+    computed_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -141,6 +183,23 @@ CREATE TABLE public.ohlcv_1d (
 
 
 --
+-- Name: ohlcv_1d_raw; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ohlcv_1d_raw (
+    symbol text NOT NULL,
+    date date NOT NULL,
+    open bigint NOT NULL,
+    high bigint NOT NULL,
+    low bigint NOT NULL,
+    close bigint NOT NULL,
+    volume bigint NOT NULL,
+    source text NOT NULL,
+    captured_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -168,6 +227,14 @@ ALTER TABLE ONLY public.job_runs ALTER COLUMN id SET DEFAULT nextval('public.job
 
 
 --
+-- Name: adjustment_events adjustment_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.adjustment_events
+    ADD CONSTRAINT adjustment_events_pkey PRIMARY KEY (symbol, detected_on);
+
+
+--
 -- Name: cw_details cw_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -181,6 +248,14 @@ ALTER TABLE ONLY public.cw_details
 
 ALTER TABLE ONLY public.future_details
     ADD CONSTRAINT future_details_pkey PRIMARY KEY (symbol);
+
+
+--
+-- Name: indicators_daily indicators_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.indicators_daily
+    ADD CONSTRAINT indicators_daily_pkey PRIMARY KEY (symbol, date);
 
 
 --
@@ -208,6 +283,14 @@ ALTER TABLE ONLY public.ohlcv_1d
 
 
 --
+-- Name: ohlcv_1d_raw ohlcv_1d_raw_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ohlcv_1d_raw
+    ADD CONSTRAINT ohlcv_1d_raw_pkey PRIMARY KEY (symbol, date);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -221,6 +304,13 @@ ALTER TABLE ONLY public.schema_migrations
 
 ALTER TABLE ONLY public.trading_calendar
     ADD CONSTRAINT trading_calendar_pkey PRIMARY KEY (date);
+
+
+--
+-- Name: indicators_daily_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX indicators_daily_date_idx ON public.indicators_daily USING btree (date DESC);
 
 
 --
@@ -238,10 +328,17 @@ CREATE INDEX ohlcv_1d_date_idx ON public.ohlcv_1d USING btree (date DESC);
 
 
 --
--- Name: _compressed_hypertable_4 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
+-- Name: _compressed_hypertable_2 ts_insert_blocker; Type: TRIGGER; Schema: _timescaledb_internal; Owner: -
 --
 
-CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._compressed_hypertable_4 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._compressed_hypertable_2 FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: indicators_daily ts_insert_blocker; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.indicators_daily FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
 
 
 --
@@ -249,6 +346,14 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._compres
 --
 
 CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON public.ohlcv_1d FOR EACH ROW EXECUTE FUNCTION _timescaledb_functions.insert_blocker();
+
+
+--
+-- Name: adjustment_events adjustment_events_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.adjustment_events
+    ADD CONSTRAINT adjustment_events_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
 
 
 --
@@ -284,6 +389,22 @@ ALTER TABLE ONLY public.future_details
 
 
 --
+-- Name: indicators_daily indicators_daily_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.indicators_daily
+    ADD CONSTRAINT indicators_daily_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: ohlcv_1d_raw ohlcv_1d_raw_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ohlcv_1d_raw
+    ADD CONSTRAINT ohlcv_1d_raw_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
 -- Name: ohlcv_1d ohlcv_1d_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -302,4 +423,6 @@ ALTER TABLE ONLY public.ohlcv_1d
 
 INSERT INTO public.schema_migrations (version) VALUES
     ('20261120000001'),
-    ('20261120000002');
+    ('20261120000002'),
+    ('20261207000001'),
+    ('20261207000002');

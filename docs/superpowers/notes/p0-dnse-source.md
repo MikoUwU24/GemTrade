@@ -48,8 +48,17 @@ DNSE gives only back-adjusted daily history. Recent bars equal the traded price;
 
 - Charts look right (adjusted is what TradingView-style charts show by default).
 - `ohlcv_1d` is not a raw-price archive. Bronze files keep each day's snapshot, so the adjustment at any date can be rebuilt by comparing runs.
-- After a corporate action, rows already stored for that symbol are stale. A nightly `--incremental` run does not rewrite them. P1 must add a refetch of the full history for symbols with an event (or a weekly full refresh).
-- Anything that needs raw historical prices (price-limit checks on past days, raw-price backtests) cannot come from DNSE.
+- After a corporate action, rows already stored for that symbol are stale. `refresh-daily` detects this by exact `close` comparison on days before the run date, records a row in `adjustment_events` and refetches the full history of that symbol.
+- Decision: show adjusted prices only. Raw prices are kept only from 2026-11-23, one bar per run date in `ohlcv_1d_raw` (runs after 15:30 VN only). Raw prices before that date cannot come from DNSE.
+- Before 15:30 VN the run date's bar is skipped: `refresh-daily` fetches and stores bars up to the previous day only, so the still-forming bar is never stored.
+
+First real run (dev DB, 2026-11-23 17:28 VN, all 1,544 instruments): job `refresh_daily` `success`, 1,621 s (about 27 min), 1,540 symbols ok, 0 failed, 4 empty (CNA, EGL, TBW, UTT), 9,775 bars written, 2,996 quality warnings and 0 errors, `adjusted` none. `ohlcv_1d_raw` for 2026-11-23: 868 rows. `adjustment_events`: empty (no re-adjustment since the backfill).
+
+| symbol | detected_on | ref_date | old_close | new_close | factor |
+|---|---|---|---|---|---|
+| (none) | | | | | |
+
+Immediate rerun restricted to 20 symbols (18 ok, CNA and EGL empty): `raw_captured` 0, 126 bars rewritten, `ohlcv_1d_raw` still 868, `adjustment_events` still 0.
 
 ## Live checklist
 

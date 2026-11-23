@@ -16,6 +16,7 @@ Details in `docs/architecture.md`.
 
 ```
 apps/                 # deployable apps (each with its own eslint.config.mjs)
+  api/                # @gemtrade/api — Fastify 5 HTTP API (/api/v1/bars, /api/v1/instruments, OpenAPI)
 packages/
   eslint-config/      # @gemtrade/eslint-config — base + react presets
 data/                 # @gemtrade/data — Python (uv) data plane: adapters, bronze, jobs, `gemtrade-data` CLI
@@ -49,8 +50,29 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
+| `pnpm contracts:gen` | Regenerate JSON Schema, catalog copy and pydantic models from `packages/contracts` (needs `uv` on PATH) |
+| `pnpm contracts:check` | `contracts:gen` then fail on any diff or untracked generated file (CI drift check; needs `uv`) |
+| `pnpm golden:gen` | Regenerate the indicator golden fixtures from the Python reference |
+| `pnpm db:codegen` | Regenerate `packages/db/src/schema.ts` with kysely-codegen (needs `DATABASE_URL`, e.g. the test DB) |
+| `pnpm db:codegen:check` | `db:codegen` then fail on any diff (needs `DATABASE_URL`) |
 | `pnpm db:down` | Stop the stack |
 | `pnpm --filter @gemtrade/data test:db` | Python DB integration tests (needs `db:up` + `db:test:prepare`) |
+| `pnpm --filter @gemtrade/api --filter @gemtrade/db test:db` | TS DB integration tests against `gemtrade_test` (`TEST_DATABASE_URL`; needs `db:up` + `db:test:prepare` + `pnpm build`) |
+
+## HTTP API
+
+`apps/api` serves read endpoints under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`).
+
+```bash
+pnpm --filter @gemtrade/api... build
+DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js
+
+curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1D | 1W | 1M, optional to=YYYY-MM-DD, limit 1-5000
+curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix or name substring, limit 1-50
+curl -s 'localhost:3001/api/v1/openapi.json'
+```
+
+Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400, or the 4xx status of another rejected request), `INSTRUMENT_NOT_FOUND` (404), `NOT_FOUND` (404, unknown route), `INTERNAL` (500).
 
 ## Data CLI
 
@@ -62,12 +84,20 @@ uv run --env-file ../infra/.env gemtrade-data seed-instruments
 uv run --env-file ../infra/.env gemtrade-data build-calendar --start 2015-01-01
 uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --symbols VNM,FPT
 uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 2024-01-01 --symbols FPT
+uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
+uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
 
 Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
 
-`ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
+`refresh-daily [--symbols] [--exchanges]` is the nightly command (replaces `ingest-daily --incremental`): it refetches a 10-day window, detects DNSE re-adjustments by exact `close` comparison (event in `adjustment_events`, full-history refetch of that symbol) and keeps the run date's raw bar in `ohlcv_1d_raw`. Before 15:30 VN the run date's bar is skipped: the run fetches and stores bars up to the previous day only, so the still-forming bar never reaches `ohlcv_1d`. Exit codes as above.
+
+Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indicators` is required whenever `refresh-daily` reports adjusted symbols (the summary line `adjusted: ...` names them and tells you to run it), because their whole history changed.
+
+`ingest-daily` also takes `--end`, `--exchanges` and `--incremental`. `--end` defaults to today, so a backfill run during trading hours should pass `--end` ≤ yesterday; otherwise it stores today's still-forming bar.
+
+`compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 
 **P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.

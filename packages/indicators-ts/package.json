@@ -1,0 +1,32 @@
+{
+  "name": "@gemtrade/indicators-ts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "lint": "eslint --max-warnings 0 .",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@gemtrade/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@gemtrade/eslint-config": "workspace:*",
+    "@types/node": "^24",
+    "eslint": "^9",
+    "fast-check": "^4",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}

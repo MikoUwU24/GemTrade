@@ -1,17 +1,21 @@
 import datetime
+from decimal import Decimal
 
 import psycopg
 import pytest
 
 from gemtrade_data.db.repo import (
+    insert_adjustment_event,
+    insert_raw_bars,
     last_bar_dates,
     list_instruments,
+    load_closes,
     load_trading_days,
     replace_calendar,
     upsert_daily_bars,
     upsert_instruments,
 )
-from gemtrade_data.domain import DailyBar, InstrumentInfo
+from gemtrade_data.domain import AdjustmentEvent, DailyBar, InstrumentInfo
 
 pytestmark = pytest.mark.db
 
@@ -144,3 +148,40 @@ def test_upsert_into_compressed_chunk(db_conn: psycopg.Connection, batch_size: i
         "SELECT count(*), min(close), max(close) FROM ohlcv_1d WHERE symbol = 'AAA'"
     ).fetchone()
     assert row == (batch_size, 777, 777)
+
+
+def test_insert_raw_bars_keeps_first_seen(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(db_conn, [_instrument("FPT")])
+    day = datetime.date(2026, 11, 24)
+
+    def bar(close: int) -> DailyBar:
+        return DailyBar("FPT", day, close, close, close, close, 1000, "test")
+
+    assert insert_raw_bars(db_conn, [bar(45000)]) == 1
+    assert insert_raw_bars(db_conn, [bar(46000)]) == 0
+    row = db_conn.execute("SELECT close FROM ohlcv_1d_raw WHERE symbol = 'FPT'").fetchone()
+    assert row == (45000,)
+
+
+def test_insert_adjustment_event_is_idempotent(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(db_conn, [_instrument("FPT")])
+    event = AdjustmentEvent(
+        symbol="FPT",
+        detected_on=datetime.date(2026, 11, 24),
+        ref_date=datetime.date(2026, 11, 23),
+        old_close=50000,
+        new_close=45000,
+        factor=Decimal("0.9"),
+        source="test",
+    )
+    assert insert_adjustment_event(db_conn, event) is True
+    assert insert_adjustment_event(db_conn, event) is False
+
+
+def test_load_closes_window(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(db_conn, [_instrument("AAA")])
+    upsert_daily_bars(db_conn, [_bar("AAA", offset, close=100 + offset) for offset in range(5)])
+    closes = load_closes(
+        db_conn, "AAA", DAY + datetime.timedelta(days=1), DAY + datetime.timedelta(days=3)
+    )
+    assert closes == {DAY + datetime.timedelta(days=offset): 100 + offset for offset in (1, 2, 3)}

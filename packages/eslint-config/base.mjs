@@ -55,6 +55,8 @@ export default tseslint.config(
         "warn",
         {
           allowList: { db: true, req: true, res: true, id: true, env: true, ref: true, args: true, props: true, params: true },
+          // allowList only matches whole names; this also permits compounds like `indicatorParamsSchema`.
+          replacements: { params: false },
         },
       ],
     },

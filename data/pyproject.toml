@@ -10,6 +10,7 @@ dependencies = [
   "psycopg[binary]>=3.2",
   "tzdata",
   "httpx>=0.28.1",
+  "pydantic>=2",
 ]
 
 [project.scripts]
@@ -23,7 +24,7 @@ build-backend = "hatchling.build"
 packages = ["src/gemtrade_data"]
 
 [dependency-groups]
-dev = ["pytest", "ruff", "mypy"]
+dev = ["pytest", "ruff", "mypy", "datamodel-code-generator>=0.100.0"]
 
 [tool.pytest.ini_options]
 markers = ["db: cần TEST_DATABASE_URL (gemtrade_test)", "live: gọi nguồn dữ liệu thật"]

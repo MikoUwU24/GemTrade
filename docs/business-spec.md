@@ -40,7 +40,7 @@
 | **F-01** | Tài khoản: đăng ký, xác thực email, đăng nhập, quên mật khẩu, xóa tài khoản | M | P2 |
 | **F-02** | Bảng giá realtime theo sàn / nhóm (VN30, ngành) / watchlist | M | P2 |
 | **F-03** | Trang chi tiết mã: biểu đồ, thông tin cơ bản, chỉ số tài chính | M | P1 |
-| **F-04** | Dữ liệu lịch sử OHLCV đa khung, giá điều chỉnh | M | P0–P1 |
+| **F-04** | Dữ liệu lịch sử OHLCV đa khung, **giá điều chỉnh** | M | P0–P1 |
 | **F-05** | Chỉ báo kỹ thuật: SMA, EMA, RSI, MACD | M | P1 |
 | **F-06** | Chỉ báo mở rộng: Bollinger Bands, Stochastic, ATR, Volume MA | S | P1 |
 | **F-07** | Watchlist (nhiều danh sách, đồng bộ đa thiết bị) | M | P2 |
@@ -87,7 +87,7 @@
 - Ngoài giờ giao dịch: hiển thị giá đóng cửa phiên gần nhất.
 
 ### Trang chi tiết mã (F-03)
-- Biểu đồ nến + khối lượng; khung 1m, 5m, 15m, 1h, 1D, 1W, 1M; chuyển giá gốc/giá điều chỉnh.
+- Biểu đồ nến + khối lượng; khung 1m, 5m, 15m, 1h, 1D, 1W, 1M.
 - Thông tin: tên DN, sàn, ngành, vốn hóa, P/E, P/B, ROE, EPS, số CP lưu hành; với CW: tổ chức phát hành, mã cơ sở, tỷ lệ chuyển đổi, giá thực hiện, ngày đáo hạn, trạng thái ITM/OTM; với hợp đồng tương lai: tháng đáo hạn, ngày giao dịch cuối, basis (chênh lệch với VN30).
 - Nút nhanh: thêm vào watchlist, đặt lệnh, tạo cảnh báo.
 
@@ -105,7 +105,7 @@
 | Mã | Luật |
 |---|---|
 | BR-20 | Lịch sử nến ngày từ 2015 (hoặc ngày niêm yết nếu sau); nến 1 phút giữ tối thiểu 1 năm. |
-| BR-21 | Giá điều chỉnh tính theo sự kiện quyền (cổ tức tiền, cổ tức cổ phiếu, thưởng, phát hành thêm, tách/gộp). Giá gốc luôn được giữ. Chỉ báo mặc định tính trên giá điều chỉnh. |
+| BR-21 | Biểu đồ và chỉ báo dùng **giá điều chỉnh** (theo nguồn DNSE). Giá gốc được lưu từ 2026-11-23 (`ohlcv_1d_raw`). Khi nguồn điều chỉnh lại lịch sử, hệ thống phát hiện và cập nhật trong đêm. |
 | BR-22 | Phái sinh và CW không có giá điều chỉnh. Biểu đồ hợp đồng tương lai có thêm chuỗi liên tục "VN30F1M" (nối hợp đồng gần nhất, chuyển kỳ vào ngày giao dịch cuối cùng). |
 | BR-23 | Nến đang hình thành được cập nhật realtime; nến ngày được đối chiếu và chốt sau phiên (≤ 16:00). |
 
@@ -318,7 +318,7 @@
 |---|---|
 | BR-100 | **Chống nhìn trước tương lai:** tín hiệu tính trên giá đóng cửa phiên t, khớp tại **giá mở cửa phiên t+1**. |
 | BR-101 | Áp dụng cùng luật như giao dịch giả lập: lô 100, phí, thuế, T+2 (không bán trước T+2), biên độ (không khớp nếu giá mở cửa ở trần khi mua / ở sàn khi bán). |
-| BR-102 | Dùng **giá điều chỉnh** cho tín hiệu; cổ tức tiền được cộng vào tiền. |
+| BR-102 | Dùng **giá điều chỉnh** cho tín hiệu; cổ tức tiền được cộng vào tiền. **Câu hỏi mở:** hệ thống chỉ lưu giá điều chỉnh (BR-21 sau P1), nên cộng thêm cổ tức tiền khi backtest sẽ tính trùng; chốt cách xử lý khi lập kế hoạch P7. |
 | BR-103 | Khoảng thời gian tối đa 10 năm; vũ trụ tối đa 100 mã. |
 | BR-104 | Kết quả: đường vốn so với VN-Index, các chỉ số ở BR-90, tỷ lệ thắng, lãi/lỗ trung bình mỗi lệnh, số lệnh, danh sách lệnh. Lưu 20 lần chạy gần nhất/người. |
 | BR-105 | Giới hạn 10 lần chạy/người/ngày; chạy bất đồng bộ, báo khi xong (in-app). |

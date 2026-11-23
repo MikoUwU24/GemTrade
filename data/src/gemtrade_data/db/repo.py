@@ -4,7 +4,8 @@ from typing import cast
 
 import psycopg
 
-from gemtrade_data.domain import DailyBar, Exchange, InstrumentInfo, InstrumentKind
+from gemtrade_data.domain import AdjustmentEvent, DailyBar, Exchange, InstrumentInfo, InstrumentKind
+from gemtrade_data.indicators.compute import OhlcvSeries
 
 # Above this size, COPY into a temp table + one merge beats row-by-row executemany.
 BULK_MERGE_THRESHOLD = 1000
@@ -34,6 +35,12 @@ _UPSERT_BAR_SQL = f"""
 INSERT INTO ohlcv_1d (symbol, date, open, high, low, close, volume, source)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (symbol, date) DO UPDATE SET {_BAR_UPDATE_SET}
+"""
+
+_INSERT_RAW_BAR_SQL = """
+INSERT INTO ohlcv_1d_raw (symbol, date, open, high, low, close, volume, source)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+ON CONFLICT (symbol, date) DO NOTHING
 """
 
 _CREATE_STAGING_SQL = """
@@ -127,6 +134,50 @@ def upsert_daily_bars(conn: psycopg.Connection, bars: Sequence[DailyBar]) -> int
     return len(rows)
 
 
+def insert_raw_bars(conn: psycopg.Connection, bars: Sequence[DailyBar]) -> int:
+    """Insert unadjusted bars, keeping the first value seen per key. Returns rows inserted."""
+    rows = [_bar_row(bar) for bar in bars]
+    _reject_duplicate_keys(rows)
+    inserted = 0
+    with conn.cursor() as cur:
+        for row in rows:
+            cur.execute(_INSERT_RAW_BAR_SQL, row)
+            inserted += cur.rowcount
+    return inserted
+
+
+def insert_adjustment_event(conn: psycopg.Connection, event: AdjustmentEvent) -> bool:
+    """Record an adjustment; returns False when (symbol, detected_on) already has one."""
+    cur = conn.execute(
+        """
+        INSERT INTO adjustment_events
+          (symbol, detected_on, ref_date, old_close, new_close, factor, source)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (symbol, detected_on) DO NOTHING
+        """,
+        (
+            event.symbol,
+            event.detected_on,
+            event.ref_date,
+            event.old_close,
+            event.new_close,
+            event.factor,
+            event.source,
+        ),
+    )
+    return cur.rowcount == 1
+
+
+def load_closes(
+    conn: psycopg.Connection, symbol: str, start: datetime.date, end: datetime.date
+) -> dict[datetime.date, int]:
+    cur = conn.execute(
+        "SELECT date, close FROM ohlcv_1d WHERE symbol = %s AND date BETWEEN %s AND %s",
+        (symbol, start, end),
+    )
+    return {day: close for day, close in cur.fetchall()}
+
+
 def last_bar_dates(conn: psycopg.Connection) -> dict[str, datetime.date]:
     cur = conn.execute("SELECT symbol, max(date) FROM ohlcv_1d GROUP BY symbol")
     return {symbol: last_date for symbol, last_date in cur.fetchall()}
@@ -166,3 +217,92 @@ def load_trading_days(
         (start, end),
     )
     return {row[0] for row in cur.fetchall()}
+
+
+INDICATOR_COLUMNS = (
+    "sma20",
+    "sma50",
+    "sma200",
+    "ema12",
+    "ema26",
+    "rsi14",
+    "macd",
+    "macd_signal",
+    "macd_hist",
+    "bb_upper",
+    "bb_middle",
+    "bb_lower",
+    "stoch_k",
+    "stoch_d",
+    "atr14",
+    "volume_ma20",
+)
+_INDICATOR_INSERT_COLUMNS = ", ".join(("symbol", "date", *INDICATOR_COLUMNS))
+_INDICATOR_UPDATE_SET = ", ".join(f"{col} = EXCLUDED.{col}" for col in INDICATOR_COLUMNS)
+_INDICATOR_PLACEHOLDERS = ", ".join(["%s"] * (2 + len(INDICATOR_COLUMNS)))
+
+_UPSERT_INDICATORS_SQL = f"""
+INSERT INTO indicators_daily ({_INDICATOR_INSERT_COLUMNS})
+VALUES ({_INDICATOR_PLACEHOLDERS})
+ON CONFLICT (symbol, date) DO UPDATE SET {_INDICATOR_UPDATE_SET}, computed_at = now()
+"""
+
+_CREATE_INDICATORS_STAGING_SQL = f"""
+CREATE TEMP TABLE indicators_daily_staging (
+  symbol text NOT NULL, date date NOT NULL,
+  {", ".join(f"{col} double precision" for col in INDICATOR_COLUMNS)}
+) ON COMMIT DROP
+"""
+
+_MERGE_INDICATORS_STAGING_SQL = f"""
+INSERT INTO indicators_daily ({_INDICATOR_INSERT_COLUMNS})
+SELECT {_INDICATOR_INSERT_COLUMNS} FROM indicators_daily_staging
+ON CONFLICT (symbol, date) DO UPDATE SET {_INDICATOR_UPDATE_SET}, computed_at = now()
+"""
+
+_COPY_INDICATORS_STAGING_SQL = (
+    f"COPY indicators_daily_staging ({_INDICATOR_INSERT_COLUMNS}) FROM STDIN"
+)
+
+
+def load_daily_series(
+    conn: psycopg.Connection, symbol: str
+) -> tuple[int, OhlcvSeries, list[datetime.date]]:
+    """Load one symbol's bars as real prices (integer / 10^price_scale), oldest first."""
+    row = conn.execute(
+        "SELECT price_scale FROM instruments WHERE symbol = %s", (symbol,)
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"unknown symbol {symbol!r}; run `gemtrade-data seed-instruments` first")
+    price_scale = int(row[0])
+    divisor = 10**price_scale
+    bars = conn.execute(
+        "SELECT date, high, low, close, volume FROM ohlcv_1d WHERE symbol = %s ORDER BY date",
+        (symbol,),
+    ).fetchall()
+    series = OhlcvSeries(
+        close=[close / divisor for _, _, _, close, _ in bars],
+        high=[high / divisor for _, high, _, _, _ in bars],
+        low=[low / divisor for _, _, low, _, _ in bars],
+        volume=[float(volume) for _, _, _, _, volume in bars],
+    )
+    return price_scale, series, [day for day, *_ in bars]
+
+
+def upsert_indicators_daily(
+    conn: psycopg.Connection, rows: Sequence[tuple[str, datetime.date, *tuple[float | None, ...]]]
+) -> int:
+    _reject_duplicate_keys(rows)
+    if not rows:
+        return 0
+    with conn.cursor() as cur:
+        if len(rows) > BULK_MERGE_THRESHOLD:
+            cur.execute("DROP TABLE IF EXISTS indicators_daily_staging")
+            cur.execute(_CREATE_INDICATORS_STAGING_SQL)
+            with cur.copy(_COPY_INDICATORS_STAGING_SQL) as copy:
+                for row in rows:
+                    copy.write_row(row)
+            cur.execute(_MERGE_INDICATORS_STAGING_SQL)
+        else:
+            cur.executemany(_UPSERT_INDICATORS_SQL, rows)
+    return len(rows)

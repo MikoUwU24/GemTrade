@@ -13,7 +13,8 @@ DEFAULT_TEST_DATABASE_URL = (
     "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable"
 )
 TRUNCATE_SQL = (
-    "TRUNCATE ohlcv_1d, cw_details, future_details, instruments, trading_calendar, job_runs CASCADE"
+    "TRUNCATE ohlcv_1d, ohlcv_1d_raw, adjustment_events, indicators_daily, cw_details,"
+    " future_details, instruments, trading_calendar, job_runs CASCADE"
 )
 
 
@@ -90,3 +91,18 @@ class FakeSource:
             )
             for record in records
         ]
+
+
+class RangedFakeSource(FakeSource):
+    """FakeSource that honours the requested [start, end] window, like DNSE does."""
+
+    def fetch_daily(self, symbol: str, start: datetime.date, end: datetime.date) -> list[RawRecord]:
+        records = super().fetch_daily(symbol, start, end)
+        return [
+            record
+            for record in records
+            if start <= datetime.date.fromisoformat(str(record["date"])) <= end
+        ]
+
+    def set_records(self, symbol: str, records: list[RawRecord]) -> None:
+        self._records[symbol] = records

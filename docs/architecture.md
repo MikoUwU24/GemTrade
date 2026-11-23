@@ -34,7 +34,7 @@
 |---|---|---|
 | **FireAnt** | Tick → Message Broker → rẽ nhánh song song (bảng giá / alert engine / chỉ số phái sinh). Điểm yếu: watchlist lệch giữa web và mobile. | Một **stream tick duy nhất**, nhiều consumer group độc lập. Watchlist có **một nguồn sự thật phía server**, mỗi bản ghi có `version`, client cập nhật lạc quan rồi đối chiếu. |
 | **TradingView** | Datafeed API tách 2 kênh: REST `/history` (UDF) + WebSocket `subscribeBars`. Alert đa điều kiện cần background worker + chống trùng/cảnh báo giả. Callback biểu đồ phải bất đồng bộ. | API tách đúng 2 kênh đó. Alert engine đánh giá theo **bar đóng**, có khóa idempotency. Adapter datafeed phía client theo đúng interface của Lightweight Charts. |
-| **Yahoo Finance** | Dữ liệu cào thiếu ngày (gap), giá điều chỉnh sai sau chia tách → không dùng được cho bot. Biểu đồ DOM (ChartJS) chậm. | **Kiểm tra chất lượng dữ liệu là một tầng bắt buộc**: phát hiện gap, lưu **giá gốc + sự kiện doanh nghiệp**, tính giá điều chỉnh có kiểm soát. Biểu đồ dùng Canvas. |
+| **Yahoo Finance** | Dữ liệu cào thiếu ngày (gap), giá điều chỉnh sai sau chia tách → không dùng được cho bot. Biểu đồ DOM (ChartJS) chậm. | **Kiểm tra chất lượng dữ liệu là một tầng bắt buộc**: phát hiện gap, lưu **giá gốc + sự kiện điều chỉnh**; nguồn (DNSE) cấp sẵn giá đã điều chỉnh, ta phát hiện và ghi nhận việc điều chỉnh lại. Biểu đồ dùng Canvas. |
 | **VietStock** | Moat nằm ở **chuẩn hóa báo cáo tài chính** (ngân hàng ≠ sản xuất), chỉ số được tính sẵn (pre-aggregated) cho screener. | Lớp **gold** tính sẵn `screener_snapshot`; schema BCTC có phân loại ngành (bank / non-bank / securities / insurance). |
 | **Rakuten** | Observability (Zabbix, 57k metric), dồn nút thắt về DB có chủ đích. | Observability tối thiểu nhưng đủ: metrics + logs + uptime. Chấp nhận Postgres là nút thắt và đo nó. |
 | **SSI iBoard** | Rate limit theo tài khoản / connection key, mã lỗi 429. Máy trạng thái lệnh điều kiện thường trú trong RAM. | Rate limit bằng Redis token bucket. Lệnh điều kiện / alert giữ state trong RAM của worker, snapshot định kỳ xuống DB. |
@@ -225,15 +225,15 @@ Các quyết định quan trọng:
 |---|---|---|---|
 | **Bronze** | R2: `bronze/{source}/{dataset}/dt=YYYY-MM-DD/*.parquet` | Tick thô, response JSON thô của API lịch sử/BCTC | Append-only, bất biến, giữ vĩnh viễn (rẻ) |
 | **Silver** | Postgres (Timescale) + R2 Parquet | `ohlcv_1m`, `ohlcv_1d` đã làm sạch, chống trùng, theo lịch giao dịch; `corporate_actions`; `financial_statements` chuẩn hóa | Có kiểu dữ liệu, khóa chính, đã kiểm tra chất lượng |
-| **Gold** | Postgres | `indicators_daily`, `screener_snapshot`, `portfolio_nav_daily`, `benchmark_daily`, `ohlcv_*_adjusted` | Sẵn sàng phục vụ API, tối ưu cho đọc |
+| **Gold** | Postgres | `indicators_daily`, `screener_snapshot`, `portfolio_nav_daily`, `benchmark_daily` | Sẵn sàng phục vụ API, tối ưu cho đọc |
 
 ### 5.4 Batch jobs (lịch theo giờ Việt Nam)
 
 | Job | Lịch | Việc làm |
 |---|---|---|
-| `eod_ohlcv` | 15:30 ngày giao dịch | Tải OHLCV ngày chính thức → so khớp với bar realtime → ghi silver. |
-| `corporate_actions` | 16:00 hằng ngày | Tải sự kiện DN mới → tính lại hệ số điều chỉnh cho mã bị ảnh hưởng. |
-| `indicators_daily` | sau `eod_ohlcv` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
+| `refresh-daily` | sau 15:30 ngày giao dịch (chạy trước 15:30 thì bỏ qua nến ngày chạy) | Tải cửa sổ 10 ngày gần nhất → so `close` với DB, nếu đổi thì ghi `adjustment_events` và tải lại toàn bộ lịch sử mã → upsert silver; lưu nến ngày chạy vào `ohlcv_1d_raw`. |
+| `corporate_actions` | 16:00 hằng ngày | Tải thông tin sự kiện DN mới (cổ tức, phát hành thêm) để tham chiếu; giá điều chỉnh do nguồn trả và được phát hiện bởi `refresh-daily` (§5.5). |
+| `indicators_daily` | sau `refresh-daily`; bắt buộc chạy `compute-indicators` khi `refresh-daily` báo mã bị điều chỉnh | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
 | `fundamentals` | 1 lần/ngày (dữ liệu đổi theo quý) | Tải BCTC → chuẩn hóa → tính EPS TTM, ROE, BVPS. |
 | `screener_snapshot` | sau 2 job trên + mỗi phút trong phiên cho các trường phụ thuộc giá | Ghép fundamentals + indicators + giá → bảng gold. |
 | `portfolio_nav` | 15:45 | Chụp NAV mọi danh mục giả lập + benchmark. |
@@ -249,11 +249,11 @@ Các quyết định quan trọng:
 
 ### 5.5 Giá điều chỉnh (adjusted price)
 
-Sai lầm Yahoo Finance mà báo cáo nêu là điều phải tránh có chủ đích:
-- Lưu **giá gốc** trong silver, không bao giờ sửa đè.
-- Bảng `corporate_actions(symbol, ex_date, type, ratio, cash_amount)` → tính `adj_factor` lũy kế theo ngày.
-- Gold `ohlcv_1d_adjusted` = giá gốc × `adj_factor`; tính lại **chỉ cho mã có sự kiện mới** (không full refresh).
-- API trả về cả hai chế độ: `?adjusted=true|false`. Indicator mặc định tính trên giá điều chỉnh.
+DNSE chỉ trả giá điều chỉnh lùi (back-adjusted), nên hệ thống hiển thị **chỉ giá điều chỉnh** và không tự tính hệ số:
+- `ohlcv_1d` giữ giá điều chỉnh theo nguồn. Job `refresh-daily` (chạy sau 15:30) tải cửa sổ gần nhất và so `close` các ngày trước ngày chạy với DB bằng so sánh chính xác; nếu khác, nguồn đã điều chỉnh lại → ghi `adjustment_events(symbol, detected_on, ref_date, old_close, new_close, factor)` và tải lại toàn bộ lịch sử mã đó.
+- Giá gốc được lưu từ 2026-11-23 trong `ohlcv_1d_raw`: nến của ngày chạy, chỉ khi chạy sau 15:30, `ON CONFLICT DO NOTHING`.
+- Không có `ohlcv_1d_adjusted` do dbt dựng, không có `?adjusted=true|false`. Chỉ báo tính trên giá điều chỉnh.
+- Chạy `refresh-daily` trước 15:30 thì bỏ qua nến của ngày chạy: chỉ tải và lưu đến ngày hôm trước, nên nến đang hình thành không bao giờ vào `ohlcv_1d`.
 
 ### 5.6 Dung lượng ước tính
 
@@ -380,7 +380,7 @@ Ngoài `Tick` còn `Book` (top 3 giá mua/bán, đổi khi nguồn cung cấp), 
 
 | Endpoint | Dùng cho | Cache |
 |---|---|---|
-| `GET /api/v1/bars?symbol&tf&from&to&adjusted` | Nến lịch sử, lấp khoảng trống | Range kết thúc trước hôm nay: `public, max-age=86400` (Cloudflare); hôm nay: `no-store` |
+| `GET /api/v1/bars?symbol&tf&from&to` | Nến lịch sử, lấp khoảng trống | Range kết thúc trước hôm nay: `public, max-age=86400` (Cloudflare); hôm nay: `no-store` |
 | `GET /api/v1/quotes?symbols=FPT,VNM` | Snapshot cho trang không mở WS (SEO, chia sẻ link) | `max-age=1` |
 | `GET /api/v1/symbols` | Danh mục mã, `price_scale`, sàn, ngành | `max-age=3600` + ETag |
 | `GET /api/v1/session` | Trạng thái phiên, lịch giao dịch | `max-age=5` |
@@ -448,7 +448,7 @@ job_runs(id, job, partition, started_at, finished_at, status, rows, error)
 
 ### M2. Historical Data API (theo mô hình TradingView Datafeed)
 
-- `GET /api/v1/bars?symbol=FPT&tf=1D&from=&to=&adjusted=true` → mảng cột (`t[], o[], h[], l[], c[], v[]`), đúng kiểu "phản hồi dạng bảng" của UDF.
+- `GET /api/v1/bars?symbol=FPT&tf=1D&from=&to=` → mảng cột (`t[], o[], h[], l[], c[], v[]`), đúng kiểu "phản hồi dạng bảng" của UDF.
 - Khung lớn (5m…1W) đọc từ **continuous aggregates** — không tính lúc request.
 - **Cache:** nến ngày quá khứ là bất biến → `Cache-Control: public, max-age=86400` qua Cloudflare CDN (miễn phí) cho range kết thúc trước hôm nay. Phần lớn tải đọc lịch sử sẽ không chạm tới server.
 - **Phân trang lùi:** client yêu cầu thêm dữ liệu khi cuộn trái (giống Yahoo nạp dần độ phân giải).

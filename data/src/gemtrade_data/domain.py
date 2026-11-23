@@ -1,5 +1,6 @@
 import datetime
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Literal
 
 Exchange = Literal["HOSE", "HNX", "UPCOM", "INDEX"]
@@ -24,6 +25,17 @@ class DailyBar:
     low: int
     close: int
     volume: int
+    source: str
+
+
+@dataclass(frozen=True, slots=True)
+class AdjustmentEvent:
+    symbol: str
+    detected_on: datetime.date
+    ref_date: datetime.date
+    old_close: int
+    new_close: int
+    factor: Decimal
     source: str
 
 
