@@ -6,6 +6,7 @@ import psycopg
 import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, FakeSource
 
+from gemtrade_data.adapters.base import SourceSymbolError
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.cli import main
 from gemtrade_data.db.repo import replace_calendar, upsert_daily_bars, upsert_instruments
@@ -245,6 +246,19 @@ def test_unexpected_fetch_error_is_isolated(db_conn: psycopg.Connection, tmp_pat
     assert "no 't' array" in report.failures["FPT"]
     assert report.symbols_ok == 1
     assert _count(db_conn) == 1
+
+
+def test_unknown_symbol_error_is_isolated(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    instruments = _seed(db_conn, "FPT", "VNM")
+    source = FakeSource(
+        {"FPT": _records("2024-03-04"), "VNM": _records("2024-03-04")},
+        fetch_errors={"FPT": SourceSymbolError("DNSE does not know symbol FPT")},
+    )
+
+    report = _run(db_conn, source, tmp_path, instruments)
+
+    assert report.symbols_failed == ["FPT"]
+    assert report.symbols_ok == 1
 
 
 def test_cli_exit_code_partial_on_unexpected_error(
