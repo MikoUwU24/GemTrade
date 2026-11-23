@@ -47,7 +47,7 @@ Three vehicles, single source of truth per rule:
 
 Sources: ryanmcdermott/clean-code-javascript, ipenywis/react-solid.
 
-Carve-outs (documented in `.claude/rules/90-carve-outs.md`): Next.js route props, setup scripts.
+Carve-outs (documented in `.claude/rules/90-carve-outs.md`): Next.js route props, setup scripts, vendored/generated code (shadcn `components/ui`, contracts/db/python codegen output), and the `params` abbreviation config.
 
 ## Agent tooling in this repo
 
