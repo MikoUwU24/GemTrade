@@ -44,6 +44,12 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("err"), code: z.enum(WS_ERROR_CODES), msg: z.string().optional() }),
 ]);
 
+/** Published on `user:{id}`; later phases add members. */
+export const userEventSchema = z.discriminatedUnion("evt", [
+  z.object({ evt: z.literal("watchlist_changed"), id: z.uuid(), version: z.int().positive() }),
+]);
+
+export type UserEvent = z.infer<typeof userEventSchema>;
 export type Channel = z.infer<typeof channelSchema>;
 export type ClientMessage = z.infer<typeof clientMessageSchema>;
 export type ServerMessage = z.infer<typeof serverMessageSchema>;

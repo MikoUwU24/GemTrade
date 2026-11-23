@@ -6,6 +6,7 @@ import {
   clientMessageSchema,
   MAX_CHANNELS_PER_CONNECTION,
   serverMessageSchema,
+  userEventSchema,
   WS_ERROR_CODES,
 } from "./ws.js";
 
@@ -79,5 +80,24 @@ describe("serverMessageSchema", () => {
 
   it("rejects an unknown err code", () => {
     expect(() => serverMessageSchema.parse({ t: "err", code: "boom" })).toThrow(ZodError);
+  });
+});
+
+describe("userEventSchema", () => {
+  const WATCHLIST_VERSION = 3;
+  const WATCHLIST_ID = "3f6c1c52-8a58-4a42-9c1e-2f4f0c1d9a11";
+
+  it("parses watchlist_changed", () => {
+    const event = { evt: "watchlist_changed", id: WATCHLIST_ID, version: WATCHLIST_VERSION };
+    expect(userEventSchema.parse(event)).toEqual(event);
+  });
+
+  it("rejects a non-uuid id and unknown evt", () => {
+    expect(
+      userEventSchema.safeParse({ evt: "watchlist_changed", id: "x", version: 1 }).success,
+    ).toBe(false);
+    expect(userEventSchema.safeParse({ evt: "nope", id: WATCHLIST_ID, version: 1 }).success).toBe(
+      false,
+    );
   });
 });

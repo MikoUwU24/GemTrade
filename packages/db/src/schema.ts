@@ -35,6 +35,14 @@ export interface AdjustmentEvents {
   symbol: string;
 }
 
+export interface AuthTokens {
+  expires_at: Timestamp;
+  purpose: string;
+  token_hash: string;
+  used_at: Timestamp | null;
+  user_id: string;
+}
+
 export interface CwDetails {
   conversion_ratio: Numeric;
   exercise_price: number;
@@ -125,14 +133,53 @@ export interface SchemaMigrations {
   version: string;
 }
 
+export interface Sessions {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  ip: string | null;
+  last_seen_at: Generated<Timestamp>;
+  token_hash: string;
+  user_agent: string | null;
+  user_id: string;
+}
+
 export interface TradingCalendar {
   date: string;
   is_trading_day: boolean;
   source: string;
 }
 
+export interface Users {
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  email: string;
+  email_verified_at: Timestamp | null;
+  id: Generated<string>;
+  nickname: string;
+  nickname_changed_at: Timestamp | null;
+  password_hash: string;
+  role: Generated<string>;
+  terms_accepted_at: Timestamp;
+}
+
+export interface WatchlistItems {
+  position: number;
+  symbol: string;
+  watchlist_id: string;
+}
+
+export interface Watchlists {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  version: Generated<number>;
+}
+
 export interface DB {
   adjustment_events: AdjustmentEvents;
+  auth_tokens: AuthTokens;
   cw_details: CwDetails;
   future_details: FutureDetails;
   indicators_daily: IndicatorsDaily;
@@ -141,5 +188,9 @@ export interface DB {
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
   schema_migrations: SchemaMigrations;
+  sessions: Sessions;
   trading_calendar: TradingCalendar;
+  users: Users;
+  watchlist_items: WatchlistItems;
+  watchlists: Watchlists;
 }

@@ -1,4 +1,29 @@
 export {
+  loginBodySchema,
+  meSchema,
+  NICKNAME_MAX_LENGTH,
+  NICKNAME_MIN_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  registerBodySchema,
+  sessionInfoSchema,
+  USER_ROLES,
+  type LoginBody,
+  type Me,
+  type RegisterBody,
+  type SessionInfo,
+} from "./auth.js";
+export {
+  MAX_WATCHLIST_SYMBOLS,
+  MAX_WATCHLISTS,
+  watchlistItemSchema,
+  watchlistSchema,
+  watchlistWriteSchema,
+  type Watchlist,
+  type WatchlistItem,
+  type WatchlistWrite,
+} from "./watchlist.js";
+export {
   INDICATOR_CATALOG,
   INDICATOR_IDS,
   indicatorParamsSchema,
@@ -51,9 +76,11 @@ export {
   clientMessageSchema,
   MAX_CHANNELS_PER_CONNECTION,
   serverMessageSchema,
+  userEventSchema,
   WS_ERROR_CODES,
   type Channel,
   type ClientMessage,
   type ServerMessage,
+  type UserEvent,
   type WsErrorCode,
 } from "./ws.js";
