@@ -1,0 +1,58 @@
+# P9 spike — nguồn dữ liệu cổ phiếu quốc tế (P9.0)
+
+> **Ngày:** 2026-11-23 (làm sớm trong S1). **Spec:** design P9 §7, technical-design §9 #5.
+> **Nhãn:** [V] đọc trên trang/PDF của chính nhà cung cấp · [live] gọi thử hôm nay · [3P] nguồn thứ ba, chưa xác nhận.
+
+## Kết luận
+
+**Theo quy tắc đã chốt** ("không có nguồn free cho phép hiển thị → hoãn thị trường đó"):
+
+| Thị trường | Kết luận | Lý do |
+|---|---|---|
+| **Mỹ** | **Có điều kiện** | Chỉ Alpaca khả thi, nhưng điều khoản yêu cầu báo trước 30 ngày bằng văn bản và **được Alpaca đồng ý bằng văn bản** trước khi hiển thị cho người dùng khác; ghi "dành cho cư dân Mỹ". |
+| **Châu Âu** | **Hoãn** | Không nguồn free nào cho hiển thị. Hợp pháp chỉ có gói trả phí (Twelve Data Pro / add-on Cboe Europe từ 250–300 USD/năm, EODHD thương mại), vẫn cần thêm quyền hiển thị. |
+| **Nhật** | **Hoãn** | J-Quants (chính thức JPX) free trễ ~12 tuần và cấm hiển thị cho bên thứ ba; các nguồn khác chỉ dùng cá nhân hoặc không phủ Tokyo. |
+| **Tỷ giá** | **OK** | ECB cho phép hiển thị, phải ghi nguồn "ECB". |
+| **Lịch giao dịch** | **OK** | `exchange_calendars` phủ đủ sàn. |
+
+**Lưu ý nhất quán:** nguồn VN đang dùng (DNSE, SSI) cũng có điều khoản "chỉ dùng cá nhân / không phân phối lại"; architecture §5.1 chấp nhận vì là đồ án phi thương mại. Áp cùng chuẩn đó hay chuẩn nghiêm cho P9 là quyết định của chủ dự án (chưa chốt).
+
+## Chi tiết từng nguồn
+
+| Nguồn | Phủ (EOD) | Hạn mức free | Hiển thị cho người dùng khác | URL |
+|---|---|---|---|---|
+| Alpaca (Basic/Free) | US; lịch sử SIP từ 2016 nếu thời điểm kết thúc cũ hơn 15 phút; live chỉ IEX | 200 lời gọi/phút; WS 30 mã [V] | **Cần báo trước 30 ngày + đồng ý bằng văn bản**; "intended for United States residents only" [V] | alpaca.markets/data · files.alpaca.markets/disclosures/library/TermsAndConditions.pdf |
+| Twelve Data (Basic) | US, forex, crypto; EU/JP không (chỉ symbol thử) [V]; key demo: AAPL OK, `SAP@XETR` 401 [live] | 8 credit/phút, 800/ngày [V] | **Không** — "Internal non-display usage" [V] | twelvedata.com/pricing · /terms |
+| Finnhub (free) | Không có endpoint nến, kể cả US [V-staff, GitHub #546] | — | **Không** — chỉ dùng cá nhân [V] | finnhub.io/terms-of-service |
+| Tiingo (Starter) | US, TQ; không EU/JP [V] | 50/giờ, 1.000/ngày, **500 mã/tháng** [V] | **Không** — "may not display or share the data" [V] | tiingo.com/about/pricing |
+| Stooq | Trước đây có US/DE/UK/FR/JP | **Chặn truy cập tự động** bằng JS proof-of-work [live]; từ ~3/2026 cần key qua CAPTCHA [3P] | Không đọc được điều khoản (bị chặn) | stooq.com |
+| EODHD (free) | Mọi sàn ở gói trả phí; free 20 lời gọi/ngày [3P] | Quá nhỏ | **Không** — cấm hiển thị trên web/app [3P] | eodhd.com/help/personal-use |
+| Marketstack (free) | Không rõ ngoài US | 100 lời gọi/tháng [V] | Không rõ; quá nhỏ | marketstack.com/pricing |
+| Yahoo Finance | — | — | **Cấm** phân phối, cấm thu thập tự động [V] | legal.yahoo.com (§2) |
+| J-Quants (Free) | TSE, trễ ~12 tuần [V] | API | **Cấm** cung cấp cho bên thứ ba kể cả phi lợi nhuận [3P, FAQ] | jpx-jquants.com |
+| ECB | USD, JPY, GBP, CHF, SEK, DKK, NOK… [live: 2026-11-20 USD 1.0990, JPY 174.35, GBP 0.83735, CHF 0.9223] | Công bố ~16:00 CET (≈ 22:00 VN) ngày làm việc | **Có**, phải ghi nguồn ECB; ECB khuyến cáo chỉ dùng tham khảo, không cho giao dịch thật [V] | ecb.europa.eu |
+
+## `exchange_calendars` 4.13.3 [live]
+
+| Sàn | Phiên 2026 | Giờ (giờ VN, 20/11/2026) |
+|---|---|---|
+| XNYS, XNAS | 251 | 21:30–04:00 |
+| XETR | 254 | 15:00–23:30 |
+| XLON | 253 | 15:00–23:30 |
+| XPAR, XAMS, XMAD | 256 | 15:00–23:30 |
+| XSWX | 251 | 15:00–23:30 |
+| XMIL | 254 | 15:00–23:30 |
+| XTKS | 242 | 07:00–13:30, nghỉ trưa 09:30–10:30 |
+
+- Lịch mặc định chỉ tới **1 năm sau hôm nay** → job dựng lịch phải chạy lại định kỳ (vd. hằng tháng).
+- Một số sàn không có phiên 31/12 → truy vấn khoảng ngày phải kết thúc ở phiên cuối cùng, không phải 31/12.
+
+## `price_scale` (kiến thức sàn, chưa đối chiếu dữ liệu nguồn)
+
+- Mỹ, châu Âu (EUR, CHF): 2.
+- Nhật (JPY): **1** — mã TOPIX100 có bước giá 0,1 yên ở vùng giá thấp.
+- LSE niêm yết bằng **pence (GBX)** có lẻ → lưu `currency = 'GBX'`, `price_scale` 2; quy đổi = giá / 100 × tỷ giá GBP.
+
+## Chưa kiểm
+
+Trường cổ tức/split của Alpaca; trang giá Finnhub (cần JS); điều khoản Stooq; văn bản license Marketstack; trang EODHD (từ chối kết nối); bài "non-profit subscription" của Twelve Data (support.twelvedata.com/en/articles/11116616).
