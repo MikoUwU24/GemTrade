@@ -11,10 +11,14 @@ interface ChartDataRequest {
 
 export function useChartData({ symbol, tf, indicators }: ChartDataRequest) {
   const { data, error, isPending } = useBars(symbol, tf, barsLimit(indicators));
-  const candles = useMemo(() => (data ? toCandles(data.bars, data.priceScale) : undefined), [data]);
+  const priced = useMemo(
+    () => (data ? { candles: toCandles(data.bars, data.priceScale), priceScale: data.priceScale } : undefined),
+    [data],
+  );
+  const candles = priced?.candles;
   const series = useMemo(
     () => (candles ? indicators.map((params) => computeOverlay(params, candles)) : []),
     [candles, indicators],
   );
-  return { candles, series, error, isPending };
+  return { priced, series, error, isPending };
 }

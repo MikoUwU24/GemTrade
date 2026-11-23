@@ -1,8 +1,8 @@
-import type { Bar, BarsQuery, BarsResponse, InstrumentsResponse } from "@gemtrade/contracts";
+import type { Bar, BarsQuery, BarsResponse, InstrumentsResponse, Timeframe } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../../api/client";
 import { ApiProvider } from "../../api/context";
 import type { ChartSurface } from "../../chart/surface";
@@ -16,30 +16,44 @@ const WEEKLY_BARS = 12;
 const MONTHLY_BARS = 3;
 const RSI_LIMIT = 1042;
 const NOT_FOUND_STATUS = 404;
+const SERVER_ERROR_STATUS = 500;
 const BASE_PRICE = 100_000;
 const DATE_WIDTH = 2;
 const DAYS_PER_MONTH = 28;
 const BAR_COUNTS = { "1D": DAILY_BARS, "1W": WEEKLY_BARS, "1M": MONTHLY_BARS } as const;
+const GENERIC_ERROR = /Không tải được dữ liệu/;
+const NOT_FOUND_TEXT = /Không tìm thấy/;
 
 interface SurfaceRecorder {
   readonly candleCalls: Candle[][];
   readonly indicatorCalls: IndicatorSeries[][];
+  readonly priceScales: number[];
 }
 
-function makeBars(count: number): Bar[] {
+type FetchBars = (query: BarsQuery) => Promise<BarsResponse>;
+
+function makeBars(count: number, fixedClose?: number): Bar[] {
   return Array.from({ length: count }, (_, index) => {
     const month = String(Math.floor(index / DAYS_PER_MONTH) + 1).padStart(DATE_WIDTH, "0");
     const day = String((index % DAYS_PER_MONTH) + 1).padStart(DATE_WIDTH, "0");
-    const close = BASE_PRICE + index;
+    const close = fixedClose ?? BASE_PRICE + index;
     return { time: `2024-${month}-${day}`, open: close, high: close, low: close, close, volume: index };
   });
 }
 
-function createFakeClient(options: { notFound?: boolean } = {}) {
-  const getBars = vi.fn(async (query: BarsQuery): Promise<BarsResponse> => {
-    if (options.notFound) throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
-    return { symbol: query.symbol, priceScale: 0, timeframe: query.tf, bars: makeBars(BAR_COUNTS[query.tf]) };
-  });
+function barsResponse(query: BarsQuery, shape: { count?: number; priceScale?: number; close?: number } = {}): BarsResponse {
+  return {
+    symbol: query.symbol,
+    priceScale: shape.priceScale ?? 0,
+    timeframe: query.tf,
+    bars: makeBars(shape.count ?? BAR_COUNTS[query.tf], shape.close),
+  };
+}
+
+const defaultFetchBars: FetchBars = async (query) => barsResponse(query);
+
+function createFakeClient(fetchBars: FetchBars = defaultFetchBars) {
+  const getBars = vi.fn(fetchBars);
   const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({
     instruments: [{ symbol: SYMBOL, exchange: "HOSE", name: "FPT Corp", kind: "stock", priceScale: 0 }],
   }));
@@ -49,6 +63,7 @@ function createFakeClient(options: { notFound?: boolean } = {}) {
 
 function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   return (): ChartSurface => ({
+    setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),
     onCrosshair: () => () => undefined,
@@ -57,7 +72,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
 }
 
 function renderAt(url: string, client: ApiClient) {
-  const recorder: SurfaceRecorder = { candleCalls: [], indicatorCalls: [] };
+  const recorder: SurfaceRecorder = { candleCalls: [], indicatorCalls: [], priceScales: [] };
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -69,7 +84,15 @@ function renderAt(url: string, client: ApiClient) {
       </QueryClientProvider>
     </ApiProvider>,
   );
-  return { router, recorder };
+  return { router, recorder, queryClient };
+}
+
+function createDeferred<T>() {
+  let resolve: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((settle) => {
+    resolve = settle;
+  });
+  return { promise, resolve };
 }
 
 const lastCandles = (recorder: SurfaceRecorder) => recorder.candleCalls.at(-1) ?? [];
@@ -130,7 +153,9 @@ it("invalid ind entries are ignored", async () => {
 });
 
 it("unknown symbol shows not-found message", async () => {
-  const { client } = createFakeClient({ notFound: true });
+  const { client } = createFakeClient(async () => {
+    throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
+  });
   const { recorder } = renderAt("/symbol/XYZ", client);
   expect(await screen.findByText("Không tìm thấy mã XYZ")).toBeTruthy();
   expect(recorder.candleCalls).toEqual([]);
@@ -142,4 +167,75 @@ it("sixth SMA is rejected", async () => {
   const addSma = await screen.findByRole("button", { name: "Thêm SMA" });
   expect(addSma).toHaveProperty("disabled", true);
   expect(screen.getByText("Tối đa 5 đường SMA")).toBeTruthy();
+});
+
+it("draws only the last timeframe when responses arrive out of order", async () => {
+  const pending = new Map<Timeframe, ReturnType<typeof createDeferred<BarsResponse>>>();
+  const { client } = createFakeClient(async (query) => {
+    if (query.tf === "1D") return barsResponse(query);
+    const deferred = createDeferred<BarsResponse>();
+    pending.set(query.tf, deferred);
+    return deferred.promise;
+  });
+  const { recorder } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+
+  fireEvent.click(screen.getByRole("radio", { name: "1W" }));
+  await waitFor(() => expect(pending.has("1W")).toBe(true));
+  fireEvent.click(screen.getByRole("radio", { name: "1M" }));
+  await waitFor(() => expect(pending.has("1M")).toBe(true));
+
+  await act(async () => pending.get("1M")?.resolve(barsResponse({ symbol: SYMBOL, tf: "1M", limit: 1 })));
+  await waitFor(() => expect(lastCandles(recorder)).toHaveLength(MONTHLY_BARS));
+  const monthlyCallIndex = recorder.candleCalls.length - 1;
+  await act(async () => pending.get("1W")?.resolve(barsResponse({ symbol: SYMBOL, tf: "1W", limit: 1 })));
+
+  expect(lastCandles(recorder)).toHaveLength(MONTHLY_BARS);
+  const lengthsAfterMonthly = recorder.candleCalls.slice(monthlyCallIndex).map((candles) => candles.length);
+  expect(lengthsAfterMonthly).not.toContain(WEEKLY_BARS);
+});
+
+describe("load failures that are not an unknown symbol", () => {
+  it.each([
+    ["ApiError 500", new ApiError({ status: SERVER_ERROR_STATUS, code: "INTERNAL" })],
+    ["TypeError (network)", new TypeError("Failed to fetch")],
+    ["404 without INSTRUMENT_NOT_FOUND", new ApiError({ status: NOT_FOUND_STATUS, code: "NOT_FOUND" })],
+  ])("%s shows the generic error", async (_, failure) => {
+    const { client } = createFakeClient(async () => {
+      throw failure;
+    });
+    renderAt(`/symbol/${SYMBOL}`, client);
+    expect(await screen.findByText(GENERIC_ERROR)).toBeTruthy();
+    expect(screen.queryByText(NOT_FOUND_TEXT)).toBeNull();
+  });
+});
+
+it("a failed background refetch keeps the chart and shows an inline notice", async () => {
+  let isFailing = false;
+  const { client } = createFakeClient(async (query) => {
+    if (isFailing) throw new ApiError({ status: SERVER_ERROR_STATUS, code: "INTERNAL" });
+    return barsResponse(query);
+  });
+  const { recorder, queryClient } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+
+  isFailing = true;
+  await act(() => queryClient.refetchQueries({ queryKey: ["bars"] }));
+
+  expect(await screen.findByText(/Không cập nhật được dữ liệu mới/)).toBeTruthy();
+  expect(screen.queryByText(GENERIC_ERROR)).toBeNull();
+  expect(screen.getByLabelText("Chú giải")).toBeTruthy();
+  expect(lastCandles(recorder)).toHaveLength(DAILY_BARS);
+});
+
+describe("prices use exactly priceScale decimals", () => {
+  it.each([
+    ["VNINDEX", { priceScale: 2, close: 169_710 }, "C 1.697,10"],
+    [SYMBOL, { priceScale: 0, close: 45_000 }, "C 45.000"],
+  ])("%s legend close", async (symbol, shape, expectedClose) => {
+    const { client } = createFakeClient(async (query) => barsResponse(query, shape));
+    const { recorder } = renderAt(`/symbol/${symbol}`, client);
+    await waitFor(() => expect(screen.getByLabelText("Chú giải").textContent).toContain(expectedClose));
+    await waitFor(() => expect(recorder.priceScales.at(-1)).toBe(shape.priceScale));
+  });
 });

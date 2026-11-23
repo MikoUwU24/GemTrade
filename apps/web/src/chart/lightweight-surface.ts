@@ -10,7 +10,7 @@ import {
   type Time,
 } from "lightweight-charts";
 import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-data";
-import { formatNumber } from "../lib/format-number";
+import { createPriceFormatter, formatNumber } from "../lib/format-number";
 import type { ChartSurface } from "./surface";
 
 const PRICE_PANE_INDEX = 0;
@@ -24,6 +24,14 @@ const DOWN_COLOR = "#dc2626";
 const UP_VOLUME_COLOR = "#16a34a80";
 const DOWN_VOLUME_COLOR = "#dc262680";
 const LINE_COLORS = ["#2563eb", "#f59e0b", "#9333ea", "#0891b2", "#db2777", "#65a30d", "#ea580c"];
+const DECIMAL_BASE = 10;
+// Indicators and volume share the ≤2-decimal format; only candles follow the instrument's priceScale.
+const VALUE_FORMAT = { type: "custom", formatter: formatNumber } as const;
+
+function candlePriceFormat(priceScale: number) {
+  return { type: "custom", formatter: createPriceFormatter(priceScale), minMove: DECIMAL_BASE ** -priceScale } as const;
+}
+
 // MACD histogram reads better as bars around zero than as a third line.
 const HISTOGRAM_OUTPUTS = new Set(["hist"]);
 
@@ -44,11 +52,15 @@ function paneIndexFor(pane: Pane, ownPaneOrdinal: number): number {
 
 function addOutputSeries(chart: IChartApi, output: { name: string; color: string; paneIndex: number }) {
   if (HISTOGRAM_OUTPUTS.has(output.name)) {
-    return chart.addSeries(HistogramSeries, { color: output.color, priceLineVisible: false }, output.paneIndex);
+    return chart.addSeries(
+      HistogramSeries,
+      { color: output.color, priceLineVisible: false, priceFormat: VALUE_FORMAT },
+      output.paneIndex,
+    );
   }
   return chart.addSeries(
     LineSeries,
-    { color: output.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false },
+    { color: output.color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, priceFormat: VALUE_FORMAT },
     output.paneIndex,
   );
 }
@@ -72,19 +84,31 @@ function drawIndicators(chart: IChartApi, indicators: readonly IndicatorSeries[]
 
 /** Lightweight Charts v5 implementation of ChartSurface: candles in pane 0, volume in pane 1. */
 export function createLightweightSurface(container: HTMLElement): ChartSurface {
-  const chart = createChart(container, {
-    autoSize: true,
-    localization: { locale: "vi-VN", priceFormatter: formatNumber },
-  });
+  // No chart-wide localization.priceFormatter: it would override every series' priceFormat.
+  const chart = createChart(container, { autoSize: true, localization: { locale: "vi-VN" } });
   const candleSeries = chart.addSeries(
     CandlestickSeries,
-    { upColor: UP_COLOR, downColor: DOWN_COLOR, borderVisible: false, wickUpColor: UP_COLOR, wickDownColor: DOWN_COLOR },
+    {
+      upColor: UP_COLOR,
+      downColor: DOWN_COLOR,
+      borderVisible: false,
+      wickUpColor: UP_COLOR,
+      wickDownColor: DOWN_COLOR,
+      priceFormat: candlePriceFormat(0),
+    },
     PRICE_PANE_INDEX,
   );
-  const volumeSeries = chart.addSeries(HistogramSeries, { priceLineVisible: false }, VOLUME_PANE_INDEX);
+  const volumeSeries = chart.addSeries(
+    HistogramSeries,
+    { priceLineVisible: false, priceFormat: VALUE_FORMAT },
+    VOLUME_PANE_INDEX,
+  );
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
 
   return {
+    setPriceScale(priceScale: number) {
+      candleSeries.applyOptions({ priceFormat: candlePriceFormat(priceScale) });
+    },
     setCandles(candles: Candle[]) {
       candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
       volumeSeries.setData(

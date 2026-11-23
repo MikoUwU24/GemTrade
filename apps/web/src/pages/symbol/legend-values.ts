@@ -3,8 +3,8 @@ import { formatNumber } from "../../lib/format-number";
 
 export const MISSING_VALUE = "—";
 
-export const formatOptional = (value: number | undefined): string =>
-  value === undefined ? MISSING_VALUE : formatNumber(value);
+export const formatOptional = (value: number | undefined, format: (value: number) => string = formatNumber): string =>
+  value === undefined ? MISSING_VALUE : format(value);
 
 /** Candle under the crosshair, or the last candle when the cursor is outside the chart. */
 export function candleAt(candles: readonly Candle[], time: string | null): Candle | undefined {

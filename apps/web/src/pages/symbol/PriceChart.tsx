@@ -24,13 +24,17 @@ function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSu
 interface PriceChartProperties {
   readonly candles: Candle[];
   readonly series: IndicatorSeries[];
+  readonly priceScale: number;
   readonly onCrosshair: (time: string | null) => void;
 }
 
-export function PriceChart({ candles, series, onCrosshair }: PriceChartProperties) {
+export function PriceChart({ candles, series, priceScale, onCrosshair }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
 
+  useEffect(() => {
+    surface?.setPriceScale(priceScale);
+  }, [surface, priceScale]);
   useEffect(() => {
     surface?.setCandles(candles);
   }, [surface, candles]);
