@@ -25,6 +25,17 @@ function useInstrumentSearch(query: string): Instrument[] | undefined {
   return query === "" ? undefined : data?.instruments;
 }
 
+function pickEnterTarget(
+  instruments: readonly Instrument[],
+  activeIndex: number,
+  text: string,
+): Instrument | undefined {
+  const active = instruments[activeIndex];
+  if (active) return active;
+  const typed = text.trim().toLowerCase();
+  return instruments.find((instrument) => instrument.symbol.toLowerCase() === typed) ?? instruments[0];
+}
+
 function useSymbolSearch() {
   const navigate = useNavigate();
   const [text, setText] = useState("");
@@ -58,12 +69,13 @@ function useSymbolSearch() {
       } else if (event.key === "ArrowUp" && count > 0) {
         event.preventDefault();
         setActiveIndex((current) => Math.max(current - 1, 0));
-      } else if (event.key === "Enter" && isOpen && instruments?.[activeIndex]) {
+      } else if (event.key === "Enter" && isOpen && count > 0) {
         event.preventDefault();
-        select(instruments[activeIndex]);
+        const target = pickEnterTarget(instruments ?? [], activeIndex, text);
+        if (target) select(target);
       }
     },
-    [instruments, isOpen, activeIndex, select],
+    [instruments, isOpen, activeIndex, text, select],
   );
 
   return { text, activeIndex, results: instruments ?? [], isOpen, select, handleChange, handleKeyDown };

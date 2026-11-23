@@ -113,3 +113,34 @@ it("shows the empty message when nothing matches", async () => {
   await settle();
   expect(screen.getByText(EMPTY_TEXT)).toBeTruthy();
 });
+
+it("selects the exact symbol match on Enter even when it is not the first result", async () => {
+  const reordered = [...INSTRUMENTS.instruments].reverse();
+  const { input, router } = await renderSearch({ instruments: reordered });
+  type(input, "fpt");
+  await advance(DEBOUNCE_MS);
+  await settle();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+  expect(router.state.location.pathname).toBe("/symbol/FPT");
+});
+
+it("selects the first result on Enter when no symbol matches the text exactly", async () => {
+  const { input, router } = await renderSearch();
+  type(input, "fp");
+  await advance(DEBOUNCE_MS);
+  await settle();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+  expect(router.state.location.pathname).toBe("/symbol/FPT");
+});
+
+it("does nothing on Enter when there are no results", async () => {
+  const { input, router } = await renderSearch({ instruments: [] });
+  type(input, "zzz");
+  await advance(DEBOUNCE_MS);
+  await settle();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+  expect(router.state.location.pathname).toBe("/");
+});
