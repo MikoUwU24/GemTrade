@@ -50,7 +50,7 @@ DNSE gives only back-adjusted daily history. Recent bars equal the traded price;
 - `ohlcv_1d` is not a raw-price archive. Bronze files keep each day's snapshot, so the adjustment at any date can be rebuilt by comparing runs.
 - After a corporate action, rows already stored for that symbol are stale. `refresh-daily` detects this by exact `close` comparison on days before the run date, records a row in `adjustment_events` and refetches the full history of that symbol.
 - Decision: show adjusted prices only. Raw prices are kept only from 2026-11-23, one bar per run date in `ohlcv_1d_raw` (runs after 15:30 VN only). Raw prices before that date cannot come from DNSE.
-- `refresh-daily` must be scheduled after 15:30 VN. A run before 15:30 upserts the still-forming bar; without a post-close run the next day's run sees a changed close and records a spurious event (self-healing via the full refetch).
+- Before 15:30 VN the run date's bar is skipped: `refresh-daily` fetches and stores bars up to the previous day only, so the still-forming bar is never stored.
 
 First real run (dev DB, 2026-11-23 17:28 VN, all 1,544 instruments): job `refresh_daily` `success`, 1,621 s (about 27 min), 1,540 symbols ok, 0 failed, 4 empty (CNA, EGL, TBW, UTT), 9,775 bars written, 2,996 quality warnings and 0 errors, `adjusted` none. `ohlcv_1d_raw` for 2026-11-23: 868 rows. `adjustment_events`: empty (no re-adjustment since the backfill).
 

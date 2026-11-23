@@ -87,9 +87,11 @@ uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,
 
 Exit codes: 0 success, 1 failed (including every symbol failing or no instruments seeded), 2 partial.
 
-`refresh-daily [--symbols] [--exchanges]` is the nightly command (replaces `ingest-daily --incremental`): it refetches a 10-day window, detects DNSE re-adjustments by exact `close` comparison (event in `adjustment_events`, full-history refetch of that symbol) and keeps the run date's raw bar in `ohlcv_1d_raw`. Schedule it after 15:30 VN: a run before 15:30 upserts the still-forming bar, and without a post-close run the next day's run sees a changed close and records a spurious adjustment event (self-healing via the full refetch). Exit codes as above.
+`refresh-daily [--symbols] [--exchanges]` is the nightly command (replaces `ingest-daily --incremental`): it refetches a 10-day window, detects DNSE re-adjustments by exact `close` comparison (event in `adjustment_events`, full-history refetch of that symbol) and keeps the run date's raw bar in `ohlcv_1d_raw`. Before 15:30 VN the run date's bar is skipped: the run fetches and stores bars up to the previous day only, so the still-forming bar never reaches `ohlcv_1d`. Exit codes as above.
 
-`ingest-daily` also takes `--end`, `--exchanges` and `--incremental`.
+Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indicators` is required whenever `refresh-daily` reports adjusted symbols (the summary line `adjusted: ...` names them and tells you to run it), because their whole history changed.
+
+`ingest-daily` also takes `--end`, `--exchanges` and `--incremental`. `--end` defaults to today, so a backfill run during trading hours should pass `--end` ≤ yesterday; otherwise it stores today's still-forming bar.
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 

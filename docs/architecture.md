@@ -231,9 +231,9 @@ Các quyết định quan trọng:
 
 | Job | Lịch | Việc làm |
 |---|---|---|
-| `refresh-daily` | sau 15:30 ngày giao dịch | Tải cửa sổ 10 ngày gần nhất → so `close` với DB, nếu đổi thì ghi `adjustment_events` và tải lại toàn bộ lịch sử mã → upsert silver; lưu nến ngày chạy vào `ohlcv_1d_raw`. |
+| `refresh-daily` | sau 15:30 ngày giao dịch (chạy trước 15:30 thì bỏ qua nến ngày chạy) | Tải cửa sổ 10 ngày gần nhất → so `close` với DB, nếu đổi thì ghi `adjustment_events` và tải lại toàn bộ lịch sử mã → upsert silver; lưu nến ngày chạy vào `ohlcv_1d_raw`. |
 | `corporate_actions` | 16:00 hằng ngày | Tải thông tin sự kiện DN mới (cổ tức, phát hành thêm) để tham chiếu; giá điều chỉnh do nguồn trả và được phát hiện bởi `refresh-daily` (§5.5). |
-| `indicators_daily` | sau `refresh-daily` | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
+| `indicators_daily` | sau `refresh-daily`; bắt buộc chạy `compute-indicators` khi `refresh-daily` báo mã bị điều chỉnh | SMA/EMA/RSI/MACD trên nến ngày đã điều chỉnh. |
 | `fundamentals` | 1 lần/ngày (dữ liệu đổi theo quý) | Tải BCTC → chuẩn hóa → tính EPS TTM, ROE, BVPS. |
 | `screener_snapshot` | sau 2 job trên + mỗi phút trong phiên cho các trường phụ thuộc giá | Ghép fundamentals + indicators + giá → bảng gold. |
 | `portfolio_nav` | 15:45 | Chụp NAV mọi danh mục giả lập + benchmark. |
@@ -253,7 +253,7 @@ DNSE chỉ trả giá điều chỉnh lùi (back-adjusted), nên hệ thống hi
 - `ohlcv_1d` giữ giá điều chỉnh theo nguồn. Job `refresh-daily` (chạy sau 15:30) tải cửa sổ gần nhất và so `close` các ngày trước ngày chạy với DB bằng so sánh chính xác; nếu khác, nguồn đã điều chỉnh lại → ghi `adjustment_events(symbol, detected_on, ref_date, old_close, new_close, factor)` và tải lại toàn bộ lịch sử mã đó.
 - Giá gốc được lưu từ 2026-11-23 trong `ohlcv_1d_raw`: nến của ngày chạy, chỉ khi chạy sau 15:30, `ON CONFLICT DO NOTHING`.
 - Không có `ohlcv_1d_adjusted` do dbt dựng, không có `?adjusted=true|false`. Chỉ báo tính trên giá điều chỉnh.
-- Chạy `refresh-daily` trước 15:30 sẽ upsert nến đang hình thành; nếu không có lần chạy sau đóng cửa, đêm sau sẽ ghi một sự kiện điều chỉnh giả (tự khỏi nhờ tải lại toàn bộ).
+- Chạy `refresh-daily` trước 15:30 thì bỏ qua nến của ngày chạy: chỉ tải và lưu đến ngày hôm trước, nên nến đang hình thành không bao giờ vào `ohlcv_1d`.
 
 ### 5.6 Dung lượng ước tính
 

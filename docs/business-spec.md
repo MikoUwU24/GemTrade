@@ -318,7 +318,7 @@
 |---|---|
 | BR-100 | **Chống nhìn trước tương lai:** tín hiệu tính trên giá đóng cửa phiên t, khớp tại **giá mở cửa phiên t+1**. |
 | BR-101 | Áp dụng cùng luật như giao dịch giả lập: lô 100, phí, thuế, T+2 (không bán trước T+2), biên độ (không khớp nếu giá mở cửa ở trần khi mua / ở sàn khi bán). |
-| BR-102 | Dùng **giá điều chỉnh** cho tín hiệu; cổ tức tiền được cộng vào tiền. |
+| BR-102 | Dùng **giá điều chỉnh** cho tín hiệu; cổ tức tiền được cộng vào tiền. **Câu hỏi mở:** hệ thống chỉ lưu giá điều chỉnh (BR-21 sau P1), nên cộng thêm cổ tức tiền khi backtest sẽ tính trùng; chốt cách xử lý khi lập kế hoạch P7. |
 | BR-103 | Khoảng thời gian tối đa 10 năm; vũ trụ tối đa 100 mã. |
 | BR-104 | Kết quả: đường vốn so với VN-Index, các chỉ số ở BR-90, tỷ lệ thắng, lãi/lỗ trung bình mỗi lệnh, số lệnh, danh sách lệnh. Lưu 20 lần chạy gần nhất/người. |
 | BR-105 | Giới hạn 10 lần chạy/người/ngày; chạy bất đồng bộ, báo khi xong (in-app). |
