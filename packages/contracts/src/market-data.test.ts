@@ -3,10 +3,13 @@ import { ZodError } from "zod";
 
 import {
   bar1mSchema,
+  barEventSchema,
   bookSchema,
   clockEventSchema,
   indexTickSchema,
+  quoteSchema,
   sessionEventSchema,
+  sourceSwitchEventSchema,
   sysMessageSchema,
   tickSchema,
 } from "./market-data.js";
@@ -112,5 +115,92 @@ describe("bar1mSchema", () => {
 
   it("rejects a float component", () => {
     expect(() => bar1mSchema.parse(FLOAT_BAR)).toThrow(ZodError);
+  });
+});
+
+const QUOTE_PX = 125_300;
+const QUOTE_REF = 124_100;
+const QUOTE_CEIL = 132_787;
+const QUOTE_FLOOR = 115_413;
+const QUOTE_CHG = 1200;
+const QUOTE_CHG_PCT = 0.97;
+const QUOTE_VOL = 1_234_500;
+const QUOTE_LEVEL_STEP = 100;
+const QUOTE_LEVEL_VOL = 500;
+const BOOK_DEPTH = 3;
+const OVER_DEPTH = BOOK_DEPTH + 1;
+const QUOTE_TS = 1_763_620_215_123;
+const bookLevels = (start: number, count: number) =>
+  Array.from({ length: count }, (_, index) => [
+    start + index * QUOTE_LEVEL_STEP,
+    QUOTE_LEVEL_VOL,
+  ]);
+const SPEC_QUOTE = {
+  v: 1,
+  sym: "FPT",
+  ts: QUOTE_TS,
+  px: QUOTE_PX,
+  ref: QUOTE_REF,
+  ceil: QUOTE_CEIL,
+  floor: QUOTE_FLOOR,
+  open: QUOTE_REF,
+  high: QUOTE_PX,
+  low: QUOTE_REF,
+  chg: QUOTE_CHG,
+  chgPct: QUOTE_CHG_PCT,
+  vol: QUOTE_VOL,
+  bid: bookLevels(QUOTE_PX, BOOK_DEPTH),
+  ask: bookLevels(QUOTE_PX + QUOTE_LEVEL_STEP, BOOK_DEPTH),
+  session: "CONT",
+};
+
+describe("quoteSchema", () => {
+  it("parses a full quote with three book levels", () => {
+    expect(quoteSchema.parse(SPEC_QUOTE)).toEqual(SPEC_QUOTE);
+  });
+
+  it("accepts empty book sides and a negative change", () => {
+    const quote = { ...SPEC_QUOTE, bid: [], ask: [], chg: -QUOTE_CHG, chgPct: -QUOTE_CHG_PCT };
+    expect(quoteSchema.parse(quote).bid).toEqual([]);
+  });
+
+  it("rejects a fourth book level", () => {
+    const quote = { ...SPEC_QUOTE, bid: bookLevels(QUOTE_PX, OVER_DEPTH) };
+    expect(() => quoteSchema.parse(quote)).toThrow(ZodError);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])("rejects chgPct %s", (chgPct) => {
+    expect(() => quoteSchema.parse({ ...SPEC_QUOTE, chgPct })).toThrow(ZodError);
+  });
+
+  it("rejects a float price", () => {
+    expect(() => quoteSchema.parse({ ...SPEC_QUOTE, px: 1.5 })).toThrow(ZodError);
+  });
+
+  it("rejects an unknown session phase", () => {
+    expect(() => quoteSchema.parse({ ...SPEC_QUOTE, session: "LUNCH" })).toThrow(ZodError);
+  });
+});
+
+describe("barEventSchema", () => {
+  it("parses a bar with its closed flag", () => {
+    const event = { v: 1, sym: "FPT", b: GOOD_BAR, closed: false };
+    expect(barEventSchema.parse(event)).toEqual(event);
+  });
+
+  it("requires the closed flag", () => {
+    expect(() => barEventSchema.parse({ v: 1, sym: "FPT", b: GOOD_BAR })).toThrow(ZodError);
+  });
+});
+
+describe("sourceSwitchEventSchema", () => {
+  const SWITCH = { v: 1, kind: "source_switch", from: "dnse", to: "ssi", ts: QUOTE_TS };
+
+  it("parses a source switch", () => {
+    expect(sourceSwitchEventSchema.parse(SWITCH)).toEqual(SWITCH);
+  });
+
+  it("is accepted by the sys union", () => {
+    expect(sysMessageSchema.parse(SWITCH).kind).toBe("source_switch");
   });
 });

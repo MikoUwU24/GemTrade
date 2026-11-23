@@ -45,6 +45,10 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 
+[tool.ruff.lint.per-file-ignores]
+# Generated models keep the camelCase wire names of the contract (e.g. chgPct).
+"src/gemtrade_data/contracts/_generated.py" = ["N815"]
+
 [tool.mypy]
 strict = true
 
