@@ -290,3 +290,27 @@ def test_cli_refresh_daily_records_job(
     assert detail["raw_captured"] == 0
     assert detail["symbols_failed"] == []
 
+
+class EmptyFullHistorySource(RangedFakeSource):
+    """Serves the refresh window but returns nothing for a full-history refetch."""
+
+    def fetch_daily(self, symbol: str, start: datetime.date, end: datetime.date) -> list[RawRecord]:
+        records = super().fetch_daily(symbol, start, end)
+        return [] if start == HISTORY_START else records
+
+
+@pytest.mark.db
+def test_empty_full_refetch_rolls_back_event(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    _seed_stored_bars(db_conn)
+    source = EmptyFullHistorySource(
+        {"FPT": [*_scaled([_record(day) for day in STORED_DAYS]), _record("2026-11-24")]}
+    )
+
+    report = _refresh(db_conn, source, tmp_path)
+
+    assert [call[1] for call in source.fetch_calls] == [datetime.date(2026, 11, 10), HISTORY_START]
+    assert _count(db_conn, "adjustment_events") == 0
+    closes = db_conn.execute("SELECT DISTINCT close FROM ohlcv_1d WHERE symbol = 'FPT'").fetchall()
+    assert closes == [(BASE_CLOSE,)]
+    assert report.symbols_failed == ["FPT"]
+    assert "FullRefetchError" in report.failures["FPT"]
