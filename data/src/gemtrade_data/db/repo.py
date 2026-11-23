@@ -4,7 +4,7 @@ from typing import cast
 
 import psycopg
 
-from gemtrade_data.domain import DailyBar, Exchange, InstrumentInfo, InstrumentKind
+from gemtrade_data.domain import AdjustmentEvent, DailyBar, Exchange, InstrumentInfo, InstrumentKind
 from gemtrade_data.indicators.compute import OhlcvSeries
 
 # Above this size, COPY into a temp table + one merge beats row-by-row executemany.
@@ -35,6 +35,12 @@ _UPSERT_BAR_SQL = f"""
 INSERT INTO ohlcv_1d (symbol, date, open, high, low, close, volume, source)
 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (symbol, date) DO UPDATE SET {_BAR_UPDATE_SET}
+"""
+
+_INSERT_RAW_BAR_SQL = """
+INSERT INTO ohlcv_1d_raw (symbol, date, open, high, low, close, volume, source)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+ON CONFLICT (symbol, date) DO NOTHING
 """
 
 _CREATE_STAGING_SQL = """
@@ -126,6 +132,50 @@ def upsert_daily_bars(conn: psycopg.Connection, bars: Sequence[DailyBar]) -> int
         else:
             cur.executemany(_UPSERT_BAR_SQL, rows)
     return len(rows)
+
+
+def insert_raw_bars(conn: psycopg.Connection, bars: Sequence[DailyBar]) -> int:
+    """Insert unadjusted bars, keeping the first value seen per key. Returns rows inserted."""
+    rows = [_bar_row(bar) for bar in bars]
+    _reject_duplicate_keys(rows)
+    inserted = 0
+    with conn.cursor() as cur:
+        for row in rows:
+            cur.execute(_INSERT_RAW_BAR_SQL, row)
+            inserted += cur.rowcount
+    return inserted
+
+
+def insert_adjustment_event(conn: psycopg.Connection, event: AdjustmentEvent) -> bool:
+    """Record an adjustment; returns False when (symbol, detected_on) already has one."""
+    cur = conn.execute(
+        """
+        INSERT INTO adjustment_events
+          (symbol, detected_on, ref_date, old_close, new_close, factor, source)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (symbol, detected_on) DO NOTHING
+        """,
+        (
+            event.symbol,
+            event.detected_on,
+            event.ref_date,
+            event.old_close,
+            event.new_close,
+            event.factor,
+            event.source,
+        ),
+    )
+    return cur.rowcount == 1
+
+
+def load_closes(
+    conn: psycopg.Connection, symbol: str, start: datetime.date, end: datetime.date
+) -> dict[datetime.date, int]:
+    cur = conn.execute(
+        "SELECT date, close FROM ohlcv_1d WHERE symbol = %s AND date BETWEEN %s AND %s",
+        (symbol, start, end),
+    )
+    return {day: close for day, close in cur.fetchall()}
 
 
 def last_bar_dates(conn: psycopg.Connection) -> dict[str, datetime.date]:
