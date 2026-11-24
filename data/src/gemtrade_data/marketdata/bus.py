@@ -3,6 +3,7 @@ from collections.abc import Sequence
 import redis
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent, Tick
+from gemtrade_data.realtime.seq_marks import SEQ_TTL_S, SeqMarks, seq_key
 
 TICK_STREAM = "md:ticks"
 SYS_CHANNEL = "sys:session"
@@ -49,9 +50,13 @@ class TickBus:
             raise
         return _entry_id(entry_id)
 
-    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
-        """XADD every tick in one pipelined round trip, in order; returns the entry ids."""
-        pipe = self._client.pipeline(transaction=False)
+    def publish_ticks(self, ticks: Sequence[Tick], seq_marks: SeqMarks | None = None) -> list[str]:
+        """XADD every tick in one pipelined round trip, in order; returns the entry ids.
+
+        `seq_marks` (DNSE high-water marks reached by these ticks) go into the same MULTI, so
+        a restart never resumes from a mark behind what is already in the stream.
+        """
+        pipe = self._client.pipeline(transaction=bool(seq_marks))
         for tick in ticks:
             pipe.xadd(
                 self._stream,
@@ -59,12 +64,16 @@ class TickBus:
                 maxlen=self._maxlen,
                 approximate=self._approximate,
             )
+        for day, marks in (seq_marks or {}).items():
+            key = seq_key(day)
+            pipe.hset(key, mapping={sym: mark.encode() for sym, mark in marks.items()})
+            pipe.expire(key, SEQ_TTL_S)
         try:
-            entry_ids = pipe.execute()
+            results = pipe.execute()
         except redis.ResponseError as exc:
             self._raise_if_full(exc)
             raise
-        return [_entry_id(entry_id) for entry_id in entry_ids]
+        return [_entry_id(entry_id) for entry_id in results[: len(ticks)]]
 
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int:
         try:

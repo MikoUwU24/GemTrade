@@ -194,7 +194,7 @@ def test_silent_primary_hands_over_after_30s_and_standby_ticks_before_are_held_b
 
 
 class _FullBus(TickBus):
-    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
+    def publish_ticks(self, ticks: Sequence[Tick], seq_marks: object = None) -> list[str]:
         raise BusFullError("full")
 
 

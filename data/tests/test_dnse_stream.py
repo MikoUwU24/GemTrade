@@ -15,6 +15,7 @@ import pytest
 from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
 from gemtrade_data.realtime.dnse_stream import (
+    BackfillResume,
     DnseCredentials,
     DnseStreamAuthError,
     DnseStreamOptions,
@@ -165,6 +166,7 @@ def _source(
     options: DnseStreamOptions = FAST,
     sessions: FakeSessions | None = None,
     sleep: RecordingSleep | None = None,
+    resume: BackfillResume | None = None,
 ) -> DnseStreamSource:
     return DnseStreamSource(
         CREDENTIALS,
@@ -176,6 +178,7 @@ def _source(
         options=options,
         sleep=sleep or _no_sleep,
         sessions=sessions,
+        resume=resume,
     )
 
 
@@ -321,6 +324,41 @@ def test_first_connection_does_not_backfill() -> None:
         _source(FakeConnector([FakeSocket([_trade(FPT_ROWS[0])])]), history=history), _count(1)
     )
     assert history.calls == []
+
+
+NOW_MS = int(NOW.timestamp() * 1000)
+
+
+def test_first_connection_backfills_from_the_persisted_mark_after_a_restart() -> None:
+    """I6: a mid-session restart must not leave a gap until the first reconnect."""
+    history = FakeHistory(FPT_ROWS)
+    mark_ms = NOW_MS - 600_000
+    resume = BackfillResume(from_ms={"FPT": mark_ms}, session_open_ms=NOW_MS - 3_600_000)
+    items = _collect(
+        _source(
+            FakeConnector([FakeSocket([])]), symbols=["FPT", "HPG"], history=history, resume=resume
+        ),
+        _count(3),
+    )
+    assert _seqs(items) == [20, 50, 70]
+    assert [(symbol, since) for symbol, since, _until in history.calls] == [
+        ("FPT", mark_ms),
+        ("HPG", NOW_MS - 3_600_000),  # no mark: from the session open
+    ]
+
+
+def test_first_connection_before_the_open_does_not_backfill() -> None:
+    history = FakeHistory(FPT_ROWS)
+    resume = BackfillResume(from_ms={}, session_open_ms=NOW_MS + 60_000)
+    _collect(
+        _source(FakeConnector([FakeSocket([_trade(FPT_ROWS[0])])]), history=history, resume=resume),
+        _count(1),
+    )
+    assert history.calls == []
+
+
+def test_dnse_stream_is_seq_deduplicated() -> None:
+    assert _source(FakeConnector([])).seq_dedupe is True
 
 
 def test_rejected_auth_stops_the_stream() -> None:

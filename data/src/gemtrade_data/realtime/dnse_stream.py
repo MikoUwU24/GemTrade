@@ -99,6 +99,18 @@ class DnseStreamOptions:
 
 
 @dataclass(frozen=True, slots=True)
+class BackfillResume:
+    """Where the first connection backfills from after a process start: the last published
+    trade per symbol (persisted seq marks), else the session open of the day."""
+
+    from_ms: Mapping[str, int]
+    session_open_ms: int | None = None
+
+    def since_ms(self, symbol: str) -> int | None:
+        return self.from_ms.get(symbol, self.session_open_ms)
+
+
+@dataclass(frozen=True, slots=True)
 class Shard:
     """What one connection subscribes: trade symbols plus symbol-less channels."""
 
@@ -199,11 +211,13 @@ class DnseStreamSource:
 
     Yields `DISCONNECTED` whenever a connection drops (failover reacts); a planned rollover
     (age cap or `connection_expired`) reconnects silently. After every reconnect the shard's
-    trade symbols are backfilled from REST, deduplicated by `(symbol, totalVolumeTraded)`.
+    trade symbols are backfilled from REST, deduplicated by `(symbol, totalVolumeTraded)`;
+    with `resume`, the first connection after a process start backfills too.
     """
 
     name = SOURCE_NAME
     authoritative_sessions = True
+    seq_dedupe = True
 
     def __init__(
         self,
@@ -218,8 +232,10 @@ class DnseStreamSource:
         sleep: Sleep = asyncio.sleep,
         rng: random.Random | None = None,
         sessions: SessionSnapshot | None = None,
+        resume: BackfillResume | None = None,
     ) -> None:
         self._credentials = credentials
+        self._resume = resume
         self._sessions = sessions
         self._dropped: set[str] = set()
         self._options = options or DnseStreamOptions()
@@ -288,7 +304,7 @@ class DnseStreamSource:
                     delays = self._new_delays()
                     if shard.has_session_channels:
                         await self._seed_sessions(bridge)
-                    if connected_before:
+                    if connected_before or self._resume is not None:
                         await self._backfill(shard, bridge)
                     connected_before = True
                     await self._pump(socket, bridge)
@@ -392,7 +408,9 @@ class DnseStreamSource:
         for symbol in shard.trade_symbols:
             if symbol in self._dropped:
                 continue
-            since_ms = self._feed.last_trade_ms(symbol) or self._started_ms
+            since_ms = self._backfill_since(symbol)
+            if since_ms is None or since_ms > until_ms:
+                continue
             try:
                 rows = await asyncio.to_thread(self._history.trades, symbol, since_ms, until_ms)
             except SourceSymbolError as exc:
@@ -405,6 +423,14 @@ class DnseStreamSource:
                 continue
             for tick in self._feed.accept_trade_rows(rows):
                 bridge.offer(tick)
+
+    def _backfill_since(self, symbol: str) -> int | None:
+        seen = self._feed.last_trade_ms(symbol)
+        if seen is not None:
+            return seen
+        if self._resume is not None:
+            return self._resume.since_ms(symbol)
+        return self._started_ms
 
     async def _seed_sessions(self, bridge: QueueBridge) -> None:
         """DNSE pushes phase changes only; after a (re)connect the current phase comes from
@@ -435,6 +461,7 @@ def build_dnse_stream_source(
     history: TradeHistory,
     clock: MarketClock,
     sessions: SessionSnapshot | None = None,
+    resume: BackfillResume | None = None,
 ) -> DnseStreamSource:
     api_key, api_secret = dnse_credentials(settings)
     return DnseStreamSource(
@@ -445,4 +472,5 @@ def build_dnse_stream_source(
         clock=clock,
         options=DnseStreamOptions(url=settings.dnse_stream_url),
         sessions=sessions,
+        resume=resume,
     )

@@ -59,6 +59,7 @@ class RestPollSource:
 
     name = SOURCE_NAME
     authoritative_sessions = True
+    seq_dedupe = True
 
     def __init__(
         self,

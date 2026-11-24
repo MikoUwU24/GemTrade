@@ -1,7 +1,9 @@
 import asyncio
 import datetime
 import logging
+from collections import deque
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from gemtrade_data.contracts._generated import (
@@ -13,6 +15,7 @@ from gemtrade_data.contracts._generated import (
 from gemtrade_data.marketdata.clock import MarketClock
 from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
+from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMarks
 from gemtrade_data.realtime.session_hours import LivePhases, SessionPolicy
 from gemtrade_data.realtime.sources import Disconnected, SourceItem, TickSource
 
@@ -26,16 +29,46 @@ MS_PER_SECOND = 1000
 # at the Valkey latency. The interval bounds the extra latency a tick can pick up.
 FLUSH_BATCH_SIZE = 500
 FLUSH_INTERVAL_S = 0.005
+# A seq-deduped standby's recent ticks are held so a switch can publish what the old source
+# never delivered (e.g. trades after rest_poll's last round). Covers the REST lag (13-20 s)
+# plus a slow poll interval; the cap bounds memory at the ATC peak.
+HOLD_WINDOW_MS = 120_000
+HOLD_LIMIT = 200_000
 
 
 class IngestBus(Protocol):
-    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]: ...
+    def publish_ticks(
+        self, ticks: Sequence[Tick], seq_marks: SeqMarks | None = None
+    ) -> list[str]: ...
 
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int: ...
 
 
 def _to_ms(moment: datetime.datetime) -> int:
     return int(moment.timestamp() * MS_PER_SECOND)
+
+
+@dataclass
+class _Dedupe:
+    """Boundary dedupe. Sources flagged `seq_dedupe` (DNSE-backed: `seq` is the cumulative
+    volume) share one high-water mark; the others (binance, replay, whose seq can repeat when a
+    replay loops) use the (sym, ts, px, vol) arrival window."""
+
+    window: Deduper
+    marks: SeqHighWater
+    seq_sources: frozenset[str]
+    held: dict[str, deque[tuple[int, Tick]]] = field(default_factory=dict)
+
+    def hold(self, source: str, tick: Tick, now_ms: int) -> None:
+        queue = self.held.setdefault(source, deque())
+        queue.append((now_ms, tick))
+        while queue and (len(queue) > HOLD_LIMIT or now_ms - queue[0][0] > HOLD_WINDOW_MS):
+            queue.popleft()
+
+    def release(self, source: str) -> list[Tick]:
+        """The held ticks of a source becoming active that are above the mark."""
+        held = self.held.pop(source, deque())
+        return [tick for _, tick in held if self.marks.admit(tick)]
 
 
 class _Ingestor:
@@ -45,7 +78,7 @@ class _Ingestor:
         bus: IngestBus,
         clock: MarketClock,
         session: SessionPolicy,
-        deduper: Deduper,
+        dedupe: _Dedupe,
         authoritative: frozenset[str] = frozenset(),
         phases: LivePhases | None = None,
     ) -> None:
@@ -54,7 +87,7 @@ class _Ingestor:
         self._bus = bus
         self._clock = clock
         self._session = session
-        self._deduper = deduper
+        self._dedupe = dedupe
         self._pending: list[Tick] = []
         self._phases = phases if phases is not None else LivePhases()
         self._has_pending = asyncio.Event()
@@ -69,10 +102,20 @@ class _Ingestor:
             if source in self._authoritative or source == self._controller.active:
                 self._forward_session(item)
             return
-        # Standby ticks still prove it is alive, but never reach the bus.
+        # Standby ticks still prove it is alive, but never reach the bus directly.
         self._controller.on_message(source, now_ms)
-        if self._controller.active == source and not self._deduper.seen(item, source, now_ms):
+        if source in self._dedupe.seq_sources:
+            self._handle_seq_tick(source, item, now_ms)
+        elif self._controller.active == source and not self._dedupe.window.seen(
+            item, source, now_ms
+        ):
             self._queue_tick(item)
+
+    def _handle_seq_tick(self, source: str, tick: Tick, now_ms: int) -> None:
+        if self._controller.active != source:
+            self._dedupe.hold(source, tick, now_ms)
+        elif self._dedupe.marks.admit(tick):
+            self._queue_tick(tick)
 
     def _forward_session(self, event: SessionEvent) -> None:
         """Phases are market facts: forwarded from the active source and from any source that
@@ -88,7 +131,7 @@ class _Ingestor:
         if not self._pending:
             return
         batch, self._pending = self._pending, []
-        self._bus.publish_ticks(batch)
+        self._bus.publish_ticks(batch, seq_marks=self._dedupe.marks.take_changes())
 
     async def wait_pending(self) -> None:
         await self._has_pending.wait()
@@ -122,6 +165,8 @@ class _Ingestor:
                     }
                 )
             )
+            for tick in self._dedupe.release(decision.to_source):
+                self._queue_tick(tick)
         return decision
 
     def lost(self, source: str) -> None:
@@ -168,19 +213,26 @@ async def run_ingestor(
     deduper: Deduper | None = None,
     flush_interval_s: float = FLUSH_INTERVAL_S,
     phases: LivePhases | None = None,
+    seq_marks: SeqHighWater | None = None,
 ) -> None:
     """Run every source side by side and publish only what `controller.active` produces.
 
     Returns when all sources have ended; any other failure (e.g. a full Valkey) cancels every
     task and is re-raised. `phases` receives every forwarded phase; a live ATO/CONT/ATC on
-    HOSE counts as in session whatever `session` says.
+    HOSE counts as in session whatever `session` says. `seq_marks` carries the DNSE seq
+    high-water marks a previous process persisted.
     """
     authoritative = frozenset(
         source.name for source in sources if getattr(source, "authoritative_sessions", False)
     )
-    ingestor = _Ingestor(
-        controller, bus, clock, session, deduper or Deduper(), authoritative, phases
+    dedupe = _Dedupe(
+        window=deduper or Deduper(),
+        marks=seq_marks if seq_marks is not None else SeqHighWater(),
+        seq_sources=frozenset(
+            source.name for source in sources if getattr(source, "seq_dedupe", False)
+        ),
     )
+    ingestor = _Ingestor(controller, bus, clock, session, dedupe, authoritative, phases)
     try:
         async with asyncio.TaskGroup() as group:
             checker = group.create_task(_check_forever(ingestor, check_interval_s))

@@ -16,6 +16,14 @@ SESSIONS = (
     (datetime.time(13, 0), datetime.time(14, 45)),
 )
 
+# Index futures open first (ATO 08:45); a backfill "from the open" starts here.
+EARLIEST_OPEN = datetime.time(8, 45)
+
+
+def earliest_open_ms(day: datetime.date) -> int:
+    opening = datetime.datetime.combine(day, EARLIEST_OPEN, tzinfo=VIETNAM_TZ)
+    return int(opening.timestamp()) * 1000
+
 
 SessionPolicy = Callable[[datetime.datetime], bool]
 SessionMode = Literal["hose", "always"]

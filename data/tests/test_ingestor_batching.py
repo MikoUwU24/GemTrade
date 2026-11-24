@@ -39,7 +39,7 @@ class SpyBus:
         self.log: list[tuple[str, int]] = []
         self.batches: list[int] = []
 
-    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
+    def publish_ticks(self, ticks: Sequence[Tick], seq_marks: object = None) -> list[str]:
         self.batches.append(len(ticks))
         self.log.extend(("tick", tick.px) for tick in ticks)
         return [str(index) for index in range(len(ticks))]
@@ -161,7 +161,7 @@ def test_repeated_phase_per_market_is_published_once() -> None:
 
 
 class FailingFlushBus(SpyBus):
-    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
+    def publish_ticks(self, ticks: Sequence[Tick], seq_marks: object = None) -> list[str]:
         raise ConnectionError("valkey gone")
 
 

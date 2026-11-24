@@ -6,7 +6,7 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast, get_args
@@ -52,7 +52,7 @@ from gemtrade_data.realtime.dnse_budget import (
     trades_budget,
 )
 from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
-from gemtrade_data.realtime.dnse_stream import build_dnse_stream_source
+from gemtrade_data.realtime.dnse_stream import BackfillResume, build_dnse_stream_source
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
@@ -64,11 +64,13 @@ from gemtrade_data.realtime.processor import (
 )
 from gemtrade_data.realtime.reference_prices import InstrumentMeta, load_instruments
 from gemtrade_data.realtime.rest_poll import RestPollSource
+from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMark, load_seq_marks
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
     LivePhases,
     SessionPolicy,
     always_in_session,
+    earliest_open_ms,
     hose_policy,
     load_trading_day,
     resolve_session_mode,
@@ -218,6 +220,8 @@ class VnMarket:
 class VnContext:
     load_market: Callable[[Sequence[str]], VnMarket]
     session: SessionPolicy
+    # Seq marks of today persisted by a previous ingestor (empty on a fresh start).
+    marks: Mapping[str, SeqMark] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -229,6 +233,7 @@ class _VnRuntime:
     clock: LiveClock
     trades: RequestBudget
     sessions: RequestBudget
+    resume: BackfillResume
 
 
 def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> list[str]:
@@ -283,6 +288,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
             history=DnseTradeHistory(client, budget=vn.trades),
             clock=vn.clock,
             sessions=sessions,
+            resume=vn.resume,
         )
     return RestPollSource(
         DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
@@ -317,6 +323,10 @@ def build_ingest_sources(
             clock=clock,
             trades=trades_budget(clock),
             sessions=session_budget(clock),
+            resume=BackfillResume(
+                from_ms={sym: mark.ts for sym, mark in vn.marks.items()},
+                session_open_ms=earliest_open_ms(clock.trading_date()),
+            ),
         )
     return [_build_ingest_source(spec, args, runtime) for spec in specs]
 
@@ -358,9 +368,11 @@ def _run_ingest(args: argparse.Namespace) -> int:
         if mode == "always"
         else session_with_live_phases(hose_policy(CachedTradingCalendar(load_day)), phases)
     )
-    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session)
-    sources = build_ingest_sources(args, specs, vn)
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    today = LiveClock().trading_date()
+    marks = load_seq_marks(client, today)
+    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session, marks)
+    sources = build_ingest_sources(args, specs, vn)
     ingest = run_ingestor(
         sources,
         FailoverController(specs[0][1], standby),
@@ -368,6 +380,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
         LiveClock(),
         session=session,
         phases=phases,
+        seq_marks=SeqHighWater({today: marks}),
     )
     try:
         asyncio.run(ingest)
