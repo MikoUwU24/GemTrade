@@ -216,3 +216,16 @@ def test_marks_from_a_previous_process_drop_its_published_trades_and_are_persist
     assert _published(bus) == [("dnse", 30)]
     persisted = [rows for rows in bus.marks if rows]
     assert persisted == [{day: {"FPT": SeqMark(30, TRADE_TS + 30)}}]
+
+
+def test_the_active_source_is_recorded_at_start_and_on_every_switch() -> None:
+    clock = StepClock()
+    primary = Scripted("primary", [DISCONNECTED])
+    standby = Scripted("standby", [0.05, tick("standby", 1)])
+    bus = SpyBus()
+    run([primary, standby], bus, clock, session=lambda _now: True, timeout_s=0.3)
+    now_ms = int(TUESDAY_10_VN.timestamp() * MS)
+    assert bus.sources == [("primary", now_ms)]
+    assert [(e.from_, e.to) for e in bus.sys if isinstance(e, SourceSwitchEvent)] == [
+        ("primary", "standby")
+    ]

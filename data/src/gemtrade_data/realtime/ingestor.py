@@ -43,6 +43,8 @@ class IngestBus(Protocol):
 
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int: ...
 
+    def set_active_source(self, name: str, ts: int) -> None: ...
+
 
 def _to_ms(moment: datetime.datetime) -> int:
     return int(moment.timestamp() * MS_PER_SECOND)
@@ -233,6 +235,7 @@ async def run_ingestor(
         ),
     )
     ingestor = _Ingestor(controller, bus, clock, session, dedupe, authoritative, phases)
+    bus.set_active_source(controller.active, _to_ms(clock.now()))
     try:
         async with asyncio.TaskGroup() as group:
             checker = group.create_task(_check_forever(ingestor, check_interval_s))

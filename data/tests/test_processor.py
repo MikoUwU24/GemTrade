@@ -456,3 +456,16 @@ def test_reference_rows_seeded_after_the_day_started_are_picked_up(
 
     seeded = _quote(valkey, "CVPB2630")
     assert (seeded.px, seeded.ref, seeded.ceil, seeded.floor) == (340, 340, 920, 10)
+
+
+def test_start_restores_phases_from_the_ingestor_state(
+    valkey: redis.Redis, store: PgProcessorStore
+) -> None:
+    """I3: a processor (re)started mid-session gets the phase the ingestor last published."""
+    valkey.hset("sys:state", "phase:HOSE", json.dumps({"phase": "CONT", "ts": T0}))
+    processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("FPT", T0, 124000)])
+    _run_until_idle(processor)
+    processor.close()
+
+    assert _quote(valkey, "FPT").session.value == "CONT"

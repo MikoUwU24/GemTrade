@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 
 import redis
@@ -7,6 +8,10 @@ from gemtrade_data.realtime.seq_marks import SEQ_TTL_S, SeqMarks, seq_key
 
 TICK_STREAM = "md:ticks"
 SYS_CHANNEL = "sys:session"
+# Current phase per market and active ingest source, for whoever subscribes late (pub/sub
+# keeps nothing): fields `phase:{market}` = {"phase", "ts"} JSON, `source`, `source_ts`.
+SYS_STATE_KEY = "sys:state"
+PHASE_FIELD_PREFIX = "phase:"
 DEFAULT_MAXLEN = 2_000_000
 
 
@@ -76,10 +81,29 @@ class TickBus:
         return [_entry_id(entry_id) for entry_id in results[: len(ticks)]]
 
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int:
+        """Publish on `sys:session`; session and switch events also update `sys:state` in the
+        same MULTI, so the snapshot never lags what subscribers were told."""
+        # by_alias: SourceSwitchEvent stores `from` as `from_` (reserved word in Python).
+        payload = message.model_dump_json(by_alias=True)
+        pipe = self._client.pipeline(transaction=True)
+        if isinstance(message, SessionEvent):
+            phase = json.dumps({"phase": message.phase.value, "ts": message.ts})
+            pipe.hset(SYS_STATE_KEY, f"{PHASE_FIELD_PREFIX}{message.market}", phase)
+        elif isinstance(message, SourceSwitchEvent):
+            pipe.hset(SYS_STATE_KEY, mapping={"source": message.to, "source_ts": message.ts})
+        pipe.publish(SYS_CHANNEL, payload)
+        receivers = self._execute(pipe)[-1]
+        return receivers if isinstance(receivers, int) else 0
+
+    def set_active_source(self, name: str, ts: int) -> None:
+        """Record the source the ingestor starts on (switches update it in `publish_sys`)."""
+        pipe = self._client.pipeline(transaction=False)
+        pipe.hset(SYS_STATE_KEY, mapping={"source": name, "source_ts": ts})
+        self._execute(pipe)
+
+    def _execute(self, pipe: redis.client.Pipeline) -> list[object]:
         try:
-            # by_alias: SourceSwitchEvent stores `from` as `from_` (reserved word in Python).
-            payload = message.model_dump_json(by_alias=True)
-            return int(self._client.publish(SYS_CHANNEL, payload))
+            return list(pipe.execute())
         except redis.ResponseError as exc:
             self._raise_if_full(exc)
             raise

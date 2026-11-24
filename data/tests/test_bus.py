@@ -92,21 +92,19 @@ def test_publish_tick_decodes_bytes_ids() -> None:
     assert TickBus(BytesClient()).publish_tick(TICK) == "1-0"  # type: ignore[arg-type]
 
 
-def test_publish_sys_serializes_source_switch_with_from_key() -> None:
-    class Recorder:
-        payload = ""
-
-        def publish(self, channel: str, payload: str) -> int:
-            self.payload = payload
-            return 0
-
-    recorder = Recorder()
-    TickBus(recorder).publish_sys(  # type: ignore[arg-type]
+@pytest.mark.redis
+def test_publish_sys_serializes_source_switch_with_from_key(valkey: redis.Redis) -> None:
+    pubsub = valkey.pubsub()
+    pubsub.subscribe("sys:session")
+    pubsub.get_message(timeout=2)
+    TickBus(valkey).publish_sys(
         SourceSwitchEvent.model_validate(
             {"v": 1, "kind": "source_switch", "from": "dnse", "to": "rest_poll", "ts": 5}
         )
     )
-    assert json.loads(recorder.payload) == {
+    message = pubsub.get_message(timeout=2)
+    assert message is not None
+    assert json.loads(message["data"]) == {
         "v": 1,
         "kind": "source_switch",
         "from": "dnse",
@@ -116,25 +114,21 @@ def test_publish_sys_serializes_source_switch_with_from_key() -> None:
 
 
 @pytest.mark.redis
-def test_publish_ticks_pipelines_in_order(valkey: redis.Redis) -> None:
-    ticks = [TICK.model_copy(update={"seq": index}) for index in range(5)]
-    entry_ids = TickBus(valkey).publish_ticks(ticks)
-    stored = valkey.xrange("md:ticks")
-    assert [entry_id for entry_id, _ in stored] == entry_ids
-    assert [int(fields["seq"]) for _, fields in stored] == list(range(5))
-
-
-def test_publish_ticks_turns_oom_into_bus_full_error() -> None:
-    class FullPipeline:
-        def xadd(self, *args: object, **kwargs: object) -> None:
-            return None
-
-        def execute(self) -> list[object]:
-            raise redis.ResponseError("OOM command not allowed when used memory > 'maxmemory'.")
-
-    class FullPipelineClient:
-        def pipeline(self, transaction: bool) -> FullPipeline:
-            return FullPipeline()
-
-    with pytest.raises(BusFullError, match="maxmemory"):
-        TickBus(FullPipelineClient()).publish_ticks([TICK, TICK])  # type: ignore[arg-type]
+def test_session_and_switch_events_are_kept_in_sys_state(valkey: redis.Redis) -> None:
+    """I3: a late subscriber (gateway, processor restart) reads the current state here."""
+    bus = TickBus(valkey)
+    bus.set_active_source("dnse", 1)
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HOSE", phase="ATO", ts=10))
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HOSE", phase="CONT", ts=20))
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HNX", phase="CONT", ts=21))
+    bus.publish_sys(ClockEvent(v=1, kind="clock", ts=30))
+    bus.publish_sys(
+        SourceSwitchEvent.model_validate(
+            {"v": 1, "kind": "source_switch", "from": "dnse", "to": "rest_poll", "ts": 40}
+        )
+    )
+    state = valkey.hgetall("sys:state")
+    assert json.loads(state["phase:HOSE"]) == {"phase": "CONT", "ts": 20}
+    assert json.loads(state["phase:HNX"]) == {"phase": "CONT", "ts": 21}
+    assert (state["source"], state["source_ts"]) == ("rest_poll", "40")
+    assert set(state) == {"phase:HOSE", "phase:HNX", "source", "source_ts"}

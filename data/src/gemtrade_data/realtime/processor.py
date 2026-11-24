@@ -17,7 +17,12 @@ from gemtrade_data.contracts._generated import (
     Session,
     SessionEvent,
 )
-from gemtrade_data.marketdata.bus import SYS_CHANNEL, TICK_STREAM
+from gemtrade_data.marketdata.bus import (
+    PHASE_FIELD_PREFIX,
+    SYS_CHANNEL,
+    SYS_STATE_KEY,
+    TICK_STREAM,
+)
 from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
 from gemtrade_data.realtime.bar_builder import DEFAULT_LATE_MS, Bar1m, BarBuilder, BarUpdate
 from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m
@@ -469,8 +474,19 @@ class Processor:
         self._valkey.hdel(PENDING_BARS_KEY, *flushed.keys())
 
     def _restore_sessions(self) -> None:
+        """Our own last phases, overridden by the ingestor's `sys:state`: it may have
+        published a change while this process was down."""
         stored = self._read_hash(SESSIONS_KEY)
         self._sessions = {market: Session(phase) for market, phase in stored.items()}
+        for name, raw in self._read_hash(SYS_STATE_KEY).items():
+            if not name.startswith(PHASE_FIELD_PREFIX):
+                continue
+            try:
+                phase = Session(json.loads(raw)["phase"])
+            except (ValueError, KeyError, TypeError):
+                logger.warning("unreadable %s field %s ignored: %s", SYS_STATE_KEY, name, raw)
+                continue
+            self._sessions[name.removeprefix(PHASE_FIELD_PREFIX)] = phase
 
     def _restore_quotes(self) -> None:
         for key in self._valkey.scan_iter(match="quote:*"):

@@ -48,6 +48,9 @@ class SpyBus:
         self.log.append(("sys", message.ts))
         return 1
 
+    def set_active_source(self, name: str, ts: int) -> None:
+        del name, ts
+
 
 class BurstSource:
     """Yields items back to back, handing control to the loop only every `yield_every` items."""
