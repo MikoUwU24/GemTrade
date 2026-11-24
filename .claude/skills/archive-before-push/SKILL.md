@@ -15,7 +15,9 @@ Before you run `git push`, open a PR, or merge to `dev` for feature work, this m
 
 1. The feature's archive doc under `docs/superpowers/archive/` exists and describes **what actually shipped** — folding in every deviation, review fix, and follow-up from this session, not just the original plan.
 2. `docs/superpowers/archive/README.md` has an inventory row and a cross-reference bullet for it (updated, if the doc already existed).
-3. The archive changes are committed (their own `docs:` commit — see chunked-commits if installed).
+3. `docs/traceability.md` is updated for every `F-xx` / `BR-xx` this work touched: status (✅/🟡/⬜), archive doc, enforcing file, tests (grep-verified paths), notes for partial ones, and its "Cập nhật lần cuối" header.
+4. The archive doc cites the `F-xx` / `BR-xx` / `Px.y` ids it implements (see `docs/README.md` for ID conventions).
+5. The archive and traceability changes are committed together (their own `docs:` commit — see chunked-commits if installed).
 
 If any is false, do the archive update **first**, then push.
 
@@ -41,6 +43,10 @@ Describe **intent and decisions**, not a file listing — the diff already lists
 
 The dated spec (`docs/superpowers/specs/`) and plan (`docs/superpowers/plans/`) are **consolidated into** the archive doc. Do not commit them — the archive is the single kept record. Leave them uncommitted or delete them. (The baseline instinct is to treat those plan files as "cruft" and ignore them — they are the *source material* for the archive, not cruft.)
 
+## traceability.md — the matrix update
+
+`docs/traceability.md` is the one place that says which F/BR are done, where they are enforced and which test proves them. For each id the work touched, set status, archive doc, file and test paths (never guess: write "—" and a note if no enforcing code or test exists), and move anything left undone to its "Chưa có / còn treo" section. If an `AT-Sx-xx` row in `docs/sprint-plan.md` changed state, update its status and evidence too.
+
 ## README.md — the two required updates
 
 `docs/superpowers/archive/README.md` is the index the next agent reads first. Every archive add/change updates **both**:
@@ -63,7 +69,7 @@ If the work revises an existing doc's domain, update that doc's Status/Drift and
 
 ## Red flags — STOP and update the archive
 
-- About to `git push` / `gh pr create` / merge, and you have not touched `docs/superpowers/archive/`.
+- About to `git push` / `gh pr create` / merge, and you have not touched `docs/superpowers/archive/` or `docs/traceability.md`.
 - Calling a feature "done" while a matching `docs/superpowers/plans/*.md` or `specs/*.md` is still uncommitted and unmerged into an archive doc.
 - Listing pre-push steps and the archive is not one of them.
 - Thinking of the plan/spec files as "cruft" or "out of scope."
@@ -75,6 +81,7 @@ If the work revises an existing doc's domain, update that doc's Status/Drift and
 1. Feature done → identify the archive doc (new `docs/superpowers/archive/<domain>.md`, or the existing one to amend).
 2. Merge spec + plan into it, reflecting what shipped. Set Status + verify-pointer + Drift.
 3. Update `README.md`: inventory row + cross-ref bullet.
+3b. Update `docs/traceability.md` (status, archive doc, tests of the F/BR ids touched; header date); make sure the archive doc cites those F/BR/P ids.
 4. Delete/leave the dated spec + plan (consolidated, not committed).
-5. Commit archive + README as their own `docs:` commit.
+5. Commit archive + README + traceability as their own `docs:` commit.
 6. **Then** push / open PR / merge.
