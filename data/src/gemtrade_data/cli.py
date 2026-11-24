@@ -66,11 +66,13 @@ from gemtrade_data.realtime.reference_prices import InstrumentMeta, load_instrum
 from gemtrade_data.realtime.rest_poll import RestPollSource
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
+    LivePhases,
     SessionPolicy,
     always_in_session,
     hose_policy,
     load_trading_day,
     resolve_session_mode,
+    session_with_live_phases,
 )
 from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
 
@@ -342,15 +344,19 @@ def _run_ingest(args: argparse.Namespace) -> int:
     specs = _ingest_specs(args)
     standby = specs[1][1] if len(specs) > 1 else None
 
-    def load_day(day: date) -> bool:
+    def load_day(day: date) -> bool | None:
         # Settings are read lazily: replay-only runs need no DATABASE_URL to fail fast.
         with connect(Settings.from_env()) as conn:
             return load_trading_day(conn, day)
 
     markets = [_source_market(kind, file) for kind, _, file in specs]
     mode = resolve_session_mode(args.session, markets)
+    # Shared with the ingestor: a live HOSE phase also wakes rest_poll up.
+    phases = LivePhases()
     session = (
-        always_in_session if mode == "always" else hose_policy(CachedTradingCalendar(load_day))
+        always_in_session
+        if mode == "always"
+        else session_with_live_phases(hose_policy(CachedTradingCalendar(load_day)), phases)
     )
     vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session)
     sources = build_ingest_sources(args, specs, vn)
@@ -361,6 +367,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
         TickBus(client),
         LiveClock(),
         session=session,
+        phases=phases,
     )
     try:
         asyncio.run(ingest)

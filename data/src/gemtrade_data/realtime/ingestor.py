@@ -6,7 +6,6 @@ from typing import Protocol
 
 from gemtrade_data.contracts._generated import (
     ClockEvent,
-    Phase,
     SessionEvent,
     SourceSwitchEvent,
     Tick,
@@ -14,12 +13,14 @@ from gemtrade_data.contracts._generated import (
 from gemtrade_data.marketdata.clock import MarketClock
 from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
-from gemtrade_data.realtime.session_hours import SessionPolicy
+from gemtrade_data.realtime.session_hours import LivePhases, SessionPolicy
 from gemtrade_data.realtime.sources import Disconnected, SourceItem, TickSource
 
 logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_S = 1.0
+# The VN feeds' hours follow HOSE (session_hours.SESSIONS); its live phase overrides them.
+SESSION_MARKET = "HOSE"
 MS_PER_SECOND = 1000
 # One pipelined XADD per batch: per-tick round trips cap a burst (ATC peaks ~1,500 ticks/s)
 # at the Valkey latency. The interval bounds the extra latency a tick can pick up.
@@ -46,6 +47,7 @@ class _Ingestor:
         session: SessionPolicy,
         deduper: Deduper,
         authoritative: frozenset[str] = frozenset(),
+        phases: LivePhases | None = None,
     ) -> None:
         self._controller = controller
         self._authoritative = authoritative
@@ -54,7 +56,7 @@ class _Ingestor:
         self._session = session
         self._deduper = deduper
         self._pending: list[Tick] = []
-        self._phases: dict[str, tuple[Phase, int]] = {}
+        self._phases = phases if phases is not None else LivePhases()
         self._has_pending = asyncio.Event()
 
     def handle(self, source: str, item: SourceItem) -> None:
@@ -77,11 +79,8 @@ class _Ingestor:
         reports the live market (a standby's REST seed may be the only one after a failover),
         once per change per market. An event older than the last published one for its market
         is stale (a REST snapshot taken just before a pushed transition) and is dropped."""
-        last = self._phases.get(event.market)
-        if last is not None and (event.ts < last[1] or event.phase == last[0]):
-            return
-        self._phases[event.market] = (event.phase, event.ts)
-        self._publish_sys(event)
+        if self._phases.record(event):
+            self._publish_sys(event)
 
     def flush(self) -> None:
         """Publish queued ticks; failover and dedupe decisions were made when they arrived."""
@@ -109,7 +108,8 @@ class _Ingestor:
     def check(self) -> SwitchDecision | None:
         now = self._clock.now()
         now_ms = _to_ms(now)
-        decision = self._controller.tick(now_ms, self._session(now))
+        in_session = self._session(now) or self._phases.is_open(SESSION_MARKET, now)
+        decision = self._controller.tick(now_ms, in_session)
         if decision is not None:
             self._publish_sys(
                 SourceSwitchEvent.model_validate(
@@ -167,16 +167,20 @@ async def run_ingestor(
     check_interval_s: float = CHECK_INTERVAL_S,
     deduper: Deduper | None = None,
     flush_interval_s: float = FLUSH_INTERVAL_S,
+    phases: LivePhases | None = None,
 ) -> None:
     """Run every source side by side and publish only what `controller.active` produces.
 
     Returns when all sources have ended; any other failure (e.g. a full Valkey) cancels every
-    task and is re-raised.
+    task and is re-raised. `phases` receives every forwarded phase; a live ATO/CONT/ATC on
+    HOSE counts as in session whatever `session` says.
     """
     authoritative = frozenset(
         source.name for source in sources if getattr(source, "authoritative_sessions", False)
     )
-    ingestor = _Ingestor(controller, bus, clock, session, deduper or Deduper(), authoritative)
+    ingestor = _Ingestor(
+        controller, bus, clock, session, deduper or Deduper(), authoritative, phases
+    )
     try:
         async with asyncio.TaskGroup() as group:
             checker = group.create_task(_check_forever(ingestor, check_interval_s))
