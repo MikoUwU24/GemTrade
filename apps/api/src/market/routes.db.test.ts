@@ -2,6 +2,7 @@ import { closeDb, createDb } from "@gemtrade/db";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { guestOnlyAppDeps } from "../auth/test-support.js";
 import { buildApp } from "../app.js";
 
 const TEST_DATABASE_URL =
@@ -45,7 +46,7 @@ const FPT_BARS = [
 ];
 
 const db = createDb(TEST_DATABASE_URL);
-const app = buildApp({ db });
+const app = buildApp(guestOnlyAppDeps(db));
 
 async function deleteFixtures(): Promise<void> {
   for (const table of ["indicators_daily", "ohlcv_1d_raw", "adjustment_events", "ohlcv_1d"] as const) {

@@ -284,9 +284,9 @@ Dữ liệu đi qua **3 chặng**, mỗi chặng có hợp đồng riêng:
 
 | Adapter | Giao thức | Vai trò |
 |---|---|---|
-| `dnse` | WebSocket LightSpeed (HMAC API key) | **Active** trong giờ giao dịch |
+| `dnse` | WebSocket LightSpeed (HMAC API key; kênh `tick_extra.G1`, `market_index`, `session`, `security_definition`; tối đa 200 cặp kênh×mã/kết nối, 10 kết nối/key, kết nối sống tối đa 8 giờ, không snapshot khi subscribe) | **Active** trong giờ giao dịch |
 | `ssi` | SignalR streaming | **Standby** (đã kết nối, không publish) |
-| `rest_poll` | Poll REST 5 giây/lần, snapshot bảng giá | Dự phòng cuối cùng (chế độ suy giảm) |
+| `rest_poll` | Poll REST `/price/{symbol}/trades` (khớp lệnh thật, có chiều mua/bán), chu kỳ ≥ 5 giây và tăng theo số mã vì giới hạn 10.000 request/giờ | Dự phòng cuối cùng (chế độ suy giảm), chỉ cho danh mục theo dõi |
 | `replay` | Đọc Parquet bronze, tốc độ ×1/×10/×60 | Dev, demo, load test |
 | `binance` | WebSocket công khai | Dev/test 24/7 |
 
@@ -294,7 +294,7 @@ Dữ liệu đi qua **3 chặng**, mỗi chặng có hợp đồng riêng:
 - Trong phiên, nếu nguồn active **không có tick nào trong 30 giây** hoặc mất kết nối → chuyển standby lên active, ghi event `sys:source_switch`, bắn cảnh báo vận hành.
 - Nguồn chính phục hồi ổn định ≥ 2 phút → chuyển về (có hysteresis, tránh bật qua lại).
 - Ngoài phiên (theo `trading_calendar` + giờ phiên): không coi im lặng là lỗi.
-- Khử trùng tại ranh giới chuyển nguồn bằng khóa `(sym, ts, px, vol)` trong cửa sổ 10 giây; batch EOD là nguồn sự thật cuối cùng (§5.2).
+- Khử trùng tại ranh giới chuyển nguồn bằng khóa `(sym, ts, px, vol)` trong cửa sổ 10 giây; batch EOD là nguồn sự thật cuối cùng (§5.2). Với DNSE, nhiều lệnh khớp giống hệt nhau có thể cùng mili giây (ATO/ATC) nên khóa này gộp nhầm; dùng `(sym, seq)` với `seq` = `totalVolumeTraded` lũy kế của nguồn (spike 2026-11-24).
 
 **Schema `Tick` chuẩn v1** (định nghĩa trong `packages/contracts`, sinh ra type cho cả TS và Python):
 
@@ -309,7 +309,7 @@ Dữ liệu đi qua **3 chặng**, mỗi chặng có hợp đồng riêng:
 | `px` | **int** | Giá × 10^`price_scale` của mã (VND: scale 0; chỉ số: 2; crypto: 8) — không dùng float (ADR-14) |
 | `vol` | int | Khối lượng khớp của tick (không phải lũy kế) |
 | `side` | `B` \| `S` \| `U` | Chủ động mua/bán/không rõ |
-| `seq` | int | Số thứ tự từ nguồn nếu có (phát hiện mất gói) |
+| `seq` | int | Số thứ tự từ nguồn nếu có (phát hiện mất gói). DNSE không có số thứ tự; dùng khối lượng lũy kế `totalVolumeTraded` |
 
 Ngoài `Tick` còn `Book` (top 3 giá mua/bán, đổi khi nguồn cung cấp), `IndexTick` và `SessionEvent` (`ATO`, `CONT`, `BREAK`, `ATC`, `CLOSED`).
 

@@ -52,7 +52,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
 | `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
-| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14` |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
@@ -68,7 +68,15 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves read endpoints under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://localhost:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie.
+
+### Accounts (dev)
+
+- `pnpm db:up` also starts Mailpit: SMTP on `localhost:1025`, inbox UI/API on http://127.0.0.1:8025. Verification and reset emails land there; nothing is sent to real addresses.
+- Env (see `infra/.env.example`): `VALKEY_URL` (sessions, rate limits), `APP_ORIGIN` (must equal the web origin, `http://localhost:5173`, or writes get 403), `SMTP_URL`, `MAIL_FROM`.
+- Sign up at `/register`, open the link from Mailpit, then sign in at `/login`. Watchlists are for verified users only.
+- `pnpm --filter @gemtrade/web test:e2e` creates a throwaway `e2e+<timestamp>@example.test` account in the dev DB on each run and leaves it there.
+- Purging of unverified or deleted accounts is not scheduled yet; remove stale dev rows by hand if needed.
 
 ```bash
 pnpm --filter @gemtrade/api... build
@@ -93,6 +101,7 @@ uv run --env-file ../infra/.env gemtrade-data ingest-daily --start 2024-01-01 --
 uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 2024-01-01 --symbols FPT
 uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
+uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1GC000] [--date 2026-11-25]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -104,6 +113,8 @@ Exit codes: 0 success, 1 failed (including every symbol failing or no instrument
 Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indicators` is required whenever `refresh-daily` reports adjusted symbols (the summary line `adjusted: ...` names them and tells you to run it), because their whole history changed.
 
 `ingest-daily` also takes `--end`, `--exchanges` and `--incremental`. `--end` defaults to today, so a backfill run during trading hours should pass `--end` ≤ yesterday; otherwise it stores today's still-forming bar.
+
+`seed-reference [--symbols] [--date]` fills `reference_prices` (ref/ceil/floor per symbol and trading date, scaled like ticks) from DNSE REST `/price/{symbol}/secdef` for every listed stock, ETF, CW and future without a row for the date (default VN today), futures and CW first. The endpoint takes one symbol per request and is limited to 1,000/h and 10,000/day per key, so a full run (~2,020 symbols) is paced across three hourly windows (it sleeps until the next hour when 90% of the window is spent) and takes about two hours; rows are committed as they arrive, a re-run fetches only what is missing. The REST values published around 20:00 already hold the next session's limits. The Dagster job `preopen_reference` runs it at 06:00 Mon-Fri, and `ingest` runs it for its own symbols at start (cheap once the morning run is done). The processor prefers these limits and falls back to yesterday's `ohlcv_1d.close` with the flat band (HOSE 7%, HNX 10%, UPCOM 15%, CW/futures 7%); CW and futures have no daily bars, so without a row they show `ref = 0`.
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 
@@ -117,11 +128,79 @@ uv run gemtrade-data md record --symbols BTCUSDT --minutes 10 --out .bronze/repl
 uv run gemtrade-data md replay --file .bronze/replay/binance-2026-11-23.parquet --speed 10
 ```
 
-`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); pacing follows a wall-clock schedule so publish latency does not accumulate as drift (the 10-minute demo recording takes 60 s at x10); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`, which is also sent when the replay fails or is interrupted) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market and defaults to the first tick's symbol prefix (e.g. `BINANCE`). An empty file or one missing a column exits 1 with the path and column named.
+`md replay --speed {1,10,60}` publishes the recorded ticks to the `md:ticks` stream. The wait between ticks is `(ts_next - ts_prev) / speed`, capped at 5 s wall time (compresses lunch/overnight gaps); pacing follows a wall-clock schedule so publish latency does not accumulate as drift (the 10-minute demo recording takes 60 s at x10); duplicate or backwards timestamps publish immediately and the replay clock never goes back. It publishes a `session` event (`CONT`, then `CLOSED`, which is also sent when the replay fails or is interrupted) and a `clock` event whenever the replayed second changes on `sys:session`. `--market` sets the session event market; the default is the symbol prefix (e.g. `BINANCE`), or `HOSE` when the symbols are bare VN instruments (a DNSE recording). An empty file or one missing a column exits 1 with the path and column named.
+
+## Realtime pipeline (Compose)
+
+Three long-running services share the Dagster image (it already installs the data package; no second Dockerfile) and live in profile `realtime`:
+
+| Service | Command | Reads / writes |
+|---|---|---|
+| `ingestor` | `gemtrade-data ingest ...` | source(s) -> `md:ticks`, `sys:session`; `/replay` mounted read-only |
+| `processor` | `gemtrade-data process --clock {live,replay}` | `md:ticks` -> `bar1m:*`, `md:bars:1m`, `quote:*`, Postgres |
+| `archiver` | `gemtrade-data archive` | `md:ticks` -> Parquet under `/bronze/bronze/<source>/ticks/dt=.../` (volume `bronze`), acked after the file is on disk; SIGTERM flushes first (`stop_grace_period: 30s`) |
+
+Copy `infra/.env.example` to `infra/.env` first (the services read it via `env_file`; Compose refuses to start without it), then:
+
+```bash
+pnpm realtime:up   # builds and starts ingestor + processor + archiver (live Binance BTCUSDT,ETHUSDT by default)
+docker compose -f infra/docker-compose.yml --profile realtime stop ingestor processor archiver
+```
+
+Compose variables (shell or `infra/.env`; `.env.example` lists them):
+
+- `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Primaries: `binance`, `replay`, `dnse`; standbys: `replay`, `rest_poll`, `none`.
+- `REALTIME_PROCESSOR_CLOCK`: `live` (default) or `replay` (needed when the feed replays an old recording, so bars follow tick time).
+- `REALTIME_REPLAY_DIR`: host directory mounted at `/replay` (default `data/.bronze/replay`).
+
+Vietnamese market from DNSE (needs `DNSE_API_KEY` / `DNSE_API_SECRET` in `infra/.env`, and `seed-instruments` + `seed-derivatives` run so the symbols exist in `instruments`):
+
+```bash
+REALTIME_INGEST_ARGS="--primary dnse --standby rest_poll --symbols FPT,HPG,VCB,VN30F1M,VNINDEX,VN30 --session auto" \
+pnpm realtime:up
+```
+
+- `dnse` is the LightSpeed WebSocket (`tick_extra.G1` trades, `market_index.*` snapshots as index ticks, `session.{STO,STX,UPX,FIO}.G1` phases). Symbols are checked against `instruments` because the server accepts any name and then stays silent; `VN30F1M`/`VN30F2M` resolve to the front contracts via `continuous_futures` once at start (the ingestor prints `VN30F1M -> 41I1...`); **restart the ingestor after the monthly futures roll**, a running one keeps the old contract. Subscriptions are sharded at 200 (channel, symbol) pairs per connection, at most 10 connections per key. The source pings every 25 s, treats 60 s without any frame as a dead connection, reconnects with backoff (1 s doubling to 60 s), rolls over before the server's 8 h cap (waiting 1 s, longer if the server keeps expiring connections), and after every reconnect backfills missed trades from REST `/price/{symbol}/trades` (deduplicated by `(symbol, totalVolumeTraded)`, which is also the tick `seq`). A symbol DNSE REST rejects as invalid is dropped from backfill and from the next subscription. Each (re)connect also seeds the current phase per market from REST `/market/trading-session` (STO, STX, UPX, FIO), because the stream only pushes phase changes; futures (FIO) are market `DERIVATIVES`, which the processor uses for `kind = future`.
+- `rest_poll` polls the same REST trade history and emits only new trades, only inside the session (HOSE policy), and refreshes phases from `/market/trading-session` at start and every 60 s in session. Both sources share one client-side quota per key: trades 10,000/h and 100,000/day, of which `rest_poll` may use 70% (the rest stays for the stream's backfill); trading-session 1,000/h. Interval `max(5 s, 0.514 s x symbols)` keeps one request per symbol per round inside that share (about 13 s for 25 symbols), so it suits a watchlist, not the whole market; `--poll-interval` may not go below it. Index symbols are ignored (no trades); a symbol DNSE rejects is dropped.
+- The ingestor forwards session events from the active source and from live-market sources (`dnse`, `rest_poll`) even while they are standby, once per phase change per market, and drops an event older than the last one published for its market (a REST snapshot taken just before a pushed transition). A replay or Binance standby's phases are ignored. Ticks still come only from the active source.
+- `--session auto` picks the HOSE session policy for `dnse`/`rest_poll`, so silence outside 09:00-11:30 / 13:00-14:45 on trading days is not a failover. `trading_calendar` is rebuilt after the close, so today's row is normally missing: a missing row means "weekday = trading day" (re-checked every 5 minutes, a holiday row still wins), and a live HOSE phase ATO/CONT/ATC counts as in session regardless.
+- Liveness for failover is any frame from the source: trades, index snapshots, session events and the stream's ping/pong heartbeats, so a primary in ATO/ATC (no trades for minutes) does not hand over. `--standby replay` behind `--primary dnse` is refused unless `--allow-replay-standby` (dev demos only): on failover it would publish an old recording into the live market.
+- Boundary dedupe for the DNSE-backed sources is a per-(symbol, trading date) high-water mark of the published `seq` (= `totalVolumeTraded`): a trade at or below it is dropped, so `rest_poll`'s 13-20 s lag cannot double count. The standby's last 120 s of ticks are held; on a switch the ones above the mark are published, so trades after `rest_poll`'s last round are not lost when control returns to `dnse`. `binance`/`replay` keep the `(sym, ts, px, vol)` 10 s window. The marks are written to Valkey `ingest:seq:{YYYY-MM-DD}` with the ticks; after a restart the ingestor loads them and the stream backfills its first connection from them (from 08:45 for symbols without one), so a mid-session restart leaves no gap.
+- `sys:state` (hash) holds the current phase per market (`phase:{market}` = `{"phase","ts"}`) and the active source (`source`, `source_ts`), written in the same MULTI as each `sys:session` publish; the processor restores phases from it on start.
+- `DNSE_STREAM_URL` overrides the stream endpoint (sandbox: `wss://ws-sb-openapi.dnse.com.vn/v1/stream?encoding=msgpack`).
+
+Replay a recorded DNSE day: the archiver keeps every published tick under `{BRONZE_URI}/bronze/{src}/ticks/dt=YYYY-MM-DD/`; merge one day into a single time-ordered replay file (a trade archived twice, same `(sym, seq)`, is kept once):
+
+```bash
+cd data
+BRONZE_URI=file://$PWD/.bronze uv run gemtrade-data md build-replay --src dnse --date 2026-11-25 --out .bronze/replay/dnse-2026-11-25.parquet
+```
+
+(`--bronze-dir` overrides the directory; the Compose archiver writes to the `bronze` volume, copy it out first.) `ingest --replay-market` sets the session market of replay sources; the default is `HOSE` for bare VN symbols, else the symbol prefix.
+
+Replay a 10-minute recording at x10 through the whole pipeline:
+
+```bash
+REALTIME_INGEST_ARGS="--primary replay --replay-file /replay/binance-2026-11-23.parquet --replay-speed 10 --session always" \
+REALTIME_PROCESSOR_CLOCK=replay pnpm realtime:up
+```
+
+The archiver flushes a Parquet file at 50,000 rows or 5 minutes, so its `XINFO GROUPS md:ticks` `pending` counts the buffered, not yet durable entries (up to ~50k); `lag` is the number to watch. Crypto bars are not written to `ohlcv_1m` by design; check `HGET quote:BINANCE:BTCUSDT json`, `bar1m:*` and `XLEN md:bars:1m`.
+
+Measured on the dev stack (replay x10 of `binance-2026-11-23.parquet`, 91,913 ticks): `quote:BINANCE:BTCUSDT` priced within seconds; `md:bars:1m` filled (14 closed bars after ~2 minutes of wall time); first tick Parquet (~490 KB, 50k rows) after ~50 s; processor and archiver `lag` 0-1, processor `pending` 0-3. Steady state: ingestor ~15% CPU / 255 MiB, processor ~22% / 57 MiB, archiver ~14% / 160 MiB. The ingestor sustained about 500 ticks/s in this setup (x10 replay took about 3 minutes instead of 1). It now publishes in pipelined batches (flush at 500 ticks or after 5 ms); `test_ingestor_publishes_at_least_3000_ticks_per_second_to_valkey` measures ~38,000-40,000 ticks/s into local Valkey (4,300/s with one XADD per tick), well above the 1,482 trades/s ATC peak seen in the DNSE spike. A replay still paces itself with one `asyncio.sleep` per tick, so a fast replay remains bounded by that.
+
+Failover check, live Binance primary with a replay standby:
+
+```bash
+REALTIME_INGEST_ARGS="--primary binance --standby replay --replay-file /replay/binance-2026-11-23.parquet --symbols BTCUSDT,ETHUSDT --session always" \
+pnpm realtime:up
+```
+
+The ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
 
 ## Dagster (nightly EOD)
 
-`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`.
+`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`. Group `preopen`: asset `reference_prices` (seed-reference for the run date), job `preopen_reference`, schedule `preopen_reference_schedule` cron `0 6 * * 1-5` (the secdef quota needs about two hours for the whole market).
 
 ```bash
 cd data

@@ -63,6 +63,27 @@ export const problemCodeSchema = z.enum([
   "INSTRUMENT_NOT_FOUND",
   "NOT_FOUND",
   "INTERNAL",
+  "ORIGIN_MISMATCH",
+  "UNAUTHENTICATED",
+  "EMAIL_NOT_VERIFIED",
+  "EMAIL_TAKEN",
+  "EMAIL_ALREADY_VERIFIED",
+  "PASSWORD_TOO_SHORT",
+  "PASSWORD_TOO_COMMON",
+  "INVALID_CREDENTIALS",
+  "INVALID_PASSWORD",
+  "LOGIN_LOCKED",
+  "ACCOUNT_DELETE_LOCKED",
+  "RESEND_TOO_SOON",
+  "TOKEN_INVALID",
+  "TOKEN_USED",
+  "TOKEN_EXPIRED",
+  "NICKNAME_CHANGE_TOO_SOON",
+  "SESSION_NOT_FOUND",
+  "WATCHLIST_LIMIT",
+  "UNKNOWN_SYMBOL",
+  "PRECONDITION_REQUIRED",
+  "WATCHLIST_VERSION_CONFLICT",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
@@ -72,6 +93,8 @@ export const problemSchema = z.object({
   status: z.number().int(),
   detail: z.string().optional(),
   code: problemCodeSchema,
+  /** Only on 412 WATCHLIST_VERSION_CONFLICT: the version the client must reload. */
+  currentVersion: z.int().positive().optional(),
 });
 
 export type Timeframe = z.infer<typeof timeframeSchema>;

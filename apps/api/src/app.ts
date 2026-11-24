@@ -1,3 +1,4 @@
+import fastifyCookie from "@fastify/cookie";
 import fastifySwagger from "@fastify/swagger";
 import type { DB } from "@gemtrade/db";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -6,10 +7,16 @@ import {
   serializerCompiler,
   validatorCompiler,
 } from "fastify-type-provider-zod";
+import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
+import { registerOriginGuard } from "./auth/origin-guard.js";
+import { authRoutes } from "./auth/routes.js";
+import { registerSessionResolver } from "./auth/session.js";
+import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { watchlistRoutes } from "./watchlist/routes.js";
 
 export const API_PREFIX = "/api/v1";
 
@@ -17,10 +24,17 @@ const SERVER_ERROR_STATUS = 500;
 
 export interface AppDeps {
   readonly db: Kysely<DB>;
+  readonly redis: Redis;
+  readonly mailer: Mailer;
+  readonly clock: () => Date;
+  /** The web app's origin: CSRF guard reference and base of mailed links. */
+  readonly appOrigin: string;
 }
 
 export interface AppOptions {
   readonly logger?: boolean;
+  /** Adds `Secure` to the session cookie; true in production. */
+  readonly secureCookies?: boolean;
 }
 
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
@@ -39,6 +53,11 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
   });
 
+  const secure = options.secureCookies ?? false;
+  app.register(fastifyCookie);
+  registerOriginGuard(app, deps.appOrigin);
+  registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
+
   app.register(fastifySwagger, {
     openapi: {
       info: { title: "GemTrade API", version: "1.0.0" },
@@ -47,6 +66,8 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   });
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure });
 
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
 

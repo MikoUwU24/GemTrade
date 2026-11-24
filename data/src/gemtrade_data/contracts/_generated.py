@@ -6,7 +6,16 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    StrictBool,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+)
 
 
 class SmaParams(BaseModel):
@@ -14,7 +23,7 @@ class SmaParams(BaseModel):
         extra="forbid",
     )
     id: Literal["sma"]
-    n: int = Field(..., ge=2, le=200)
+    n: StrictInt = Field(..., ge=2, le=200)
 
 
 class EmaParams(BaseModel):
@@ -22,7 +31,7 @@ class EmaParams(BaseModel):
         extra="forbid",
     )
     id: Literal["ema"]
-    n: int = Field(..., ge=2, le=200)
+    n: StrictInt = Field(..., ge=2, le=200)
 
 
 class RsiParams(BaseModel):
@@ -30,7 +39,7 @@ class RsiParams(BaseModel):
         extra="forbid",
     )
     id: Literal["rsi"]
-    n: int = Field(..., ge=2, le=50)
+    n: StrictInt = Field(..., ge=2, le=50)
 
 
 class MacdParams(BaseModel):
@@ -38,9 +47,9 @@ class MacdParams(BaseModel):
         extra="forbid",
     )
     id: Literal["macd"]
-    fast: int = Field(..., ge=2, le=99)
-    slow: int = Field(..., ge=3, le=100)
-    signal: int = Field(..., ge=2, le=50)
+    fast: StrictInt = Field(..., ge=2, le=99)
+    slow: StrictInt = Field(..., ge=3, le=100)
+    signal: StrictInt = Field(..., ge=2, le=50)
 
 
 class BollingerParams(BaseModel):
@@ -48,8 +57,8 @@ class BollingerParams(BaseModel):
         extra="forbid",
     )
     id: Literal["bollinger"]
-    n: int = Field(..., ge=5, le=100)
-    k: float = Field(..., ge=1.0, le=3.0)
+    n: StrictInt = Field(..., ge=5, le=100)
+    k: StrictFloat = Field(..., ge=1.0, le=3.0)
 
 
 class StochasticParams(BaseModel):
@@ -57,9 +66,9 @@ class StochasticParams(BaseModel):
         extra="forbid",
     )
     id: Literal["stochastic"]
-    k: int = Field(..., ge=5, le=50)
-    smooth: int = Field(..., ge=1, le=10)
-    d: int = Field(..., ge=1, le=10)
+    k: StrictInt = Field(..., ge=5, le=50)
+    smooth: StrictInt = Field(..., ge=1, le=10)
+    d: StrictInt = Field(..., ge=1, le=10)
 
 
 class AtrParams(BaseModel):
@@ -67,7 +76,7 @@ class AtrParams(BaseModel):
         extra="forbid",
     )
     id: Literal["atr"]
-    n: int = Field(..., ge=2, le=50)
+    n: StrictInt = Field(..., ge=2, le=50)
 
 
 class VolumeMaParams(BaseModel):
@@ -75,7 +84,7 @@ class VolumeMaParams(BaseModel):
         extra="forbid",
     )
     id: Literal["volumeMa"]
-    n: int = Field(..., ge=2, le=100)
+    n: StrictInt = Field(..., ge=2, le=100)
 
 
 class IndicatorParams(
@@ -113,15 +122,15 @@ class Tick(BaseModel):
         extra="forbid",
     )
     v: Literal[1]
-    src: str = Field(..., min_length=1)
-    sym: str = Field(..., max_length=24, min_length=1)
-    ts: int = Field(..., description="Event time, epoch ms UTC", ge=0, le=9007199254740991)
-    px: int = Field(..., ge=0, le=9007199254740991)
-    vol: int = Field(
+    src: StrictStr = Field(..., min_length=1)
+    sym: StrictStr = Field(..., max_length=24, min_length=1)
+    ts: StrictInt = Field(..., description="Event time, epoch ms UTC", ge=0, le=9007199254740991)
+    px: StrictInt = Field(..., ge=0, le=9007199254740991)
+    vol: StrictInt = Field(
         ..., description="Volume of this tick, not cumulative", ge=0, le=9007199254740991
     )
     side: Side
-    seq: int | None = Field(None, ge=0, le=9007199254740991)
+    seq: StrictInt | None = Field(None, ge=0, le=9007199254740991)
 
 
 class Phase(StrEnum):
@@ -138,9 +147,9 @@ class SessionEvent(BaseModel):
     )
     v: Literal[1]
     kind: Literal["session"]
-    market: str = Field(..., min_length=1)
+    market: StrictStr = Field(..., min_length=1)
     phase: Phase
-    ts: int = Field(..., ge=0, le=9007199254740991)
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
 
 
 class ClockEvent(BaseModel):
@@ -149,7 +158,82 @@ class ClockEvent(BaseModel):
     )
     v: Literal[1]
     kind: Literal["clock"]
-    ts: int = Field(..., ge=0, le=9007199254740991)
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class SourceSwitchEvent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    v: Literal[1]
+    kind: Literal["source_switch"]
+    from_: StrictStr = Field(..., alias="from", min_length=1)
+    to: StrictStr = Field(..., min_length=1)
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class BidItemItem(RootModel[StrictInt]):
+    root: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class BidItem(RootModel[tuple[BidItemItem, BidItemItem]]):
+    root: tuple[BidItemItem, BidItemItem] = Field(..., max_length=2, min_length=2)
+
+
+class AskItemItem(RootModel[StrictInt]):
+    root: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class AskItem(RootModel[tuple[AskItemItem, AskItemItem]]):
+    root: tuple[AskItemItem, AskItemItem] = Field(..., max_length=2, min_length=2)
+
+
+class Session(StrEnum):
+    ATO = "ATO"
+    CONT = "CONT"
+    BREAK = "BREAK"
+    ATC = "ATC"
+    CLOSED = "CLOSED"
+
+
+class Quote(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    v: Literal[1]
+    sym: StrictStr = Field(..., max_length=24, min_length=1)
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
+    px: StrictInt = Field(..., ge=0, le=9007199254740991)
+    ref: StrictInt = Field(..., ge=0, le=9007199254740991)
+    ceil: StrictInt = Field(..., ge=0, le=9007199254740991)
+    floor: StrictInt = Field(..., ge=0, le=9007199254740991)
+    open: StrictInt = Field(..., ge=0, le=9007199254740991)
+    high: StrictInt = Field(..., ge=0, le=9007199254740991)
+    low: StrictInt = Field(..., ge=0, le=9007199254740991)
+    chg: StrictInt = Field(..., description="px - ref", ge=-9007199254740991, le=9007199254740991)
+    chgPct: StrictFloat = Field(
+        ..., description="Percent change rounded to 2 decimals by the producer"
+    )
+    vol: StrictInt = Field(
+        ..., description="Cumulative volume for the trading date", ge=0, le=9007199254740991
+    )
+    bid: list[BidItem] = Field(..., max_length=3)
+    ask: list[AskItem] = Field(..., max_length=3)
+    session: Session
+
+
+class BItem(RootModel[StrictInt]):
+    root: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class BarEvent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    v: Literal[1]
+    sym: StrictStr = Field(..., max_length=24, min_length=1)
+    b: tuple[BItem, BItem, BItem, BItem, BItem, BItem]
+    closed: StrictBool
 
 
 class Model(RootModel[IndicatorParams]):

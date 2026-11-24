@@ -8,17 +8,43 @@ from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
 from dagster import AssetKey, ExecuteInProcessResult, materialize
 
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
+from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.config import Settings
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
-from gemtrade_data.orchestration.definitions import ASSETS, CHECKS, defs
+from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
+from gemtrade_data.orchestration.assets import PREOPEN_ASSETS
+from gemtrade_data.orchestration.definitions import CHECKS, defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
 RUN_TIME = datetime.datetime(2026, 11, 24, 16, 0, tzinfo=VN_TIMEZONE)
 HOLIDAY = datetime.date(2026, 11, 20)
 HISTORY_DAYS = 40
 PRICE = 100
-EOD_ASSETS = {"instruments", "ohlcv_1d", "trading_calendar", "indicators_daily"}
+CATALOG_ASSETS = {"derivatives_catalog", "instrument_groups"}
+EOD_ASSETS = {
+    "instruments",
+    "ohlcv_1d",
+    "trading_calendar",
+    "indicators_daily",
+    *CATALOG_ASSETS,
+}
+
+
+VN30_SYMBOLS = [f"S{number:02d}" for number in range(30)]
+
+
+class EmptyCatalog:
+    """DNSE lists no CW or futures and 30 VN30 symbols; the catalog assets still record jobs."""
+
+    def covered_warrants(self) -> list[CatalogEntry]:
+        return []
+
+    def vn30_futures(self) -> list[CatalogEntry]:
+        return []
+
+    def vn30_constituents(self) -> list[str]:
+        return VN30_SYMBOLS
 
 
 class FakeGemtrade:
@@ -43,8 +69,22 @@ class FakeGemtrade:
     def source(self) -> HistoricalSource:
         return self._source
 
+    def catalog(self) -> DerivativesCatalogSource:
+        # Stored as cw so the daily refresh (stock/etf/index only) does not fetch them.
+        with self.connect() as conn:
+            upsert_instruments(conn, [InstrumentInfo(s, "HOSE", s, "cw", 0) for s in VN30_SYMBOLS])
+        return EmptyCatalog()
+
     def now(self) -> datetime.datetime:
         return RUN_TIME
+
+    def secdefs(self) -> "FakeSecdefs":
+        return FakeSecdefs()
+
+
+class FakeSecdefs:
+    def fetch(self, symbol: str) -> dict[str, object] | None:
+        return {"symbol": symbol, "basicPrice": 46.85, "ceilingPrice": 50.1, "floorPrice": 43.6}
 
 
 def _stock(symbol: str) -> InstrumentInfo:
@@ -69,7 +109,7 @@ def _records(skip: datetime.date | None = None) -> list[RawRecord]:
 
 def _materialize(source: HistoricalSource, bronze_dir: Path) -> ExecuteInProcessResult:
     return materialize(
-        [*ASSETS, *CHECKS],
+        [*EOD_ASSET_DEFS, *CHECKS],
         resources={"gemtrade": FakeGemtrade(source, bronze_dir)},
         raise_on_error=False,
     )
@@ -105,7 +145,30 @@ def test_definitions_load() -> None:
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
     }
+    preopen = defs.resolve_schedule_def("preopen_reference_schedule")
+    assert preopen.cron_schedule == "0 6 * * 1-5"
+    assert preopen.execution_timezone == "Asia/Ho_Chi_Minh"
+    preopen_job = defs.resolve_job_def("preopen_reference")
+    assert {key.to_user_string() for key in preopen_job.asset_layer.executable_asset_keys} == {
+        "reference_prices"
+    }
     defs.get_repository_def()
+
+
+@pytest.mark.db
+def test_preopen_reference_prices_are_seeded_for_the_run_date(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    upsert_instruments(db_conn, [_stock("FPT")])
+    db_conn.commit()
+    result = materialize(
+        PREOPEN_ASSETS,
+        resources={"gemtrade": FakeGemtrade(RangedFakeSource({}), tmp_path)},
+        raise_on_error=False,
+    )
+    assert result.success
+    rows = db_conn.execute("SELECT symbol, trading_date, ref FROM reference_prices").fetchall()
+    assert rows == [("FPT", RUN_TIME.date(), 46850)]
 
 
 @pytest.mark.db
@@ -118,8 +181,16 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     assert result.success
     assert _materialized(result) == EOD_ASSETS
     jobs = [row[0] for row in db_conn.execute("SELECT job FROM job_runs ORDER BY id")]
-    assert jobs[:2] == ["seed_instruments", "refresh_daily"]
-    assert set(jobs[2:]) == {"build_calendar", "compute_indicators"}
+    assert jobs[0] == "seed_instruments"
+    assert jobs.index("seed_derivatives") < jobs.index("seed_groups")
+    assert set(jobs) == {
+        "seed_instruments",
+        "seed_derivatives",
+        "seed_groups",
+        "refresh_daily",
+        "build_calendar",
+        "compute_indicators",
+    }
     assert all(
         _check_passed(result, name)
         for name in ("ohlc_valid", "no_bars_on_non_trading_days", "rows_match_ohlcv")
@@ -160,12 +231,13 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     assert AssetKey("indicators_daily") not in {
         event.asset_key for event in result.get_asset_materialization_events()
     }
     statuses = dict(db_conn.execute("SELECT job, status FROM job_runs").fetchall())
-    assert statuses == {"seed_instruments": "success", "refresh_daily": "failed"}
+    assert statuses["seed_instruments"] == "success"
+    assert statuses["refresh_daily"] == "failed"
 
 
 @pytest.mark.db
@@ -180,14 +252,15 @@ def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_p
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     [failure] = result.get_step_failure_events()
     user_failure = failure.step_failure_data.user_failure_data
     assert user_failure is not None
     assert user_failure.metadata["symbols_failed"].value == ["FPT"]
     assert "FPT" in user_failure.metadata["failures"].value
     statuses = dict(db_conn.execute("SELECT job, status FROM job_runs").fetchall())
-    assert statuses == {"seed_instruments": "success", "refresh_daily": "failed"}
+    assert statuses["seed_instruments"] == "success"
+    assert statuses["refresh_daily"] == "failed"
 
 
 @pytest.mark.db

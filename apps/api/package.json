@@ -4,25 +4,30 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && cp src/auth/common-passwords.txt dist/auth/",
     "start": "node dist/server.js",
     "lint": "eslint --max-warnings 0 .",
     "type-check": "tsc --noEmit",
     "test": "vitest run --passWithNoTests --exclude '**/node_modules/**' --exclude '**/*.db.test.ts'",
-    "test:db": "vitest run --dir src '.db.test.ts'"
+    "test:db": "vitest run --dir src --no-file-parallelism '.db.test.ts'"
   },
   "dependencies": {
+    "@fastify/cookie": "^11",
     "@fastify/swagger": "^9",
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/db": "workspace:*",
+    "@node-rs/argon2": "^2.2.2",
     "fastify": "^5",
     "fastify-type-provider-zod": "^7",
+    "ioredis": "^5",
     "kysely": "^0.29.9",
+    "nodemailer": "^7",
     "zod": "^4"
   },
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
     "@types/node": "^24",
+    "@types/nodemailer": "^8.0.2",
     "eslint": "^9",
     "typescript": "^5",
     "vitest": "^3"

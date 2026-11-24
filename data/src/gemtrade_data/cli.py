@@ -1,9 +1,12 @@
 import argparse
+import asyncio
 import os
+import signal
 import sys
+import threading
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast, get_args
@@ -12,12 +15,15 @@ import psycopg
 import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_dnse_catalog
+from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
-from gemtrade_data.config import HistoricalSourceName, Settings
+from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
     load_selected_instruments,
@@ -34,15 +40,59 @@ from gemtrade_data.jobs.ingest_daily import (
     vn_today,
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
+from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.marketdata.bus import TickBus
-from gemtrade_data.marketdata.clock import ReplayClock
-from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
+from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
+from gemtrade_data.marketdata.replay import (
+    ALLOWED_SPEEDS,
+    build_replay_file,
+    default_replay_market,
+    load_replay_ticks,
+    run_replay,
+)
 from gemtrade_data.marketdata.runner import run_live, run_record
+from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
+from gemtrade_data.realtime.dnse_budget import (
+    POLL_SHARE,
+    RequestBudget,
+    session_budget,
+    trades_budget,
+)
+from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
+from gemtrade_data.realtime.dnse_stream import BackfillResume, build_dnse_stream_source
+from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
+from gemtrade_data.realtime.failover import FailoverController
+from gemtrade_data.realtime.ingestor import run_ingestor
+from gemtrade_data.realtime.processor import (
+    PgProcessorStore,
+    ProcessorDeps,
+    ProcessorOptions,
+    run_processor,
+)
+from gemtrade_data.realtime.reference_prices import InstrumentMeta, load_instruments
+from gemtrade_data.realtime.rest_poll import RestPollSource
+from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMark, load_seq_marks
+from gemtrade_data.realtime.session_hours import (
+    CachedTradingCalendar,
+    LivePhases,
+    SessionPolicy,
+    always_in_session,
+    earliest_open_ms,
+    hose_policy,
+    load_trading_day,
+    resolve_session_mode,
+    session_with_live_phases,
+)
+from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
 
+FILE_URI_PREFIX = "file://"
 EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
 DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
+INGEST_PRIMARIES = ("binance", "replay", "dnse")
+INGEST_STANDBYS = ("replay", "rest_poll", "none")
+VN_SOURCES = frozenset({"dnse", "rest_poll"})
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -55,6 +105,21 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed-instruments")
+    derivatives = commands.add_parser(
+        "seed-derivatives", help="covered warrant and VN30 futures catalog from DNSE"
+    )
+    derivatives.add_argument(
+        "--cw-file", type=Path, default=None, help="CSV with strike, ratio and maturity per CW"
+    )
+    commands.add_parser("seed-groups", help="VN30 and CW:<underlying> instrument groups")
+    reference = commands.add_parser(
+        "seed-reference",
+        help="today's ref/ceil/floor from DNSE security_definition (paced: ~2 h for all symbols)",
+    )
+    reference.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
+    reference.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
 
     calendar = commands.add_parser("build-calendar")
     calendar.add_argument("--start", type=date.fromisoformat, required=True)
@@ -74,6 +139,56 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
 
+    ingest_live = commands.add_parser(
+        "ingest", help="realtime ingestor with active-standby failover"
+    )
+    ingest_live.add_argument("--primary", choices=INGEST_PRIMARIES, required=True)
+    ingest_live.add_argument("--standby", choices=INGEST_STANDBYS, default="none")
+    ingest_live.add_argument("--replay-file", type=Path, default=None)
+    ingest_live.add_argument(
+        "--allow-replay-standby",
+        action="store_true",
+        help="dev only: let a replay file stand by for a live dnse feed",
+    )
+    ingest_live.add_argument("--standby-file", type=Path, default=None)
+    ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
+    ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
+    ingest_live.add_argument(
+        "--replay-market",
+        default=None,
+        help="SessionEvent market of the replay source(s); default HOSE for bare VN symbols, "
+        "else the symbol prefix (BINANCE)",
+    )
+    ingest_live.add_argument(
+        "--symbols",
+        type=lambda raw: raw.upper().split(","),
+        default=None,
+        help="binance pairs, or VN instruments for dnse/rest_poll (VN30F1M/VN30F2M resolve to "
+        "the front contracts)",
+    )
+    ingest_live.add_argument(
+        "--poll-interval",
+        type=float,
+        default=None,
+        help="rest_poll seconds between rounds; default max(5, 0.4 x symbols)",
+    )
+
+    process = commands.add_parser(
+        "process", help="stream processor: 1m bars, quotes and coalesced publishes"
+    )
+    process.add_argument(
+        "--clock",
+        choices=("live", "replay"),
+        default="live",
+        help="replay follows tick time, for feeds replayed from old recordings",
+    )
+    process.add_argument("--consumer", default=ProcessorOptions.consumer)
+
+    archive = commands.add_parser(
+        "archive", help="tick archiver: md:ticks to bronze Parquet, acked after the file is on disk"
+    )
+    archive.add_argument("--consumer", default=ArchiverOptions.consumer)
+
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
     _add_md_source_args(live)
@@ -86,7 +201,18 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     replay.add_argument("--file", type=Path, required=True)
     replay.add_argument("--speed", type=int, choices=ALLOWED_SPEEDS, default=1)
     replay.add_argument(
-        "--market", default=None, help="SessionEvent market; defaults to the first tick's prefix"
+        "--market",
+        default=None,
+        help="SessionEvent market; default HOSE for bare VN symbols, else the symbol prefix",
+    )
+    build = market.add_parser(
+        "build-replay", help="one replay file from a day of archived ticks (bronze)"
+    )
+    build.add_argument("--src", default="dnse", help="archived source, e.g. dnse or rest_poll")
+    build.add_argument("--date", type=date.fromisoformat, required=True, help="VN trading date")
+    build.add_argument("--out", type=Path, required=True)
+    build.add_argument(
+        "--bronze-dir", type=Path, default=None, help="default: from BRONZE_URI (file:// only)"
     )
     return parser.parse_args(argv)
 
@@ -97,6 +223,8 @@ def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
 
 
 def _run_md(args: argparse.Namespace) -> int:
+    if args.md_command == "build-replay":
+        return _build_replay(args)
     if args.md_command == "record":
         count = run_record(args.symbols, args.minutes, args.out)
         print(f"recorded {count} ticks to {args.out}")
@@ -109,6 +237,16 @@ def _run_md(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def _build_replay(args: argparse.Namespace) -> int:
+    bronze = args.bronze_dir or _bronze_ticks_dir(
+        os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI
+    )
+    day_dir = bronze / args.src / "ticks" / f"dt={args.date.isoformat()}"
+    count = build_replay_file(day_dir, args.out)
+    print(f"wrote {count} ticks from {day_dir} to {args.out}")
+    return EXIT_SUCCESS
+
+
 def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
     ticks = load_replay_ticks(args.file)
     report = run_replay(ticks, bus, ReplayClock(), speed=args.speed, market=args.market)
@@ -116,6 +254,260 @@ def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
         f"replayed {report.ticks_published} ticks, {report.clock_events} clock events "
         f"in {report.wall_seconds:.1f}s at x{args.speed}"
     )
+    return EXIT_SUCCESS
+
+
+@dataclass(frozen=True)
+class VnMarket:
+    """What the DNSE-backed ingest sources need from the database."""
+
+    symbols: list[str]
+    instruments: dict[str, InstrumentMeta]
+
+
+@dataclass(frozen=True)
+class VnContext:
+    load_market: Callable[[Sequence[str]], VnMarket]
+    session: SessionPolicy
+    # Seq marks of today persisted by a previous ingestor (empty on a fresh start).
+    marks: Mapping[str, SeqMark] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _VnRuntime:
+    """Shared by the dnse and rest_poll sources: one API key, so one set of quotas."""
+
+    market: VnMarket
+    session: SessionPolicy
+    clock: LiveClock
+    trades: RequestBudget
+    sessions: RequestBudget
+    resume: BackfillResume
+
+
+def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> list[str]:
+    resolved = []
+    for symbol in requested:
+        target = aliases.get(symbol, symbol)
+        if target != symbol:
+            print(
+                f"ingest: {symbol} -> {target} (resolved once at start; restart the ingestor "
+                "after the monthly futures roll)",
+                file=sys.stderr,
+            )
+        resolved.append(target)
+    return resolved
+
+
+def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
+    with connect(settings) as conn:
+        instruments = load_instruments(conn)
+        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+    aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
+    market = VnMarket(resolve_aliases(requested, aliases), instruments)
+    seed_missing_references(settings, market.symbols)
+    return market
+
+
+def seed_missing_references(settings: Settings, symbols: Sequence[str]) -> None:
+    """Today's limits for the subscribed symbols when the 06:00 run has not stored them
+    (e.g. the ingestor starts on a fresh machine); fetches only the missing ones."""
+    try:
+        with connect(settings) as conn:
+            outcome = seed_reference(
+                conn, build_secdefs(settings), trading_date=vn_today(), symbols=symbols
+            )
+    except Exception as exc:
+        # Quotes fall back to yesterday's close; never a reason not to ingest.
+        print(f"ingest: seed-reference for the subscribed symbols failed: {exc!r}", file=sys.stderr)
+        return
+    if outcome.rows or outcome.status != "success":
+        print(f"ingest: seed-reference {outcome.status}: {outcome.rows} rows", file=sys.stderr)
+
+
+def _build_ingest_source(
+    spec: tuple[str, str, Path | None], args: argparse.Namespace, vn: _VnRuntime | None
+) -> TickSource:
+    kind, name, replay_file = spec
+    if kind == "binance":
+        if not args.symbols:
+            raise ValueError("--symbols is required when binance is an ingest source")
+        return BinanceSource(args.symbols)
+    if vn is not None and kind in VN_SOURCES:
+        return _build_vn_source(kind, args, vn)
+    if replay_file is None:
+        raise ValueError(f"source {name} has no replay file; check --replay-file/--standby-file")
+    # Looping, so a dev feed behaves like a live one that never reports market close.
+    return ReplaySource(replay_file, args.replay_speed, args.replay_market, name=name, loop=True)
+
+
+def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> TickSource:
+    settings = Settings.from_env()
+    # One client per source (each runs REST calls in its own worker threads); quotas shared.
+    client = build_dnse_client(settings)
+    sessions = DnseSessionSnapshot(client, clock=vn.clock, budget=vn.sessions)
+    market = vn.market
+    if kind == "dnse":
+        return build_dnse_stream_source(
+            settings,
+            market.symbols,
+            instruments=market.instruments,
+            history=DnseTradeHistory(client, budget=vn.trades),
+            clock=vn.clock,
+            sessions=sessions,
+            resume=vn.resume,
+        )
+    return RestPollSource(
+        DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
+        market.symbols,
+        instruments=market.instruments,
+        clock=vn.clock,
+        session=vn.session,
+        sessions=sessions,
+        interval_s=args.poll_interval,
+    )
+
+
+def _source_market(kind: str, replay_file: Path | None, replay_market: str | None) -> str:
+    if kind in VN_SOURCES:
+        return "HOSE"
+    if kind == "binance" or replay_file is None:
+        return "BINANCE"
+    return replay_market or default_replay_market(load_replay_ticks(replay_file))
+
+
+def build_ingest_sources(
+    args: argparse.Namespace, specs: Sequence[tuple[str, str, Path | None]], vn: VnContext
+) -> list[TickSource]:
+    runtime: _VnRuntime | None = None
+    if any(kind in VN_SOURCES for kind, _, _ in specs):
+        if not args.symbols:
+            raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
+        clock = LiveClock()
+        runtime = _VnRuntime(
+            market=vn.load_market(args.symbols),
+            session=vn.session,
+            clock=clock,
+            trades=trades_budget(clock),
+            sessions=session_budget(clock),
+            resume=BackfillResume(
+                from_ms={sym: mark.ts for sym, mark in vn.marks.items()},
+                session_open_ms=earliest_open_ms(clock.trading_date()),
+            ),
+        )
+    return [_build_ingest_source(spec, args, runtime) for spec in specs]
+
+
+def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]]:
+    """(kind, source name, replay file) per source; same-kind pairs get a `-standby` suffix."""
+    specs = [(args.primary, args.primary, args.replay_file)]
+    if args.standby != "none":
+        standby_name = f"{args.standby}-standby" if args.standby == args.primary else args.standby
+        standby_file = args.standby_file
+        if args.standby == "replay" and standby_file is None and args.primary != "replay":
+            standby_file = args.replay_file
+        if args.standby == args.primary and standby_file == args.replay_file:
+            raise ValueError("a same-kind --standby needs its own --standby-file")
+        specs.append((args.standby, standby_name, standby_file))
+    if args.primary in VN_SOURCES and args.standby == "replay" and not args.allow_replay_standby:
+        raise ValueError(
+            f"--standby replay behind --primary {args.primary} would publish an old recording "
+            "into the live market on failover; use --standby rest_poll, or pass "
+            "--allow-replay-standby for a dev demo"
+        )
+    for kind, name, replay_file in specs:
+        # Checked up front: the session mode reads the replay file before sources are built.
+        if kind == "replay" and replay_file is None:
+            flag = "--replay-file" if name == kind else "--standby-file"
+            raise ValueError(f"{flag} is required when replay is an ingest source")
+    return specs
+
+
+def _run_ingest(args: argparse.Namespace) -> int:
+    specs = _ingest_specs(args)
+    standby = specs[1][1] if len(specs) > 1 else None
+
+    def load_day(day: date) -> bool | None:
+        # Settings are read lazily: replay-only runs need no DATABASE_URL to fail fast.
+        with connect(Settings.from_env()) as conn:
+            return load_trading_day(conn, day)
+
+    markets = [_source_market(kind, file, args.replay_market) for kind, _, file in specs]
+    mode = resolve_session_mode(args.session, markets)
+    # Shared with the ingestor: a live HOSE phase also wakes rest_poll up.
+    phases = LivePhases()
+    session = (
+        always_in_session
+        if mode == "always"
+        else session_with_live_phases(hose_policy(CachedTradingCalendar(load_day)), phases)
+    )
+    client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
+    today = LiveClock().trading_date()
+    marks = load_seq_marks(client, today)
+    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session, marks)
+    sources = build_ingest_sources(args, specs, vn)
+    ingest = run_ingestor(
+        sources,
+        FailoverController(specs[0][1], standby),
+        TickBus(client),
+        LiveClock(),
+        session=session,
+        phases=phases,
+        seq_marks=SeqHighWater({today: marks}),
+    )
+    try:
+        asyncio.run(ingest)
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    # run_ingestor only returns once every source has ended for good.
+    print("ingest stopped: every source was lost", file=sys.stderr)
+    return EXIT_FAILED
+
+
+def _run_process(args: argparse.Namespace) -> int:
+    settings = Settings.from_env()
+    # The processor reads stream fields and hashes as text.
+    client = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    clock = ReplayClock() if args.clock == "replay" else LiveClock()
+    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock)
+    try:
+        run_processor(deps, ProcessorOptions(consumer=args.consumer))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        client.close()
+    return EXIT_SUCCESS
+
+
+def _bronze_ticks_dir(bronze_uri: str) -> Path:
+    if not bronze_uri.startswith(FILE_URI_PREFIX):
+        raise ValueError(
+            f"archive writes local files only; BRONZE_URI is {bronze_uri!r},"
+            f" set it to {FILE_URI_PREFIX}<dir> (the compose bronze volume is /bronze)"
+        )
+    return Path(bronze_uri.removeprefix(FILE_URI_PREFIX)) / "bronze"
+
+
+def _run_archive(args: argparse.Namespace) -> int:
+    # Not Settings.from_env(): the archiver needs no database, so DATABASE_URL stays optional.
+    archiver = TickArchiver(_bronze_ticks_dir(os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI))
+    archiver.remove_stale_tmp()
+    client = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    stop = threading.Event()
+    previous = signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    try:
+        run_archiver(
+            client, archiver, LiveClock(), ArchiverOptions(consumer=args.consumer), stop.is_set
+        )
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+        client.close()
     return EXIT_SUCCESS
 
 
@@ -171,6 +563,40 @@ def _seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> Job
         "all",
         lambda: seed_instruments(conn, source),
     )
+
+
+def _seed_derivatives(
+    conn: psycopg.Connection, catalog: DerivativesCatalogSource, args: argparse.Namespace
+) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        "seed_derivatives",
+        "all",
+        lambda: seed_derivatives(conn, catalog, today=vn_today(), cw_file=args.cw_file),
+    )
+    print(f"seed-derivatives: {outcome.detail}")
+    return outcome
+
+
+def _seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> JobOutcome:
+    outcome = run_job(conn, "seed_groups", "all", lambda: seed_groups(conn, catalog))
+    print(f"seed-groups: {outcome.detail}")
+    return outcome
+
+
+def _seed_reference(
+    conn: psycopg.Connection, settings: Settings, args: argparse.Namespace
+) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    secdefs = build_secdefs(settings)
+    outcome = run_job(
+        conn,
+        "seed_reference",
+        trading_date.isoformat(),
+        lambda: seed_reference(conn, secdefs, trading_date=trading_date, symbols=args.symbols),
+    )
+    print(f"seed-reference: {outcome.rows} rows, {outcome.detail}")
+    return outcome
 
 
 def _build_calendar(
@@ -263,9 +689,16 @@ def _run(
     settings: Settings,
     build: Callable[[Settings], HistoricalSource],
     run_id: str,
+    build_catalog: Callable[[Settings], DerivativesCatalogSource],
 ) -> JobOutcome:
     conn = connect(settings)
     try:
+        if args.command == "seed-derivatives":
+            return _seed_derivatives(conn, build_catalog(settings), args)
+        if args.command == "seed-groups":
+            return _seed_groups(conn, build_catalog(settings))
+        if args.command == "seed-reference":
+            return _seed_reference(conn, settings, args)
         if args.command == "compute-indicators":
             # Reads only the database, so no source credentials are required.
             return _compute_indicators(conn, args)
@@ -284,6 +717,7 @@ def _run(
 def main(
     argv: Sequence[str] | None = None,
     source_factory: Callable[[Settings], HistoricalSource] | None = None,
+    catalog_factory: Callable[[Settings], DerivativesCatalogSource] | None = None,
 ) -> int:
     args = _parse_args(argv)
     if args.command == "md":
@@ -292,10 +726,30 @@ def main(
         except Exception as exc:
             print(f"md {args.md_command} failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
+    if args.command == "ingest":
+        try:
+            return _run_ingest(args)
+        except Exception as exc:
+            print(f"ingest failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "archive":
+        try:
+            return _run_archive(args)
+        except Exception as exc:
+            print(f"archive failed: {exc!r}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "process":
+        try:
+            return _run_process(args)
+        except Exception as exc:
+            print(f"process failed: {exc!r}", file=sys.stderr)
+            return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
         build = source_factory or build_source
-        outcome = _run(args, settings, build, uuid.uuid4().hex)
+        outcome = _run(
+            args, settings, build, uuid.uuid4().hex, catalog_factory or build_dnse_catalog
+        )
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
         return EXIT_FAILED

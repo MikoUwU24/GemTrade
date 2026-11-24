@@ -92,18 +92,20 @@ def upsert_instruments(conn: psycopg.Connection, instruments: Sequence[Instrumen
 
 
 def list_instruments(
-    conn: psycopg.Connection, exchanges: Collection[Exchange] | None = None
+    conn: psycopg.Connection,
+    exchanges: Collection[Exchange] | None = None,
+    kinds: Collection[InstrumentKind] | None = None,
 ) -> list[InstrumentInfo]:
-    if exchanges is None:
-        cur = conn.execute(
-            "SELECT symbol, exchange, name, kind, price_scale FROM instruments ORDER BY symbol"
-        )
-    else:
-        cur = conn.execute(
-            "SELECT symbol, exchange, name, kind, price_scale FROM instruments"
-            " WHERE exchange = ANY(%s) ORDER BY symbol",
-            (list(exchanges),),
-        )
+    cur = conn.execute(
+        "SELECT symbol, exchange, name, kind, price_scale FROM instruments"
+        " WHERE (%(exchanges)s::text[] IS NULL OR exchange = ANY(%(exchanges)s))"
+        " AND (%(kinds)s::text[] IS NULL OR kind = ANY(%(kinds)s))"
+        " ORDER BY symbol",
+        {
+            "exchanges": None if exchanges is None else list(exchanges),
+            "kinds": None if kinds is None else list(kinds),
+        },
+    )
     return [
         InstrumentInfo(
             symbol=symbol,

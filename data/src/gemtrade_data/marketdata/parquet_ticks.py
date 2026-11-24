@@ -20,14 +20,18 @@ TICK_SCHEMA = pa.schema(
 )
 
 
-def write_ticks_parquet(path: Path, ticks: Sequence[Tick]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def ticks_table(ticks: Sequence[Tick]) -> pa.Table:
     columns: dict[str, list[object]] = {name: [] for name in TICK_SCHEMA.names}
     for tick in ticks:
         row = tick.model_dump(mode="json")
         for name in TICK_SCHEMA.names:
             columns[name].append(row[name])
-    pq.write_table(pa.table(columns, schema=TICK_SCHEMA), path)
+    return pa.table(columns, schema=TICK_SCHEMA)
+
+
+def write_ticks_parquet(path: Path, ticks: Sequence[Tick]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pq.write_table(ticks_table(ticks), path)
 
 
 def read_ticks_parquet(path: Path) -> list[Tick]:

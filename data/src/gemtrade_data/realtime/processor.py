@@ -1,0 +1,560 @@
+import datetime
+import json
+import logging
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol, runtime_checkable
+
+import psycopg
+import pydantic
+import redis
+
+from gemtrade_data.contracts._generated import (
+    BarEvent,
+    ClockEvent,
+    Quote,
+    Session,
+    SessionEvent,
+)
+from gemtrade_data.marketdata.bus import (
+    PHASE_FIELD_PREFIX,
+    SYS_CHANNEL,
+    SYS_STATE_KEY,
+    TICK_STREAM,
+)
+from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
+from gemtrade_data.realtime.bar_builder import DEFAULT_LATE_MS, Bar1m, BarBuilder, BarUpdate
+from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m
+from gemtrade_data.realtime.coalescer import Coalescer
+from gemtrade_data.realtime.quote_book import PriceLimits, QuoteBook
+from gemtrade_data.realtime.reference_prices import (
+    InstrumentMeta,
+    load_instruments,
+    load_price_limits,
+)
+from gemtrade_data.realtime.session_hours import DERIVATIVES_MARKET
+from gemtrade_data.realtime.stream_entries import (
+    ensure_group,
+    parse_tick,
+    read_group,
+    stream_id_key,
+)
+
+logger = logging.getLogger(__name__)
+
+GROUP = "processor"
+BARS_STREAM = "md:bars:1m"
+BARS_STREAM_MAXLEN = 1_000_000
+# Processor-private keys: closed bars not yet in ohlcv_1m, and the last phase per market.
+PENDING_BARS_KEY = "proc:ohlcv_1m:pending"
+SESSIONS_KEY = "proc:sessions"
+JSON_FIELD = "json"
+LAST_ID_FIELD = "last_id"
+CRYPTO_PREFIX = "BINANCE:"
+CRYPTO_PRICE_SCALE = 8
+# HOSE hours drive every VN market (session_hours.py), so its phase is the fallback.
+DEFAULT_VN_MARKET = "HOSE"
+LISTED = "listed"
+MS_PER_SECOND = 1000
+_READ_PENDING = "0"
+_READ_NEW = ">"
+
+
+@runtime_checkable
+class EventTimeClock(MarketClock, Protocol):
+    """A clock driven by the feed itself (replay): the processor advances it per tick."""
+
+    def advance_to(self, ts_ms: int) -> None: ...
+
+
+def _session_market(meta: InstrumentMeta | None) -> str:
+    if meta is None:
+        return DEFAULT_VN_MARKET
+    # Futures are listed under HNX but follow their own hours (SessionEvent from FIO).
+    return DERIVATIVES_MARKET if meta.kind == "future" else meta.exchange
+
+
+class ProcessorStore(Protocol):
+    def load_instruments(self) -> Mapping[str, InstrumentMeta]: ...
+
+    def load_price_limits(
+        self, trading_date: datetime.date, instruments: Mapping[str, InstrumentMeta]
+    ) -> Mapping[str, PriceLimits]: ...
+
+    def upsert_bars(self, rows: Sequence[Bar1mRow]) -> None: ...
+
+
+class PgProcessorStore:
+    """Postgres side of the processor; reconnects lazily after a broken connection."""
+
+    def __init__(self, connect: Callable[[], psycopg.Connection]) -> None:
+        self._connect = connect
+        self._conn: psycopg.Connection | None = None
+
+    def load_instruments(self) -> Mapping[str, InstrumentMeta]:
+        return self._read(load_instruments)
+
+    def load_price_limits(
+        self, trading_date: datetime.date, instruments: Mapping[str, InstrumentMeta]
+    ) -> Mapping[str, PriceLimits]:
+        return self._read(lambda conn: load_price_limits(conn, instruments, trading_date))
+
+    def upsert_bars(self, rows: Sequence[Bar1mRow]) -> None:
+        conn = self._connection()
+        try:
+            upsert_bars_1m(conn, rows)
+            conn.commit()
+        except Exception:
+            self._discard_transaction(conn)
+            raise
+
+    def _read[T](self, query: Callable[[psycopg.Connection], T]) -> T:
+        conn = self._connection()
+        try:
+            return query(conn)
+        finally:
+            self._discard_transaction(conn)
+
+    def _connection(self) -> psycopg.Connection:
+        if self._conn is None or self._conn.closed or self._conn.broken:
+            self._conn = self._connect()
+        return self._conn
+
+    @staticmethod
+    def _discard_transaction(conn: psycopg.Connection) -> None:
+        if not conn.closed and not conn.broken:
+            conn.rollback()
+
+
+@dataclass(frozen=True)
+class ProcessorDeps:
+    valkey: redis.Redis
+    store: ProcessorStore
+    clock: MarketClock
+    # Paces ohlcv_1m flushes; not market time, so it is not the MarketClock.
+    monotonic: Callable[[], float] = time.monotonic
+
+
+@dataclass(frozen=True)
+class ProcessorOptions:
+    consumer: str = "processor-1"
+    batch_size: int = 500
+    block_ms: int | None = 200
+    publish_interval_ms: int = 1000
+    flush_interval_s: float = 1.0
+    late_ms: int = DEFAULT_LATE_MS
+    # seed-reference may finish after the day was seeded (it runs 06:00-08:05 VN), so the
+    # limits are re-read during the day.
+    reference_reload_s: float = 300.0
+
+
+@dataclass
+class _Batch:
+    ack_ids: list[str] = field(default_factory=list)
+    quotes: dict[str, tuple[Quote, str]] = field(default_factory=dict)
+    bar_updates: list[BarUpdate] = field(default_factory=list)
+
+
+def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
+    return BarEvent.model_validate(
+        {"v": 1, "sym": sym, "b": list(bar.as_tuple()), "closed": closed}
+    )
+
+
+def quote_channel(meta: InstrumentMeta) -> str:
+    prefix = "idx" if meta.kind == "index" else "q"
+    return f"{prefix}:{meta.symbol}"
+
+
+def bar_channel(sym: str) -> str:
+    return f"bar:{sym}:1m"
+
+
+def _to_ms(moment: datetime.datetime) -> int:
+    return int(moment.timestamp() * MS_PER_SECOND)
+
+
+def _vn_date(ts_ms: int) -> datetime.date:
+    return datetime.datetime.fromtimestamp(ts_ms / MS_PER_SECOND, tz=VIETNAM_TZ).date()
+
+
+def _bar_row(sym: str, bar: Bar1m) -> Bar1mRow:
+    start = datetime.datetime.fromtimestamp(bar.start_ms / MS_PER_SECOND, tz=datetime.UTC)
+    return Bar1mRow(sym, start, bar.open, bar.high, bar.low, bar.close, bar.volume)
+
+
+def _bar_from_event(event: BarEvent) -> Bar1m:
+    start_ms, open_, high, low, close, volume = (item.root for item in event.b)
+    return Bar1m(start_ms, open_, high, low, close, volume)
+
+
+class Processor:
+    """Reads `md:ticks` (group `processor`) and maintains quotes and 1m bars in Valkey.
+
+    Each step writes hashes, bar events, due publishes and the XACK of its entries in one
+    MULTI, so a crash never acks a tick whose state was not written. `quote:{sym}` also
+    stores the last stream id applied to that symbol (`last_id`); after a restart, entries
+    at or below it are acked without being counted again.
+    """
+
+    def __init__(self, deps: ProcessorDeps, options: ProcessorOptions | None = None) -> None:
+        self._deps = deps
+        self._options = options or ProcessorOptions()
+        self._valkey = deps.valkey
+        self._clock = deps.clock
+        self._bars = BarBuilder(late_ms=self._options.late_ms)
+        self._quotes = QuoteBook(session_of=self._session_of)
+        self._coalescer = Coalescer(min_interval_ms=self._options.publish_interval_ms)
+        self._instruments: Mapping[str, InstrumentMeta] = {}
+        self._sessions: dict[str, Session] = {}
+        self._last_ids: dict[str, tuple[int, int]] = {}
+        self._latest_bar_start: dict[str, int] = {}
+        self._restored_quotes: list[Quote] = []
+        self._pending_rows: dict[str, Bar1mRow] = {}
+        self._unknown_logged: set[str] = set()
+        self._trading_date: datetime.date | None = None
+        self._cursor = _READ_PENDING
+        self._last_flush = float("-inf")
+        self._last_limits_load = float("-inf")
+        self._pubsub = self._valkey.pubsub()
+
+    def start(self) -> None:
+        ensure_group(self._valkey, GROUP)
+        self._pubsub.subscribe(SYS_CHANNEL)
+        self._instruments = self._deps.store.load_instruments()
+        self._restore_sessions()
+        self._restore_quotes()
+        self._restore_bars()
+        self._restore_pending_rows()
+
+    def close(self) -> None:
+        self._pubsub.close()
+
+    def step(self) -> int:
+        """One read-process-write round; returns the number of stream entries handled."""
+        self._drain_system_messages()
+        entries = self._read_entries()
+        batch = _Batch()
+        for entry_id, fields in entries:
+            self._handle_entry(entry_id, fields, batch)
+        self._roll_day_by_clock()
+        batch.bar_updates.extend(self._bars.close_due(self._now_ms()))
+        self._write(batch)
+        self._flush_bars()
+        self._reload_limits()
+        return len(entries)
+
+    def _read_entries(self) -> list[tuple[str, dict[str, str] | None]]:
+        if self._cursor == _READ_PENDING:
+            entries = self._xreadgroup(block_ms=None)
+            if entries:
+                return entries
+            self._cursor = _READ_NEW
+        return self._xreadgroup(block_ms=self._options.block_ms)
+
+    def _xreadgroup(self, block_ms: int | None) -> list[tuple[str, dict[str, str] | None]]:
+        return read_group(
+            self._valkey,
+            GROUP,
+            self._options.consumer,
+            self._cursor,
+            self._options.batch_size,
+            block_ms,
+        )
+
+    def _handle_entry(self, entry_id: str, fields: Mapping[str, str] | None, batch: _Batch) -> None:
+        batch.ack_ids.append(entry_id)
+        if not fields:
+            logger.warning("md:ticks entry %s was trimmed before processing; skipped", entry_id)
+            return
+        try:
+            tick = parse_tick(fields)
+        except (ValueError, pydantic.ValidationError):
+            logger.exception("malformed md:ticks entry %s skipped: %s", entry_id, dict(fields))
+            return
+        if isinstance(self._clock, EventTimeClock):
+            self._clock.advance_to(tick.ts)
+        self._ensure_trading_date()
+        if self._meta(tick.sym) is None:
+            self._log_unknown(tick.sym)
+            return
+        key = stream_id_key(entry_id)
+        if key <= self._last_ids.get(tick.sym, (-1, -1)):
+            return
+        batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
+        batch.bar_updates.extend(self._bars.add(tick))
+        self._last_ids[tick.sym] = key
+
+    def _meta(self, sym: str) -> InstrumentMeta | None:
+        if sym in self._instruments:
+            return self._instruments[sym]
+        if sym.startswith(CRYPTO_PREFIX):
+            # Crypto feeds (dev demo) have no instruments row; ohlcv_1m skips them (FK).
+            return InstrumentMeta(sym, "crypto", "BINANCE", CRYPTO_PRICE_SCALE)
+        return None
+
+    def _log_unknown(self, sym: str) -> None:
+        if sym in self._unknown_logged:
+            return
+        self._unknown_logged.add(sym)
+        logger.warning("tick for %s ignored: symbol not in instruments", sym)
+
+    def _roll_day_by_clock(self) -> None:
+        """Seed a new trading date as soon as the clock reaches it, not on its first tick: the
+        board must show today's reference before the open. A replay clock has no time until
+        the first tick, so it only rolls once a date was set from the feed."""
+        if isinstance(self._clock, EventTimeClock) and self._trading_date is None:
+            return
+        self._ensure_trading_date()
+
+    def _ensure_trading_date(self) -> None:
+        today = self._clock.trading_date()
+        if today == self._trading_date:
+            return
+        # New listings appear overnight, so the catalog is refreshed with the references.
+        self._instruments = self._deps.store.load_instruments()
+        self._unknown_logged.clear()
+        limits = self._deps.store.load_price_limits(today, self._instruments)
+        self._last_limits_load = self._deps.monotonic()
+        self._quotes.start_day(limits)
+        # open == 0 marks a seeded quote (no trade yet), which carries no state to resume.
+        resumed = [
+            quote
+            for quote in self._restored_quotes
+            if _vn_date(quote.ts) == today and quote.open > 0
+        ]
+        for quote in resumed:
+            self._quotes.restore(quote)
+        self._restored_quotes = []
+        self._trading_date = today
+        self._write_opening_quotes(skip={quote.sym for quote in resumed})
+        priced = sum(1 for value in limits.values() if value.ref)
+        logger.info("trading date %s: %d reference prices loaded", today, priced)
+
+    def _reload_limits(self) -> None:
+        now = self._deps.monotonic()
+        if self._trading_date is None:
+            return
+        if now - self._last_limits_load < self._options.reference_reload_s:
+            return
+        self._last_limits_load = now
+        try:
+            limits = self._deps.store.load_price_limits(self._trading_date, self._instruments)
+        except Exception:
+            # Quotes keep the limits they have; the next interval tries again.
+            logger.exception(
+                "reloading reference prices failed; retrying in %.0f s",
+                self._options.reference_reload_s,
+            )
+            return
+        changed = self._quotes.update_limits(limits)
+        if not changed:
+            return
+        # Snapshot-only, like the opening seeds: the next trade publishes the new limits.
+        now_ms = self._now_ms()
+        pipe = self._valkey.pipeline(transaction=False)
+        for sym in changed:
+            meta = self._instruments.get(sym)
+            if meta is not None and meta.status == LISTED:
+                quote = self._quotes.current_quote(sym, ts=now_ms)
+                pipe.hset(f"quote:{sym}", JSON_FIELD, quote.model_dump_json())
+        pipe.execute()
+        logger.info("reference prices changed for %d symbols", len(changed))
+
+    def _write_opening_quotes(self, skip: set[str]) -> None:
+        """Snapshot-only seeds (no publish): yesterday's quote must not linger until the
+        first trade, and untraded symbols still show px = ref with today's band.
+        Only `json` is written, so the restart-dedupe `last_id` survives."""
+        now_ms = self._now_ms()
+        pipe = self._valkey.pipeline(transaction=False)
+        for sym, meta in self._instruments.items():
+            if meta.status != LISTED or sym in skip:
+                continue
+            seed = self._quotes.opening_quote(sym, ts=now_ms)
+            pipe.hset(f"quote:{sym}", JSON_FIELD, seed.model_dump_json())
+        pipe.execute()
+
+    def _session_of(self, sym: str) -> Session:
+        if sym.startswith(CRYPTO_PREFIX):
+            return Session.CONT
+        market = _session_market(self._instruments.get(sym))
+        return self._sessions.get(market) or self._sessions.get(DEFAULT_VN_MARKET, Session.CLOSED)
+
+    def _drain_system_messages(self) -> None:
+        while (message := self._pubsub.get_message(timeout=0.0)) is not None:
+            if message.get("type") == "message":
+                self._handle_system_message(str(message["data"]))
+
+    def _handle_system_message(self, raw: str) -> None:
+        try:
+            payload = json.loads(raw)
+            kind = payload.get("kind")
+            if kind == "session":
+                self._apply_session(SessionEvent.model_validate(payload))
+            elif kind == "clock" and isinstance(self._clock, EventTimeClock):
+                self._clock.advance_to(ClockEvent.model_validate(payload).ts)
+        except (ValueError, AttributeError, pydantic.ValidationError):
+            logger.exception("malformed sys:session message ignored: %s", raw)
+
+    def _apply_session(self, event: SessionEvent) -> None:
+        phase = Session(event.phase.value)
+        before = {sym: self._session_of(sym) for sym in self._instruments}
+        self._sessions[event.market] = phase
+        self._valkey.hset(SESSIONS_KEY, event.market, phase.value)
+        self._rewrite_quote_sessions([sym for sym, old in before.items() if old is not phase])
+        if phase is not Session.CLOSED:
+            return
+        closing = [sym for sym in self._instruments if self._session_of(sym) is Session.CLOSED]
+        updates = self._bars.close_symbols(closing)
+        if updates:
+            self._write(_Batch(bar_updates=updates))
+
+    def _rewrite_quote_sessions(self, symbols: Sequence[str]) -> None:
+        """Snapshot-only: the gateway gets the phase from sys:session itself, so a burst of
+        quote publishes for a phase change would carry no new information."""
+        if not symbols:
+            return
+        reads = self._valkey.pipeline(transaction=False)
+        for sym in symbols:
+            reads.hget(f"quote:{sym}", JSON_FIELD)
+        writes = self._valkey.pipeline(transaction=True)
+        for sym, raw in zip(symbols, reads.execute(), strict=True):
+            if raw is None:
+                continue
+            quote = Quote.model_validate_json(raw)
+            updated = quote.model_copy(update={"session": self._session_of(sym)})
+            writes.hset(f"quote:{sym}", JSON_FIELD, updated.model_dump_json())
+        writes.execute()
+
+    def _write(self, batch: _Batch) -> None:
+        now_ms = self._now_ms()
+        pipe = self._valkey.pipeline(transaction=True)
+        for sym, (quote, last_id) in batch.quotes.items():
+            payload = quote.model_dump_json()
+            pipe.hset(f"quote:{sym}", mapping={JSON_FIELD: payload, LAST_ID_FIELD: last_id})
+            meta = self._meta(sym)
+            if meta is not None:
+                self._coalescer.offer(quote_channel(meta), payload, now_ms)
+        for update in batch.bar_updates:
+            self._write_bar(pipe, update, now_ms)
+        for channel, payload in self._coalescer.due(now_ms):
+            pipe.publish(channel, payload)
+        if batch.ack_ids:
+            pipe.xack(TICK_STREAM, GROUP, *batch.ack_ids)
+        pipe.execute()
+
+    def _write_bar(self, pipe: Any, update: BarUpdate, now_ms: int) -> None:
+        payload = bar_event(update.sym, update.bar, closed=update.closed).model_dump_json()
+        channel = bar_channel(update.sym)
+        # A revision of an older bar must not replace the newer bar in the snapshot hash.
+        is_latest = update.bar.start_ms >= self._latest_bar_start.get(update.sym, -1)
+        if is_latest:
+            self._latest_bar_start[update.sym] = update.bar.start_ms
+            pipe.hset(f"bar1m:{update.sym}", JSON_FIELD, payload)
+        if not update.closed:
+            self._coalescer.offer(channel, payload, now_ms)
+            return
+        if is_latest:
+            self._coalescer.discard(channel)
+        pipe.publish(channel, payload)
+        pipe.xadd(
+            BARS_STREAM,
+            {
+                "v": "1",
+                "sym": update.sym,
+                "b": json.dumps(list(update.bar.as_tuple())),
+                "closed": "true",
+            },
+            maxlen=BARS_STREAM_MAXLEN,
+            approximate=True,
+        )
+        if update.sym in self._instruments:
+            row_key = f"{update.sym}|{update.bar.start_ms}"
+            self._pending_rows[row_key] = _bar_row(update.sym, update.bar)
+            pipe.hset(PENDING_BARS_KEY, row_key, json.dumps(list(update.bar.as_tuple())))
+
+    def _flush_bars(self) -> None:
+        now = self._deps.monotonic()
+        if not self._pending_rows or now - self._last_flush < self._options.flush_interval_s:
+            return
+        self._last_flush = now
+        flushed = dict(self._pending_rows)
+        try:
+            self._deps.store.upsert_bars(list(flushed.values()))
+        except Exception:
+            # Bars stay buffered (memory + PENDING_BARS_KEY) and are retried next flush.
+            logger.exception("ohlcv_1m upsert of %d bars failed; will retry", len(flushed))
+            return
+        for row_key in flushed:
+            del self._pending_rows[row_key]
+        self._valkey.hdel(PENDING_BARS_KEY, *flushed.keys())
+
+    def _restore_sessions(self) -> None:
+        """Our own last phases, overridden by the ingestor's `sys:state`: it may have
+        published a change while this process was down."""
+        stored = self._read_hash(SESSIONS_KEY)
+        self._sessions = {market: Session(phase) for market, phase in stored.items()}
+        for name, raw in self._read_hash(SYS_STATE_KEY).items():
+            if not name.startswith(PHASE_FIELD_PREFIX):
+                continue
+            try:
+                phase = Session(json.loads(raw)["phase"])
+            except (ValueError, KeyError, TypeError):
+                logger.warning("unreadable %s field %s ignored: %s", SYS_STATE_KEY, name, raw)
+                continue
+            self._sessions[name.removeprefix(PHASE_FIELD_PREFIX)] = phase
+
+    def _restore_quotes(self) -> None:
+        for key in self._valkey.scan_iter(match="quote:*"):
+            stored = self._read_hash(key)
+            if JSON_FIELD not in stored:
+                continue
+            quote = Quote.model_validate_json(stored[JSON_FIELD])
+            self._restored_quotes.append(quote)
+            if stored.get(LAST_ID_FIELD):
+                self._last_ids[quote.sym] = stream_id_key(stored[LAST_ID_FIELD])
+
+    def _restore_bars(self) -> None:
+        for key in self._valkey.scan_iter(match="bar1m:*"):
+            raw = self._read_hash(key).get(JSON_FIELD)
+            if raw is None:
+                continue
+            event = BarEvent.model_validate_json(raw)
+            bar = _bar_from_event(event)
+            self._bars.restore(event.sym, bar, closed=event.closed)
+            self._latest_bar_start[event.sym] = bar.start_ms
+
+    def _restore_pending_rows(self) -> None:
+        for row_key, raw in self._read_hash(PENDING_BARS_KEY).items():
+            sym = row_key.rpartition("|")[0]
+            start_ms, open_, high, low, close, volume = json.loads(raw)
+            bar = Bar1m(start_ms, open_, high, low, close, volume)
+            self._pending_rows[row_key] = _bar_row(sym, bar)
+
+    def _read_hash(self, key: str | bytes) -> dict[str, str]:
+        stored = self._valkey.hgetall(key)
+        return {_text(name): _text(value) for name, value in stored.items()}
+
+    def _now_ms(self) -> int:
+        return _to_ms(self._clock.now())
+
+
+def _text(value: str | bytes) -> str:
+    return value.decode() if isinstance(value, bytes) else value
+
+
+def run_processor(
+    deps: ProcessorDeps,
+    options: ProcessorOptions | None = None,
+    should_stop: Callable[[], bool] = lambda: False,
+) -> None:
+    """Run until `should_stop()`; Valkey errors propagate so the supervisor restarts us and
+    the next start resumes from the pending entries."""
+    processor = Processor(deps, options)
+    processor.start()
+    try:
+        while not should_stop():
+            processor.step()
+    finally:
+        processor.close()

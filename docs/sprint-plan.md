@@ -75,7 +75,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P1.6 Dagster: asset hóa job P0 + chỉ báo + sự kiện quyền + data quality — **xong 2026-11-23** (`nightly_eod` 16:00 T2–T6, 3 asset check; không có asset sự kiện quyền riêng vì giá đã điều chỉnh từ nguồn, `refresh-daily` lo phần điều chỉnh lại) | TD-11 |
 | P1.8 `apps/web`: tìm mã, Lightweight Charts, 1D/1W/1M, 8 chỉ báo — **xong 2026-11-23** (E2E Playwright: RSI legend = `indicators_daily.rsi14`) | F-03, F-04 |
 | P1.9 Spike RAM trên máy đích — **xong một phần 2026-11-23** (Postgres + Valkey + Dagster + api; chưa có replay ×10, phần còn lại ở P2.11) | §9 #3, `docs/superpowers/notes/p1-ram-spike.md` |
-| P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) — **chưa làm** (cần giờ giao dịch; làm trên nhánh riêng sau PR S3) | §9 #2 |
+| P2.0 **Spike DNSE** (tick/giây, HĐTL, CW, sự kiện phiên) — **xong một phần 2026-11-24** (giao thức, xác thực, giới hạn đã kiểm chứng; hôm đó không có phiên nên field tick/phiên chỉ suy từ REST lịch sử; **chạy lại live ở phiên giao dịch kế tiếp**, notes `docs/superpowers/notes/p2-dnse-stream.md`) | §9 #2 |
 | P2.1 Contracts `Tick`, `Bar`, `SessionEvent`, frame WS — **xong 2026-11-23** | architecture §5.7 |
 | P2.2 Replay + Binance, `MarketClock` — **xong 2026-11-23** (`md live\|record\|replay`, replay ×1/×10/×60 vào `md:ticks`; P2.0 spike DNSE chưa làm) | TD-04 |
 
@@ -87,15 +87,15 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Backlog | Liên kết |
 |---|---|
-| P2.3 `ingestor` DNSE + SSI, failover; `archiver` | ADR-11 |
-| P2.4 `processor`: tick → bar 1m, `quote:*`, `latest_prices`, `md:bars:1m` | |
-| P2.5 `ohlcv_1m` + continuous aggregates; chuỗi `VN30F1M` | BR-22 |
-| P2.6 WS gateway | ADR-12, ADR-13 |
-| P2.7 Auth (đăng ký, xác thực email, đăng nhập, khóa, xóa) | F-01, BR-01…07 |
-| P2.8 Watchlist có `version` | F-07, BR-10…12 |
-| P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL | F-02 |
-| P2.10 Danh mục CW/HĐTL | business-spec §15 |
-| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) | `docs/superpowers/notes/p1-ram-spike.md` |
+| P2.3 `ingestor` DNSE + SSI, failover; `archiver` — **xong 2026-11-24** (standby `rest_poll`, SSI để P8; failover 30,4 s; ingestor ~40k tick/s; mapping DNSE chưa kiểm chứng live) | ADR-11 |
+| P2.4 `processor`: tick → bar 1m, `quote:*`, `latest_prices`, `md:bars:1m` — **xong 2026-11-24** (thêm `sys:state`, `reference_prices` + `seed-reference`) | |
+| P2.5 `ohlcv_1m` + continuous aggregates; chuỗi `VN30F1M` — **xong 2026-11-24** (`ohlcv_5m/15m/1h`, view `continuous_futures`) | BR-22 |
+| P2.6 WS gateway — **chưa làm** (P2d) | ADR-12, ADR-13 |
+| P2.7 Auth (đăng ký, xác thực email, đăng nhập, khóa, xóa) — **xong 2026-11-24** (Argon2id, cookie `gt_session`, Mailpit cho dev; purge chưa lên lịch, để P8) | F-01, BR-01…07 |
+| P2.8 Watchlist có `version` — **xong 2026-11-24** (`If-Match`/412, chuông `user:{id}`; refetch qua WS ở P2d) | F-07, BR-10…12 |
+| P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL — **chưa làm** (P2d) | F-02 |
+| P2.10 Danh mục CW/HĐTL — **xong 2026-11-24** (477 CW, 4 HĐTL VN30, nhóm VN30; `cw_details` nhập tay qua CSV) | business-spec §15 |
+| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) — **chưa làm** (P2d) | `docs/superpowers/notes/p1-ram-spike.md` |
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 

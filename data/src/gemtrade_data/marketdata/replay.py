@@ -10,12 +10,20 @@ import pyarrow.parquet as pq
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, Tick
 from gemtrade_data.marketdata.clock import ReplayClock
-from gemtrade_data.marketdata.parquet_ticks import TICK_SCHEMA, read_ticks_parquet
+from gemtrade_data.marketdata.parquet_ticks import (
+    TICK_SCHEMA,
+    read_ticks_parquet,
+    write_ticks_parquet,
+)
 
 ALLOWED_SPEEDS = (1, 10, 60)
 MAX_WAIT_SECONDS = 5.0
 REQUIRED_COLUMNS = ("v", "src", "sym", "ts", "px", "vol", "side")
 MS_PER_SECOND = 1000
+# VN recordings (DNSE) carry bare symbols; their session hours are HOSE's (session_hours).
+DEFAULT_VN_MARKET = "HOSE"
+MARKET_SEPARATOR = ":"
+PARQUET_GLOB = "*.parquet"
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +66,43 @@ def load_replay_ticks(path: Path) -> list[Tick]:
     return ticks
 
 
+def default_replay_market(ticks: Sequence[Tick]) -> str:
+    """SessionEvent market for a recording: the symbol prefix (`BINANCE:BTCUSDT`), or HOSE
+    when the symbols are bare VN instruments (`FPT`)."""
+    prefixed = next((tick.sym for tick in ticks if MARKET_SEPARATOR in tick.sym), None)
+    return prefixed.split(MARKET_SEPARATOR, 1)[0] if prefixed else DEFAULT_VN_MARKET
+
+
+def build_replay_file(day_dir: Path, out: Path) -> int:
+    """One replay file from an archiver day directory (`.../{src}/ticks/dt=YYYY-MM-DD`).
+
+    Archive files are per flush, so they are merged, ordered by event time (then `seq`), and a
+    trade archived twice (same `(sym, seq)`, e.g. after an ingestor restart) is kept once.
+    Ticks without `seq` or without volume (index snapshots) are all kept. Returns the number
+    of ticks written.
+    """
+    files = sorted(day_dir.glob(PARQUET_GLOB))
+    if not files:
+        raise ValueError(
+            f"no archived ticks in {day_dir}; check --src/--date and BRONZE_URI "
+            "(the archiver writes {bronze}/bronze/{src}/ticks/dt=YYYY-MM-DD/)"
+        )
+    ticks = [tick for path in files for tick in read_ticks_parquet(path)]
+    ticks.sort(key=lambda tick: (tick.ts, tick.seq or 0))
+    seen: set[tuple[str, int]] = set()
+    unique: list[Tick] = []
+    for tick in ticks:
+        # Snapshots without volume (index ticks) repeat the cumulative `seq` legitimately.
+        if tick.seq is not None and tick.vol > 0:
+            key = (tick.sym, tick.seq)
+            if key in seen:
+                continue
+            seen.add(key)
+        unique.append(tick)
+    write_ticks_parquet(out, unique)
+    return len(unique)
+
+
 def run_replay(
     ticks: Sequence[Tick],
     bus: ReplayBus,
@@ -70,7 +115,7 @@ def run_replay(
 ) -> ReplayReport:
     waits = replay_waits([tick.ts for tick in ticks], speed)
     start = monotonic()
-    session_market = market or ticks[0].sym.split(":", 1)[0]
+    session_market = market or default_replay_market(ticks)
     # CLOSED reads the clock, so it must already sit at the first tick if replay fails early.
     clock.advance_to(ticks[0].ts)
     bus.publish_sys(_session(session_market, "CONT", ticks[0].ts))

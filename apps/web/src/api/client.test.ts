@@ -4,6 +4,7 @@ import { ApiError, createApiClient } from "./client";
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
+const HTTP_TOO_MANY_REQUESTS = 429;
 
 const jsonResponse = (body: unknown, status = HTTP_OK, contentType = "application/json") =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": contentType } });
@@ -21,7 +22,7 @@ describe("createApiClient requests", () => {
 
     const result = await client.getBars({ symbol: "FPT", tf: "1W", limit: 1000 });
 
-    expect(fetchImpl).toHaveBeenCalledWith("/api/v1/bars?symbol=FPT&tf=1W&limit=1000");
+    expect(fetchImpl).toHaveBeenCalledWith("/api/v1/bars?symbol=FPT&tf=1W&limit=1000", { credentials: "same-origin" });
     expect(result).toEqual(payload);
   });
 
@@ -32,7 +33,7 @@ describe("createApiClient requests", () => {
 
     await client.searchInstruments({ q: "FP", limit: 10 });
 
-    expect(fetchImpl).toHaveBeenCalledWith("http://x/api/v1/instruments?q=FP&limit=10");
+    expect(fetchImpl).toHaveBeenCalledWith("http://x/api/v1/instruments?q=FP&limit=10", { credentials: "same-origin" });
   });
 
 });
@@ -76,5 +77,41 @@ describe("createApiClient failures", () => {
     const client = createApiClient(fetchImpl);
 
     await expect(client.getBars({ symbol: "FPT", tf: "1D", limit: 1 })).rejects.toThrow();
+  });
+});
+
+describe("createApiClient send", () => {
+  it("sends a JSON body with same-origin credentials and custom headers", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    const client = createApiClient(fetchImpl);
+
+    const result = await client.send("PUT", "/watchlists/1", { body: { symbols: ["FPT"] }, headers: { "If-Match": "3" } });
+
+    expect(fetchImpl).toHaveBeenCalledWith("/api/v1/watchlists/1", {
+      credentials: "same-origin",
+      method: "PUT",
+      headers: { "content-type": "application/json", "If-Match": "3" },
+      body: JSON.stringify({ symbols: ["FPT"] }),
+    });
+    expect(result).toEqual({ ok: true });
+  });
+
+  it("resolves to undefined on 204 and omits content-type without a body", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const client = createApiClient(fetchImpl);
+
+    await expect(client.send("POST", "/auth/logout")).resolves.toBeUndefined();
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "/api/v1/auth/logout",
+      expect.objectContaining({ headers: {}, body: undefined }),
+    );
+  });
+
+  it("throws ApiError carrying the problem code on failure", async () => {
+    const problem = { type: "about:blank", title: "Locked", status: HTTP_TOO_MANY_REQUESTS, code: "LOGIN_LOCKED" };
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse(problem, HTTP_TOO_MANY_REQUESTS, "application/problem+json"));
+    const client = createApiClient(fetchImpl);
+
+    await expect(client.send("POST", "/auth/login", { body: {} })).rejects.toMatchObject({ code: "LOGIN_LOCKED" });
   });
 });

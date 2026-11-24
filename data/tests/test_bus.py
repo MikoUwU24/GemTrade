@@ -1,8 +1,10 @@
+import json
+
 import pytest
 import redis
 from conftest import handle_valkey_unreachable
 
-from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, Tick
+from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent, Tick
 from gemtrade_data.marketdata.bus import BusFullError, TickBus
 
 TICK = Tick(v=1, src="dnse", sym="FPT", ts=1763620215123, px=125300, vol=1500, side="B", seq=7)
@@ -88,3 +90,45 @@ def test_publish_tick_decodes_bytes_ids() -> None:
             return b"1-0"
 
     assert TickBus(BytesClient()).publish_tick(TICK) == "1-0"  # type: ignore[arg-type]
+
+
+@pytest.mark.redis
+def test_publish_sys_serializes_source_switch_with_from_key(valkey: redis.Redis) -> None:
+    pubsub = valkey.pubsub()
+    pubsub.subscribe("sys:session")
+    pubsub.get_message(timeout=2)
+    TickBus(valkey).publish_sys(
+        SourceSwitchEvent.model_validate(
+            {"v": 1, "kind": "source_switch", "from": "dnse", "to": "rest_poll", "ts": 5}
+        )
+    )
+    message = pubsub.get_message(timeout=2)
+    assert message is not None
+    assert json.loads(message["data"]) == {
+        "v": 1,
+        "kind": "source_switch",
+        "from": "dnse",
+        "to": "rest_poll",
+        "ts": 5,
+    }
+
+
+@pytest.mark.redis
+def test_session_and_switch_events_are_kept_in_sys_state(valkey: redis.Redis) -> None:
+    """I3: a late subscriber (gateway, processor restart) reads the current state here."""
+    bus = TickBus(valkey)
+    bus.set_active_source("dnse", 1)
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HOSE", phase="ATO", ts=10))
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HOSE", phase="CONT", ts=20))
+    bus.publish_sys(SessionEvent(v=1, kind="session", market="HNX", phase="CONT", ts=21))
+    bus.publish_sys(ClockEvent(v=1, kind="clock", ts=30))
+    bus.publish_sys(
+        SourceSwitchEvent.model_validate(
+            {"v": 1, "kind": "source_switch", "from": "dnse", "to": "rest_poll", "ts": 40}
+        )
+    )
+    state = valkey.hgetall("sys:state")
+    assert json.loads(state["phase:HOSE"]) == {"phase": "CONT", "ts": 20}
+    assert json.loads(state["phase:HNX"]) == {"phase": "CONT", "ts": 21}
+    assert (state["source"], state["source_ts"]) == ("rest_poll", "40")
+    assert set(state) == {"phase:HOSE", "phase:HNX", "source", "source_ts"}

@@ -6,10 +6,13 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import {
+  barEventSchema,
   clockEventSchema,
   INDICATOR_CATALOG,
   indicatorParamsSchema,
+  quoteSchema,
   sessionEventSchema,
+  sourceSwitchEventSchema,
   tickSchema,
 } from "../dist/index.js";
 
@@ -42,6 +45,9 @@ const SCHEMA_BUNDLE_MEMBERS = {
   Tick: tickSchema,
   SessionEvent: sessionEventSchema,
   ClockEvent: clockEventSchema,
+  SourceSwitchEvent: sourceSwitchEventSchema,
+  Quote: quoteSchema,
+  BarEvent: barEventSchema,
 };
 
 const buildSchemaBundle = () => {
@@ -75,6 +81,11 @@ const generatePythonModels = () => {
     "--target-python-version",
     "3.12",
     "--field-constraints",
+    "--strict-types",
+    "int",
+    "str",
+    "bool",
+    "float",
     "--use-title-as-name",
     "--disable-timestamp",
     "--no-formatters",

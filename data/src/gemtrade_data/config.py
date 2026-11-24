@@ -9,6 +9,7 @@ DEFAULT_SSI_BASE_URL = "https://fc-data.ssi.com.vn"
 DEFAULT_DNSE_BASE_URL = "https://openapi.dnse.com.vn"
 DEFAULT_DNSE_DATE_HEADER = "Date"
 DEFAULT_DNSE_API_VERSION = "2026-07-23"
+DEFAULT_DNSE_STREAM_URL = "wss://ws-openapi.dnse.com.vn/v1/stream?encoding=msgpack"
 HISTORICAL_SOURCE_NAMES = ("dnse", "ssi")
 
 HistoricalSourceName = Literal["dnse", "ssi"]
@@ -57,6 +58,7 @@ class Settings:
     dnse_api_secret: str | None
     dnse_date_header: str
     dnse_api_version: str
+    dnse_stream_url: str = DEFAULT_DNSE_STREAM_URL
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -79,6 +81,7 @@ class Settings:
             dnse_api_secret=_optional(env, "DNSE_API_SECRET"),
             dnse_date_header=_optional(env, "DNSE_DATE_HEADER") or DEFAULT_DNSE_DATE_HEADER,
             dnse_api_version=_optional(env, "DNSE_API_VERSION") or DEFAULT_DNSE_API_VERSION,
+            dnse_stream_url=_optional(env, "DNSE_STREAM_URL") or DEFAULT_DNSE_STREAM_URL,
         )
 
     def storage_options(self) -> dict[str, object] | None:

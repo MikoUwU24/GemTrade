@@ -1,6 +1,6 @@
 import { STATUS_CODES } from "node:http";
 
-import type { Problem } from "@gemtrade/contracts";
+import type { Problem, ProblemCode } from "@gemtrade/contracts";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -8,11 +8,27 @@ export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 const ABOUT_BLANK = "about:blank";
 const CLIENT_ERROR_MIN = 400;
 const CLIENT_ERROR_MAX = 499;
+const PRECONDITION_FAILED = 412;
 
 export class InstrumentNotFound extends Error {
   constructor(readonly symbol: string) {
     super(`No instrument with symbol ${symbol}. Search /api/v1/instruments for valid symbols.`);
     this.name = "InstrumentNotFound";
+  }
+}
+
+/** An expected outcome a route answers with a problem+json body, e.g. 429 LOGIN_LOCKED. */
+export class ProblemError extends Error {
+  /** Extra problem+json members; subclasses override it. */
+  readonly extensions: { readonly currentVersion?: number } = {};
+
+  constructor(
+    readonly status: number,
+    readonly code: ProblemCode,
+    detail: string,
+  ) {
+    super(detail);
+    this.name = "ProblemError";
   }
 }
 
@@ -70,6 +86,16 @@ export function toProblem(error: unknown): Problem {
       code: "INSTRUMENT_NOT_FOUND",
     };
   }
+  if (error instanceof ProblemError) {
+    return {
+      type: ABOUT_BLANK,
+      title: STATUS_CODES[error.status] ?? "Error",
+      status: error.status,
+      detail: error.message,
+      code: error.code,
+      ...error.extensions,
+    };
+  }
   if (isClientError(error)) {
     return {
       type: ABOUT_BLANK,
@@ -86,4 +112,14 @@ export function toProblem(error: unknown): Problem {
     detail: "Unexpected server error; details are in the API log.",
     code: "INTERNAL",
   };
+}
+
+/** 412 for a stale If-Match; tells the client which version to reload. */
+export class VersionConflictError extends ProblemError {
+  override readonly extensions: { readonly currentVersion: number };
+
+  constructor(currentVersion: number) {
+    super(PRECONDITION_FAILED, "WATCHLIST_VERSION_CONFLICT", "The watchlist changed elsewhere; reload it and retry.");
+    this.extensions = { currentVersion };
+  }
 }

@@ -6,11 +6,22 @@ const MAX_PORT = 65_535;
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
   API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
+  NODE_ENV: z.string().default("development"),
+  VALKEY_URL: z.url().default("redis://localhost:6380/0"),
+  // Exact scheme://host[:port] the browser sends as Origin; normalised so a trailing slash still matches.
+  APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
+  SMTP_URL: z.url().default("smtp://localhost:1025"),
+  MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
 });
 
 export interface ApiConfig {
   readonly databaseUrl: string;
   readonly port: number;
+  readonly production: boolean;
+  readonly valkeyUrl: string;
+  readonly appOrigin: string;
+  readonly smtpUrl: string;
+  readonly mailFrom: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -20,5 +31,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       cause: parsed.error,
     });
   }
-  return { databaseUrl: parsed.data.DATABASE_URL, port: parsed.data.API_PORT };
+  const values = parsed.data;
+  return {
+    databaseUrl: values.DATABASE_URL,
+    port: values.API_PORT,
+    production: values.NODE_ENV === "production",
+    valkeyUrl: values.VALKEY_URL,
+    appOrigin: values.APP_ORIGIN,
+    smtpUrl: values.SMTP_URL,
+    mailFrom: values.MAIL_FROM,
+  };
 }

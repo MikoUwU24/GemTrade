@@ -35,6 +35,19 @@ export interface AdjustmentEvents {
   symbol: string;
 }
 
+export interface AuthTokens {
+  expires_at: Timestamp;
+  purpose: string;
+  token_hash: string;
+  used_at: Timestamp | null;
+  user_id: string;
+}
+
+export interface ContinuousFutures {
+  alias: string | null;
+  symbol: string | null;
+}
+
 export interface CwDetails {
   conversion_ratio: Numeric;
   exercise_price: number;
@@ -75,6 +88,11 @@ export interface IndicatorsDaily {
   volume_ma20: number | null;
 }
 
+export interface InstrumentGroups {
+  code: string;
+  symbol: string;
+}
+
 export interface Instruments {
   exchange: string;
   kind: string;
@@ -95,6 +113,16 @@ export interface JobRuns {
   rows: number | null;
   started_at: Generated<Timestamp>;
   status: string;
+}
+
+export interface Ohlcv15m {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
 }
 
 export interface Ohlcv1d {
@@ -121,8 +149,58 @@ export interface Ohlcv1dRaw {
   volume: number;
 }
 
+export interface Ohlcv1h {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
+}
+
+export interface Ohlcv1m {
+  close: number;
+  high: number;
+  low: number;
+  open: number;
+  symbol: string;
+  ts: Timestamp;
+  volume: number;
+}
+
+export interface Ohlcv5m {
+  close: number | null;
+  high: number | null;
+  low: number | null;
+  open: number | null;
+  symbol: string | null;
+  ts: Timestamp | null;
+  volume: number | null;
+}
+
+export interface ReferencePrices {
+  ceil: number;
+  floor: number;
+  ref: number;
+  source: string;
+  symbol: string;
+  trading_date: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface SchemaMigrations {
   version: string;
+}
+
+export interface Sessions {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  ip: string | null;
+  last_seen_at: Generated<Timestamp>;
+  token_hash: string;
+  user_agent: string | null;
+  user_id: string;
 }
 
 export interface TradingCalendar {
@@ -131,15 +209,55 @@ export interface TradingCalendar {
   source: string;
 }
 
+export interface Users {
+  created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  email: string;
+  email_verified_at: Timestamp | null;
+  id: Generated<string>;
+  nickname: string;
+  nickname_changed_at: Timestamp | null;
+  password_hash: string;
+  role: Generated<string>;
+  terms_accepted_at: Timestamp;
+}
+
+export interface WatchlistItems {
+  position: number;
+  symbol: string;
+  watchlist_id: string;
+}
+
+export interface Watchlists {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  version: Generated<number>;
+}
+
 export interface DB {
   adjustment_events: AdjustmentEvents;
+  auth_tokens: AuthTokens;
+  continuous_futures: ContinuousFutures;
   cw_details: CwDetails;
   future_details: FutureDetails;
   indicators_daily: IndicatorsDaily;
+  instrument_groups: InstrumentGroups;
   instruments: Instruments;
   job_runs: JobRuns;
+  ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
+  ohlcv_1h: Ohlcv1h;
+  ohlcv_1m: Ohlcv1m;
+  ohlcv_5m: Ohlcv5m;
+  reference_prices: ReferencePrices;
   schema_migrations: SchemaMigrations;
+  sessions: Sessions;
   trading_calendar: TradingCalendar;
+  users: Users;
+  watchlist_items: WatchlistItems;
+  watchlists: Watchlists;
 }

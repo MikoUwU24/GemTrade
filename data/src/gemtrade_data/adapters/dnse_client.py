@@ -90,6 +90,23 @@ class DnseClient:
         )
 
     def get(self, path: str, params: Mapping[str, str | int]) -> dict[str, object]:
+        body = self._request(path, params)
+        if not isinstance(body, dict):
+            raise SourceUnavailable(
+                f"DNSE returned a {type(body).__name__}, not a JSON object, for {path}; retry later"
+            )
+        return body
+
+    def get_list(self, path: str, params: Mapping[str, str | int]) -> list[dict[str, object]]:
+        """For endpoints that answer with a JSON array (e.g. `/price/{symbol}/secdef`)."""
+        body = self._request(path, params)
+        if not isinstance(body, list):
+            raise SourceUnavailable(
+                f"DNSE returned a {type(body).__name__}, not a JSON array, for {path}; retry later"
+            )
+        return [row for row in body if isinstance(row, dict)]
+
+    def _request(self, path: str, params: Mapping[str, str | int]) -> object:
         try:
             response = self._http.get(path, params=dict(params), headers=self._signed_headers(path))
         except httpx.HTTPError as exc:
@@ -116,9 +133,7 @@ class DnseClient:
         }
 
     @staticmethod
-    def _unwrap(
-        path: str, params: Mapping[str, str | int], response: httpx.Response
-    ) -> dict[str, object]:
+    def _unwrap(path: str, params: Mapping[str, str | int], response: httpx.Response) -> object:
         status = response.status_code
         if status == HTTP_TOO_MANY_REQUESTS or status >= HTTP_SERVER_ERROR:
             raise SourceUnavailable(f"DNSE returned HTTP {status} for {path}; wait and retry")
@@ -137,13 +152,8 @@ class DnseClient:
                 )
             raise SourceAuthError(_client_error_message(path, status, detail))
         try:
-            body = response.json()
+            return response.json()
         except ValueError as exc:
             raise SourceUnavailable(
                 f"DNSE returned non-JSON (HTTP {status}) for {path}; retry later"
             ) from exc
-        if not isinstance(body, dict):
-            raise SourceUnavailable(
-                f"DNSE returned a {type(body).__name__}, not a JSON object, for {path}; retry later"
-            )
-        return body

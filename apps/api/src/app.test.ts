@@ -2,6 +2,7 @@ import type { DB } from "@gemtrade/db";
 import type { Kysely } from "kysely";
 import { describe, expect, it } from "vitest";
 
+import { guestOnlyAppDeps } from "./auth/test-support.js";
 import { buildApp } from "./app.js";
 
 const PAYLOAD_TOO_LARGE = 413;
@@ -12,7 +13,7 @@ const unusedDatabase = {} as Kysely<DB>;
 
 describe("buildApp problem responses", () => {
   it("answers an unknown route with a 404 NOT_FOUND problem", async () => {
-    const app = buildApp({ db: unusedDatabase });
+    const app = buildApp(guestOnlyAppDeps(unusedDatabase));
 
     const response = await app.inject({ method: "GET", url: "/api/v1/nope" });
 
@@ -28,7 +29,7 @@ describe("buildApp problem responses", () => {
   });
 
   it("keeps a Fastify client error's 4xx status instead of answering 500", async () => {
-    const app = buildApp({ db: unusedDatabase });
+    const app = buildApp(guestOnlyAppDeps(unusedDatabase));
     app.get("/too-large", async () => {
       throw Object.assign(new Error("Request body is too large"), {
         statusCode: PAYLOAD_TOO_LARGE,

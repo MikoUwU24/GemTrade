@@ -1,0 +1,210 @@
+{
+  "_comment": "Stream-shaped messages DERIVED from the real REST rows in rest_trades.json / rest_market_index.json (the 2026-11-24 stream carried no market data). Shapes follow the DNSE SDK models (T discriminator, protobuf time {Seconds, Nanos}). Session messages are synthetic. Pending live confirmation on 2026-11-25.",
+  "trade_extra_fpt": {
+    "T": "te",
+    "marketId": "STO",
+    "boardId": "G1",
+    "isin": "VN000000FPT1",
+    "symbol": "FPT",
+    "matchPrice": 44.9,
+    "matchQtty": 20,
+    "side": "SELL",
+    "avgPrice": 44.9,
+    "totalVolumeTraded": 20,
+    "grossTradeAmount": 0.00898,
+    "highestPrice": 44.9,
+    "lowestPrice": 44.9,
+    "openPrice": 44.9,
+    "time": {
+      "Seconds": 1795400101,
+      "Nanos": 500000000
+    },
+    "tradingSessionId": "10"
+  },
+  "trade_extra_cw": {
+    "T": "te",
+    "marketId": "STO",
+    "boardId": "G1",
+    "isin": "VN0CVPB26302",
+    "symbol": "CVPB2630",
+    "matchPrice": 0.29,
+    "matchQtty": 500,
+    "side": "BUY",
+    "avgPrice": 0.29,
+    "totalVolumeTraded": 500,
+    "grossTradeAmount": 0.00145,
+    "highestPrice": 0.29,
+    "lowestPrice": 0.29,
+    "openPrice": 0.29,
+    "time": {
+      "Seconds": 1795400221,
+      "Nanos": 498000000
+    },
+    "tradingSessionId": "40"
+  },
+  "trade_extra_future": {
+    "T": "te",
+    "marketId": "DVX",
+    "boardId": "G1",
+    "isin": "VN41I1GC0000",
+    "symbol": "41I1GC000",
+    "matchPrice": 1775.1,
+    "matchQtty": 1,
+    "side": "BUY",
+    "avgPrice": 1775,
+    "totalVolumeTraded": 1551,
+    "grossTradeAmount": 275.30251,
+    "highestPrice": 1775.1,
+    "lowestPrice": 1775,
+    "openPrice": 1775,
+    "time": {
+      "Seconds": 1795399200,
+      "Nanos": 642000000
+    },
+    "tradingSessionId": "40"
+  },
+  "trade_extra_int_side": {
+    "T": "te",
+    "marketId": "STO",
+    "boardId": "G1",
+    "isin": "VN000000FPT1",
+    "symbol": "FPT",
+    "matchPrice": 44.9,
+    "matchQtty": 20,
+    "side": 2,
+    "avgPrice": 44.9,
+    "totalVolumeTraded": 20,
+    "grossTradeAmount": 0.00898,
+    "highestPrice": 44.9,
+    "lowestPrice": 44.9,
+    "openPrice": 44.9,
+    "time": {
+      "Seconds": 1795400101,
+      "Nanos": 500000000
+    },
+    "tradingSessionId": "40"
+  },
+  "trade_plain": {
+    "T": "t",
+    "marketId": "STO",
+    "boardId": "G1",
+    "isin": "VN000000FPT1",
+    "symbol": "FPT",
+    "matchPrice": 44.9,
+    "matchQtty": 20,
+    "totalVolumeTraded": 20,
+    "grossTradeAmount": 0.00898,
+    "highestPrice": 44.9,
+    "lowestPrice": 44.9,
+    "openPrice": 44.9,
+    "time": {
+      "Seconds": 1795400101,
+      "Nanos": 500000000
+    },
+    "tradingSessionId": "40"
+  },
+  "market_index_vn30": {
+    "T": "mi",
+    "marketId": "STO",
+    "indexName": "VN30",
+    "tradingSessionId": "40",
+    "marketIndexClass": "HSX",
+    "indexTypeCode": "101",
+    "currencyCode": "VND",
+    "valueIndexes": 1793.65,
+    "totalVolumeTraded": 205464355,
+    "grossTradeAmount": 5767.67770145,
+    "contauctAccTrdVol": 153840874,
+    "contauctAccTrdVal": 4433.40138185,
+    "blkTrdAccTrdVol": 51623481,
+    "blkTrdAccTrdVal": 1334.2763196,
+    "fluctuationUpperLimitIssueCount": 0,
+    "fluctuationUpIssueCount": 16,
+    "fluctuationSteadinessIssueCount": 5,
+    "fluctuationDownIssueCount": 9,
+    "fluctuationLowerLimitIssueCount": 0,
+    "fluctuationUpIssueVolume": 72665085,
+    "fluctuationSteadinessIssueVolume": 59352633,
+    "fluctuationDownIssueVolume": 73446637,
+    "highestValueIndexes": 1798.87,
+    "lowestValueIndexes": 1762.47,
+    "changedValue": 6.810000000000173,
+    "changedRatio": 0.38,
+    "priorValueIndexes": 1786.84,
+    "transactTime": {
+      "Seconds": 1795418995,
+      "Nanos": 46000000
+    }
+  },
+  "session_sto_continuous": {
+    "T": "s",
+    "marketId": "STO",
+    "boardId": "G1",
+    "tscProdGrpId": "STO",
+    "eventId": "AB1",
+    "tradingSessionId": "40",
+    "sendingTime": {
+      "Seconds": 1795400100,
+      "Nanos": 0
+    }
+  },
+  "session_stx_lunch": {
+    "T": "s",
+    "marketId": "STX",
+    "boardId": "G1",
+    "tscProdGrpId": "STX",
+    "eventId": "AW8",
+    "tradingSessionId": "40",
+    "sendingTime": {
+      "Seconds": 1795408200,
+      "Nanos": 10000000
+    }
+  },
+  "session_fio_atc": {
+    "T": "s",
+    "marketId": "DVX",
+    "boardId": "G1",
+    "tscProdGrpId": "FIO",
+    "eventId": "BC1",
+    "tradingSessionId": "30",
+    "sendingTime": {
+      "Seconds": 1795419000,
+      "Nanos": 20000000
+    }
+  },
+  "session_upx_board_end": {
+    "T": "s",
+    "marketId": "UPX",
+    "boardId": "G1",
+    "tscProdGrpId": "UPX",
+    "eventId": "AB2",
+    "tradingSessionId": "99",
+    "sendingTime": {
+      "Seconds": 1795420801,
+      "Nanos": 20000000
+    }
+  },
+  "security_definition_fpt": {
+    "T": "sd",
+    "marketId": "STO",
+    "boardId": "G1",
+    "isin": "VN000000FPT1",
+    "symbol": "FPT",
+    "productGrpId": "STO",
+    "securityGroupId": "ST",
+    "basicPrice": 46.85,
+    "ceilingPrice": 50.1,
+    "floorPrice": 43.6,
+    "openInterestQuantity": null,
+    "securityStatus": "UNSPECIFIED",
+    "symbolAdminStatusCode": "NRM",
+    "symbolTradingMethodStatusCode": "NRM",
+    "symbolTradingSanctionStatusCode": "NRM",
+    "finalTradeDate": null,
+    "listingDate": "2006-12-13T00:00:00Z",
+    "time": {
+      "Seconds": 1795439484,
+      "Nanos": 403000000
+    }
+  }
+}

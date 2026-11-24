@@ -13,9 +13,13 @@ SAFE_DATABASE_NAME = "gemtrade_test"
 DEFAULT_TEST_DATABASE_URL = (
     "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable"
 )
+# The continuous aggregates are listed too: their refresh policy can materialize bars a
+# committing test left behind, and truncating ohlcv_1m does not clear those.
 TRUNCATE_SQL = (
-    "TRUNCATE ohlcv_1d, ohlcv_1d_raw, adjustment_events, indicators_daily, cw_details,"
-    " future_details, instruments, trading_calendar, job_runs CASCADE"
+    "TRUNCATE ohlcv_1m, ohlcv_5m, ohlcv_15m, ohlcv_1h, instrument_groups, ohlcv_1d,"
+    " ohlcv_1d_raw, adjustment_events,"
+    " indicators_daily, cw_details, future_details, reference_prices, instruments,"
+    " trading_calendar, job_runs CASCADE"
 )
 
 

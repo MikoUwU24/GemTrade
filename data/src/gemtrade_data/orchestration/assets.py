@@ -14,15 +14,21 @@ from dagster import (
 )
 
 from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
     rebuild_calendar,
     refresh_market,
     seed_instruments,
 )
+from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
 
 EOD_GROUP = "eod"
+PREOPEN_GROUP = "preopen"
+REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
+DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
+GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
 
 Gemtrade = ResourceParam[EodServices]
@@ -80,6 +86,29 @@ def instruments(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 @asset(group_name=EOD_GROUP, deps=[instruments])
+def derivatives_catalog(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """CW and VN30 futures catalog, plus expiry; cw_details come only from the manual CSV CLI."""
+    catalog = gemtrade.catalog()
+    today = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "seed_derivatives",
+            "all",
+            lambda: seed_derivatives(conn, catalog, today=today),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, DERIVATIVES_METADATA_KEYS))
+
+
+@asset(group_name=EOD_GROUP, deps=[instruments, derivatives_catalog])
+def instrument_groups(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    catalog = gemtrade.catalog()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(conn, "seed_groups", "all", lambda: seed_groups(conn, catalog))
+    context.add_output_metadata(outcome_metadata(outcome, GROUPS_METADATA_KEYS))
+
+
+@asset(group_name=EOD_GROUP, deps=[instruments])
 def ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     source = gemtrade.source()
     settings = gemtrade.settings()
@@ -118,4 +147,29 @@ def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-EOD_ASSETS = [instruments, ohlcv_1d, trading_calendar, indicators_daily]
+EOD_ASSETS = [
+    instruments,
+    derivatives_catalog,
+    instrument_groups,
+    ohlcv_1d,
+    trading_calendar,
+    indicators_daily,
+]
+
+
+@asset(group_name=PREOPEN_GROUP)
+def reference_prices(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Today's ref/ceil/floor from DNSE security_definition; paced by the secdef quota."""
+    secdefs = gemtrade.secdefs()
+    today = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "seed_reference",
+            today.isoformat(),
+            lambda: seed_reference(conn, secdefs, trading_date=today),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, REFERENCE_METADATA_KEYS))
+
+
+PREOPEN_ASSETS = [reference_prices]
