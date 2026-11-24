@@ -113,3 +113,28 @@ def test_publish_sys_serializes_source_switch_with_from_key() -> None:
         "to": "rest_poll",
         "ts": 5,
     }
+
+
+@pytest.mark.redis
+def test_publish_ticks_pipelines_in_order(valkey: redis.Redis) -> None:
+    ticks = [TICK.model_copy(update={"seq": index}) for index in range(5)]
+    entry_ids = TickBus(valkey).publish_ticks(ticks)
+    stored = valkey.xrange("md:ticks")
+    assert [entry_id for entry_id, _ in stored] == entry_ids
+    assert [int(fields["seq"]) for _, fields in stored] == list(range(5))
+
+
+def test_publish_ticks_turns_oom_into_bus_full_error() -> None:
+    class FullPipeline:
+        def xadd(self, *args: object, **kwargs: object) -> None:
+            return None
+
+        def execute(self) -> list[object]:
+            raise redis.ResponseError("OOM command not allowed when used memory > 'maxmemory'.")
+
+    class FullPipelineClient:
+        def pipeline(self, transaction: bool) -> FullPipeline:
+            return FullPipeline()
+
+    with pytest.raises(BusFullError, match="maxmemory"):
+        TickBus(FullPipelineClient()).publish_ticks([TICK, TICK])  # type: ignore[arg-type]

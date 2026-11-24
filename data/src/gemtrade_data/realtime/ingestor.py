@@ -15,10 +15,14 @@ logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_S = 1.0
 MS_PER_SECOND = 1000
+# One pipelined XADD per batch: per-tick round trips cap a burst (ATC peaks ~1,500 ticks/s)
+# at the Valkey latency. The interval bounds the extra latency a tick can pick up.
+FLUSH_BATCH_SIZE = 500
+FLUSH_INTERVAL_S = 0.005
 
 
 class IngestBus(Protocol):
-    def publish_tick(self, tick: Tick) -> str: ...
+    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]: ...
 
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int: ...
 
@@ -41,6 +45,8 @@ class _Ingestor:
         self._clock = clock
         self._session = session
         self._deduper = deduper
+        self._pending: list[Tick] = []
+        self._has_pending = asyncio.Event()
 
     def handle(self, source: str, item: SourceItem) -> None:
         now_ms = _to_ms(self._clock.now())
@@ -55,16 +61,39 @@ class _Ingestor:
             return
         if isinstance(item, Tick):
             if not self._deduper.seen(item, source, now_ms):
-                self._bus.publish_tick(item)
+                self._queue_tick(item)
         else:
-            self._bus.publish_sys(item)
+            self._publish_sys(item)
+
+    def flush(self) -> None:
+        """Publish queued ticks; failover and dedupe decisions were made when they arrived."""
+        self._has_pending.clear()
+        if not self._pending:
+            return
+        batch, self._pending = self._pending, []
+        self._bus.publish_ticks(batch)
+
+    async def wait_pending(self) -> None:
+        await self._has_pending.wait()
+
+    def _queue_tick(self, tick: Tick) -> None:
+        self._pending.append(tick)
+        if len(self._pending) >= FLUSH_BATCH_SIZE:
+            self.flush()
+        else:
+            self._has_pending.set()
+
+    def _publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> None:
+        # Consumers must see every tick that came before a session change or a switch.
+        self.flush()
+        self._bus.publish_sys(message)
 
     def check(self) -> SwitchDecision | None:
         now = self._clock.now()
         now_ms = _to_ms(now)
         decision = self._controller.tick(now_ms, self._session(now))
         if decision is not None:
-            self._bus.publish_sys(
+            self._publish_sys(
                 SourceSwitchEvent.model_validate(
                     {
                         "v": 1,
@@ -103,6 +132,13 @@ async def _check_forever(ingestor: _Ingestor, interval_s: float) -> None:
         ingestor.check()
 
 
+async def _flush_forever(ingestor: _Ingestor, interval_s: float) -> None:
+    while True:
+        await ingestor.wait_pending()
+        await asyncio.sleep(interval_s)
+        ingestor.flush()
+
+
 async def run_ingestor(
     sources: Sequence[TickSource],
     controller: FailoverController,
@@ -112,6 +148,7 @@ async def run_ingestor(
     session: SessionPolicy,
     check_interval_s: float = CHECK_INTERVAL_S,
     deduper: Deduper | None = None,
+    flush_interval_s: float = FLUSH_INTERVAL_S,
 ) -> None:
     """Run every source side by side and publish only what `controller.active` produces.
 
@@ -122,8 +159,15 @@ async def run_ingestor(
     try:
         async with asyncio.TaskGroup() as group:
             checker = group.create_task(_check_forever(ingestor, check_interval_s))
+            flusher = group.create_task(_flush_forever(ingestor, flush_interval_s))
             consumers = [group.create_task(_consume(source, ingestor)) for source in sources]
             await asyncio.wait(consumers)
             checker.cancel()
+            flusher.cancel()
+            ingestor.flush()
     except ExceptionGroup as failure:
         raise failure.exceptions[0] from failure
+    except asyncio.CancelledError:
+        # Stopping (Ctrl-C, shutdown): what was accepted before the stop still goes out.
+        ingestor.flush()
+        raise

@@ -189,7 +189,7 @@ def test_silent_primary_hands_over_after_30s_and_standby_ticks_before_are_held_b
 
 
 class _FullBus(TickBus):
-    def publish_tick(self, tick: Tick) -> str:
+    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
         raise BusFullError("full")
 
 
@@ -222,5 +222,5 @@ def test_bus_error_stops_every_source(valkey: redis.Redis) -> None:
 
     with pytest.raises(BusFullError):
         asyncio.run(go())
-    # The primary itself failed; the sibling must have been cancelled, not left running.
-    assert cancelled == ["standby"]
+    # Publishing happens in the batch flusher, so no source survives a bus failure.
+    assert sorted(cancelled) == ["primary", "standby"]

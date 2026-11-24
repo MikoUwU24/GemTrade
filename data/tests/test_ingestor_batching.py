@@ -1,0 +1,135 @@
+import asyncio
+import contextlib
+import datetime
+import time
+from collections.abc import AsyncIterator, Sequence
+
+import pytest
+import redis
+
+from gemtrade_data.contracts._generated import (
+    ClockEvent,
+    Phase,
+    SessionEvent,
+    Side,
+    SourceSwitchEvent,
+    Tick,
+)
+from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.realtime.failover import FailoverController
+from gemtrade_data.realtime.ingestor import run_ingestor
+from gemtrade_data.realtime.session_hours import always_in_session
+from gemtrade_data.realtime.sources import SourceItem
+
+NOW = datetime.datetime(2026, 11, 23, 3, 0, tzinfo=datetime.UTC)
+BENCH_TICKS = 30_000
+MIN_TICKS_PER_SECOND = 3_000
+
+
+class FixedClock:
+    def now(self) -> datetime.datetime:
+        return NOW
+
+    def trading_date(self) -> datetime.date:
+        return NOW.date()
+
+
+class SpyBus:
+    def __init__(self) -> None:
+        self.log: list[tuple[str, int]] = []
+        self.batches: list[int] = []
+
+    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
+        self.batches.append(len(ticks))
+        self.log.extend(("tick", tick.px) for tick in ticks)
+        return [str(index) for index in range(len(ticks))]
+
+    def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int:
+        self.log.append(("sys", message.ts))
+        return 1
+
+
+class BurstSource:
+    """Yields items back to back, handing control to the loop only every `yield_every` items."""
+
+    def __init__(self, items: Sequence[SourceItem], yield_every: int = 1) -> None:
+        self.name = "primary"
+        self._items = items
+        self._yield_every = yield_every
+
+    async def stream(self) -> AsyncIterator[SourceItem]:
+        for index, item in enumerate(self._items):
+            yield item
+            if index % self._yield_every == 0:
+                await asyncio.sleep(0)
+        await asyncio.sleep(3600)
+
+
+def _tick(index: int) -> Tick:
+    return Tick(v=1, src="primary", sym="FPT", ts=1_000 + index, px=index, vol=1, side=Side.B)
+
+
+def _run(source: BurstSource, bus: object, timeout_s: float) -> None:
+    async def go() -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                run_ingestor(
+                    [source],
+                    FailoverController("primary", None),
+                    bus,  # type: ignore[arg-type]  # SpyBus / TickBus both satisfy IngestBus
+                    FixedClock(),
+                    session=always_in_session,
+                    check_interval_s=0.01,
+                ),
+                timeout=timeout_s,
+            )
+
+    asyncio.run(go())
+
+
+def test_ticks_are_published_in_batches_in_order() -> None:
+    bus = SpyBus()
+    _run(BurstSource([_tick(i) for i in range(1_000)]), bus, timeout_s=0.5)
+    assert [px for kind, px in bus.log] == list(range(1_000))
+    assert len(bus.batches) < 100
+
+
+def test_pending_ticks_are_flushed_before_a_session_event() -> None:
+    session = SessionEvent(v=1, kind="session", market="HOSE", phase=Phase.CLOSED, ts=999)
+    items: list[SourceItem] = [_tick(1), _tick(2), session, _tick(3)]
+    bus = SpyBus()
+    _run(BurstSource(items, yield_every=100), bus, timeout_s=0.3)
+    assert bus.log == [("tick", 1), ("tick", 2), ("sys", 999), ("tick", 3)]
+
+
+@pytest.mark.redis
+def test_ingestor_publishes_at_least_3000_ticks_per_second_to_valkey(
+    valkey: redis.Redis,
+) -> None:
+    ticks = [_tick(i) for i in range(BENCH_TICKS)]
+    bus = TickBus(valkey, maxlen=BENCH_TICKS * 2, approximate=True)
+    source = BurstSource(ticks, yield_every=1)
+
+    async def go() -> float:
+        task = asyncio.create_task(
+            run_ingestor(
+                [source],
+                FailoverController("primary", None),
+                bus,
+                FixedClock(),
+                session=always_in_session,
+            )
+        )
+        started = time.perf_counter()
+        while valkey.xlen("md:ticks") < BENCH_TICKS:
+            await asyncio.sleep(0.01)
+        elapsed = time.perf_counter() - started
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+        return elapsed
+
+    elapsed = asyncio.run(go())
+    rate = BENCH_TICKS / elapsed
+    print(f"ingestor -> valkey: {BENCH_TICKS} ticks in {elapsed:.2f}s = {rate:,.0f} ticks/s")
+    assert rate >= MIN_TICKS_PER_SECOND
