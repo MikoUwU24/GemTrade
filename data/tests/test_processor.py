@@ -503,3 +503,46 @@ def test_new_day_is_seeded_by_the_clock_before_any_tick(
 
     vnm = _quote(valkey, "VNM")
     assert (vnm.px, vnm.ref, vnm.vol) == (61000, 61000, 0)
+
+
+def test_failed_limits_reload_is_logged_and_retried_next_interval(
+    valkey: redis.Redis,
+    store: PgProcessorStore,
+    db_conn: psycopg.Connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _seed_warrant(db_conn, with_reference=False)
+
+    class FlakyLimits:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def load_instruments(self):  # type: ignore[no-untyped-def]
+            return store.load_instruments()
+
+        def load_price_limits(self, trading_date, instruments):  # type: ignore[no-untyped-def]
+            self.calls += 1
+            if self.calls == 2:
+                raise psycopg.OperationalError("database is down")
+            return store.load_price_limits(trading_date, instruments)
+
+        def upsert_bars(self, rows):  # type: ignore[no-untyped-def]
+            store.upsert_bars(rows)
+
+    flaky = FlakyLimits()
+    seconds = itertools.count(step=100)
+    deps = ProcessorDeps(valkey, flaky, ReplayClock(), monotonic=lambda: float(next(seconds)))
+    processor = Processor(deps, ProcessorOptions(consumer=CONSUMER, batch_size=10, block_ms=None))
+    processor.start()
+    _publish(valkey, [_tick("FPT", T0, 124000)])
+    _run_until_idle(processor)
+    _insert_reference(db_conn, "CVPB2630", (340, 920, 10))
+    db_conn.commit()
+    with caplog.at_level(logging.ERROR):
+        for _ in range(8):
+            processor.step()  # the failing reload must not escape step()
+    processor.close()
+
+    assert any("reference prices" in record.getMessage() for record in caplog.records)
+    assert flaky.calls >= 3
+    assert _quote(valkey, "CVPB2630").ref == 340

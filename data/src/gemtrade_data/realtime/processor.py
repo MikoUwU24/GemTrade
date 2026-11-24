@@ -339,7 +339,15 @@ class Processor:
         if now - self._last_limits_load < self._options.reference_reload_s:
             return
         self._last_limits_load = now
-        limits = self._deps.store.load_price_limits(self._trading_date, self._instruments)
+        try:
+            limits = self._deps.store.load_price_limits(self._trading_date, self._instruments)
+        except Exception:
+            # Quotes keep the limits they have; the next interval tries again.
+            logger.exception(
+                "reloading reference prices failed; retrying in %.0f s",
+                self._options.reference_reload_s,
+            )
+            return
         changed = self._quotes.update_limits(limits)
         if not changed:
             return
