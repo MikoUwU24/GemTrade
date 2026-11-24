@@ -38,6 +38,7 @@ INSTRUMENTS = {
     "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),
     "HPG": InstrumentMeta("HPG", "stock", "HOSE", 0),
     "41I1GC000": InstrumentMeta("41I1GC000", "future", "HNX", 1),
+    "VNINDEX": InstrumentMeta("VNINDEX", "index", "INDEX", 2),
     "VN30": InstrumentMeta("VN30", "index", "INDEX", 2),
     "HNXINDEX": InstrumentMeta("HNXINDEX", "index", "INDEX", 2),
     **{f"S{n:03d}": InstrumentMeta(f"S{n:03d}", "stock", "HOSE", 0) for n in range(450)},
@@ -461,3 +462,10 @@ def test_planned_rollover_waits_and_backs_off_when_it_repeats() -> None:
 
 def test_dnse_sessions_are_authoritative() -> None:
     assert _source(FakeConnector([])).authoritative_sessions is True
+
+
+def test_vnindex_is_always_subscribed_for_liveness() -> None:
+    """Auctions have no trades; VNINDEX snapshots (~5 s) are the data frames that prove the
+    feed alive, so the source subscribes it even when not requested."""
+    channels = [c for shard in _source(FakeConnector([]), ["FPT"]).shards for c in shard.channels]
+    assert "market_index.VNINDEX.msgpack" in channels

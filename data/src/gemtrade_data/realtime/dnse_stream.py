@@ -59,6 +59,9 @@ BACKOFF_CAP_S = 60.0
 ROLLOVER_DELAY_S = 1.0
 ROLLOVER_REPEAT_WINDOW_S = 60.0
 SESSION_CHANNEL_PREFIX = "session."
+# Always subscribed: auctions (ATO/ATC) match no trades for minutes, and only data frames
+# count as liveness for failover; HOSE index snapshots arrive every ~5 s in every phase.
+LIVENESS_INDEX = "VNINDEX"
 
 Encoding = Literal["msgpack", "json"]
 Connect = Callable[[str], AbstractAsyncContextManager[Any]]
@@ -239,6 +242,8 @@ class DnseStreamSource:
         self._sessions = sessions
         self._dropped: set[str] = set()
         self._options = options or DnseStreamOptions()
+        if LIVENESS_INDEX in instruments and LIVENESS_INDEX not in symbols:
+            symbols = [*symbols, LIVENESS_INDEX]
         self._shards = plan_shards(
             symbols,
             instruments,

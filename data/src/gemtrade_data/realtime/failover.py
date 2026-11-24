@@ -58,6 +58,11 @@ class FailoverController:
         if health.up_since_ms is None:
             health.up_since_ms = now_ms
 
+    def on_heartbeat(self, source: str, now_ms: int) -> None:
+        """The connection is back, but only data resets the silence clock."""
+        del now_ms
+        self._health[source].disconnected = False
+
     def on_disconnect(self, source: str, now_ms: int) -> None:
         del now_ms  # the switch decision is made on the next tick, in-session only
         health = self._health[source]

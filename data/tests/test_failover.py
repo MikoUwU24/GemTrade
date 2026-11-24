@@ -138,3 +138,16 @@ def test_failed_standby_hands_back_to_healthy_primary() -> None:
     controller.on_message("primary", 2_000)
     controller.on_disconnect("standby", 3_000)
     assert controller.tick(3_000, True) == SwitchDecision("standby", "primary", "disconnect")
+
+
+def test_heartbeat_clears_a_disconnect_but_not_the_silence_clock() -> None:
+    controller = FailoverController("primary", "standby", silence_ms=30_000)
+    controller.on_message("primary", 0)
+    controller.on_message("standby", 0)
+    controller.on_disconnect("primary", 1_000)
+    controller.on_heartbeat("primary", 2_000)
+    assert controller.tick(2_000, in_session=True) is None  # reconnected, data seen 2 s ago
+    controller.on_message("standby", 29_000)
+    controller.on_heartbeat("primary", 29_000)
+    decision = controller.tick(31_000, in_session=True)
+    assert decision is not None and decision.to_source == "standby"

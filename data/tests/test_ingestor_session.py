@@ -231,17 +231,35 @@ def test_the_active_source_is_recorded_at_start_and_on_every_switch() -> None:
     ]
 
 
-def test_heartbeats_and_phases_keep_a_tradeless_primary_alive() -> None:
-    """M2: ATO/ATC have no trades for minutes; the primary is not silent while it pings."""
+def test_pongs_alone_do_not_keep_a_dataless_primary_active() -> None:
+    """§5.7.1: no data for 30 s in session switches, even while the socket answers pings."""
+    clock = StepClock()
+    steps: list[Step] = [tick("primary", 1)]
+    for _ in range(4):
+        steps += [0.05, lambda: clock.advance(10_000), 0.05, HEARTBEAT]
+    primary = Scripted("primary", steps)
+    standby = Scripted("standby", [0.05, tick("standby", 2)] * 12)
+    bus = SpyBus()
+    run([primary, standby], bus, clock, session=lambda _now: True, timeout_s=1.2)
+    switches = [(e.from_, e.to) for e in bus.sys if isinstance(e, SourceSwitchEvent)]
+    assert switches[:1] == [("primary", "standby")]
+
+
+def index_snapshot(ts: int) -> Tick:
+    return Tick(v=1, src="dnse", sym="VNINDEX", ts=ts, px=125_000, vol=0, side=Side.U, seq=7)
+
+
+def test_index_snapshots_keep_a_tradeless_primary_alive_in_ato() -> None:
+    """ATO/ATC have no trades for minutes, but VNINDEX snapshots arrive every ~5 s."""
     clock = StepClock()
     now_ms = int(TUESDAY_10_VN.timestamp() * MS)
     ato = SessionEvent(v=1, kind="session", market="HOSE", phase=Phase.ATO, ts=now_ms)
     steps: list[Step] = [ato]
-    for _ in range(6):
-        steps += [0.05, lambda: clock.advance(20_000), 0.05, HEARTBEAT]
+    for step in range(12):
+        steps += [0.03, lambda: clock.advance(5_000), 0.03, index_snapshot(now_ms + step)]
     primary = Scripted("primary", steps)
-    standby = Scripted("standby", [tick("standby", 1)] + [0.05, tick("standby", 2)] * 12)
+    standby = Scripted("standby", [0.05, tick("standby", 2)] * 16)
     bus = SpyBus()
     run([primary, standby], bus, clock, session=lambda _now: True, timeout_s=1.2)
     assert [e for e in bus.sys if isinstance(e, SourceSwitchEvent)] == []
-    assert bus.ticks == []
+    assert {t.src for t in bus.ticks} == {"dnse"}

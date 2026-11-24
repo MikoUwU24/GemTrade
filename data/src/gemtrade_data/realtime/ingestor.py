@@ -100,11 +100,13 @@ class _Ingestor:
             logger.warning("source %s disconnected", source)
             self._controller.on_disconnect(source, now_ms)
             return
-        # Any frame proves the source alive: auctions (ATO/ATC) have no trades for minutes.
-        # Standby ticks count too, but never reach the bus directly.
-        self._controller.on_message(source, now_ms)
         if isinstance(item, Heartbeat):
+            # A ping/pong proves the socket, not the feed (§5.7.1: no data for 30 s switches).
+            self._controller.on_heartbeat(source, now_ms)
             return
+        # Data frames are liveness: trades, index snapshots (every ~5 s, also in ATO/ATC when
+        # no trade matches) and phases. Standby ticks count too, but never reach the bus here.
+        self._controller.on_message(source, now_ms)
         if isinstance(item, SessionEvent):
             if source in self._authoritative or source == self._controller.active:
                 self._forward_session(item)
