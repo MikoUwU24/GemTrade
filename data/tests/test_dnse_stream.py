@@ -343,16 +343,18 @@ def test_first_connection_backfills_from_the_persisted_mark_after_a_restart() ->
     history = FakeHistory(FPT_ROWS)
     mark_ms = NOW_MS - 600_000
     resume = BackfillResume(from_ms={"FPT": mark_ms}, session_open_ms=NOW_MS - 3_600_000)
+    # HPG first: it yields no ticks, so its backfill call is guaranteed to have happened
+    # before FPT's three ticks end the collection (FPT first raced on slower machines).
     items = _collect(
         _source(
-            FakeConnector([FakeSocket([])]), symbols=["FPT", "HPG"], history=history, resume=resume
+            FakeConnector([FakeSocket([])]), symbols=["HPG", "FPT"], history=history, resume=resume
         ),
         _count(3),
     )
     assert _seqs(items) == [20, 50, 70]
     assert [(symbol, since) for symbol, since, _until in history.calls] == [
-        ("FPT", mark_ms),
         ("HPG", NOW_MS - 3_600_000),  # no mark: from the session open
+        ("FPT", mark_ms),
     ]
 
 
