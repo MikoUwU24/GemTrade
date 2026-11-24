@@ -179,6 +179,16 @@ export interface Ohlcv5m {
   volume: number | null;
 }
 
+export interface ReferencePrices {
+  ceil: number;
+  floor: number;
+  ref: number;
+  source: string;
+  symbol: string;
+  trading_date: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface SchemaMigrations {
   version: string;
 }
@@ -243,6 +253,7 @@ export interface DB {
   ohlcv_1h: Ohlcv1h;
   ohlcv_1m: Ohlcv1m;
   ohlcv_5m: Ohlcv5m;
+  reference_prices: ReferencePrices;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
   trading_calendar: TradingCalendar;

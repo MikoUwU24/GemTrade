@@ -21,9 +21,12 @@ from gemtrade_data.jobs.entrypoints import (
     refresh_market,
     seed_instruments,
 )
+from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
 
 EOD_GROUP = "eod"
+PREOPEN_GROUP = "preopen"
+REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
@@ -152,3 +155,21 @@ EOD_ASSETS = [
     trading_calendar,
     indicators_daily,
 ]
+
+
+@asset(group_name=PREOPEN_GROUP)
+def reference_prices(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Today's ref/ceil/floor from DNSE security_definition; paced by the secdef quota."""
+    secdefs = gemtrade.secdefs()
+    today = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "seed_reference",
+            today.isoformat(),
+            lambda: seed_reference(conn, secdefs, trading_date=today),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, REFERENCE_METADATA_KEYS))
+
+
+PREOPEN_ASSETS = [reference_prices]

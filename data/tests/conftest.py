@@ -18,7 +18,8 @@ DEFAULT_TEST_DATABASE_URL = (
 TRUNCATE_SQL = (
     "TRUNCATE ohlcv_1m, ohlcv_5m, ohlcv_15m, ohlcv_1h, instrument_groups, ohlcv_1d,"
     " ohlcv_1d_raw, adjustment_events,"
-    " indicators_daily, cw_details, future_details, instruments, trading_calendar, job_runs CASCADE"
+    " indicators_daily, cw_details, future_details, reference_prices, instruments,"
+    " trading_calendar, job_runs CASCADE"
 )
 
 

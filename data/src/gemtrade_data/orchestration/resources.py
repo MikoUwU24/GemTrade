@@ -11,6 +11,7 @@ from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.config import Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
+from gemtrade_data.jobs.seed_reference import SecurityDefinitions, build_secdefs
 
 
 class EodServices(Protocol):
@@ -25,6 +26,8 @@ class EodServices(Protocol):
     def catalog(self) -> DerivativesCatalogSource: ...
 
     def now(self) -> datetime: ...
+
+    def secdefs(self) -> SecurityDefinitions: ...
 
 
 class GemtradeResource(ConfigurableResource["GemtradeResource"]):
@@ -46,3 +49,6 @@ class GemtradeResource(ConfigurableResource["GemtradeResource"]):
 
     def now(self) -> datetime:
         return datetime.now(VN_TIMEZONE)
+
+    def secdefs(self) -> SecurityDefinitions:
+        return build_secdefs(self.settings())

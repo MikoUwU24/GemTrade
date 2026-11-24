@@ -501,6 +501,23 @@ UNION ALL
 
 
 --
+-- Name: reference_prices; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.reference_prices (
+    symbol text NOT NULL,
+    trading_date date NOT NULL,
+    ref bigint NOT NULL,
+    ceil bigint NOT NULL,
+    floor bigint NOT NULL,
+    source text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT reference_prices_check CHECK (((floor <= ref) AND (ref <= ceil))),
+    CONSTRAINT reference_prices_ref_check CHECK ((ref > 0))
+);
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -676,6 +693,14 @@ ALTER TABLE ONLY public.ohlcv_1m
 
 
 --
+-- Name: reference_prices reference_prices_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reference_prices
+    ADD CONSTRAINT reference_prices_pkey PRIMARY KEY (symbol, trading_date);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -813,6 +838,13 @@ CREATE INDEX ohlcv_1d_date_idx ON public.ohlcv_1d USING btree (date DESC);
 --
 
 CREATE INDEX ohlcv_1m_ts_idx ON public.ohlcv_1m USING btree (ts DESC);
+
+
+--
+-- Name: reference_prices_trading_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX reference_prices_trading_date_idx ON public.reference_prices USING btree (trading_date);
 
 
 --
@@ -995,6 +1027,14 @@ ALTER TABLE ONLY public.ohlcv_1m
 
 
 --
+-- Name: reference_prices reference_prices_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reference_prices
+    ADD CONSTRAINT reference_prices_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
 -- Name: sessions sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1045,4 +1085,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221000003'),
     ('20261222000001'),
     ('20261222000002'),
-    ('20261222000003');
+    ('20261222000003'),
+    ('20261223000001');

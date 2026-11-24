@@ -40,6 +40,7 @@ from gemtrade_data.jobs.ingest_daily import (
     vn_today,
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
+from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
@@ -105,6 +106,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--cw-file", type=Path, default=None, help="CSV with strike, ratio and maturity per CW"
     )
     commands.add_parser("seed-groups", help="VN30 and CW:<underlying> instrument groups")
+    reference = commands.add_parser(
+        "seed-reference",
+        help="today's ref/ceil/floor from DNSE security_definition (paced: ~2 h for all symbols)",
+    )
+    reference.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
+    reference.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
 
     calendar = commands.add_parser("build-calendar")
     calendar.add_argument("--start", type=date.fromisoformat, required=True)
@@ -255,7 +264,25 @@ def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
         instruments = load_instruments(conn)
         rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
     aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
-    return VnMarket(resolve_aliases(requested, aliases), instruments)
+    market = VnMarket(resolve_aliases(requested, aliases), instruments)
+    seed_missing_references(settings, market.symbols)
+    return market
+
+
+def seed_missing_references(settings: Settings, symbols: Sequence[str]) -> None:
+    """Today's limits for the subscribed symbols when the 06:00 run has not stored them
+    (e.g. the ingestor starts on a fresh machine); fetches only the missing ones."""
+    try:
+        with connect(settings) as conn:
+            outcome = seed_reference(
+                conn, build_secdefs(settings), trading_date=vn_today(), symbols=symbols
+            )
+    except Exception as exc:
+        # Quotes fall back to yesterday's close; never a reason not to ingest.
+        print(f"ingest: seed-reference for the subscribed symbols failed: {exc!r}", file=sys.stderr)
+        return
+    if outcome.rows or outcome.status != "success":
+        print(f"ingest: seed-reference {outcome.status}: {outcome.rows} rows", file=sys.stderr)
 
 
 def _build_ingest_source(
@@ -511,6 +538,21 @@ def _seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) ->
     return outcome
 
 
+def _seed_reference(
+    conn: psycopg.Connection, settings: Settings, args: argparse.Namespace
+) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    secdefs = build_secdefs(settings)
+    outcome = run_job(
+        conn,
+        "seed_reference",
+        trading_date.isoformat(),
+        lambda: seed_reference(conn, secdefs, trading_date=trading_date, symbols=args.symbols),
+    )
+    print(f"seed-reference: {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _build_calendar(
     conn: psycopg.Connection, source: HistoricalSource, args: argparse.Namespace
 ) -> JobOutcome:
@@ -609,6 +651,8 @@ def _run(
             return _seed_derivatives(conn, build_catalog(settings), args)
         if args.command == "seed-groups":
             return _seed_groups(conn, build_catalog(settings))
+        if args.command == "seed-reference":
+            return _seed_reference(conn, settings, args)
         if args.command == "compute-indicators":
             # Reads only the database, so no source credentials are required.
             return _compute_indicators(conn, args)

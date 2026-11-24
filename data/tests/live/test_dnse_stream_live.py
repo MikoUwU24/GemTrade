@@ -27,7 +27,7 @@ from gemtrade_data.adapters.dnse_source import VOLUME_UNIT, build_dnse_client
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
 from gemtrade_data.marketdata.bus import TickBus
-from gemtrade_data.marketdata.clock import LiveClock
+from gemtrade_data.marketdata.clock import VIETNAM_TZ, LiveClock
 from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
 from gemtrade_data.realtime.dnse_stream import build_dnse_stream_source
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
@@ -231,11 +231,17 @@ def test_live_stream_maps_continuous_matching_correctly(valkey: redis.Redis) -> 
         pytest.skip(reason)
     settings = Settings.from_env(os.environ)
     hose = _hose_phase(settings)
+    today = LiveClock().trading_date()
+    last_event_day = datetime.datetime.fromtimestamp(hose.ts / 1000, VIETNAM_TZ).date()
+    if last_event_day < today:
+        pytest.skip(
+            f"HOSE has no session event today (last one {last_event_day}): not a trading day"
+        )
     assert hose.phase is Phase.CONT, (
         f"wall clock says continuous matching but DNSE reports HOSE {hose.phase.value} "
         f"(event ts {hose.ts}); the session mapping or the trading day is wrong"
     )
-    universe = _load_universe(settings, LiveClock().trading_date())
+    universe = _load_universe(settings, today)
     skipped = _ingest(settings, universe, valkey)
     received = _received(valkey)
     ticks = [row.tick for row in received]

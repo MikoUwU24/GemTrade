@@ -57,6 +57,18 @@ class QuoteBook:
         self._limits = dict(limits)
         self._states.clear()
 
+    def update_limits(self, limits: Mapping[str, PriceLimits]) -> list[str]:
+        """Swap in newer limits mid-day, keeping the day's trading state; returns the
+        symbols whose limits changed."""
+        changed = [sym for sym, value in limits.items() if self._limits.get(sym) != value]
+        self._limits = dict(limits)
+        return changed
+
+    def current_quote(self, sym: str, ts: int) -> Quote:
+        """The traded quote of `sym`, or its opening quote when it has not traded today."""
+        state = self._states.get(sym)
+        return self._quote(sym, state) if state is not None else self.opening_quote(sym, ts)
+
     def restore(self, quote: Quote) -> None:
         """Continue a quote written before a restart (same trading date)."""
         dumped = quote.model_dump(mode="json")

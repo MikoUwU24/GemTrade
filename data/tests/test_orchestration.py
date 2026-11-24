@@ -12,7 +12,9 @@ from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalog
 from gemtrade_data.config import Settings
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
-from gemtrade_data.orchestration.definitions import ASSETS, CHECKS, defs
+from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
+from gemtrade_data.orchestration.assets import PREOPEN_ASSETS
+from gemtrade_data.orchestration.definitions import CHECKS, defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
 RUN_TIME = datetime.datetime(2026, 11, 24, 16, 0, tzinfo=VN_TIMEZONE)
@@ -76,6 +78,14 @@ class FakeGemtrade:
     def now(self) -> datetime.datetime:
         return RUN_TIME
 
+    def secdefs(self) -> "FakeSecdefs":
+        return FakeSecdefs()
+
+
+class FakeSecdefs:
+    def fetch(self, symbol: str) -> dict[str, object] | None:
+        return {"symbol": symbol, "basicPrice": 46.85, "ceilingPrice": 50.1, "floorPrice": 43.6}
+
 
 def _stock(symbol: str) -> InstrumentInfo:
     return InstrumentInfo(symbol, "HOSE", f"{symbol} Corp", "stock", 0)
@@ -99,7 +109,7 @@ def _records(skip: datetime.date | None = None) -> list[RawRecord]:
 
 def _materialize(source: HistoricalSource, bronze_dir: Path) -> ExecuteInProcessResult:
     return materialize(
-        [*ASSETS, *CHECKS],
+        [*EOD_ASSET_DEFS, *CHECKS],
         resources={"gemtrade": FakeGemtrade(source, bronze_dir)},
         raise_on_error=False,
     )
@@ -135,7 +145,30 @@ def test_definitions_load() -> None:
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
     }
+    preopen = defs.resolve_schedule_def("preopen_reference_schedule")
+    assert preopen.cron_schedule == "0 6 * * 1-5"
+    assert preopen.execution_timezone == "Asia/Ho_Chi_Minh"
+    preopen_job = defs.resolve_job_def("preopen_reference")
+    assert {key.to_user_string() for key in preopen_job.asset_layer.executable_asset_keys} == {
+        "reference_prices"
+    }
     defs.get_repository_def()
+
+
+@pytest.mark.db
+def test_preopen_reference_prices_are_seeded_for_the_run_date(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    upsert_instruments(db_conn, [_stock("FPT")])
+    db_conn.commit()
+    result = materialize(
+        PREOPEN_ASSETS,
+        resources={"gemtrade": FakeGemtrade(RangedFakeSource({}), tmp_path)},
+        raise_on_error=False,
+    )
+    assert result.success
+    rows = db_conn.execute("SELECT symbol, trading_date, ref FROM reference_prices").fetchall()
+    assert rows == [("FPT", RUN_TIME.date(), 46850)]
 
 
 @pytest.mark.db

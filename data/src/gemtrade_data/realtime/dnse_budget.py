@@ -14,6 +14,9 @@ from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
 TRADES_HOURLY_LIMIT = 10_000
 TRADES_DAILY_LIMIT = 100_000
 SESSION_HOURLY_LIMIT = 1_000
+# secdef: 1,000/h (DNSE docs) and 10,000/day (X-RateLimit-Limit seen 2026-11-24).
+SECDEF_HOURLY_LIMIT = 1_000
+SECDEF_DAILY_LIMIT = 10_000
 # rest_poll may spend this share of each window; the rest stays free for stream backfill.
 POLL_SHARE = 0.7
 
@@ -75,4 +78,10 @@ def trades_budget(clock: MarketClock) -> RequestBudget:
 def session_budget(clock: MarketClock) -> RequestBudget:
     return RequestBudget(
         "trading-session", hourly_limit=SESSION_HOURLY_LIMIT, daily_limit=None, clock=clock
+    )
+
+
+def secdef_budget(clock: MarketClock) -> RequestBudget:
+    return RequestBudget(
+        "secdef", hourly_limit=SECDEF_HOURLY_LIMIT, daily_limit=SECDEF_DAILY_LIMIT, clock=clock
     )

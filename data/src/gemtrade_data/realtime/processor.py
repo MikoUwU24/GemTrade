@@ -22,12 +22,11 @@ from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
 from gemtrade_data.realtime.bar_builder import DEFAULT_LATE_MS, Bar1m, BarBuilder, BarUpdate
 from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m
 from gemtrade_data.realtime.coalescer import Coalescer
-from gemtrade_data.realtime.quote_book import QuoteBook
+from gemtrade_data.realtime.quote_book import PriceLimits, QuoteBook
 from gemtrade_data.realtime.reference_prices import (
     InstrumentMeta,
-    build_price_limits,
     load_instruments,
-    load_reference_prices,
+    load_price_limits,
 )
 from gemtrade_data.realtime.session_hours import DERIVATIVES_MARKET
 from gemtrade_data.realtime.stream_entries import (
@@ -74,7 +73,9 @@ def _session_market(meta: InstrumentMeta | None) -> str:
 class ProcessorStore(Protocol):
     def load_instruments(self) -> Mapping[str, InstrumentMeta]: ...
 
-    def load_reference_prices(self, trading_date: datetime.date) -> Mapping[str, int]: ...
+    def load_price_limits(
+        self, trading_date: datetime.date, instruments: Mapping[str, InstrumentMeta]
+    ) -> Mapping[str, PriceLimits]: ...
 
     def upsert_bars(self, rows: Sequence[Bar1mRow]) -> None: ...
 
@@ -89,8 +90,10 @@ class PgProcessorStore:
     def load_instruments(self) -> Mapping[str, InstrumentMeta]:
         return self._read(load_instruments)
 
-    def load_reference_prices(self, trading_date: datetime.date) -> Mapping[str, int]:
-        return self._read(lambda conn: load_reference_prices(conn, trading_date))
+    def load_price_limits(
+        self, trading_date: datetime.date, instruments: Mapping[str, InstrumentMeta]
+    ) -> Mapping[str, PriceLimits]:
+        return self._read(lambda conn: load_price_limits(conn, instruments, trading_date))
 
     def upsert_bars(self, rows: Sequence[Bar1mRow]) -> None:
         conn = self._connection()
@@ -136,6 +139,9 @@ class ProcessorOptions:
     publish_interval_ms: int = 1000
     flush_interval_s: float = 1.0
     late_ms: int = DEFAULT_LATE_MS
+    # seed-reference may finish after the day was seeded (it runs 06:00-08:05 VN), so the
+    # limits are re-read during the day.
+    reference_reload_s: float = 300.0
 
 
 @dataclass
@@ -205,6 +211,7 @@ class Processor:
         self._trading_date: datetime.date | None = None
         self._cursor = _READ_PENDING
         self._last_flush = float("-inf")
+        self._last_limits_load = float("-inf")
         self._pubsub = self._valkey.pubsub()
 
     def start(self) -> None:
@@ -229,6 +236,7 @@ class Processor:
         batch.bar_updates.extend(self._bars.close_due(self._now_ms()))
         self._write(batch)
         self._flush_bars()
+        self._reload_limits()
         return len(entries)
 
     def _read_entries(self) -> list[tuple[str, dict[str, str] | None]]:
@@ -293,8 +301,9 @@ class Processor:
         # New listings appear overnight, so the catalog is refreshed with the references.
         self._instruments = self._deps.store.load_instruments()
         self._unknown_logged.clear()
-        refs = self._deps.store.load_reference_prices(today)
-        self._quotes.start_day(build_price_limits(self._instruments, refs))
+        limits = self._deps.store.load_price_limits(today, self._instruments)
+        self._last_limits_load = self._deps.monotonic()
+        self._quotes.start_day(limits)
         # open == 0 marks a seeded quote (no trade yet), which carries no state to resume.
         resumed = [
             quote
@@ -306,7 +315,30 @@ class Processor:
         self._restored_quotes = []
         self._trading_date = today
         self._write_opening_quotes(skip={quote.sym for quote in resumed})
-        logger.info("trading date %s: %d reference prices loaded", today, len(refs))
+        priced = sum(1 for value in limits.values() if value.ref)
+        logger.info("trading date %s: %d reference prices loaded", today, priced)
+
+    def _reload_limits(self) -> None:
+        now = self._deps.monotonic()
+        if self._trading_date is None:
+            return
+        if now - self._last_limits_load < self._options.reference_reload_s:
+            return
+        self._last_limits_load = now
+        limits = self._deps.store.load_price_limits(self._trading_date, self._instruments)
+        changed = self._quotes.update_limits(limits)
+        if not changed:
+            return
+        # Snapshot-only, like the opening seeds: the next trade publishes the new limits.
+        now_ms = self._now_ms()
+        pipe = self._valkey.pipeline(transaction=False)
+        for sym in changed:
+            meta = self._instruments.get(sym)
+            if meta is not None and meta.status == LISTED:
+                quote = self._quotes.current_quote(sym, ts=now_ms)
+                pipe.hset(f"quote:{sym}", JSON_FIELD, quote.model_dump_json())
+        pipe.execute()
+        logger.info("reference prices changed for %d symbols", len(changed))
 
     def _write_opening_quotes(self, skip: set[str]) -> None:
         """Snapshot-only seeds (no publish): yesterday's quote must not linger until the

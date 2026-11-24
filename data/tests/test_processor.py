@@ -282,8 +282,8 @@ def test_failed_upsert_keeps_closed_bars_for_the_next_flush(
         def load_instruments(self):  # type: ignore[no-untyped-def]
             return store.load_instruments()
 
-        def load_reference_prices(self, trading_date):  # type: ignore[no-untyped-def]
-            return store.load_reference_prices(trading_date)
+        def load_price_limits(self, trading_date, instruments):  # type: ignore[no-untyped-def]
+            return store.load_price_limits(trading_date, instruments)
 
         def upsert_bars(self, rows):  # type: ignore[no-untyped-def]
             if self.failures:
@@ -404,3 +404,55 @@ def test_futures_follow_the_derivatives_session_not_hnx_stocks(
     processor.step()
     processor.close()
     assert _quote(valkey, "41I1GC000").session.value == "ATC"
+
+
+def _seed_warrant(conn: psycopg.Connection, *, with_reference: bool) -> None:
+    upsert_instruments(conn, [InstrumentInfo("CVPB2630", "HOSE", "CW VPB", "cw", 0)])
+    if with_reference:
+        _insert_reference(conn, "CVPB2630", (340, 920, 10))
+    conn.commit()
+
+
+def _insert_reference(conn: psycopg.Connection, sym: str, limits: tuple[int, int, int]) -> None:
+    conn.execute(
+        "INSERT INTO reference_prices (symbol, trading_date, ref, ceil, floor, source)"
+        " VALUES (%s, %s, %s, %s, %s, 'test')",
+        (sym, TRADING_DATE, *limits),
+    )
+
+
+def test_cw_quote_takes_ref_ceil_floor_from_reference_prices(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    """I1: CW have no daily bars and their band follows the underlying (not a flat 7%)."""
+    _seed_warrant(db_conn, with_reference=True)
+    processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("CVPB2630", T0, 360, 100)])
+    _run_until_idle(processor)
+    processor.close()
+
+    quote = _quote(valkey, "CVPB2630")
+    assert (quote.ref, quote.ceil, quote.floor, quote.chg) == (340, 920, 10, 20)
+    assert _quote(valkey, "FPT").ref == FPT_REF  # no row: yesterday's close is the fallback
+
+
+def test_reference_rows_seeded_after_the_day_started_are_picked_up(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    _seed_warrant(db_conn, with_reference=False)
+    seconds = itertools.count(step=100)
+    deps = ProcessorDeps(valkey, store, ReplayClock(), monotonic=lambda: float(next(seconds)))
+    options = ProcessorOptions(consumer=CONSUMER, batch_size=10, block_ms=None)
+    processor = Processor(deps, options)
+    processor.start()
+    _publish(valkey, [_tick("FPT", T0, 124000)])
+    _run_until_idle(processor)
+    assert _quote(valkey, "CVPB2630").ref == 0
+    _insert_reference(db_conn, "CVPB2630", (340, 920, 10))
+    db_conn.commit()
+    for _ in range(5):
+        processor.step()
+    processor.close()
+
+    seeded = _quote(valkey, "CVPB2630")
+    assert (seeded.px, seeded.ref, seeded.ceil, seeded.floor) == (340, 340, 920, 10)
