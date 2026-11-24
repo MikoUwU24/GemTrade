@@ -411,3 +411,7 @@ def test_planned_rollover_waits_and_backs_off_when_it_repeats() -> None:
     first, second, third = sleep.delays[:3]
     assert first == 0.5
     assert 0.5 < second < third
+
+
+def test_dnse_sessions_are_authoritative() -> None:
+    assert _source(FakeConnector([])).authoritative_sessions is True

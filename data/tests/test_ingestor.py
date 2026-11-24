@@ -41,6 +41,7 @@ class ScriptedSource:
 
     def __init__(self, name: str, items: Sequence[Step], delay_s: float = 0.0) -> None:
         self.name = name
+        self.authoritative_sessions = False
         self._items = items
         self._delay_s = delay_s
 
@@ -127,8 +128,10 @@ def test_switch_is_announced_on_sys_session_with_from_key(valkey: redis.Redis) -
     assert switches[0]["ts"] == int(MONDAY_10_VN.timestamp() * 1000)
 
 
-def test_session_events_from_any_source_are_forwarded(valkey: redis.Redis) -> None:
-    """Phases are market facts: a standby's seed must reach the processor too."""
+def test_session_events_from_an_authoritative_standby_are_forwarded(
+    valkey: redis.Redis,
+) -> None:
+    """Phases are market facts: a live standby's seed must reach the processor too."""
     pubsub = valkey.pubsub()
     pubsub.subscribe("sys:session")
     pubsub.get_message(timeout=1)
@@ -138,6 +141,7 @@ def test_session_events_from_any_source_are_forwarded(valkey: redis.Redis) -> No
 
     primary = ScriptedSource("primary", [session("A")])
     standby = ScriptedSource("standby", [session("B")])
+    standby.authoritative_sessions = True
     _run(valkey, [primary, standby], FailoverController("primary", "standby"))
     markets = []
     while (message := pubsub.get_message(timeout=0.2)) is not None:

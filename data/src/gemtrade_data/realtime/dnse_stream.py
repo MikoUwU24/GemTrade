@@ -203,6 +203,7 @@ class DnseStreamSource:
     """
 
     name = SOURCE_NAME
+    authoritative_sessions = True
 
     def __init__(
         self,

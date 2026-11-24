@@ -204,3 +204,7 @@ def test_an_interval_over_budget_is_refused() -> None:
             session=lambda _now: True,
             interval_s=0.1,
         )
+
+
+def test_rest_poll_sessions_are_authoritative() -> None:
+    assert _source(ScriptedHistory({})).authoritative_sessions is True

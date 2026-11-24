@@ -45,14 +45,16 @@ class _Ingestor:
         clock: MarketClock,
         session: SessionPolicy,
         deduper: Deduper,
+        authoritative: frozenset[str] = frozenset(),
     ) -> None:
         self._controller = controller
+        self._authoritative = authoritative
         self._bus = bus
         self._clock = clock
         self._session = session
         self._deduper = deduper
         self._pending: list[Tick] = []
-        self._phases: dict[str, Phase] = {}
+        self._phases: dict[str, tuple[Phase, int]] = {}
         self._has_pending = asyncio.Event()
 
     def handle(self, source: str, item: SourceItem) -> None:
@@ -62,7 +64,8 @@ class _Ingestor:
             self._controller.on_disconnect(source, now_ms)
             return
         if isinstance(item, SessionEvent):
-            self._forward_session(item)
+            if source in self._authoritative or source == self._controller.active:
+                self._forward_session(item)
             return
         # Standby ticks still prove it is alive, but never reach the bus.
         self._controller.on_message(source, now_ms)
@@ -70,11 +73,14 @@ class _Ingestor:
             self._queue_tick(item)
 
     def _forward_session(self, event: SessionEvent) -> None:
-        """Phases are market facts, not source output: forwarded from any source (a standby's
-        REST seed may be the only one after a failover), once per change per market."""
-        if self._phases.get(event.market) == event.phase:
+        """Phases are market facts: forwarded from the active source and from any source that
+        reports the live market (a standby's REST seed may be the only one after a failover),
+        once per change per market. An event older than the last published one for its market
+        is stale (a REST snapshot taken just before a pushed transition) and is dropped."""
+        last = self._phases.get(event.market)
+        if last is not None and (event.ts < last[1] or event.phase == last[0]):
             return
-        self._phases[event.market] = event.phase
+        self._phases[event.market] = (event.phase, event.ts)
         self._publish_sys(event)
 
     def flush(self) -> None:
@@ -167,7 +173,10 @@ async def run_ingestor(
     Returns when all sources have ended; any other failure (e.g. a full Valkey) cancels every
     task and is re-raised.
     """
-    ingestor = _Ingestor(controller, bus, clock, session, deduper or Deduper())
+    authoritative = frozenset(
+        source.name for source in sources if getattr(source, "authoritative_sessions", False)
+    )
+    ingestor = _Ingestor(controller, bus, clock, session, deduper or Deduper(), authoritative)
     try:
         async with asyncio.TaskGroup() as group:
             checker = group.create_task(_check_forever(ingestor, check_interval_s))

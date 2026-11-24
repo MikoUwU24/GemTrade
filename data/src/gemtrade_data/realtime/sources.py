@@ -33,6 +33,10 @@ class TickSource(Protocol):
 
     Disconnects are signalled in-band by yielding `DISCONNECTED` (not by raising), so one stream
     can report many drops. A stream that ends or raises is treated as a final disconnect.
+
+    Optional attribute `authoritative_sessions` (default False): True when the source's
+    SessionEvents describe the live market, so the ingestor forwards them even while the
+    source is standby. Replay and crypto feeds leave it False: theirs count only when active.
     """
 
     name: str

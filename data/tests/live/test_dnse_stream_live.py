@@ -20,7 +20,9 @@ from gemtrade_data.realtime.reference_prices import InstrumentMeta
 from gemtrade_data.realtime.session_hours import always_in_session
 from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
 
-OPEN_PHASES = frozenset({Phase.ATO, Phase.CONT, Phase.ATC})
+# ATO/ATC are call auctions (no matched trades until the single match), BREAK is lunch: only
+# continuous matching reliably produces FPT trades inside a 60 s window.
+TRADING_PHASE = Phase.CONT
 LISTEN_SECONDS = float(os.environ.get("DNSE_LIVE_SECONDS", "60"))
 INSTRUMENTS = {
     "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),
@@ -66,22 +68,22 @@ def test_live_stream_authenticates_and_stays_connected() -> None:
     assert DISCONNECTED not in items
 
 
-def _hose_trading_now(settings: Settings) -> tuple[bool, str]:
+def _hose_phase(settings: Settings) -> SessionEvent:
     snapshot = DnseSessionSnapshot(build_dnse_client(settings), clock=LiveClock())
     hose = [event for event in snapshot.current_sessions() if event.market == "HOSE"]
-    if not hose:
-        return False, "DNSE trading-session returned no HOSE phase"
-    phase = hose[0].phase
-    return phase in OPEN_PHASES, f"HOSE phase {phase.value} (event ts {hose[0].ts})"
+    # No HOSE phase means session seeding is broken (endpoint, shape or mapping): fail loudly.
+    assert hose, "DNSE /market/trading-session gave no HOSE phase; session seeding is broken"
+    return hose[0]
 
 
 @pytest.mark.redis
 def test_live_stream_delivers_mapped_fpt_ticks_into_md_ticks(valkey: redis.Redis) -> None:
     """Catches wrong `T` discriminators or field names: those would only show up as skips."""
     settings = Settings.from_env({"DATABASE_URL": "postgres://unused", **os.environ})
-    trading, detail = _hose_trading_now(settings)
-    if not trading:
-        pytest.skip(f"market closed, data assertions need an open HOSE session: {detail}")
+    hose = _hose_phase(settings)
+    detail = f"HOSE phase {hose.phase.value} (event ts {hose.ts})"
+    if hose.phase is not TRADING_PHASE:
+        pytest.skip(f"tick assertions need continuous matching (CONT); now {detail}")
     clock = LiveClock()
     source = build_dnse_stream_source(
         settings,

@@ -52,8 +52,16 @@ class SpyBus:
 class BurstSource:
     """Yields items back to back, handing control to the loop only every `yield_every` items."""
 
-    def __init__(self, items: Sequence[SourceItem], yield_every: int = 1) -> None:
-        self.name = "primary"
+    def __init__(
+        self,
+        items: Sequence[SourceItem],
+        yield_every: int = 1,
+        *,
+        name: str = "primary",
+        authoritative_sessions: bool = True,
+    ) -> None:
+        self.name = name
+        self.authoritative_sessions = authoritative_sessions
         self._items = items
         self._yield_every = yield_every
 
@@ -175,3 +183,52 @@ def test_failing_flush_during_cancellation_does_not_mask_it() -> None:
             await task
 
     asyncio.run(go())
+
+
+def test_session_event_older_than_the_last_published_for_its_market_is_ignored() -> None:
+    """A REST seed answered just before a pushed transition must not roll the phase back."""
+    items: list[SourceItem] = [
+        _phase("HOSE", Phase.BREAK, 100),  # 11:30 seed
+        _phase("HOSE", Phase.CONT, 200),  # 13:00 pushed AW9
+        _phase("HOSE", Phase.BREAK, 100),  # stale REST snapshot
+        _phase("HNX", Phase.CONT, 50),  # other market keeps its own clock
+        _phase("HOSE", Phase.ATC, 300),
+    ]
+    bus = SpyBus()
+    _run(BurstSource(items), bus, timeout_s=0.3)
+    assert bus.log == [("sys", 100), ("sys", 200), ("sys", 50), ("sys", 300)]
+
+
+def _run_pair(primary: BurstSource, standby: BurstSource, bus: SpyBus) -> None:
+    async def go() -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                run_ingestor(
+                    [primary, standby],
+                    FailoverController(primary.name, standby.name),
+                    bus,
+                    FixedClock(),
+                    session=always_in_session,
+                    check_interval_s=0.01,
+                ),
+                timeout=0.3,
+            )
+
+    asyncio.run(go())
+
+
+def test_replay_standby_sessions_do_not_reach_a_live_feed() -> None:
+    live = BurstSource([_phase("HOSE", Phase.CLOSED, 500)], name="dnse")
+    replay = BurstSource(
+        [_phase("HOSE", Phase.CONT, 900)], name="replay", authoritative_sessions=False
+    )
+    bus = SpyBus()
+    _run_pair(live, replay, bus)
+    assert bus.log == [("sys", 500)]
+
+
+def test_non_authoritative_source_still_drives_sessions_while_active() -> None:
+    replay = BurstSource([_phase("HOSE", Phase.CONT, 1)], authoritative_sessions=False)
+    bus = SpyBus()
+    _run(replay, bus, timeout_s=0.3)
+    assert bus.log == [("sys", 1)]
