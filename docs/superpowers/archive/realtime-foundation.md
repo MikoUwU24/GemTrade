@@ -1,7 +1,14 @@
 # Realtime foundation — S3 (merged plan P2a)
 
-**Status:** Code complete and reviewed on `feat/p1-s3` (2026-11-24), PR to `main`. Covers P2.1 and P2.2 of `docs/sprint-plan.md`. **P2.0 DNSE stream spike not done** (needs trading hours; separate small branch).
+**Status:** Shipped 2026-11-24 (PR #5). Covers P2.1 and P2.2 of `docs/sprint-plan.md`. The P2.0 DNSE spike is **partial** (see `realtime-pipeline.md`; live rerun pending).
 Verify against `packages/contracts/src/{market-data.ts,ws.ts}`, `data/src/gemtrade_data/marketdata/`, `data/src/gemtrade_data/cli.py` (`md` commands) before relying on this doc.
+
+**Drift since first write (S4, 2026-11-24, see `realtime-pipeline.md`):**
+- Pydantic message models are now strict (`px=125300.0` rejected); the S3 deferred minor is closed and `binance`, replay and Parquet callers emit ints.
+- Replay is also a looping `TickSource` for `ingest` (no `CLOSED` at EOF); `md replay --market` and `ingest --replay-market` pick the market (default: symbol prefix, else HOSE).
+- `md build-replay --src dnse --date D --out FILE` builds a replay file from the archiver's bronze Parquet.
+- `TickBus.publish_sys` also writes `sys:state` (last phase per market, active source) in the same MULTI; `publish_ticks` pipelines XADDs and persists `ingest:seq:{date}`. `sys:session` gained `source_switch`.
+- The DNSE stream spike was run on a day without a session; stream auth, limits and subscribe rules are verified, trade fields are not.
 
 **Source files merged:** local plan `docs/superpowers/plans/2026-11-23-p2a-realtime-foundation.md`; implementer reports, task reviews and the whole-branch review fix wave. Implements `docs/architecture.md` §5.7 and TD-04.
 
@@ -30,6 +37,5 @@ Binance record 10 min: 91,913 ticks. Replay ×10 of that file: 60 s.
 
 ## Not done / deferred
 
-- **P2.0 DNSE stream spike** (tick rate, futures, CW, session events; technical-design §9 #2, architecture §5.7.1) — run in market hours on a separate branch.
-- **Before the DNSE ingestor (S4):** pydantic lax mode accepts `125300.0` as an int; make tick models strict.
+- **P2.0 DNSE stream spike, live part** (tick rate, session events, lag, disconnect): partial in S4, notes in `docs/superpowers/notes/p2-dnse-stream.md`; rerun on a trading day.
 - Minors: spurious `Model` RootModel in `_generated.py`; CLI error mapping for missing file / bad Parquet / Valkey errors; replay loads the whole file in memory; backoff does not escalate on garbage-only frames; `VALKEY_URL` outside `Settings`, client not closed; no KeyboardInterrupt test; dev `md:ticks` holds ~192k entries (`XTRIM md:ticks MAXLEN 0` to clear).
