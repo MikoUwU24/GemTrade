@@ -427,8 +427,8 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 
 | # | Rủi ro | Spike | Khi nào |
 |---|---|---|---|
-| 1 | DNSE có dữ liệu CW (`securityGroupId=EW`) và HĐTL lịch sử (`type=DERIVATIVE`) không (vnstock đã bị gỡ) | Gọi thử `/market/instruments` và `/price/ohlc` | P0 |
-| 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 |
+| 1 | DNSE có dữ liệu CW (`securityGroupId=EW`) và HĐTL lịch sử (`type=DERIVATIVE`) không (vnstock đã bị gỡ) | Gọi thử `/market/instruments` và `/price/ohlc` | P0 — **đã kiểm chứng 2026-11-23/24**: OHLC ngày CW và `VN30F1M` có (P0); danh sách HĐTL qua `/market/instruments?securityGroupId=FU` (mã KRX `41I1GC000` ↔ `symbolType` `VN30F1M`); CW (`EW`, 477 mã HOSE) **không có** giá thực hiện, tỷ lệ chuyển đổi, mã cơ sở, ngày đáo hạn → `cw_details` nhập tay CSV; thành phần VN30 có qua `indexName=VN30` (`docs/superpowers/notes/p2-dnse-stream.md`) |
+| 2 | DNSE stream có HĐTL, CW, sự kiện phiên (giá ATO/ATC chính thức) không | Kết nối thử, ghi 1 phiên | đầu P2 — **một phần 2026-11-24**: giao thức, xác thực (HMAC `key:ts:nonce`, khác REST), giới hạn (200 cặp kênh×mã/kết nối, 10 kết nối, không wildcard) đã kiểm chứng live; sáng 2026-11-24 thị trường không giao dịch nên chưa có tick live. Từ lịch sử khớp lệnh REST 2026-11-23: có HĐTL, CW, chỉ số; ATO/ATC là nhiều lệnh khớp cùng giá, không phải một bản in; không có `seq` (dùng `totalVolumeTraded`); khối lượng cổ phiếu/CW theo đơn vị 10 cp. Còn chờ: độ trễ `ts`, sự kiện `session`, mất kết nối giữa phiên (`p2-dnse-stream.md`) |
 | 3 | Dagster + Postgres + mọi process vừa RAM máy đích | `docker stats` khi replay ×10 | cuối P1 — **đã đo một phần 2026-11-23**: nightly_eod đầy đủ trong Compose, đỉnh Postgres 1,5 GB, Dagster ~1,2 GB (webserver 451 MB + daemon 751 MB), api 165 MB; tổng ~2,9 GB trong ngân sách. Chưa có replay ×10 và processor/worker/ingestor/archiver → đo lại ở P2 (sprint-plan P2.11; `docs/superpowers/notes/p1-ram-spike.md`) |
 | 4 | Gộp frame 1/giây đủ mượt cho bảng giá 400 dòng | Đo FPS trình duyệt khi replay ×10 | P2 |
 
