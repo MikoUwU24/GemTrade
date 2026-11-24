@@ -36,7 +36,8 @@ SEEDED_KINDS = ("future", "cw", "etf", "stock")
 # Futures and CW first: they have no ohlcv_1d fallback, so they gain most from a partial run.
 KIND_PRIORITY = {kind: position for position, kind in enumerate(SEEDED_KINDS)}
 EXCHANGE_PRIORITY = {"HOSE": 0, "HNX": 1, "UPCOM": 2}
-COMMIT_EVERY = 50
+FETCH_ATTEMPTS = 3
+RETRY_BASE_S = 2.0
 SECONDS_PER_HOUR = 3600
 # Room left in each window for other secdef callers on the same key (e.g. manual checks).
 SEED_SHARE = 0.9
@@ -168,22 +169,37 @@ def _upsert(conn: psycopg.Connection, row: ReferenceRow, trading_date: datetime.
     )
 
 
+def _fetch_with_retry(source: SecurityDefinitions, symbol: str, sleep: Sleep) -> SecdefRow | None:
+    for attempt in range(1, FETCH_ATTEMPTS + 1):
+        try:
+            return source.fetch(symbol)
+        except SourceUnavailable as exc:
+            if attempt == FETCH_ATTEMPTS:
+                raise
+            delay = RETRY_BASE_S * 2 ** (attempt - 1)
+            logger.warning("secdef for %s unavailable (%s); retry in %.0f s", symbol, exc, delay)
+            sleep(delay)
+    raise AssertionError("unreachable: the last attempt returns or raises")
+
+
 def seed_reference(
     conn: psycopg.Connection,
     source: SecurityDefinitions,
     *,
     trading_date: datetime.date,
     symbols: Sequence[str] | None = None,
+    retry_sleep: Sleep = time.sleep,
 ) -> JobOutcome:
     """Fill `reference_prices` for `trading_date`; rows are committed as they arrive, so an
-    interrupted run keeps its progress and a re-run only fetches what is missing."""
+    interrupted run keeps its progress and a re-run only fetches what is missing. An
+    unavailable answer (HTTP 429/5xx, network) is retried with backoff before the run stops."""
     candidates = _candidates(conn, trading_date, symbols)
     written = 0
     failed: list[str] = []
     stopped: str | None = None
-    for position, meta in enumerate(candidates, start=1):
+    for meta in candidates:
         try:
-            secdef = source.fetch(meta.symbol)
+            secdef = _fetch_with_retry(source, meta.symbol, retry_sleep)
         except SourceSymbolError as exc:
             logger.warning("secdef for %s refused (%s)", meta.symbol, exc)
             failed.append(meta.symbol)
@@ -197,9 +213,10 @@ def seed_reference(
             failed.append(meta.symbol)
             continue
         _upsert(conn, row, trading_date)
+        # Committed per row: the next request may sleep up to an hour for the quota, and the
+        # processor reads the table meanwhile.
+        conn.commit()
         written += 1
-        if position % COMMIT_EVERY == 0:
-            conn.commit()
     conn.commit()
     requests = len(failed) + written + (1 if stopped else 0)
     status: JobStatus = "success"

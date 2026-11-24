@@ -1,8 +1,10 @@
 import datetime
+import os
 from collections.abc import Mapping
 
 import psycopg
 import pytest
+from conftest import DEFAULT_TEST_DATABASE_URL
 
 from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 from gemtrade_data.db.repo import upsert_instruments
@@ -134,10 +136,10 @@ def test_seed_stops_on_an_unavailable_source_and_keeps_what_it_wrote(
 ) -> None:
     _instruments(db_conn)
     source = FakeSecdefs({"41I1GC000": FUTURE_SECDEF, "CVPB2630": SourceUnavailable("HTTP 429")})
-    outcome = seed_reference(db_conn, source, trading_date=TODAY)
+    outcome = seed_reference(db_conn, source, trading_date=TODAY, retry_sleep=lambda _s: None)
     assert list(_stored(db_conn)) == ["41I1GC000"]
     assert outcome.status == "partial"
-    assert source.calls == ["41I1GC000", "CVPB2630"]
+    assert source.calls == ["41I1GC000", *["CVPB2630"] * 3]
 
 
 class StepClock:
@@ -176,3 +178,66 @@ def test_secdef_waits_for_the_next_hour_when_the_hourly_budget_is_spent() -> Non
     assert secdefs.fetch("FPT") == FPT_SECDEF
     assert waits == [30.0]
     assert client.paths == ["/price/FPT/secdef", "/price/FPT/secdef"]
+
+
+class FlakySecdefs(FakeSecdefs):
+    """Fails `failures` times per symbol with SourceUnavailable before answering."""
+
+    def __init__(self, rows: Mapping[str, Mapping[str, object]], failures: int) -> None:
+        super().__init__(rows)
+        self._left = dict.fromkeys(rows, failures)
+
+    def fetch(self, symbol: str) -> Mapping[str, object] | None:
+        self.calls.append(symbol)
+        if self._left.get(symbol, 0) > 0:
+            self._left[symbol] -= 1
+            raise SourceUnavailable("HTTP 503")
+        return self._rows.get(symbol)  # type: ignore[return-value]
+
+
+@pytest.mark.db
+def test_unavailable_secdef_is_retried_with_backoff(db_conn: psycopg.Connection) -> None:
+    _instruments(db_conn)
+    waits: list[float] = []
+    source = FlakySecdefs({"FPT": FPT_SECDEF}, failures=2)
+    outcome = seed_reference(
+        db_conn, source, trading_date=TODAY, symbols=["FPT"], retry_sleep=waits.append
+    )
+    assert source.calls == ["FPT", "FPT", "FPT"]
+    assert waits == [2.0, 4.0]
+    assert outcome.status == "success"
+    assert list(_stored(db_conn)) == ["FPT"]
+
+
+@pytest.mark.db
+def test_three_unavailable_answers_stop_the_run(db_conn: psycopg.Connection) -> None:
+    _instruments(db_conn)
+    source = FlakySecdefs({"FPT": FPT_SECDEF}, failures=3)
+    outcome = seed_reference(
+        db_conn, source, trading_date=TODAY, symbols=["FPT"], retry_sleep=lambda _s: None
+    )
+    assert source.calls == ["FPT"] * 3
+    assert outcome.status == "failed"
+
+
+@pytest.mark.db
+def test_each_row_is_committed_before_the_next_request(db_conn: psycopg.Connection) -> None:
+    """The next request may sleep up to an hour for the quota: earlier rows must be visible."""
+    _instruments(db_conn)
+    url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    seen_before_fetch: list[int] = []
+
+    class Watching(FakeSecdefs):
+        def fetch(self, symbol: str) -> Mapping[str, object] | None:
+            with psycopg.connect(url) as other:
+                row = other.execute("SELECT count(*) FROM reference_prices").fetchone()
+                seen_before_fetch.append(int(row[0]) if row else -1)
+            return super().fetch(symbol)
+
+    seed_reference(
+        db_conn,
+        Watching({"41I1GC000": FUTURE_SECDEF, "CVPB2630": CW_SECDEF, "FPT": FPT_SECDEF}),
+        trading_date=TODAY,
+        symbols=["41I1GC000", "CVPB2630", "FPT"],
+    )
+    assert seen_before_fetch == [0, 1, 2]
