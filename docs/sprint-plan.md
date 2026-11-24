@@ -99,6 +99,22 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 
+**Tiêu chí nghiệm thu (AT-S4-xx)** — trạng thái cập nhật 2026-11-24 (nhánh `feat/p2-s4`, PR #6). ✅ đạt · 🟡 một phần · ⬜ chưa (cần P2d).
+
+| ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
+|---|---|---|---|---|
+| AT-S4-01 | F-01, BR-01, BR-02 | **Given** khách chưa có tài khoản. **When** đăng ký, mở link trong email (Mailpit), đăng nhập. **Then** vào được; trước khi xác thực chỉ có quyền Khách (403 `EMAIL_NOT_VERIFIED` ở route cần xác thực). Mở lại link đã dùng → 410 `TOKEN_USED` ("đã sử dụng"); link quá 24 giờ → 410 `TOKEN_EXPIRED`. | ✅ | `apps/api/src/auth/routes.db.test.ts`, `apps/web/e2e/account.spec.ts` (local), `apps/web/src/pages/auth/auth-pages.test.tsx` |
+| AT-S4-02 | F-01, BR-03 | **Given** tài khoản có mật khẩu đúng. **When** đăng nhập sai 5 lần/15 phút từ cùng email + IP. **Then** lần kế tiếp (kể cả mật khẩu đúng) trả 429 `LOGIN_LOCKED`; IP khác không bị khóa; hết 15 phút tự mở. | ✅ | `apps/api/src/auth/routes.db.test.ts` (10 lần đoán đồng thời chỉ 5 lần chạm kiểm mật khẩu) |
+| AT-S4-03 | F-07, BR-10 | **Given** người dùng đã xác thực có 10 watchlist. **When** tạo watchlist thứ 11, hoặc thêm mã thứ 101. **Then** 422 `WATCHLIST_LIMIT` / 400; giới hạn 10 vẫn đúng khi gửi đồng thời. | ✅ | `apps/api/src/watchlist/routes.db.test.ts` |
+| AT-S4-04 | F-07, BR-11 | **Given** hai tab cùng mở một watchlist ở version N. **When** tab A lưu (N→N+1), rồi tab B lưu với `If-Match: N`. **Then** tab B nhận 412 `WATCHLIST_VERSION_CONFLICT` kèm `currentVersion`, UI tải lại và báo "Danh sách đã được thay đổi ở nơi khác". | ✅ | `apps/api/src/watchlist/routes.db.test.ts`, `apps/web/src/watchlist/WatchlistPanel.test.tsx` |
+| AT-S4-05 | F-07, BR-11 | **Given** hai tab đang mở, cùng người dùng. **When** tab A đổi watchlist. **Then** tab B hiển thị thay đổi trong ≤ 2 giây (nhận `watchlist_changed` qua WS rồi refetch). | ⬜ | Chờ WS gateway (P2.6, P2d). Đã có: `PUBLISH user:{id}` sau commit (`routes.db.test.ts`), `invalidateWatchlists` |
+| AT-S4-06 | F-02, ADR-10 | **Given** replay một ngày thật ×10 vào `md:ticks`. **When** mở hai tab bảng giá. **Then** hai tab hiển thị cùng giá cho cùng mã tại mọi thời điểm (sai khác ≤ 1 frame). | ⬜ | Chờ gateway + bảng giá (P2.6, P2.9). Đã có: replay ×10 và processor chạy được (`data/tests/test_replay.py`, `data/tests/test_processor.py`) |
+| AT-S4-07 | F-02, ADR-11 | **Given** ingestor chạy với nguồn chính + standby trong phiên. **When** nguồn chính im lặng (hoặc cắt mạng). **Then** chuyển sang standby và phát `source_switch` trong < 45 giây; về lại nguồn chính sau ≥ 120 giây khỏe. | ✅ | `data/tests/test_failover.py` (ngưỡng 30 s); đo tay: 30,4 s (`RP`, mục Numbers). Chưa đo với DNSE live |
+| AT-S4-08 | F-02 | **Given** bảng giá ở phiên có dữ liệu. **When** xem một mã tăng, giảm, trần, sàn, tham chiếu và bấm bộ lọc HOSE/HNX/UPCoM/VN30/phái sinh/CW/watchlist. **Then** màu tím = trần, xanh lam = sàn, vàng = tham chiếu, xanh lá = tăng, đỏ = giảm; danh sách đúng bộ lọc; hiện trạng thái phiên. | ⬜ | Chờ P2.9. Dữ liệu nền đã có: `reference_prices`, nhóm `VN30` (`data/tests/test_reference_prices.py`, `test_derivatives_catalog.py`) |
+| AT-S4-09 | F-02, F-03, BR-23 | **Given** đang trong phiên, mở trang mã. **When** có tick mới. **Then** nến 1m cuối trên biểu đồ cập nhật trực tiếp; nến đóng được ghi `ohlcv_1m`. | 🟡 | Backend: `data/tests/test_bar_builder.py`, `data/tests/test_processor.py`. Biểu đồ live chưa có (P2.9) |
+| AT-S4-10 | F-02 | **Given** replay hoặc phiên thật. **When** đo `ts` gốc so với thời điểm trình duyệt nhận. **Then** độ trễ p95 ≤ 1,5 giây (gồm ≤ 1 giây gộp). | ⬜ | Cần gateway + telemetry (architecture §5.7.5) |
+| AT-S4-11 | technical-design §9 #3 | **Given** Compose chạy Postgres, Valkey, Dagster, api + ingestor, processor, archiver, replay ×10. **When** đo RAM sau 30 phút. **Then** tổng nằm trong ngân sách architecture §8–§9 (laptop ≥ 16 GB; VPS 8 GB) và ghi vào `docs/superpowers/notes/p1-ram-spike.md`. | ⬜ | P2.11 (P2d). Số đo một phần của S3 đã có trong notes |
+
 ## S5 — Giao dịch cơ sở phần lõi (P3 phần 1)
 
 **Mục tiêu:** đặt lệnh, phong tỏa, khớp LO/MP theo nến 1m với sổ cái cân.
