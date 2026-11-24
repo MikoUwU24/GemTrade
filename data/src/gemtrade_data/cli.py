@@ -43,7 +43,13 @@ from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
-from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
+from gemtrade_data.marketdata.replay import (
+    ALLOWED_SPEEDS,
+    build_replay_file,
+    default_replay_market,
+    load_replay_ticks,
+    run_replay,
+)
 from gemtrade_data.marketdata.runner import run_live, run_record
 from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
 from gemtrade_data.realtime.dnse_budget import (
@@ -148,6 +154,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
     ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
     ingest_live.add_argument(
+        "--replay-market",
+        default=None,
+        help="SessionEvent market of the replay source(s); default HOSE for bare VN symbols, "
+        "else the symbol prefix (BINANCE)",
+    )
+    ingest_live.add_argument(
         "--symbols",
         type=lambda raw: raw.upper().split(","),
         default=None,
@@ -189,7 +201,18 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     replay.add_argument("--file", type=Path, required=True)
     replay.add_argument("--speed", type=int, choices=ALLOWED_SPEEDS, default=1)
     replay.add_argument(
-        "--market", default=None, help="SessionEvent market; defaults to the first tick's prefix"
+        "--market",
+        default=None,
+        help="SessionEvent market; default HOSE for bare VN symbols, else the symbol prefix",
+    )
+    build = market.add_parser(
+        "build-replay", help="one replay file from a day of archived ticks (bronze)"
+    )
+    build.add_argument("--src", default="dnse", help="archived source, e.g. dnse or rest_poll")
+    build.add_argument("--date", type=date.fromisoformat, required=True, help="VN trading date")
+    build.add_argument("--out", type=Path, required=True)
+    build.add_argument(
+        "--bronze-dir", type=Path, default=None, help="default: from BRONZE_URI (file:// only)"
     )
     return parser.parse_args(argv)
 
@@ -200,6 +223,8 @@ def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
 
 
 def _run_md(args: argparse.Namespace) -> int:
+    if args.md_command == "build-replay":
+        return _build_replay(args)
     if args.md_command == "record":
         count = run_record(args.symbols, args.minutes, args.out)
         print(f"recorded {count} ticks to {args.out}")
@@ -209,6 +234,16 @@ def _run_md(args: argparse.Namespace) -> int:
         return _run_replay(args, TickBus(client))
     count = run_live(TickBus(client), args.symbols, args.seconds)
     print(f"published {count} ticks")
+    return EXIT_SUCCESS
+
+
+def _build_replay(args: argparse.Namespace) -> int:
+    bronze = args.bronze_dir or _bronze_ticks_dir(
+        os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI
+    )
+    day_dir = bronze / args.src / "ticks" / f"dt={args.date.isoformat()}"
+    count = build_replay_file(day_dir, args.out)
+    print(f"wrote {count} ticks from {day_dir} to {args.out}")
     return EXIT_SUCCESS
 
 
@@ -303,7 +338,7 @@ def _build_ingest_source(
     if replay_file is None:
         raise ValueError(f"source {name} has no replay file; check --replay-file/--standby-file")
     # Looping, so a dev feed behaves like a live one that never reports market close.
-    return ReplaySource(replay_file, args.replay_speed, name=name, loop=True)
+    return ReplaySource(replay_file, args.replay_speed, args.replay_market, name=name, loop=True)
 
 
 def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> TickSource:
@@ -333,12 +368,12 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
     )
 
 
-def _source_market(kind: str, replay_file: Path | None) -> str:
+def _source_market(kind: str, replay_file: Path | None, replay_market: str | None) -> str:
     if kind in VN_SOURCES:
         return "HOSE"
     if kind == "binance" or replay_file is None:
         return "BINANCE"
-    return load_replay_ticks(replay_file)[0].sym.split(":", 1)[0]
+    return replay_market or default_replay_market(load_replay_ticks(replay_file))
 
 
 def build_ingest_sources(
@@ -397,7 +432,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
         with connect(Settings.from_env()) as conn:
             return load_trading_day(conn, day)
 
-    markets = [_source_market(kind, file) for kind, _, file in specs]
+    markets = [_source_market(kind, file, args.replay_market) for kind, _, file in specs]
     mode = resolve_session_mode(args.session, markets)
     # Shared with the ingestor: a live HOSE phase also wakes rest_poll up.
     phases = LivePhases()

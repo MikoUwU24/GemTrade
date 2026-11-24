@@ -67,7 +67,7 @@ def test_dnse_needs_symbols() -> None:
 
 
 def test_auto_session_for_vn_sources_is_the_hose_policy() -> None:
-    markets = [_source_market("dnse", None), _source_market("rest_poll", None)]
+    markets = [_source_market("dnse", None, None), _source_market("rest_poll", None, None)]
     assert resolve_session_mode("auto", markets) == "hose"
 
 

@@ -9,7 +9,7 @@ import websockets
 
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
 from gemtrade_data.marketdata.binance import Connect, run_trade_stream
-from gemtrade_data.marketdata.replay import load_replay_ticks, replay_waits
+from gemtrade_data.marketdata.replay import default_replay_market, load_replay_ticks, replay_waits
 
 QUEUE_LIMIT = 100_000
 
@@ -138,13 +138,13 @@ class ReplaySource:
         self.name = name
         self._path = path
         self._speed = speed
-        self._market = market
+        self.market = market
         self._loop = loop
 
     async def stream(self) -> AsyncIterator[SourceItem]:
         ticks = load_replay_ticks(self._path)
         waits = replay_waits([tick.ts for tick in ticks], self._speed)
-        market = self._market or ticks[0].sym.split(":", 1)[0]
+        market = self.market or default_replay_market(ticks)
         yield _session(market, Phase.CONT, ticks[0].ts)
         span = max(t.ts for t in ticks) - min(t.ts for t in ticks) + 1
         offset = 0
