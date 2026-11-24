@@ -35,6 +35,15 @@ PRICE_UNIT: dict[InstrumentKind, int] = {
     "future": 1,
     "index": 1,
 }
+# Trade quantities (`matchQtty`, `totalVolumeTraded`) count lots of 10 shares for stocks, ETFs
+# and CW, and single contracts for futures (2026-11-23 trades vs daily OHLC `v`).
+VOLUME_UNIT: dict[InstrumentKind, int] = {
+    "stock": 10,
+    "etf": 10,
+    "cw": 10,
+    "future": 1,
+    "index": 1,
+}
 
 
 def _epoch(day: date, at: time) -> int:
@@ -222,17 +231,26 @@ class DnseSource:
         )
 
 
-def build_dnse_source(settings: Settings) -> DnseSource:
+def dnse_credentials(settings: Settings) -> tuple[str, str]:
     if not settings.dnse_api_key or not settings.dnse_api_secret:
         raise ValueError(
             "DNSE_API_KEY and DNSE_API_SECRET must both be set; "
             "add them to infra/.env (DNSE LightSpeed API credentials) and retry"
         )
+    return settings.dnse_api_key, settings.dnse_api_secret
+
+
+def build_dnse_client(settings: Settings) -> DnseClient:
+    api_key, api_secret = dnse_credentials(settings)
     config = DnseClientConfig(
         base_url=settings.dnse_base_url,
-        api_key=settings.dnse_api_key,
-        api_secret=settings.dnse_api_secret,
+        api_key=api_key,
+        api_secret=api_secret,
         date_header=settings.dnse_date_header,
         api_version=settings.dnse_api_version,
     )
-    return DnseSource(DnseClient(config))
+    return DnseClient(config)
+
+
+def build_dnse_source(settings: Settings) -> DnseSource:
+    return DnseSource(build_dnse_client(settings))

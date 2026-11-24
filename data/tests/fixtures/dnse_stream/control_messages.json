@@ -1,0 +1,59 @@
+[
+  {
+    "action": "welcome",
+    "session_id": "conn_1795486163473251914",
+    "timestamp": 1795486163,
+    "message": "Please authenticate within 30 seconds"
+  },
+  {
+    "rate_limit": {
+      "subscriptions_max": 100,
+      "messages_per_second": 100
+    },
+    "action": "auth_success",
+    "user_id": "<REDACTED>",
+    "capabilities": {
+      "batch_delivery": false
+    }
+  },
+  {
+    "action": "ping",
+    "timestamp": 1795486163495
+  },
+  {
+    "status": "active",
+    "action": "subscribed",
+    "channel": "tick.G1.msgpack",
+    "symbols": [
+      "FPT",
+      "VNM",
+      "HPG",
+      "VCB",
+      "MWG",
+      "TCB",
+      "SSI",
+      "ACB",
+      "VIC",
+      "MSN",
+      "SHS",
+      "PVS",
+      "ACV",
+      "CVPB2630",
+      "CHPG2634",
+      "VN30F1M",
+      "41I1GC000",
+      "41I1H1000",
+      "VNINDEX",
+      "VN30"
+    ]
+  },
+  {
+    "action": "error",
+    "code": "SUBSCRIBE_FAILED",
+    "message": "WILDCARD_NOT_ALLOWED: wildcard subscriptions are not permitted for tier normalUser"
+  },
+  {
+    "action": "pong",
+    "timestamp": 1795486203
+  }
+]

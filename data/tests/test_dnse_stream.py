@@ -1,0 +1,334 @@
+import asyncio
+import contextlib
+import datetime
+import hashlib
+import hmac
+import json
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import msgpack
+import pytest
+
+from gemtrade_data.adapters.base import SourceUnavailable
+from gemtrade_data.contracts._generated import SessionEvent, Tick
+from gemtrade_data.realtime.dnse_stream import (
+    DnseCredentials,
+    DnseStreamAuthError,
+    DnseStreamOptions,
+    DnseStreamSource,
+    auth_message,
+    plan_shards,
+)
+from gemtrade_data.realtime.dnse_trades import TradeRow
+from gemtrade_data.realtime.reference_prices import InstrumentMeta
+from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
+
+FIXTURES = Path(__file__).parent / "fixtures" / "dnse_stream"
+STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text())
+REST_TRADES: list[dict[str, Any]] = json.loads((FIXTURES / "rest_trades.json").read_text())
+FPT_ROWS = [row for row in REST_TRADES if row["symbol"] == "FPT"][:3]  # seq 20, 50, 70
+NOW = datetime.datetime(2026, 11, 23, 3, 0, tzinfo=datetime.UTC)
+CREDENTIALS = DnseCredentials(api_key="test-key", api_secret="test-secret")
+
+INSTRUMENTS = {
+    "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),
+    "41I1GC000": InstrumentMeta("41I1GC000", "future", "HNX", 1),
+    "VN30": InstrumentMeta("VN30", "index", "INDEX", 2),
+    "HNXINDEX": InstrumentMeta("HNXINDEX", "index", "INDEX", 2),
+    **{f"S{n:03d}": InstrumentMeta(f"S{n:03d}", "stock", "HOSE", 0) for n in range(450)},
+}
+FAST = DnseStreamOptions(
+    ping_interval_s=0.05,
+    liveness_timeout_s=0.3,
+    handshake_timeout_s=0.3,
+    max_connection_age_s=3600.0,
+)
+
+
+class FixedClock:
+    def now(self) -> datetime.datetime:
+        return NOW
+
+    def trading_date(self) -> datetime.date:
+        return NOW.date()
+
+
+def _trade(row: dict[str, Any]) -> dict[str, Any]:
+    """A REST row reshaped as a stream `tick_extra` message."""
+    return {**row, "T": "te"}
+
+
+class FakeSocket:
+    """Server side of one connection: welcome, auth reply, then the scripted frames."""
+
+    def __init__(
+        self,
+        script: list[object] | None = None,
+        *,
+        answer_pings: bool = True,
+        auth_reply: dict[str, Any] | None = None,
+    ) -> None:
+        self.inbound: asyncio.Queue[object] = asyncio.Queue()
+        self.sent: list[dict[str, Any]] = []
+        self._script = script or []
+        self._answer_pings = answer_pings
+        self._auth_reply = auth_reply or {"action": "auth_success", "user_id": "<REDACTED>"}
+        self.push({"action": "welcome", "session_id": "conn_1", "timestamp": 1})
+
+    def push(self, item: object) -> None:
+        self.inbound.put_nowait(msgpack.packb(item) if isinstance(item, dict) else item)
+
+    async def send(self, data: bytes) -> None:
+        message = msgpack.unpackb(data)
+        self.sent.append(message)
+        action = message.get("action")
+        if action == "auth":
+            self.push(self._auth_reply)
+        elif action == "subscribe":
+            for item in self._script:
+                self.push(item)
+        elif action == "ping" and self._answer_pings:
+            self.push({"action": "pong", "timestamp": 1})
+
+    async def recv(self) -> object:
+        item = await self.inbound.get()
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    def actions(self) -> list[str]:
+        return [message["action"] for message in self.sent]
+
+
+class FakeConnector:
+    def __init__(self, sockets: list[FakeSocket]) -> None:
+        self.sockets = sockets
+        self.opened: list[FakeSocket] = []
+
+    def __call__(self, url: str) -> Any:
+        @asynccontextmanager
+        async def connection() -> AsyncIterator[FakeSocket]:
+            socket = self.sockets.pop(0) if self.sockets else FakeSocket(answer_pings=True)
+            self.opened.append(socket)
+            yield socket
+
+        return connection()
+
+
+class FakeHistory:
+    def __init__(self, rows: list[TradeRow] | Exception) -> None:
+        self._rows = rows
+        self.calls: list[tuple[str, int, int]] = []
+
+    def trades(self, symbol: str, since_ms: int, until_ms: int) -> list[TradeRow]:
+        self.calls.append((symbol, since_ms, until_ms))
+        if isinstance(self._rows, Exception):
+            raise self._rows
+        return [row for row in self._rows if row["symbol"] == symbol]
+
+
+async def _no_sleep(_seconds: float) -> None:
+    await asyncio.sleep(0)
+
+
+def _source(
+    connector: FakeConnector,
+    symbols: list[str] | None = None,
+    history: FakeHistory | None = None,
+    options: DnseStreamOptions = FAST,
+) -> DnseStreamSource:
+    return DnseStreamSource(
+        CREDENTIALS,
+        symbols or ["FPT"],
+        instruments=INSTRUMENTS,
+        history=history or FakeHistory([]),
+        clock=FixedClock(),
+        connect=connector,
+        options=options,
+        sleep=_no_sleep,
+    )
+
+
+def _collect(
+    source: DnseStreamSource,
+    until: Callable[[list[SourceItem]], bool],
+    timeout_s: float = 2.0,
+) -> list[SourceItem]:
+    items: list[SourceItem] = []
+
+    async def go() -> None:
+        stream = source.stream()
+        try:
+            async with asyncio.timeout(timeout_s):
+                async for item in stream:
+                    items.append(item)
+                    if until(items):
+                        return
+        finally:
+            await stream.aclose()
+
+    asyncio.run(go())
+    return items
+
+
+def _count(n: int) -> Callable[[list[SourceItem]], bool]:
+    return lambda items: len(items) >= n
+
+
+def _seqs(items: list[SourceItem]) -> list[int | None]:
+    return [item.seq for item in items if isinstance(item, Tick)]
+
+
+def test_auth_signature_is_hex_hmac_of_key_timestamp_nonce() -> None:
+    message = auth_message(CREDENTIALS, NOW)
+    expected = hmac.new(
+        b"test-secret",
+        f"test-key:{message['timestamp']}:{message['nonce']}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+    assert message["action"] == "auth"
+    assert message["api_key"] == "test-key"
+    assert message["timestamp"] == int(NOW.timestamp())
+    assert message["signature"] == expected
+
+
+def test_shards_respect_the_pair_budget_and_put_symbolless_channels_once() -> None:
+    symbols = [f"S{n:03d}" for n in range(450)] + ["VN30", "HNXINDEX", "41I1GC000"]
+    shards = plan_shards(symbols, INSTRUMENTS, max_pairs=200, max_connections=10)
+    assert [shard.pairs for shard in shards] == [200, 200, 57]
+    channels = [channel for shard in shards for channel in shard.channels]
+    assert "market_index.VN30.msgpack" in channels
+    assert "market_index.HNX.msgpack" in channels
+    assert sum(channel.startswith("session.") for channel in channels) == 4
+    traded = [symbol for shard in shards for symbol in shard.trade_symbols]
+    assert sorted(traded) == sorted([f"S{n:03d}" for n in range(450)] + ["41I1GC000"])
+
+
+def test_subscribe_message_lists_trade_symbols_and_symbolless_channels() -> None:
+    (shard,) = plan_shards(["FPT", "VN30"], INSTRUMENTS, max_pairs=200, max_connections=10)
+    message = shard.subscribe_message("msgpack")
+    assert message["action"] == "subscribe"
+    assert {"name": "tick_extra.G1.msgpack", "symbols": ["FPT"]} in message["channels"]
+    assert {"name": "market_index.VN30.msgpack", "symbols": []} in message["channels"]
+    assert {"name": "session.STO.G1.msgpack", "symbols": []} in message["channels"]
+
+
+def test_more_pairs_than_the_connection_limit_is_refused() -> None:
+    symbols = [f"S{n:03d}" for n in range(450)]
+    with pytest.raises(ValueError, match="connections"):
+        plan_shards(symbols, INSTRUMENTS, max_pairs=200, max_connections=2)
+
+
+def test_unknown_symbols_are_refused_because_the_server_accepts_anything() -> None:
+    with pytest.raises(ValueError, match="NOTASYMBOL"):
+        plan_shards(["FPT", "NOTASYMBOL"], INSTRUMENTS, max_pairs=200, max_connections=10)
+
+
+def test_handshake_authenticates_subscribes_and_yields_mapped_events() -> None:
+    socket = FakeSocket([_trade(FPT_ROWS[0]), STREAM["session_sto_continuous"]])
+    items = _collect(_source(FakeConnector([socket])), _count(2))
+    assert socket.actions()[:2] == ["auth", "subscribe"]
+    tick, session = items
+    assert isinstance(tick, Tick)
+    assert (tick.src, tick.sym, tick.px, tick.vol, tick.seq) == ("dnse", "FPT", 44_900, 200, 20)
+    assert isinstance(session, SessionEvent)
+
+
+def test_server_ping_is_answered_with_pong_echoing_its_timestamp() -> None:
+    socket = FakeSocket([{"action": "ping", "timestamp": 1795486163495}, _trade(FPT_ROWS[0])])
+    _collect(_source(FakeConnector([socket])), _count(1))
+    assert {"action": "pong", "timestamp": 1795486163495} in socket.sent
+
+
+def test_client_sends_its_own_pings() -> None:
+    socket = FakeSocket()
+
+    async def go() -> None:
+        stream = _source(FakeConnector([socket])).stream()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(0.3):
+                await anext(stream)
+        await stream.aclose()
+
+    asyncio.run(go())
+    assert socket.actions().count("ping") >= 2
+
+
+def test_silent_server_trips_the_liveness_timeout_and_reconnects() -> None:
+    silent = FakeSocket([_trade(FPT_ROWS[0])], answer_pings=False)
+    connector = FakeConnector([silent, FakeSocket([_trade(FPT_ROWS[1])])])
+    items = _collect(_source(connector), _count(3))
+    assert items[1] is DISCONNECTED
+    assert len(connector.opened) == 2
+    assert _seqs(items) == [20, 50]
+
+
+def test_reconnect_backfills_missed_trades_from_rest_without_duplicates() -> None:
+    first = FakeSocket([_trade(FPT_ROWS[0]), OSError("connection reset")])
+    second = FakeSocket([_trade(FPT_ROWS[2]), _trade({**FPT_ROWS[2], "totalVolumeTraded": 90})])
+    history = FakeHistory(FPT_ROWS)  # 20 (already seen), 50 (missed), 70 (also comes live)
+    items = _collect(_source(FakeConnector([first, second]), history=history), _count(5))
+    assert items[1] is DISCONNECTED
+    assert _seqs(items) == [20, 50, 70, 90]
+    assert len(history.calls) == 1
+    symbol, since_ms, _until = history.calls[0]
+    first_tick = items[0]
+    assert isinstance(first_tick, Tick)
+    assert (symbol, since_ms) == ("FPT", first_tick.ts)
+
+
+def test_backfill_failure_is_logged_and_the_live_feed_continues() -> None:
+    first = FakeSocket([_trade(FPT_ROWS[0]), OSError("connection reset")])
+    second = FakeSocket([_trade(FPT_ROWS[2])])
+    history = FakeHistory(SourceUnavailable("HTTP 429"))
+    items = _collect(_source(FakeConnector([first, second]), history=history), _count(3))
+    assert _seqs(items) == [20, 70]
+
+
+def test_first_connection_does_not_backfill() -> None:
+    history = FakeHistory(FPT_ROWS)
+    _collect(
+        _source(FakeConnector([FakeSocket([_trade(FPT_ROWS[0])])]), history=history), _count(1)
+    )
+    assert history.calls == []
+
+
+def test_rejected_auth_stops_the_stream() -> None:
+    reply = {"action": "error", "code": "AUTH_FAILED", "message": "invalid signature"}
+    socket = FakeSocket(auth_reply=reply)
+    with pytest.raises(DnseStreamAuthError, match="invalid signature"):
+        _collect(_source(FakeConnector([socket])), _count(1))
+
+
+def test_connection_expired_reconnects_without_reporting_a_disconnect() -> None:
+    expired = {"action": "connection_expired", "code": "MAX_DURATION_EXCEEDED"}
+    first = FakeSocket([_trade(FPT_ROWS[0]), expired])
+    connector = FakeConnector([first, FakeSocket([_trade(FPT_ROWS[2])])])
+    history = FakeHistory(FPT_ROWS)
+    items = _collect(_source(connector, history=history), _count(3))
+    assert DISCONNECTED not in items
+    assert _seqs(items) == [20, 50, 70]
+    assert len(connector.opened) == 2
+
+
+def test_connection_is_rolled_over_before_the_age_cap() -> None:
+    options = DnseStreamOptions(
+        ping_interval_s=0.05, liveness_timeout_s=1.0, max_connection_age_s=0.15
+    )
+    connector = FakeConnector(
+        [FakeSocket([_trade(FPT_ROWS[0])]), FakeSocket([_trade(FPT_ROWS[1])])]
+    )
+    items = _collect(_source(connector, options=options), _count(2))
+    assert DISCONNECTED not in items
+    assert len(connector.opened) >= 2
+
+
+def test_garbage_frames_are_skipped_and_counted() -> None:
+    socket = FakeSocket([b"\xc1not msgpack", {"T": "zz"}, _trade(FPT_ROWS[0])])
+    source = _source(FakeConnector([socket]))
+    items = _collect(source, _count(1))
+    assert _seqs(items) == [20]
+    assert source.skipped == {"undecodable": 1, "unhandled_type:zz": 1}

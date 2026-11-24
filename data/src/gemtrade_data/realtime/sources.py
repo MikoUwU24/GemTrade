@@ -40,19 +40,20 @@ class TickSource(Protocol):
     def stream(self) -> AsyncIterator[SourceItem]: ...
 
 
-class _Bridge:
-    """Feeds the stream queue without ever raising: a slow consumer must not kill the feed."""
+class QueueBridge:
+    """Feeds a source's queue without ever raising: a slow consumer must not kill the feed."""
 
-    def __init__(self, queue: "asyncio.Queue[SourceItem]") -> None:
+    def __init__(self, queue: "asyncio.Queue[SourceItem]", source: str) -> None:
         self._queue = queue
+        self._source = source
         self._overflowing = False
 
-    def offer_tick(self, tick: Tick) -> None:
+    def offer(self, item: Tick | SessionEvent) -> None:
         try:
-            self._queue.put_nowait(tick)
+            self._queue.put_nowait(item)
         except asyncio.QueueFull:
             if not self._overflowing:
-                logger.warning("binance bridge queue full; dropping ticks until it drains")
+                logger.warning("%s queue full; dropping events until it drains", self._source)
             self._overflowing = True
         else:
             self._overflowing = False
@@ -82,11 +83,11 @@ class BinanceSource:
 
     async def stream(self) -> AsyncIterator[SourceItem]:
         queue: asyncio.Queue[SourceItem] = asyncio.Queue(maxsize=self._queue_limit)
-        bridge = _Bridge(queue)
+        bridge = QueueBridge(queue, self.name)
         runner = asyncio.create_task(
             run_trade_stream(
                 self._symbols,
-                bridge.offer_tick,
+                bridge.offer,
                 connect=self._connect,
                 on_disconnect=bridge.offer_disconnect,
             )

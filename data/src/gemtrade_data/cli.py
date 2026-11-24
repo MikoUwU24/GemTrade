@@ -6,7 +6,7 @@ import sys
 import threading
 import uuid
 from collections.abc import Callable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import cast, get_args
@@ -16,6 +16,7 @@ import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
 from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_dnse_catalog
+from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
@@ -44,6 +45,8 @@ from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
 from gemtrade_data.marketdata.runner import run_live, run_record
 from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
+from gemtrade_data.realtime.dnse_stream import build_dnse_stream_source
+from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.processor import (
@@ -52,6 +55,8 @@ from gemtrade_data.realtime.processor import (
     ProcessorOptions,
     run_processor,
 )
+from gemtrade_data.realtime.reference_prices import InstrumentMeta, load_instruments
+from gemtrade_data.realtime.rest_poll import RestPollSource
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
     always_in_session,
@@ -66,8 +71,9 @@ EXIT_SUCCESS = 0
 EXIT_FAILED = 1
 EXIT_PARTIAL = 2
 DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
-INGEST_PRIMARIES = ("binance", "replay")
-INGEST_STANDBYS = ("replay", "none")
+INGEST_PRIMARIES = ("binance", "replay", "dnse")
+INGEST_STANDBYS = ("replay", "rest_poll", "none")
+VN_SOURCES = frozenset({"dnse", "rest_poll"})
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -115,7 +121,19 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest_live.add_argument("--standby-file", type=Path, default=None)
     ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
     ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
-    ingest_live.add_argument("--symbols", type=lambda raw: raw.upper().split(","), default=None)
+    ingest_live.add_argument(
+        "--symbols",
+        type=lambda raw: raw.upper().split(","),
+        default=None,
+        help="binance pairs, or VN instruments for dnse/rest_poll (VN30F1M/VN30F2M resolve to "
+        "the front contracts)",
+    )
+    ingest_live.add_argument(
+        "--poll-interval",
+        type=float,
+        default=None,
+        help="rest_poll seconds between rounds; default max(5, 0.4 x symbols)",
+    )
 
     process = commands.add_parser(
         "process", help="stream processor: 1m bars, quotes and coalesced publishes"
@@ -178,13 +196,32 @@ def _run_replay(args: argparse.Namespace, bus: TickBus) -> int:
     return EXIT_SUCCESS
 
 
+@dataclass(frozen=True)
+class VnMarket:
+    """What the DNSE-backed ingest sources need from the database."""
+
+    symbols: list[str]
+    instruments: dict[str, InstrumentMeta]
+
+
+def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
+    with connect(settings) as conn:
+        instruments = load_instruments(conn)
+        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+    aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
+    return VnMarket([aliases.get(symbol, symbol) for symbol in requested], instruments)
+
+
 def _build_ingest_source(
-    kind: str, name: str, replay_file: Path | None, args: argparse.Namespace
+    spec: tuple[str, str, Path | None], args: argparse.Namespace, vn: VnMarket | None
 ) -> TickSource:
+    kind, name, replay_file = spec
     if kind == "binance":
         if not args.symbols:
             raise ValueError("--symbols is required when binance is an ingest source")
         return BinanceSource(args.symbols)
+    if vn is not None and kind in VN_SOURCES:
+        return _build_vn_source(kind, args, vn)
     if replay_file is None:
         flag = "--replay-file" if name == kind else "--standby-file"
         raise ValueError(f"{flag} is required when replay is an ingest source")
@@ -192,10 +229,42 @@ def _build_ingest_source(
     return ReplaySource(replay_file, args.replay_speed, name=name, loop=True)
 
 
+def _build_vn_source(kind: str, args: argparse.Namespace, vn: VnMarket) -> TickSource:
+    settings = Settings.from_env()
+    # One client per source: each runs its REST calls in its own worker threads.
+    history = DnseTradeHistory(build_dnse_client(settings))
+    if kind == "dnse":
+        return build_dnse_stream_source(
+            settings, vn.symbols, instruments=vn.instruments, history=history, clock=LiveClock()
+        )
+    return RestPollSource(
+        history,
+        vn.symbols,
+        instruments=vn.instruments,
+        clock=LiveClock(),
+        interval_s=args.poll_interval,
+    )
+
+
 def _source_market(kind: str, replay_file: Path | None) -> str:
+    if kind in VN_SOURCES:
+        return "HOSE"
     if kind == "binance" or replay_file is None:
         return "BINANCE"
     return load_replay_ticks(replay_file)[0].sym.split(":", 1)[0]
+
+
+def build_ingest_sources(
+    args: argparse.Namespace,
+    specs: Sequence[tuple[str, str, Path | None]],
+    load_market: Callable[[Sequence[str]], VnMarket],
+) -> list[TickSource]:
+    vn: VnMarket | None = None
+    if any(kind in VN_SOURCES for kind, _, _ in specs):
+        if not args.symbols:
+            raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
+        vn = load_market(args.symbols)
+    return [_build_ingest_source(spec, args, vn) for spec in specs]
 
 
 def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]]:
@@ -214,9 +283,11 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
 
 def _run_ingest(args: argparse.Namespace) -> int:
     specs = _ingest_specs(args)
-    sources = [_build_ingest_source(*spec[:2], spec[2], args) for spec in specs]
-    standby = specs[1][1] if len(specs) > 1 else None
+    sources = build_ingest_sources(
+        args, specs, lambda symbols: load_vn_market(Settings.from_env(), symbols)
+    )
     settings = Settings.from_env()
+    standby = specs[1][1] if len(specs) > 1 else None
 
     def load_day(day: date) -> bool:
         with connect(settings) as conn:

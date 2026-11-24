@@ -1,0 +1,402 @@
+"""DNSE LightSpeed market-data WebSocket as a `TickSource` (name "dnse").
+
+Protocol facts (auth, limits, keepalive) are in docs/superpowers/notes/p2-dnse-stream.md.
+Field mapping lives in `dnse_messages`; this module owns connections only.
+"""
+
+import asyncio
+import contextlib
+import datetime
+import hashlib
+import hmac
+import json
+import logging
+import random
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass
+from typing import Any, Literal
+
+import msgpack
+import websockets
+
+from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS, dnse_credentials
+from gemtrade_data.config import DEFAULT_DNSE_STREAM_URL, Settings
+from gemtrade_data.marketdata.backoff import backoff_delays
+from gemtrade_data.marketdata.clock import MarketClock
+from gemtrade_data.realtime.dnse_messages import (
+    CONTROL_ACTIONS,
+    SESSION_MARKETS,
+    DnseFeedState,
+    Instruments,
+)
+from gemtrade_data.realtime.dnse_trades import TradeHistory
+from gemtrade_data.realtime.sources import QUEUE_LIMIT, QueueBridge, SourceItem
+
+logger = logging.getLogger(__name__)
+
+SOURCE_NAME = "dnse"
+BOARD = "G1"
+TRADE_CHANNEL = "tick_extra"
+MS_PER_SECOND = 1000
+MICROS_PER_SECOND = 1_000_000
+# Docs + spike: 200 (channel, symbol) pairs per connection, 10 connections per API key.
+MAX_PAIRS_PER_CONNECTION = 200
+MAX_CONNECTIONS = 10
+# The server closes after 8 h; roll over well before so the reconnect is ours, not a drop.
+MAX_CONNECTION_AGE_S = 7.5 * 3600
+# DNSE recommends a client ping every 25 s. The server did not drop a silent client in the
+# spike, so a dead feed is detected here: no frame at all (our pongs included) for 60 s.
+PING_INTERVAL_S = 25.0
+LIVENESS_TIMEOUT_S = 60.0
+HANDSHAKE_TIMEOUT_S = 30.0
+BACKOFF_CAP_S = 60.0
+
+Encoding = Literal["msgpack", "json"]
+Connect = Callable[[str], AbstractAsyncContextManager[Any]]
+Sleep = Callable[[float], Awaitable[None]]
+
+
+class DnseStreamAuthError(SourceAuthError):
+    """The stream refused our credentials; reconnecting will not fix it."""
+
+
+class _StreamProtocolError(ConnectionError):
+    """The server broke the handshake order; treated like a dropped connection."""
+
+
+class _LivenessTimeoutError(TimeoutError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class DnseCredentials:
+    api_key: str
+    api_secret: str
+
+
+@dataclass(frozen=True, slots=True)
+class DnseStreamOptions:
+    url: str = DEFAULT_DNSE_STREAM_URL
+    encoding: Encoding = "msgpack"
+    max_pairs_per_connection: int = MAX_PAIRS_PER_CONNECTION
+    max_connections: int = MAX_CONNECTIONS
+    ping_interval_s: float = PING_INTERVAL_S
+    liveness_timeout_s: float = LIVENESS_TIMEOUT_S
+    handshake_timeout_s: float = HANDSHAKE_TIMEOUT_S
+    max_connection_age_s: float = MAX_CONNECTION_AGE_S
+    backoff_cap_s: float = BACKOFF_CAP_S
+    queue_limit: int = QUEUE_LIMIT
+
+
+@dataclass(frozen=True, slots=True)
+class Shard:
+    """What one connection subscribes: trade symbols plus symbol-less channels."""
+
+    trade_symbols: tuple[str, ...]
+    channels: tuple[str, ...]
+
+    @property
+    def pairs(self) -> int:
+        return len(self.trade_symbols) + len(self.channels)
+
+    def subscribe_message(self, encoding: Encoding) -> dict[str, object]:
+        entries: list[dict[str, object]] = []
+        if self.trade_symbols:
+            entries.append(
+                {"name": f"{TRADE_CHANNEL}.{BOARD}.{encoding}", "symbols": list(self.trade_symbols)}
+            )
+        entries.extend({"name": channel, "symbols": []} for channel in self.channels)
+        return {"action": "subscribe", "channels": entries}
+
+
+def auth_message(credentials: DnseCredentials, now: datetime.datetime) -> dict[str, object]:
+    """Stream auth: hex HMAC-SHA256 over `key:timestamp:nonce` (not the REST signature)."""
+    timestamp = int(now.timestamp())
+    nonce = str(int(now.timestamp() * MICROS_PER_SECOND))
+    payload = f"{credentials.api_key}:{timestamp}:{nonce}".encode()
+    signature = hmac.new(credentials.api_secret.encode(), payload, hashlib.sha256).hexdigest()
+    return {
+        "action": "auth",
+        "api_key": credentials.api_key,
+        "signature": signature,
+        "timestamp": timestamp,
+        "nonce": nonce,
+    }
+
+
+def plan_shards(
+    symbols: Sequence[str],
+    instruments: Instruments,
+    *,
+    max_pairs: int,
+    max_connections: int,
+    encoding: Encoding = "msgpack",
+) -> list[Shard]:
+    """Split the subscription into connections of at most `max_pairs` (channel, symbol) pairs.
+
+    The server accepts any symbol and then stays silent, so unknown symbols fail here.
+    """
+    unknown = sorted({symbol for symbol in symbols if symbol not in instruments})
+    if unknown:
+        raise ValueError(
+            f"DNSE stream symbols not in instruments: {unknown}; the server would accept and "
+            "silently ignore them. Fix --symbols or run seed-instruments / seed-derivatives"
+        )
+    unique = list(dict.fromkeys(symbols))
+    index_channels = [
+        f"market_index.{INDEX_SYMBOLS.get(symbol, symbol)}.{encoding}"
+        for symbol in unique
+        if instruments[symbol].kind == "index"
+    ]
+    session_channels = [f"session.{group}.{BOARD}.{encoding}" for group in SESSION_MARKETS]
+    pending: list[tuple[str, bool]] = [
+        *((channel, False) for channel in session_channels + index_channels),
+        *((symbol, True) for symbol in unique if instruments[symbol].kind != "index"),
+    ]
+    shards = [
+        _shard(pending[start : start + max_pairs]) for start in range(0, len(pending), max_pairs)
+    ]
+    if len(shards) > max_connections:
+        raise ValueError(
+            f"{len(pending)} DNSE streams need {len(shards)} connections, over the "
+            f"{max_connections} connections allowed per API key; subscribe fewer symbols"
+        )
+    return shards
+
+
+def _shard(items: Sequence[tuple[str, bool]]) -> Shard:
+    return Shard(
+        trade_symbols=tuple(name for name, is_symbol in items if is_symbol),
+        channels=tuple(name for name, is_symbol in items if not is_symbol),
+    )
+
+
+def _decode(raw: object) -> object:
+    if isinstance(raw, bytes | bytearray):
+        return msgpack.unpackb(raw)
+    if isinstance(raw, str):
+        return json.loads(raw)
+    raise TypeError(f"unexpected frame type {type(raw).__name__}")
+
+
+class DnseStreamSource:
+    """Sharded DNSE stream: one connection per shard, all feeding one queue.
+
+    Yields `DISCONNECTED` whenever a connection drops (failover reacts); a planned rollover
+    (age cap or `connection_expired`) reconnects silently. After every reconnect the shard's
+    trade symbols are backfilled from REST, deduplicated by `(symbol, totalVolumeTraded)`.
+    """
+
+    name = SOURCE_NAME
+
+    def __init__(
+        self,
+        credentials: DnseCredentials,
+        symbols: Sequence[str],
+        *,
+        instruments: Instruments,
+        history: TradeHistory,
+        clock: MarketClock,
+        connect: Connect = websockets.connect,
+        options: DnseStreamOptions | None = None,
+        sleep: Sleep = asyncio.sleep,
+        rng: random.Random | None = None,
+    ) -> None:
+        self._credentials = credentials
+        self._options = options or DnseStreamOptions()
+        self._shards = plan_shards(
+            symbols,
+            instruments,
+            max_pairs=self._options.max_pairs_per_connection,
+            max_connections=self._options.max_connections,
+            encoding=self._options.encoding,
+        )
+        self._history = history
+        self._clock = clock
+        self._connect = connect
+        self._sleep = sleep
+        self._rng = rng or random.Random()
+        self._feed = DnseFeedState(instruments, src=SOURCE_NAME)
+        self._started_ms = 0
+        self.authenticated_connections = 0
+
+    @property
+    def skipped(self) -> dict[str, int]:
+        return self._feed.skipped
+
+    @property
+    def shards(self) -> tuple[Shard, ...]:
+        return tuple(self._shards)
+
+    async def stream(self) -> AsyncIterator[SourceItem]:
+        self._started_ms = self._now_ms()
+        queue: asyncio.Queue[SourceItem] = asyncio.Queue(maxsize=self._options.queue_limit)
+        bridge = QueueBridge(queue, self.name)
+        tasks = [asyncio.create_task(self._run_shard(shard, bridge)) for shard in self._shards]
+        try:
+            while True:
+                while not queue.empty():
+                    yield queue.get_nowait()
+                getter = asyncio.ensure_future(queue.get())
+                done, _ = await asyncio.wait({getter, *tasks}, return_when=asyncio.FIRST_COMPLETED)
+                if getter in done:
+                    yield getter.result()
+                    continue
+                getter.cancel()
+                for task in tasks:
+                    if task.done():
+                        task.result()  # re-raises a fatal shard error (e.g. rejected auth)
+                # A shard loop never ends cleanly; if one does, ending the stream lets the
+                # ingestor treat it as a final disconnect instead of spinning here.
+                return
+        finally:
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+
+    async def _run_shard(self, shard: Shard, bridge: QueueBridge) -> None:
+        delays = self._new_delays()
+        connected_before = False
+        while True:
+            try:
+                async with self._connect(self._options.url) as socket:
+                    await self._open(socket, shard)
+                    delays = self._new_delays()
+                    if connected_before:
+                        await self._backfill(shard, bridge)
+                    connected_before = True
+                    await self._pump(socket, bridge)
+                continue  # planned rollover: reconnect now, nothing was lost
+            except (OSError, TimeoutError, websockets.WebSocketException) as exc:
+                logger.warning(
+                    "dnse stream connection lost (%r); skipped so far %s", exc, self._feed.skipped
+                )
+            bridge.offer_disconnect()
+            await self._sleep(next(delays))
+
+    async def _open(self, socket: Any, shard: Shard) -> None:
+        welcome = await self._recv_control(socket)
+        if welcome.get("action") != "welcome":
+            raise _StreamProtocolError(f"expected welcome, got {welcome.get('action')!r}")
+        await self._send(socket, auth_message(self._credentials, self._clock.now()))
+        reply = await self._recv_control(socket)
+        if reply.get("action") != "auth_success":
+            # Never log the whole reply: auth_success carries an account-derived user_id.
+            raise DnseStreamAuthError(
+                f"DNSE stream rejected auth ({reply.get('code')}: {reply.get('message')}); "
+                "check DNSE_API_KEY / DNSE_API_SECRET and that the clock is within 5 minutes"
+            )
+        self.authenticated_connections += 1
+        await self._send(socket, shard.subscribe_message(self._options.encoding))
+        logger.info(
+            "dnse stream subscribed %d symbols, %d channels",
+            len(shard.trade_symbols),
+            len(shard.channels),
+        )
+
+    async def _recv_control(self, socket: Any) -> Mapping[str, object]:
+        raw = await asyncio.wait_for(socket.recv(), timeout=self._options.handshake_timeout_s)
+        try:
+            message = _decode(raw)
+        except (ValueError, TypeError, msgpack.UnpackException) as exc:
+            raise _StreamProtocolError("undecodable handshake frame") from exc
+        if not isinstance(message, Mapping):
+            raise _StreamProtocolError("handshake frame is not an object")
+        return message
+
+    async def _pump(self, socket: Any, bridge: QueueBridge) -> None:
+        """Read until the connection should roll over (returns) or dies (raises)."""
+        options = self._options
+        loop = asyncio.get_running_loop()
+        opened = last_frame = loop.time()
+        next_ping = opened + options.ping_interval_s
+        while True:
+            now = loop.time()
+            if now - opened >= options.max_connection_age_s:
+                logger.info("dnse stream connection reached its age cap; rolling over")
+                return
+            if now - last_frame >= options.liveness_timeout_s:
+                raise _LivenessTimeoutError(
+                    f"no frame from DNSE for {options.liveness_timeout_s:.0f}s"
+                )
+            if now >= next_ping:
+                await self._send(socket, {"action": "ping"})
+                next_ping = now + options.ping_interval_s
+            wait = min(
+                next_ping,
+                last_frame + options.liveness_timeout_s,
+                opened + options.max_connection_age_s,
+            )
+            try:
+                raw = await asyncio.wait_for(socket.recv(), timeout=max(wait - now, 0.0))
+            except TimeoutError:
+                continue
+            last_frame = loop.time()
+            if not await self._handle_frame(socket, raw, bridge):
+                logger.info("dnse stream connection expired by the server; rolling over")
+                return
+
+    async def _handle_frame(self, socket: Any, raw: object, bridge: QueueBridge) -> bool:
+        """Process one frame; False when the server announced the connection's end."""
+        try:
+            message = _decode(raw)
+        except (ValueError, TypeError, msgpack.UnpackException):
+            self._feed.record_skip("undecodable")
+            return True
+        if not isinstance(message, Mapping) or message.get("action") not in CONTROL_ACTIONS:
+            for event in self._feed.accept_message(message, received_ms=self._now_ms()):
+                bridge.offer(event)
+            return True
+        action = message.get("action")
+        if action == "ping":
+            await self._send(socket, {"action": "pong", "timestamp": message.get("timestamp")})
+        elif action == "error":
+            logger.error("dnse stream error %s: %s", message.get("code"), message.get("message"))
+        return action != "connection_expired"
+
+    async def _backfill(self, shard: Shard, bridge: QueueBridge) -> None:
+        until_ms = self._now_ms()
+        for symbol in shard.trade_symbols:
+            since_ms = self._feed.last_trade_ms(symbol) or self._started_ms
+            try:
+                rows = await asyncio.to_thread(self._history.trades, symbol, since_ms, until_ms)
+            except (SourceUnavailable, SourceAuthError) as exc:
+                logger.warning("dnse backfill for %s failed (%s); gap stays open", symbol, exc)
+                continue
+            for tick in self._feed.accept_trade_rows(rows):
+                bridge.offer(tick)
+
+    async def _send(self, socket: Any, message: Mapping[str, object]) -> None:
+        if self._options.encoding == "msgpack":
+            await socket.send(msgpack.packb(message))
+        else:
+            await socket.send(json.dumps(message))
+
+    def _new_delays(self) -> Iterator[float]:
+        return backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
+
+    def _now_ms(self) -> int:
+        return int(self._clock.now().timestamp() * MS_PER_SECOND)
+
+
+def build_dnse_stream_source(
+    settings: Settings,
+    symbols: Sequence[str],
+    *,
+    instruments: Instruments,
+    history: TradeHistory,
+    clock: MarketClock,
+) -> DnseStreamSource:
+    api_key, api_secret = dnse_credentials(settings)
+    return DnseStreamSource(
+        DnseCredentials(api_key, api_secret),
+        symbols,
+        instruments=instruments,
+        history=history,
+        clock=clock,
+        options=DnseStreamOptions(url=settings.dnse_stream_url),
+    )

@@ -16,6 +16,7 @@ dependencies = [
   "dagster-webserver>=1.13.31",
   "dagster-postgres>=0.29.31",
   "websockets>=17.4",
+  "msgpack>=1.2.4",
 ]
 
 [project.scripts]
@@ -35,6 +36,7 @@ dev = [
     "mypy",
     "datamodel-code-generator>=0.100.0",
     "hypothesis>=6.170.17",
+    "msgpack-types>=0.8.0",
 ]
 
 [tool.pytest.ini_options]
