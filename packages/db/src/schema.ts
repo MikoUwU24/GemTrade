@@ -43,6 +43,11 @@ export interface AuthTokens {
   user_id: string;
 }
 
+export interface ContinuousFutures {
+  alias: string | null;
+  symbol: string | null;
+}
+
 export interface CwDetails {
   conversion_ratio: Numeric;
   exercise_price: number;
@@ -225,6 +230,7 @@ export interface Watchlists {
 export interface DB {
   adjustment_events: AdjustmentEvents;
   auth_tokens: AuthTokens;
+  continuous_futures: ContinuousFutures;
   cw_details: CwDetails;
   future_details: FutureDetails;
   indicators_daily: IndicatorsDaily;

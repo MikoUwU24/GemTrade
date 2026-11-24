@@ -15,12 +15,14 @@ import psycopg
 import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_dnse_catalog
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
     load_selected_instruments,
@@ -78,6 +80,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("seed-instruments")
+    derivatives = commands.add_parser(
+        "seed-derivatives", help="covered warrant and VN30 futures catalog from DNSE"
+    )
+    derivatives.add_argument(
+        "--cw-file", type=Path, default=None, help="CSV with strike, ratio and maturity per CW"
+    )
+    commands.add_parser("seed-groups", help="VN30 and CW:<underlying> instrument groups")
 
     calendar = commands.add_parser("build-calendar")
     calendar.add_argument("--start", type=date.fromisoformat, required=True)
@@ -336,6 +345,25 @@ def _seed_instruments(conn: psycopg.Connection, source: HistoricalSource) -> Job
     )
 
 
+def _seed_derivatives(
+    conn: psycopg.Connection, catalog: DerivativesCatalogSource, args: argparse.Namespace
+) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        "seed_derivatives",
+        "all",
+        lambda: seed_derivatives(conn, catalog, today=vn_today(), cw_file=args.cw_file),
+    )
+    print(f"seed-derivatives: {outcome.detail}")
+    return outcome
+
+
+def _seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> JobOutcome:
+    outcome = run_job(conn, "seed_groups", "all", lambda: seed_groups(conn, catalog))
+    print(f"seed-groups: {outcome.detail}")
+    return outcome
+
+
 def _build_calendar(
     conn: psycopg.Connection, source: HistoricalSource, args: argparse.Namespace
 ) -> JobOutcome:
@@ -426,9 +454,14 @@ def _run(
     settings: Settings,
     build: Callable[[Settings], HistoricalSource],
     run_id: str,
+    build_catalog: Callable[[Settings], DerivativesCatalogSource],
 ) -> JobOutcome:
     conn = connect(settings)
     try:
+        if args.command == "seed-derivatives":
+            return _seed_derivatives(conn, build_catalog(settings), args)
+        if args.command == "seed-groups":
+            return _seed_groups(conn, build_catalog(settings))
         if args.command == "compute-indicators":
             # Reads only the database, so no source credentials are required.
             return _compute_indicators(conn, args)
@@ -447,6 +480,7 @@ def _run(
 def main(
     argv: Sequence[str] | None = None,
     source_factory: Callable[[Settings], HistoricalSource] | None = None,
+    catalog_factory: Callable[[Settings], DerivativesCatalogSource] | None = None,
 ) -> int:
     args = _parse_args(argv)
     if args.command == "md":
@@ -476,7 +510,9 @@ def main(
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
         build = source_factory or build_source
-        outcome = _run(args, settings, build, uuid.uuid4().hex)
+        outcome = _run(
+            args, settings, build, uuid.uuid4().hex, catalog_factory or build_dnse_catalog
+        )
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
         return EXIT_FAILED

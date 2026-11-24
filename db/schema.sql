@@ -24,6 +24,28 @@ CREATE EXTENSION IF NOT EXISTS timescaledb WITH SCHEMA public;
 COMMENT ON EXTENSION timescaledb IS 'Enables scalable inserts and complex queries for time-series data (Community Edition)';
 
 
+--
+-- Name: continuous_futures_on(date); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.continuous_futures_on(as_of date) RETURNS TABLE(alias text, symbol text)
+    LANGUAGE sql STABLE
+    AS $$
+  WITH live AS (
+    SELECT f.symbol,
+           row_number() OVER (ORDER BY f.last_trading_date, f.symbol) AS position
+    FROM future_details f
+    JOIN instruments i ON i.symbol = f.symbol
+    WHERE f.underlying_index = 'VN30'
+      AND i.status <> 'expired'
+      AND f.last_trading_date >= as_of
+  )
+  SELECT CASE position WHEN 1 THEN 'VN30F1M' ELSE 'VN30F2M' END, live.symbol
+  FROM live
+  WHERE position <= 2
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -229,6 +251,16 @@ CREATE TABLE public.auth_tokens (
     used_at timestamp with time zone,
     CONSTRAINT auth_tokens_purpose_check CHECK ((purpose = ANY (ARRAY['verify_email'::text, 'reset_password'::text])))
 );
+
+
+--
+-- Name: continuous_futures; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.continuous_futures AS
+ SELECT alias,
+    symbol
+   FROM public.continuous_futures_on(((now() AT TIME ZONE 'Asia/Ho_Chi_Minh'::text))::date) continuous_futures_on(alias, symbol);
 
 
 --
@@ -1014,4 +1046,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261221000002'),
     ('20261221000003'),
     ('20261222000001'),
-    ('20261222000002');
+    ('20261222000002'),
+    ('20261222000003');

@@ -11,12 +11,14 @@ from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import Settings
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
-from gemtrade_data.domain import Exchange, InstrumentInfo
+from gemtrade_data.domain import Exchange, InstrumentInfo, InstrumentKind
 from gemtrade_data.jobs.calendar import build_calendar
 from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
 from gemtrade_data.jobs.ingest_daily import IngestReport
 from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
 
+# CW and futures have no daily history source here; their catalog comes from seed-derivatives.
+DAILY_HISTORY_KINDS: tuple[InstrumentKind, ...] = ("stock", "etf", "index")
 NO_INSTRUMENTS_MESSAGE = (
     "no instruments selected; run `gemtrade-data seed-instruments` first "
     "(or check --exchanges / --symbols)"
@@ -51,7 +53,9 @@ def load_selected_instruments(
     symbols: Sequence[str] | None,
     exchanges: Sequence[Exchange] | None = None,
 ) -> list[InstrumentInfo]:
-    instruments = select_instruments(list_instruments(conn, exchanges), symbols)
+    instruments = select_instruments(
+        list_instruments(conn, exchanges, DAILY_HISTORY_KINDS), symbols
+    )
     if not instruments:
         raise ValueError(NO_INSTRUMENTS_MESSAGE)
     return instruments

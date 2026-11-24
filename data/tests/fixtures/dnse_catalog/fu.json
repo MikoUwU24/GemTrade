@@ -1,0 +1,87 @@
+{
+ "data": [
+  {
+   "symbol": "41I1GC000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "VN30F1M",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN30 1 tháng",
+   "name": "HĐTL chỉ số VN30 1 tháng",
+   "indexName": null
+  },
+  {
+   "symbol": "41I1H1000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "VN30F2M",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN30 2 tháng",
+   "name": "HĐTL chỉ số VN30 2 tháng",
+   "indexName": null
+  },
+  {
+   "symbol": "41I1H3000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "VN30F1Q",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN30 1 quý",
+   "name": "HĐTL chỉ số VN30 1 quý",
+   "indexName": null
+  },
+  {
+   "symbol": "41I1H6000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "VN30F2Q",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN30 2 quý",
+   "name": "HĐTL chỉ số VN30 2 quý",
+   "indexName": null
+  },
+  {
+   "symbol": "41I2GC000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "V100F1M",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN100 1 tháng",
+   "name": "HĐTL chỉ số VN100 1 tháng",
+   "indexName": null
+  },
+  {
+   "symbol": "41I2H1000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "V100F2M",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN100 2 tháng",
+   "name": "HĐTL chỉ số VN100 2 tháng",
+   "indexName": null
+  },
+  {
+   "symbol": "41I2H3000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "V100F1Q",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN100 1 quý",
+   "name": "HĐTL chỉ số VN100 1 quý",
+   "indexName": null
+  },
+  {
+   "symbol": "41I2H6000",
+   "marketId": "DVX",
+   "securityGroupId": "FU",
+   "symbolType": "V100F2Q",
+   "listedDate": "",
+   "shortName": "HĐTL chỉ số VN100 2 quý",
+   "name": "HĐTL chỉ số VN100 2 quý",
+   "indexName": null
+  }
+ ],
+ "total": 8,
+ "page": 1,
+ "pageSize": 500
+}

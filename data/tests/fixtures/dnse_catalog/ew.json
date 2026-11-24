@@ -1,0 +1,37 @@
+{
+ "data": [
+  {
+   "symbol": "CACB2515",
+   "marketId": "STO",
+   "securityGroupId": "EW",
+   "symbolType": "",
+   "listedDate": "2025-11-05",
+   "shortName": "Chứng quyền.ACB.VND.M.CA.T.2025.3",
+   "name": "Chứng quyền.ACB.VND.M.CA.T.2025.3",
+   "indexName": null
+  },
+  {
+   "symbol": "CHPG2634",
+   "marketId": "STO",
+   "securityGroupId": "EW",
+   "symbolType": "",
+   "listedDate": "2026-09-15",
+   "shortName": "Chứng quyền HPG/LPBS/Call/EU/Cash/6M/36",
+   "name": "Chứng quyền HPG/LPBS/Call/EU/Cash/6M/36",
+   "indexName": null
+  },
+  {
+   "symbol": "CVPB2630",
+   "marketId": "STO",
+   "securityGroupId": "EW",
+   "symbolType": "",
+   "listedDate": "2026-10-22",
+   "shortName": "Chứng quyền VPB/ACBS/7M/127",
+   "name": "Chứng quyền VPB/ACBS/7M/127",
+   "indexName": null
+  }
+ ],
+ "total": 3,
+ "page": 1,
+ "pageSize": 500
+}
