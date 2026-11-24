@@ -49,9 +49,20 @@ def test_ingest_replay_market_flag_reaches_both_replay_sources(tmp_path: Path) -
     primary = _write(tmp_path / "a.parquet", [_tick("FPT", 1_000, 1)])
     standby = _write(tmp_path / "b.parquet", [_tick("FPT", 1_000, 1)])
     args = _parse_args(
-        ["ingest", "--primary", "replay", "--replay-file", str(primary), "--standby", "replay",
-         "--standby-file", str(standby), "--replay-market", "HNX"]
-    )  # fmt: skip
+        [
+            "ingest",
+            "--primary",
+            "replay",
+            "--replay-file",
+            str(primary),
+            "--standby",
+            "replay",
+            "--standby-file",
+            str(standby),
+            "--replay-market",
+            "HNX",
+        ]
+    )
 
     vn = VnContext(load_market=lambda _symbols: pytest.fail("no VN source"), session=bool)
     sources = build_ingest_sources(args, _ingest_specs(args), vn)
@@ -104,3 +115,28 @@ def test_md_build_replay_cli_reads_the_archiver_layout(
         == 0
     )
     assert len(read_ticks_parquet(out)) == 1
+
+
+def test_build_replay_keeps_index_snapshots_that_repeat_the_cumulative_volume(
+    tmp_path: Path,
+) -> None:
+    """An index snapshot repeats `seq` (cumulative volume) while its value moves."""
+    day = tmp_path / "dt=2026-11-25"
+    day.mkdir()
+    snapshots = [
+        Tick(
+            v=1,
+            src="dnse",
+            sym="VNINDEX",
+            ts=1_000 + step,
+            px=125_000 + step,
+            vol=0,
+            side=Side.U,
+            seq=7,
+        )
+        for step in range(3)
+    ]
+    _write(day / "a.parquet", snapshots)
+    out = tmp_path / "replay.parquet"
+    assert build_replay_file(day, out) == 3
+    assert [tick.px for tick in read_ticks_parquet(out)] == [125_000, 125_001, 125_002]

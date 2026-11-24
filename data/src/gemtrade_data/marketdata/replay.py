@@ -78,7 +78,8 @@ def build_replay_file(day_dir: Path, out: Path) -> int:
 
     Archive files are per flush, so they are merged, ordered by event time (then `seq`), and a
     trade archived twice (same `(sym, seq)`, e.g. after an ingestor restart) is kept once.
-    Ticks without `seq` are all kept. Returns the number of ticks written.
+    Ticks without `seq` or without volume (index snapshots) are all kept. Returns the number
+    of ticks written.
     """
     files = sorted(day_dir.glob(PARQUET_GLOB))
     if not files:
@@ -91,7 +92,8 @@ def build_replay_file(day_dir: Path, out: Path) -> int:
     seen: set[tuple[str, int]] = set()
     unique: list[Tick] = []
     for tick in ticks:
-        if tick.seq is not None:
+        # Snapshots without volume (index ticks) repeat the cumulative `seq` legitimately.
+        if tick.seq is not None and tick.vol > 0:
             key = (tick.sym, tick.seq)
             if key in seen:
                 continue
