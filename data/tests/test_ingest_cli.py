@@ -1,4 +1,5 @@
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
@@ -78,3 +79,13 @@ def test_alias_resolution_is_announced_with_the_restart_caveat(
     err = capsys.readouterr().err
     assert "VN30F1M -> 41I1GC000" in err
     assert "restart" in err
+
+
+def test_replay_standby_behind_a_live_feed_needs_the_dev_flag(tmp_path: Path) -> None:
+    """M2: a replay standby would publish old recordings into a live market on failover."""
+    replay = tmp_path / "ticks.parquet"
+    base = ["ingest", "--primary", "dnse", "--standby", "replay", "--replay-file", str(replay)]
+    with pytest.raises(ValueError, match="--allow-replay-standby"):
+        _ingest_specs(_parse_args(base))
+    specs = _ingest_specs(_parse_args([*base, "--allow-replay-standby"]))
+    assert [name for _, name, _ in specs] == ["dnse", "replay"]

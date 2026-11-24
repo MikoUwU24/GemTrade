@@ -139,6 +139,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     ingest_live.add_argument("--primary", choices=INGEST_PRIMARIES, required=True)
     ingest_live.add_argument("--standby", choices=INGEST_STANDBYS, default="none")
     ingest_live.add_argument("--replay-file", type=Path, default=None)
+    ingest_live.add_argument(
+        "--allow-replay-standby",
+        action="store_true",
+        help="dev only: let a replay file stand by for a live dnse feed",
+    )
     ingest_live.add_argument("--standby-file", type=Path, default=None)
     ingest_live.add_argument("--session", choices=("auto", "hose", "always"), default="auto")
     ingest_live.add_argument("--replay-speed", type=int, choices=ALLOWED_SPEEDS, default=1)
@@ -369,6 +374,12 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
         if args.standby == args.primary and standby_file == args.replay_file:
             raise ValueError("a same-kind --standby needs its own --standby-file")
         specs.append((args.standby, standby_name, standby_file))
+    if args.primary in VN_SOURCES and args.standby == "replay" and not args.allow_replay_standby:
+        raise ValueError(
+            f"--standby replay behind --primary {args.primary} would publish an old recording "
+            "into the live market on failover; use --standby rest_poll, or pass "
+            "--allow-replay-standby for a dev demo"
+        )
     for kind, name, replay_file in specs:
         # Checked up front: the session mode reads the replay file before sources are built.
         if kind == "replay" and replay_file is None:

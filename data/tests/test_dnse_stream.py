@@ -25,7 +25,7 @@ from gemtrade_data.realtime.dnse_stream import (
 )
 from gemtrade_data.realtime.dnse_trades import TradeRow
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
-from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
+from gemtrade_data.realtime.sources import DISCONNECTED, HEARTBEAT, SourceItem
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dnse_stream"
 STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text())
@@ -273,6 +273,13 @@ def test_server_ping_is_answered_with_pong_echoing_its_timestamp() -> None:
     assert {"action": "pong", "timestamp": 1795486163495} in socket.sent
 
 
+def test_pongs_and_server_pings_are_reported_as_heartbeats() -> None:
+    """M2: liveness for the failover while no trade flows (ATO/ATC)."""
+    socket = FakeSocket([{"action": "ping", "timestamp": 7}])
+    items = _collect(_source(FakeConnector([socket])), _count(2))
+    assert items[:2] == [HEARTBEAT, HEARTBEAT]
+
+
 def test_client_sends_its_own_pings() -> None:
     socket = FakeSocket()
 
@@ -280,7 +287,8 @@ def test_client_sends_its_own_pings() -> None:
         stream = _source(FakeConnector([socket])).stream()
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(0.3):
-                await anext(stream)
+                async for _item in stream:
+                    pass  # pongs come back as heartbeats; keep reading until the timeout
         await stream.aclose()
 
     asyncio.run(go())
@@ -386,7 +394,7 @@ def test_connection_is_rolled_over_before_the_age_cap() -> None:
     connector = FakeConnector(
         [FakeSocket([_trade(FPT_ROWS[0])]), FakeSocket([_trade(FPT_ROWS[1])])]
     )
-    items = _collect(_source(connector, options=options), _count(2))
+    items = _collect(_source(connector, options=options), lambda found: len(_seqs(found)) >= 2)
     assert DISCONNECTED not in items
     assert len(connector.opened) >= 2
 

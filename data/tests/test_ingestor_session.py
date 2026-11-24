@@ -15,7 +15,7 @@ from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMark, SeqMarks
 from gemtrade_data.realtime.session_hours import LivePhases
-from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
+from gemtrade_data.realtime.sources import DISCONNECTED, HEARTBEAT, SourceItem
 
 TUESDAY_10_VN = datetime.datetime(2026, 11, 24, 3, 0, tzinfo=datetime.UTC)
 MS = 1000
@@ -229,3 +229,19 @@ def test_the_active_source_is_recorded_at_start_and_on_every_switch() -> None:
     assert [(e.from_, e.to) for e in bus.sys if isinstance(e, SourceSwitchEvent)] == [
         ("primary", "standby")
     ]
+
+
+def test_heartbeats_and_phases_keep_a_tradeless_primary_alive() -> None:
+    """M2: ATO/ATC have no trades for minutes; the primary is not silent while it pings."""
+    clock = StepClock()
+    now_ms = int(TUESDAY_10_VN.timestamp() * MS)
+    ato = SessionEvent(v=1, kind="session", market="HOSE", phase=Phase.ATO, ts=now_ms)
+    steps: list[Step] = [ato]
+    for _ in range(6):
+        steps += [0.05, lambda: clock.advance(20_000), 0.05, HEARTBEAT]
+    primary = Scripted("primary", steps)
+    standby = Scripted("standby", [tick("standby", 1)] + [0.05, tick("standby", 2)] * 12)
+    bus = SpyBus()
+    run([primary, standby], bus, clock, session=lambda _now: True, timeout_s=1.2)
+    assert [e for e in bus.sys if isinstance(e, SourceSwitchEvent)] == []
+    assert bus.ticks == []

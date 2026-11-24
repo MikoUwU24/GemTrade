@@ -34,7 +34,7 @@ from gemtrade_data.realtime.dnse_messages import (
 )
 from gemtrade_data.realtime.dnse_sessions import SessionSnapshot
 from gemtrade_data.realtime.dnse_trades import TradeHistory
-from gemtrade_data.realtime.sources import QUEUE_LIMIT, QueueBridge, SourceItem
+from gemtrade_data.realtime.sources import HEARTBEAT, QUEUE_LIMIT, QueueBridge, SourceItem
 
 logger = logging.getLogger(__name__)
 
@@ -397,6 +397,8 @@ class DnseStreamSource:
                 bridge.offer(event)
             return True
         action = message.get("action")
+        if action in ("ping", "pong"):
+            bridge.offer(HEARTBEAT)
         if action == "ping":
             await self._send(socket, {"action": "pong", "timestamp": message.get("timestamp")})
         elif action == "error":

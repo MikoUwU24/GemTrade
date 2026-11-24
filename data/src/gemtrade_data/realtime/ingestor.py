@@ -17,7 +17,7 @@ from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMarks
 from gemtrade_data.realtime.session_hours import LivePhases, SessionPolicy
-from gemtrade_data.realtime.sources import Disconnected, SourceItem, TickSource
+from gemtrade_data.realtime.sources import Disconnected, Heartbeat, SourceItem, TickSource
 
 logger = logging.getLogger(__name__)
 
@@ -100,12 +100,15 @@ class _Ingestor:
             logger.warning("source %s disconnected", source)
             self._controller.on_disconnect(source, now_ms)
             return
+        # Any frame proves the source alive: auctions (ATO/ATC) have no trades for minutes.
+        # Standby ticks count too, but never reach the bus directly.
+        self._controller.on_message(source, now_ms)
+        if isinstance(item, Heartbeat):
+            return
         if isinstance(item, SessionEvent):
             if source in self._authoritative or source == self._controller.active:
                 self._forward_session(item)
             return
-        # Standby ticks still prove it is alive, but never reach the bus directly.
-        self._controller.on_message(source, now_ms)
         if source in self._dedupe.seq_sources:
             self._handle_seq_tick(source, item, now_ms)
         elif self._controller.active == source and not self._dedupe.window.seen(

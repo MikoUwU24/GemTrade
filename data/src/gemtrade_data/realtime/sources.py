@@ -25,7 +25,18 @@ class Disconnected:
 
 DISCONNECTED = Disconnected()
 
-SourceItem = Tick | SessionEvent | Disconnected
+
+class Heartbeat:
+    """Sentinel for a frame that proves the upstream is alive but carries no market data
+    (a ping/pong). Counts for failover liveness, never as a trade."""
+
+    def __repr__(self) -> str:
+        return "HEARTBEAT"
+
+
+HEARTBEAT = Heartbeat()
+
+SourceItem = Tick | SessionEvent | Disconnected | Heartbeat
 
 
 class TickSource(Protocol):
@@ -52,7 +63,7 @@ class QueueBridge:
         self._source = source
         self._overflowing = False
 
-    def offer(self, item: Tick | SessionEvent) -> None:
+    def offer(self, item: Tick | SessionEvent | Heartbeat) -> None:
         try:
             self._queue.put_nowait(item)
         except asyncio.QueueFull:
