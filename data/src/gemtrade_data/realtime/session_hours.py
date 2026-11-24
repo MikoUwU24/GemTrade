@@ -40,6 +40,9 @@ class TradingCalendar(Protocol):
 WEEKEND_START = 5
 CALENDAR_RECHECK_S = 300.0
 OPEN_PHASES = frozenset({Phase.ATO, Phase.CONT, Phase.ATC})
+# Every VN market has closed by then (HOSE ATC ends 14:45); a missed CLOSED must not keep a
+# live phase "open" until midnight.
+LIVE_PHASE_CUTOFF = datetime.time(15, 0)
 MS_PER_SECOND = 1000
 
 
@@ -135,7 +138,8 @@ class LivePhases:
         last = self._latest.get(market)
         if last is None or last[0] not in OPEN_PHASES:
             return False
-        return _vn_date(last[1]) == now.astimezone(VIETNAM_TZ).date()
+        local = now.astimezone(VIETNAM_TZ)
+        return _vn_date(last[1]) == local.date() and local.time() < LIVE_PHASE_CUTOFF
 
 
 def in_session(now: datetime.datetime, calendar: TradingCalendar) -> bool:

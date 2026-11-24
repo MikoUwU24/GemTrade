@@ -156,3 +156,11 @@ def test_live_phases_drop_stale_and_repeated_events() -> None:
     assert phases.record(_session(Phase.CONT, _vn(24, 9, 15)))
     assert not phases.record(_session(Phase.ATO, _vn(24, 9, 10)))
     assert phases.latest("HOSE") == (Phase.CONT, int(_vn(24, 9, 15).timestamp() * 1000))
+
+
+def test_live_open_phase_expires_at_15_00_when_closed_was_missed() -> None:
+    phases = LivePhases()
+    phases.record(_session(Phase.ATC, _vn(24, 14, 30)))
+    assert phases.is_open("HOSE", _vn(24, 14, 59))
+    assert not phases.is_open("HOSE", _vn(24, 15, 0))
+    assert not phases.is_open("HOSE", _vn(24, 22, 0))
