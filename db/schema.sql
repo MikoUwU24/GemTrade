@@ -35,9 +35,7 @@ CREATE FUNCTION public.continuous_futures_on(as_of date) RETURNS TABLE(alias tex
     SELECT f.symbol,
            row_number() OVER (ORDER BY f.last_trading_date, f.symbol) AS position
     FROM future_details f
-    JOIN instruments i ON i.symbol = f.symbol
     WHERE f.underlying_index = 'VN30'
-      AND i.status <> 'expired'
       AND f.last_trading_date >= as_of
   )
   SELECT CASE position WHEN 1 THEN 'VN30F1M' ELSE 'VN30F2M' END, live.symbol

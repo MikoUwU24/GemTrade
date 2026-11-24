@@ -48,11 +48,25 @@ def select_instruments(
     return selected
 
 
+def reject_symbols_without_daily_history(conn: psycopg.Connection, symbols: Sequence[str]) -> None:
+    other_kinds: tuple[InstrumentKind, ...] = ("cw", "future")
+    without_history = sorted(
+        {i.symbol for i in list_instruments(conn, None, other_kinds)} & set(symbols)
+    )
+    if without_history:
+        raise ValueError(
+            f"{without_history} are covered warrants or futures, which have no daily history; "
+            "drop them from --symbols"
+        )
+
+
 def load_selected_instruments(
     conn: psycopg.Connection,
     symbols: Sequence[str] | None,
     exchanges: Sequence[Exchange] | None = None,
 ) -> list[InstrumentInfo]:
+    if symbols is not None:
+        reject_symbols_without_daily_history(conn, symbols)
     instruments = select_instruments(
         list_instruments(conn, exchanges, DAILY_HISTORY_KINDS), symbols
     )

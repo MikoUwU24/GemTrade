@@ -26,6 +26,7 @@ VN30_GROUP = "VN30"
 CW_GROUP_PREFIX = "CW:"
 VN30_INDEX_SYMBOL = "VN30"
 VN30_MULTIPLIER = 100000
+VN30_SIZE = 30
 FIRST_YEAR_LETTER_YEAR = 2020
 THURSDAY = 3
 THIRD_WEEK_START_DAY = 15
@@ -89,10 +90,16 @@ def future_details_for(krx_code: str) -> FutureDetails:
 
 
 def _parse_cw_row(line: int, raw: dict[str, str]) -> CwDetailRow:
-    symbol = raw["symbol"].strip()
+    symbol = (raw["symbol"] or "").strip()
 
     def field(column: str) -> str:
-        return raw[column].strip()
+        value = raw[column]
+        if value is None:
+            raise CwDetailsError(
+                f"cw details row {line} ({symbol}): column {column} is missing; "
+                "the row has fewer cells than the header"
+            )
+        return value.strip()
 
     def parse[T](column: str, convert: Callable[[str], T]) -> T:
         try:
@@ -253,6 +260,7 @@ def seed_derivatives(
     today: date,
     cw_file: Path | None = None,
 ) -> JobOutcome:
+    cw_rows = read_cw_details(cw_file) if cw_file else []
     warrants = catalog.covered_warrants()
     futures = catalog.vn30_futures()
     upsert_instruments(
@@ -265,7 +273,6 @@ def seed_derivatives(
         (listed,),
     )
     _upsert_future_details(conn, futures)
-    cw_rows = read_cw_details(cw_file) if cw_file else []
     _upsert_cw_details(conn, cw_rows)
     delisted = _mark_delisted(conn, [w.symbol for w in warrants])
     expired = _expire(conn, today)
@@ -284,6 +291,11 @@ def seed_derivatives(
 
 def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> JobOutcome:
     constituents = catalog.vn30_constituents()
+    if len(set(constituents)) != VN30_SIZE:
+        raise ValueError(
+            f"DNSE returned {len(set(constituents))} VN30 constituents, expected {VN30_SIZE}; "
+            "the VN30 group was left unchanged, retry later or check the DNSE response"
+        )
     missing = sorted(set(constituents) - _existing(conn, constituents))
     if missing:
         raise ValueError(
@@ -302,7 +314,8 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
     conn.execute("DELETE FROM instrument_groups WHERE starts_with(code, %s)", (CW_GROUP_PREFIX,))
     cw_members = conn.execute(
         "INSERT INTO instrument_groups (code, symbol)"
-        " SELECT %s || underlying, symbol FROM cw_details",
+        " SELECT %s || d.underlying, d.symbol FROM cw_details d"
+        " JOIN instruments i ON i.symbol = d.symbol WHERE i.status <> 'expired'",
         (CW_GROUP_PREFIX,),
     ).rowcount
     cw_groups = conn.execute(

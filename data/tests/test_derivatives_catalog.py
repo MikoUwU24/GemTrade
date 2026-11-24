@@ -12,6 +12,7 @@ from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DnseCatalog, build
 from gemtrade_data.adapters.dnse_client import DnseClient, DnseClientConfig
 from gemtrade_data.cli import main
 from gemtrade_data.config import Settings
+from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
 from gemtrade_data.jobs.derivatives_catalog import (
@@ -210,15 +211,21 @@ def test_seed_derivatives_is_idempotent(db_conn: psycopg.Connection, tmp_path: P
     _seed_base(db_conn)
     cw_file = _write_csv(tmp_path, "CVPB2630,VPB,ACBS,22000,1.5,2027-01-01,2026-12-30")
 
+    _seed_vn30_members(db_conn)
+
     def snapshot() -> list[tuple[object, ...]]:
-        return db_conn.execute(
+        instruments = db_conn.execute(
             "SELECT i.symbol, i.status, d.exercise_price FROM instruments i"
             " LEFT JOIN cw_details d USING (symbol) ORDER BY 1"
         ).fetchall()
+        groups = db_conn.execute("SELECT code, symbol FROM instrument_groups ORDER BY 1, 2")
+        return [*instruments, *groups.fetchall()]
 
     seed_derivatives(db_conn, _catalog(), today=TODAY, cw_file=cw_file)
+    seed_groups(db_conn, _catalog())
     first = snapshot()
     seed_derivatives(db_conn, _catalog(), today=TODAY, cw_file=cw_file)
+    seed_groups(db_conn, _catalog())
 
     assert snapshot() == first
 
@@ -287,7 +294,8 @@ def test_continuous_futures_rolls_by_date(db_conn: psycopg.Connection) -> None:
     assert aliases("2026-12-17") == {"VN30F1M": "41I1GC000", "VN30F2M": "41I1H1000"}
     assert aliases("2026-12-18") == {"VN30F1M": "41I1H1000", "VN30F2M": "41I1H3000"}
     assert aliases("2027-01-22") == {"VN30F1M": "41I1H3000", "VN30F2M": "41I1H6000"}
-    assert db_conn.execute("SELECT count(*) FROM continuous_futures").fetchone() is not None
+    today_rows = db_conn.execute("SELECT alias FROM continuous_futures ORDER BY alias").fetchall()
+    assert today_rows == [("VN30F1M",), ("VN30F2M",)]
 
 
 @pytest.mark.db
@@ -328,3 +336,142 @@ def test_live_catalog_shapes() -> None:
     assert len(catalog.covered_warrants()) > 100
     assert all(f.symbol.startswith("41I1") for f in catalog.vn30_futures())
     assert len(catalog.vn30_constituents()) == 30
+
+
+class FixedConstituents(StubCatalog):
+    def __init__(self, constituents: list[str]) -> None:
+        super().__init__([])
+        self._constituents = constituents
+
+    def vn30_constituents(self) -> list[str]:
+        return self._constituents
+
+
+def _seed_vn30_members(conn: psycopg.Connection) -> None:
+    upsert_instruments(
+        conn,
+        [
+            InstrumentInfo(symbol, "HOSE", symbol, "stock", 0)
+            for symbol in _catalog().vn30_constituents()
+            if symbol not in {"VPB", "HPG", "ACB"}
+        ],
+    )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("constituents", [[], ["VPB", "HPG"]])
+def test_seed_groups_refuses_implausible_constituents(
+    db_conn: psycopg.Connection, constituents: list[str]
+) -> None:
+    _seed_base(db_conn)
+    _seed_vn30_members(db_conn)
+    seed_groups(db_conn, _catalog())
+
+    with pytest.raises(ValueError, match=r"left unchanged"):
+        seed_groups(db_conn, FixedConstituents(constituents))
+
+    assert db_conn.execute(
+        "SELECT count(*) FROM instrument_groups WHERE code = 'VN30'"
+    ).fetchone() == (30,)
+
+
+@pytest.mark.db
+def test_continuous_futures_history_ignores_current_status(db_conn: psycopg.Connection) -> None:
+    _seed_base(db_conn)
+    seed_derivatives(db_conn, _catalog(), today=datetime.date(2026, 12, 18))
+
+    rows = db_conn.execute("SELECT alias, symbol FROM continuous_futures_on('2026-12-10')")
+
+    assert dict(rows.fetchall()) == {"VN30F1M": "41I1GC000", "VN30F2M": "41I1H1000"}
+
+
+def test_read_cw_details_short_row_names_column(tmp_path: Path) -> None:
+    path = tmp_path / "cw.csv"
+    path.write_text(CW_HEADER + "\nCVPB2630,VPB,ACBS\n")
+
+    with pytest.raises(CwDetailsError, match=r"row 2.*CVPB2630.*exercise_price"):
+        read_cw_details(path)
+
+
+@pytest.mark.db
+def test_bad_csv_writes_nothing(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    _seed_base(db_conn)
+    path = _write_csv(tmp_path, "CVPB2630,VPB,ACBS,abc,1,2027-01-01,2026-12-30")
+
+    with pytest.raises(CwDetailsError):
+        seed_derivatives(db_conn, _catalog(), today=TODAY, cw_file=path)
+
+    assert db_conn.execute("SELECT count(*) FROM instruments WHERE kind = 'cw'").fetchone() == (0,)
+
+
+@pytest.mark.db
+def test_delisted_cw_reappearing_is_listed_again(db_conn: psycopg.Connection) -> None:
+    _seed_base(db_conn)
+    seed_derivatives(db_conn, _catalog(), today=TODAY)
+    seed_derivatives(
+        db_conn, StubCatalog([CatalogEntry("CHPG2634", "HOSE", "HPG warrant")]), today=TODAY
+    )
+    assert db_conn.execute(
+        "SELECT status FROM instruments WHERE symbol = 'CVPB2630'"
+    ).fetchone() == ("delisted",)
+
+    seed_derivatives(db_conn, _catalog(), today=TODAY)
+
+    assert db_conn.execute(
+        "SELECT status FROM instruments WHERE symbol = 'CVPB2630'"
+    ).fetchone() == ("listed",)
+
+
+@pytest.mark.db
+def test_failed_seed_groups_rolls_back_both_replacements(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    _seed_base(db_conn)
+    _seed_vn30_members(db_conn)
+    cw_file = _write_csv(tmp_path, "CVPB2630,VPB,ACBS,22000,1.5,2027-01-01,2026-12-30")
+    seed_derivatives(db_conn, _catalog(), today=TODAY, cw_file=cw_file)
+    db_conn.execute(
+        "INSERT INTO instrument_groups (code, symbol) VALUES ('VN30', 'CVPB2630'), "
+        "('CW:OLD', 'CHPG2634')"
+    )
+    db_conn.commit()
+    before = db_conn.execute("SELECT code, symbol FROM instrument_groups ORDER BY 1, 2").fetchall()
+
+    def replace_then_fail() -> JobOutcome:
+        seed_groups(db_conn, _catalog())
+        raise RuntimeError("boom after both replacements")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        run_job(db_conn, "seed_groups", "all", replace_then_fail)
+
+    after = db_conn.execute("SELECT code, symbol FROM instrument_groups ORDER BY 1, 2").fetchall()
+    assert after == before
+
+
+@pytest.mark.db
+def test_cw_groups_rebuilt_and_skip_expired(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    _seed_base(db_conn)
+    _seed_vn30_members(db_conn)
+    cw_file = _write_csv(
+        tmp_path,
+        "CVPB2630,VPB,ACBS,22000,1.5,2027-01-01,2026-12-30",
+        "CHPG2634,HPG,LPBS,30000,2,2026-11-20,2026-11-20",
+    )
+    seed_derivatives(db_conn, _catalog(), today=TODAY, cw_file=cw_file)
+    db_conn.execute("INSERT INTO instrument_groups (code, symbol) VALUES ('CW:OLD', 'CACB2515')")
+
+    seed_groups(db_conn, _catalog())
+
+    rows = db_conn.execute(
+        "SELECT code, symbol FROM instrument_groups WHERE starts_with(code, 'CW:') ORDER BY 1"
+    ).fetchall()
+    assert rows == [("CW:VPB", "CVPB2630")]
+
+
+@pytest.mark.db
+def test_ingest_selection_explains_cw_has_no_daily_history(db_conn: psycopg.Connection) -> None:
+    _seed_base(db_conn)
+    seed_derivatives(db_conn, _catalog(), today=TODAY)
+
+    with pytest.raises(ValueError, match="no daily history"):
+        load_selected_instruments(db_conn, ["VPB", "CVPB2630"])

@@ -29,8 +29,11 @@ EOD_ASSETS = {
 }
 
 
+VN30_SYMBOLS = [f"S{number:02d}" for number in range(30)]
+
+
 class EmptyCatalog:
-    """DNSE listed nothing; the catalog assets still run and record their jobs."""
+    """DNSE lists no CW or futures and 30 VN30 symbols; the catalog assets still record jobs."""
 
     def covered_warrants(self) -> list[CatalogEntry]:
         return []
@@ -39,7 +42,7 @@ class EmptyCatalog:
         return []
 
     def vn30_constituents(self) -> list[str]:
-        return []
+        return VN30_SYMBOLS
 
 
 class FakeGemtrade:
@@ -65,6 +68,9 @@ class FakeGemtrade:
         return self._source
 
     def catalog(self) -> DerivativesCatalogSource:
+        # Stored as cw so the daily refresh (stock/etf/index only) does not fetch them.
+        with self.connect() as conn:
+            upsert_instruments(conn, [InstrumentInfo(s, "HOSE", s, "cw", 0) for s in VN30_SYMBOLS])
         return EmptyCatalog()
 
     def now(self) -> datetime.datetime:
