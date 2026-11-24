@@ -133,3 +133,45 @@ def test_ingestor_publishes_at_least_3000_ticks_per_second_to_valkey(
     rate = BENCH_TICKS / elapsed
     print(f"ingestor -> valkey: {BENCH_TICKS} ticks in {elapsed:.2f}s = {rate:,.0f} ticks/s")
     assert rate >= MIN_TICKS_PER_SECOND
+
+
+def _phase(market: str, phase: Phase, ts: int) -> SessionEvent:
+    return SessionEvent(v=1, kind="session", market=market, phase=phase, ts=ts)
+
+
+def test_repeated_phase_per_market_is_published_once() -> None:
+    items: list[SourceItem] = [
+        _phase("HOSE", Phase.CONT, 1),
+        _phase("HOSE", Phase.CONT, 2),
+        _phase("HNX", Phase.CONT, 3),
+        _phase("HOSE", Phase.BREAK, 4),
+        _phase("HOSE", Phase.CONT, 5),
+    ]
+    bus = SpyBus()
+    _run(BurstSource(items), bus, timeout_s=0.3)
+    assert bus.log == [("sys", 1), ("sys", 3), ("sys", 4), ("sys", 5)]
+
+
+class FailingFlushBus(SpyBus):
+    def publish_ticks(self, ticks: Sequence[Tick]) -> list[str]:
+        raise ConnectionError("valkey gone")
+
+
+def test_failing_flush_during_cancellation_does_not_mask_it() -> None:
+    async def go() -> None:
+        task = asyncio.create_task(
+            run_ingestor(
+                [BurstSource([_tick(1)])],
+                FailoverController("primary", None),
+                FailingFlushBus(),
+                FixedClock(),
+                session=always_in_session,
+                flush_interval_s=3600,
+            )
+        )
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(go())

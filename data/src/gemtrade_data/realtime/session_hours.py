@@ -18,6 +18,9 @@ SESSIONS = (
 SessionPolicy = Callable[[datetime.datetime], bool]
 SessionMode = Literal["hose", "always"]
 CONTINUOUS_MARKETS = frozenset({"BINANCE"})
+# SessionEvent market for index futures: their hours differ from the HNX stocks they are
+# listed under in `instruments` (ATO 08:45, ATC 14:30-14:45).
+DERIVATIVES_MARKET = "DERIVATIVES"
 
 
 class TradingCalendar(Protocol):

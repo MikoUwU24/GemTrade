@@ -16,6 +16,7 @@ from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS, PRICE_UNIT, VOLUME
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Side, Tick
 from gemtrade_data.domain import InstrumentKind
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
+from gemtrade_data.realtime.session_hours import DERIVATIVES_MARKET
 
 Event = Tick | SessionEvent
 
@@ -53,7 +54,7 @@ SESSION_MARKETS: dict[str, str] = {
     "STO": "HOSE",
     "STX": "HNX",
     "UPX": "UPCOM",
-    "FIO": "DERIVATIVES",
+    "FIO": DERIVATIVES_MARKET,
 }
 
 # eventId -> phase (DNSE enum docs). All pending live: the stream `session` channel has not been
@@ -68,6 +69,14 @@ SESSION_PHASES: dict[str, Phase] = {
     "BC1": Phase.ATC,  # ATC auction starts
     "AC2": Phase.CLOSED,  # ATC match done: the matching day is over (put-through/PLO follow)
     "AB2": Phase.CLOSED,  # board end
+}
+
+# tradingSessionId enum, used when a REST snapshot's eventId is not in SESSION_PHASES.
+TRADING_SESSION_PHASES: dict[str, Phase] = {
+    "10": Phase.ATO,
+    "40": Phase.CONT,
+    "30": Phase.ATC,
+    "99": Phase.CLOSED,
 }
 
 # DNSE index name -> our instruments.symbol.
@@ -215,6 +224,33 @@ def _session_event(raw: Mapping[str, object], received_ms: int | None) -> Sessio
         ts = received_ms
     else:
         ts = parse_dnse_time(time_value)
+    return SessionEvent(v=1, kind="session", market=market, phase=phase, ts=ts)
+
+
+def session_from_snapshot(raw: object, *, today: datetime.date) -> SessionEvent | None:
+    """REST `/market/trading-session` (latest event of one group) -> the current phase.
+
+    DNSE sends no session snapshot on subscribe, so this seeds the phase after a (re)start.
+    A latest event from an earlier day means today's session has not opened: CLOSED.
+    """
+    if not isinstance(raw, Mapping):
+        return None
+    group = raw.get("tscProdGrpId")
+    market = SESSION_MARKETS.get(group) if isinstance(group, str) else None
+    if market is None:
+        return None
+    try:
+        ts = parse_dnse_time(raw.get("time", raw.get("sendingTime")))
+    except UnmappableMessageError:
+        return None
+    event_id = raw.get("eventId")
+    phase = SESSION_PHASES.get(event_id) if isinstance(event_id, str) else None
+    if phase is None:
+        phase = TRADING_SESSION_PHASES.get(str(raw.get("tradingSessionId")))
+    if _vn_date(ts) < today:
+        phase = Phase.CLOSED
+    if phase is None:
+        return None
     return SessionEvent(v=1, kind="session", market=market, phase=phase, ts=ts)
 
 

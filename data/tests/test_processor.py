@@ -386,3 +386,21 @@ def test_session_change_rewrites_quotes_of_that_market_without_publishing(
     assert _quote(valkey, "BINANCE:BTCUSDT").session.value == "CONT"
     assert [ch for ch, _ in _drain(listener) if ch == "q:FPT"] == []
     listener.close()
+
+
+def test_futures_follow_the_derivatives_session_not_hnx_stocks(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    upsert_instruments(db_conn, [InstrumentInfo("41I1GC000", "HNX", "VN30F", "future", 1)])
+    db_conn.commit()
+    processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("41I1GC000", T0, 17_750)])
+    _run_until_idle(processor)
+    for market, phase in (("HNX", "CONT"), ("DERIVATIVES", "ATC")):
+        event = SessionEvent.model_validate(
+            {"v": 1, "kind": "session", "market": market, "phase": phase, "ts": T0 + 1}
+        )
+        valkey.publish("sys:session", event.model_dump_json())
+    processor.step()
+    processor.close()
+    assert _quote(valkey, "41I1GC000").session.value == "ATC"

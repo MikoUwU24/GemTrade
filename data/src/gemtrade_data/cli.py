@@ -5,7 +5,7 @@ import signal
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
@@ -45,6 +45,13 @@ from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import ALLOWED_SPEEDS, load_replay_ticks, run_replay
 from gemtrade_data.marketdata.runner import run_live, run_record
 from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
+from gemtrade_data.realtime.dnse_budget import (
+    POLL_SHARE,
+    RequestBudget,
+    session_budget,
+    trades_budget,
+)
+from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
 from gemtrade_data.realtime.dnse_stream import build_dnse_stream_source
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
@@ -59,6 +66,7 @@ from gemtrade_data.realtime.reference_prices import InstrumentMeta, load_instrum
 from gemtrade_data.realtime.rest_poll import RestPollSource
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
+    SessionPolicy,
     always_in_session,
     hose_policy,
     load_trading_day,
@@ -204,16 +212,47 @@ class VnMarket:
     instruments: dict[str, InstrumentMeta]
 
 
+@dataclass(frozen=True)
+class VnContext:
+    load_market: Callable[[Sequence[str]], VnMarket]
+    session: SessionPolicy
+
+
+@dataclass(frozen=True)
+class _VnRuntime:
+    """Shared by the dnse and rest_poll sources: one API key, so one set of quotas."""
+
+    market: VnMarket
+    session: SessionPolicy
+    clock: LiveClock
+    trades: RequestBudget
+    sessions: RequestBudget
+
+
+def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> list[str]:
+    resolved = []
+    for symbol in requested:
+        target = aliases.get(symbol, symbol)
+        if target != symbol:
+            print(
+                f"ingest: {symbol} -> {target} (resolved once at start; restart the ingestor "
+                "after the monthly futures roll)",
+                file=sys.stderr,
+            )
+        resolved.append(target)
+    return resolved
+
+
 def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
     with connect(settings) as conn:
         instruments = load_instruments(conn)
         rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
     aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
-    return VnMarket([aliases.get(symbol, symbol) for symbol in requested], instruments)
+    return VnMarket(resolve_aliases(requested, aliases), instruments)
 
 
 def _build_ingest_source(
-    spec: tuple[str, str, Path | None], args: argparse.Namespace, vn: VnMarket | None
+    spec: tuple[str, str, Path | None], args: argparse.Namespace, vn: _VnRuntime | None
 ) -> TickSource:
     kind, name, replay_file = spec
     if kind == "binance":
@@ -223,25 +262,33 @@ def _build_ingest_source(
     if vn is not None and kind in VN_SOURCES:
         return _build_vn_source(kind, args, vn)
     if replay_file is None:
-        flag = "--replay-file" if name == kind else "--standby-file"
-        raise ValueError(f"{flag} is required when replay is an ingest source")
+        raise ValueError(f"source {name} has no replay file; check --replay-file/--standby-file")
     # Looping, so a dev feed behaves like a live one that never reports market close.
     return ReplaySource(replay_file, args.replay_speed, name=name, loop=True)
 
 
-def _build_vn_source(kind: str, args: argparse.Namespace, vn: VnMarket) -> TickSource:
+def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> TickSource:
     settings = Settings.from_env()
-    # One client per source: each runs its REST calls in its own worker threads.
-    history = DnseTradeHistory(build_dnse_client(settings))
+    # One client per source (each runs REST calls in its own worker threads); quotas shared.
+    client = build_dnse_client(settings)
+    sessions = DnseSessionSnapshot(client, clock=vn.clock, budget=vn.sessions)
+    market = vn.market
     if kind == "dnse":
         return build_dnse_stream_source(
-            settings, vn.symbols, instruments=vn.instruments, history=history, clock=LiveClock()
+            settings,
+            market.symbols,
+            instruments=market.instruments,
+            history=DnseTradeHistory(client, budget=vn.trades),
+            clock=vn.clock,
+            sessions=sessions,
         )
     return RestPollSource(
-        history,
-        vn.symbols,
-        instruments=vn.instruments,
-        clock=LiveClock(),
+        DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
+        market.symbols,
+        instruments=market.instruments,
+        clock=vn.clock,
+        session=vn.session,
+        sessions=sessions,
         interval_s=args.poll_interval,
     )
 
@@ -255,16 +302,21 @@ def _source_market(kind: str, replay_file: Path | None) -> str:
 
 
 def build_ingest_sources(
-    args: argparse.Namespace,
-    specs: Sequence[tuple[str, str, Path | None]],
-    load_market: Callable[[Sequence[str]], VnMarket],
+    args: argparse.Namespace, specs: Sequence[tuple[str, str, Path | None]], vn: VnContext
 ) -> list[TickSource]:
-    vn: VnMarket | None = None
+    runtime: _VnRuntime | None = None
     if any(kind in VN_SOURCES for kind, _, _ in specs):
         if not args.symbols:
             raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
-        vn = load_market(args.symbols)
-    return [_build_ingest_source(spec, args, vn) for spec in specs]
+        clock = LiveClock()
+        runtime = _VnRuntime(
+            market=vn.load_market(args.symbols),
+            session=vn.session,
+            clock=clock,
+            trades=trades_budget(clock),
+            sessions=session_budget(clock),
+        )
+    return [_build_ingest_source(spec, args, runtime) for spec in specs]
 
 
 def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]]:
@@ -278,19 +330,21 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
         if args.standby == args.primary and standby_file == args.replay_file:
             raise ValueError("a same-kind --standby needs its own --standby-file")
         specs.append((args.standby, standby_name, standby_file))
+    for kind, name, replay_file in specs:
+        # Checked up front: the session mode reads the replay file before sources are built.
+        if kind == "replay" and replay_file is None:
+            flag = "--replay-file" if name == kind else "--standby-file"
+            raise ValueError(f"{flag} is required when replay is an ingest source")
     return specs
 
 
 def _run_ingest(args: argparse.Namespace) -> int:
     specs = _ingest_specs(args)
-    sources = build_ingest_sources(
-        args, specs, lambda symbols: load_vn_market(Settings.from_env(), symbols)
-    )
-    settings = Settings.from_env()
     standby = specs[1][1] if len(specs) > 1 else None
 
     def load_day(day: date) -> bool:
-        with connect(settings) as conn:
+        # Settings are read lazily: replay-only runs need no DATABASE_URL to fail fast.
+        with connect(Settings.from_env()) as conn:
             return load_trading_day(conn, day)
 
     markets = [_source_market(kind, file) for kind, _, file in specs]
@@ -298,6 +352,8 @@ def _run_ingest(args: argparse.Namespace) -> int:
     session = (
         always_in_session if mode == "always" else hose_policy(CachedTradingCalendar(load_day))
     )
+    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session)
+    sources = build_ingest_sources(args, specs, vn)
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
     ingest = run_ingestor(
         sources,

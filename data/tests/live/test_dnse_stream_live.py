@@ -4,16 +4,23 @@ import datetime
 import os
 
 import pytest
+import redis
 
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.config import Settings
-from gemtrade_data.contracts._generated import SessionEvent, Tick
+from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
+from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock
+from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
 from gemtrade_data.realtime.dnse_stream import build_dnse_stream_source
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
+from gemtrade_data.realtime.failover import FailoverController
+from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
+from gemtrade_data.realtime.session_hours import always_in_session
 from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
 
+OPEN_PHASES = frozenset({Phase.ATO, Phase.CONT, Phase.ATC})
 LISTEN_SECONDS = float(os.environ.get("DNSE_LIVE_SECONDS", "60"))
 INSTRUMENTS = {
     "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),
@@ -57,3 +64,50 @@ def test_live_stream_authenticates_and_stays_connected() -> None:
     )
     assert source.authenticated_connections >= 1
     assert DISCONNECTED not in items
+
+
+def _hose_trading_now(settings: Settings) -> tuple[bool, str]:
+    snapshot = DnseSessionSnapshot(build_dnse_client(settings), clock=LiveClock())
+    hose = [event for event in snapshot.current_sessions() if event.market == "HOSE"]
+    if not hose:
+        return False, "DNSE trading-session returned no HOSE phase"
+    phase = hose[0].phase
+    return phase in OPEN_PHASES, f"HOSE phase {phase.value} (event ts {hose[0].ts})"
+
+
+@pytest.mark.redis
+def test_live_stream_delivers_mapped_fpt_ticks_into_md_ticks(valkey: redis.Redis) -> None:
+    """Catches wrong `T` discriminators or field names: those would only show up as skips."""
+    settings = Settings.from_env({"DATABASE_URL": "postgres://unused", **os.environ})
+    trading, detail = _hose_trading_now(settings)
+    if not trading:
+        pytest.skip(f"market closed, data assertions need an open HOSE session: {detail}")
+    clock = LiveClock()
+    source = build_dnse_stream_source(
+        settings,
+        list(INSTRUMENTS),
+        instruments=INSTRUMENTS,
+        history=DnseTradeHistory(build_dnse_client(settings)),
+        clock=clock,
+    )
+
+    async def ingest() -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(
+                run_ingestor(
+                    [source],
+                    FailoverController(source.name, None),
+                    TickBus(valkey),
+                    clock,
+                    session=always_in_session,
+                ),
+                timeout=LISTEN_SECONDS,
+            )
+
+    asyncio.run(ingest())
+    entries = valkey.xrange("md:ticks")
+    fpt = [fields for _id, fields in entries if fields["sym"] == "FPT"]
+    print(f"md:ticks={len(entries)} fpt={len(fpt)} skipped={source.skipped} sample={fpt[:3]}")
+    assert fpt, f"no FPT tick in {LISTEN_SECONDS:.0f}s of an open session ({detail})"
+    suspicious = [k for k in source.skipped if k.startswith(("unhandled_type", "bad_"))]
+    assert suspicious == [], f"mapping skipped stream data: {source.skipped}"

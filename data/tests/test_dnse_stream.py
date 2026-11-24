@@ -12,8 +12,8 @@ from typing import Any
 import msgpack
 import pytest
 
-from gemtrade_data.adapters.base import SourceUnavailable
-from gemtrade_data.contracts._generated import SessionEvent, Tick
+from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
+from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
 from gemtrade_data.realtime.dnse_stream import (
     DnseCredentials,
     DnseStreamAuthError,
@@ -35,6 +35,7 @@ CREDENTIALS = DnseCredentials(api_key="test-key", api_secret="test-secret")
 
 INSTRUMENTS = {
     "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),
+    "HPG": InstrumentMeta("HPG", "stock", "HOSE", 0),
     "41I1GC000": InstrumentMeta("41I1GC000", "future", "HNX", 1),
     "VN30": InstrumentMeta("VN30", "index", "INDEX", 2),
     "HNXINDEX": InstrumentMeta("HNXINDEX", "index", "INDEX", 2),
@@ -119,14 +120,19 @@ class FakeConnector:
 
 
 class FakeHistory:
-    def __init__(self, rows: list[TradeRow] | Exception) -> None:
+    def __init__(
+        self, rows: list[TradeRow] | Exception, errors: dict[str, Exception] | None = None
+    ) -> None:
         self._rows = rows
+        self._errors = errors or {}
         self.calls: list[tuple[str, int, int]] = []
 
     def trades(self, symbol: str, since_ms: int, until_ms: int) -> list[TradeRow]:
         self.calls.append((symbol, since_ms, until_ms))
         if isinstance(self._rows, Exception):
             raise self._rows
+        if symbol in self._errors:
+            raise self._errors[symbol]
         return [row for row in self._rows if row["symbol"] == symbol]
 
 
@@ -134,11 +140,31 @@ async def _no_sleep(_seconds: float) -> None:
     await asyncio.sleep(0)
 
 
+class FakeSessions:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def current_sessions(self) -> list[SessionEvent]:
+        self.calls += 1
+        return [SessionEvent(v=1, kind="session", market="HOSE", phase=Phase.CONT, ts=self.calls)]
+
+
+class RecordingSleep:
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.delays.append(seconds)
+        await asyncio.sleep(0)
+
+
 def _source(
     connector: FakeConnector,
     symbols: list[str] | None = None,
     history: FakeHistory | None = None,
     options: DnseStreamOptions = FAST,
+    sessions: FakeSessions | None = None,
+    sleep: RecordingSleep | None = None,
 ) -> DnseStreamSource:
     return DnseStreamSource(
         CREDENTIALS,
@@ -148,7 +174,8 @@ def _source(
         clock=FixedClock(),
         connect=connector,
         options=options,
-        sleep=_no_sleep,
+        sleep=sleep or _no_sleep,
+        sessions=sessions,
     )
 
 
@@ -332,3 +359,55 @@ def test_garbage_frames_are_skipped_and_counted() -> None:
     items = _collect(source, _count(1))
     assert _seqs(items) == [20]
     assert source.skipped == {"undecodable": 1, "unhandled_type:zz": 1}
+
+
+def test_every_connection_seeds_session_phases_from_rest() -> None:
+    first = FakeSocket([OSError("connection reset")])
+    second = FakeSocket([_trade(FPT_ROWS[0])])
+    sessions = FakeSessions()
+    items = _collect(
+        _source(FakeConnector([first, second]), sessions=sessions),
+        lambda found: _seqs(found) == [20],
+    )
+    seeded = [item.ts for item in items if isinstance(item, SessionEvent)]
+    assert seeded == [1, 2]
+    assert sessions.calls == 2
+
+
+def test_only_the_shard_with_session_channels_seeds() -> None:
+    symbols = [f"S{n:03d}" for n in range(300)]
+    sessions = FakeSessions()
+    sockets = [FakeSocket([_trade({**FPT_ROWS[0], "symbol": "S000"})]), FakeSocket()]
+    _collect(_source(FakeConnector(sockets), symbols, sessions=sessions), _count(2))
+    assert sessions.calls == 1
+
+
+def test_symbol_unknown_to_dnse_rest_is_dropped_from_backfill_and_resubscription() -> None:
+    first = FakeSocket([_trade(FPT_ROWS[0]), OSError("connection reset")])
+    second = FakeSocket([OSError("connection reset")])
+    third = FakeSocket([_trade({**FPT_ROWS[2], "totalVolumeTraded": 90})])
+    history = FakeHistory(FPT_ROWS, errors={"HPG": SourceSymbolError("invalid symbol")})
+    connector = FakeConnector([first, second, third])
+    items = _collect(
+        _source(connector, ["FPT", "HPG"], history=history),
+        lambda found: 90 in _seqs(found),
+    )
+    assert _seqs(items) == [20, 50, 70, 90]
+    assert [call[0] for call in history.calls].count("HPG") == 1
+    last_subscribe = [m for m in third.sent if m["action"] == "subscribe"][-1]
+    trade_channel = next(
+        c for c in last_subscribe["channels"] if c["name"].startswith("tick_extra")
+    )
+    assert trade_channel["symbols"] == ["FPT"]
+
+
+def test_planned_rollover_waits_and_backs_off_when_it_repeats() -> None:
+    expired = {"action": "connection_expired", "code": "MAX_DURATION_EXCEEDED"}
+    sockets = [FakeSocket([expired]) for _ in range(3)] + [FakeSocket([_trade(FPT_ROWS[0])])]
+    sleep = RecordingSleep()
+    options = DnseStreamOptions(ping_interval_s=0.05, liveness_timeout_s=1.0, rollover_delay_s=0.5)
+    items = _collect(_source(FakeConnector(sockets), options=options, sleep=sleep), _count(1))
+    assert DISCONNECTED not in items
+    first, second, third = sleep.delays[:3]
+    assert first == 0.5
+    assert 0.5 < second < third

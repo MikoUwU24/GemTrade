@@ -5,6 +5,7 @@ from typing import Protocol
 
 from gemtrade_data.adapters.dnse_client import DnseClient
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
+from gemtrade_data.realtime.dnse_budget import RequestBudget
 
 logger = logging.getLogger(__name__)
 
@@ -36,8 +37,17 @@ class DnseTradeHistory:
     """REST `/price/{symbol}/trades` (asc, paged). Counts against the 10,000/h trades budget,
     one request per page."""
 
-    def __init__(self, client: DnseClient, max_pages: int = MAX_PAGES) -> None:
+    def __init__(
+        self,
+        client: DnseClient,
+        *,
+        budget: RequestBudget | None = None,
+        share: float = 1.0,
+        max_pages: int = MAX_PAGES,
+    ) -> None:
         self._client = client
+        self._budget = budget
+        self._share = share
         self._max_pages = max_pages
         self.requests = 0
 
@@ -54,6 +64,11 @@ class DnseTradeHistory:
         }
         rows: list[TradeRow] = []
         for _ in range(self._max_pages):
+            if self._budget is not None and not self._budget.try_acquire(self._share):
+                if rows:
+                    logger.warning("DNSE trades budget spent mid-page for %s; partial", symbol)
+                    return rows
+                raise self._budget.refuse(f"trades for {symbol}")
             self.requests += 1
             payload = self._client.get(path, params)
             batch = payload.get("trades")

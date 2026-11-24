@@ -4,7 +4,13 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
-from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent, Tick
+from gemtrade_data.contracts._generated import (
+    ClockEvent,
+    Phase,
+    SessionEvent,
+    SourceSwitchEvent,
+    Tick,
+)
 from gemtrade_data.marketdata.clock import MarketClock
 from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
@@ -46,6 +52,7 @@ class _Ingestor:
         self._session = session
         self._deduper = deduper
         self._pending: list[Tick] = []
+        self._phases: dict[str, Phase] = {}
         self._has_pending = asyncio.Event()
 
     def handle(self, source: str, item: SourceItem) -> None:
@@ -54,16 +61,21 @@ class _Ingestor:
             logger.warning("source %s disconnected", source)
             self._controller.on_disconnect(source, now_ms)
             return
-        if isinstance(item, Tick):
-            # Standby ticks still prove it is alive, but never reach the bus.
-            self._controller.on_message(source, now_ms)
-        if self._controller.active != source:
+        if isinstance(item, SessionEvent):
+            self._forward_session(item)
             return
-        if isinstance(item, Tick):
-            if not self._deduper.seen(item, source, now_ms):
-                self._queue_tick(item)
-        else:
-            self._publish_sys(item)
+        # Standby ticks still prove it is alive, but never reach the bus.
+        self._controller.on_message(source, now_ms)
+        if self._controller.active == source and not self._deduper.seen(item, source, now_ms):
+            self._queue_tick(item)
+
+    def _forward_session(self, event: SessionEvent) -> None:
+        """Phases are market facts, not source output: forwarded from any source (a standby's
+        REST seed may be the only one after a failover), once per change per market."""
+        if self._phases.get(event.market) == event.phase:
+            return
+        self._phases[event.market] = event.phase
+        self._publish_sys(event)
 
     def flush(self) -> None:
         """Publish queued ticks; failover and dedupe decisions were made when they arrived."""
@@ -168,6 +180,10 @@ async def run_ingestor(
     except ExceptionGroup as failure:
         raise failure.exceptions[0] from failure
     except asyncio.CancelledError:
-        # Stopping (Ctrl-C, shutdown): what was accepted before the stop still goes out.
-        ingestor.flush()
+        # Stopping (Ctrl-C, shutdown): what was accepted before the stop still goes out, but a
+        # failing bus must not turn the cancellation into a different error.
+        try:
+            ingestor.flush()
+        except Exception:
+            logger.exception("final flush on shutdown failed; queued ticks are lost")
         raise

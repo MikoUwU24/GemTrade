@@ -127,7 +127,8 @@ def test_switch_is_announced_on_sys_session_with_from_key(valkey: redis.Redis) -
     assert switches[0]["ts"] == int(MONDAY_10_VN.timestamp() * 1000)
 
 
-def test_active_session_events_are_forwarded_standby_ones_are_not(valkey: redis.Redis) -> None:
+def test_session_events_from_any_source_are_forwarded(valkey: redis.Redis) -> None:
+    """Phases are market facts: a standby's seed must reach the processor too."""
     pubsub = valkey.pubsub()
     pubsub.subscribe("sys:session")
     pubsub.get_message(timeout=1)
@@ -141,7 +142,7 @@ def test_active_session_events_are_forwarded_standby_ones_are_not(valkey: redis.
     markets = []
     while (message := pubsub.get_message(timeout=0.2)) is not None:
         markets.append(json.loads(message["data"]).get("market"))
-    assert markets == ["A"]
+    assert sorted(markets) == ["A", "B"]
 
 
 def test_same_source_identical_trades_are_both_published(valkey: redis.Redis) -> None:

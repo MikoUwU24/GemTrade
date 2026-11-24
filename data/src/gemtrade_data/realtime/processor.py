@@ -29,6 +29,7 @@ from gemtrade_data.realtime.reference_prices import (
     load_instruments,
     load_reference_prices,
 )
+from gemtrade_data.realtime.session_hours import DERIVATIVES_MARKET
 from gemtrade_data.realtime.stream_entries import (
     ensure_group,
     parse_tick,
@@ -61,6 +62,13 @@ class EventTimeClock(MarketClock, Protocol):
     """A clock driven by the feed itself (replay): the processor advances it per tick."""
 
     def advance_to(self, ts_ms: int) -> None: ...
+
+
+def _session_market(meta: InstrumentMeta | None) -> str:
+    if meta is None:
+        return DEFAULT_VN_MARKET
+    # Futures are listed under HNX but follow their own hours (SessionEvent from FIO).
+    return DERIVATIVES_MARKET if meta.kind == "future" else meta.exchange
 
 
 class ProcessorStore(Protocol):
@@ -316,9 +324,8 @@ class Processor:
     def _session_of(self, sym: str) -> Session:
         if sym.startswith(CRYPTO_PREFIX):
             return Session.CONT
-        meta = self._instruments.get(sym)
-        exchange = meta.exchange if meta else DEFAULT_VN_MARKET
-        return self._sessions.get(exchange) or self._sessions.get(DEFAULT_VN_MARKET, Session.CLOSED)
+        market = _session_market(self._instruments.get(sym))
+        return self._sessions.get(market) or self._sessions.get(DEFAULT_VN_MARKET, Session.CLOSED)
 
     def _drain_system_messages(self) -> None:
         while (message := self._pubsub.get_message(timeout=0.0)) is not None:

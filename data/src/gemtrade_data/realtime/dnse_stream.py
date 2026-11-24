@@ -13,6 +13,7 @@ import json
 import logging
 import random
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any, Literal
@@ -20,7 +21,7 @@ from typing import Any, Literal
 import msgpack
 import websockets
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS, dnse_credentials
 from gemtrade_data.config import DEFAULT_DNSE_STREAM_URL, Settings
 from gemtrade_data.marketdata.backoff import backoff_delays
@@ -31,6 +32,7 @@ from gemtrade_data.realtime.dnse_messages import (
     DnseFeedState,
     Instruments,
 )
+from gemtrade_data.realtime.dnse_sessions import SessionSnapshot
 from gemtrade_data.realtime.dnse_trades import TradeHistory
 from gemtrade_data.realtime.sources import QUEUE_LIMIT, QueueBridge, SourceItem
 
@@ -52,6 +54,11 @@ PING_INTERVAL_S = 25.0
 LIVENESS_TIMEOUT_S = 60.0
 HANDSHAKE_TIMEOUT_S = 30.0
 BACKOFF_CAP_S = 60.0
+# A planned rollover still waits a little; if the server keeps expiring connections within a
+# minute, the wait grows with the normal backoff instead of hammering the endpoint.
+ROLLOVER_DELAY_S = 1.0
+ROLLOVER_REPEAT_WINDOW_S = 60.0
+SESSION_CHANNEL_PREFIX = "session."
 
 Encoding = Literal["msgpack", "json"]
 Connect = Callable[[str], AbstractAsyncContextManager[Any]]
@@ -87,6 +94,7 @@ class DnseStreamOptions:
     handshake_timeout_s: float = HANDSHAKE_TIMEOUT_S
     max_connection_age_s: float = MAX_CONNECTION_AGE_S
     backoff_cap_s: float = BACKOFF_CAP_S
+    rollover_delay_s: float = ROLLOVER_DELAY_S
     queue_limit: int = QUEUE_LIMIT
 
 
@@ -101,12 +109,17 @@ class Shard:
     def pairs(self) -> int:
         return len(self.trade_symbols) + len(self.channels)
 
-    def subscribe_message(self, encoding: Encoding) -> dict[str, object]:
+    @property
+    def has_session_channels(self) -> bool:
+        return any(channel.startswith(SESSION_CHANNEL_PREFIX) for channel in self.channels)
+
+    def subscribe_message(
+        self, encoding: Encoding, excluded: AbstractSet[str] = frozenset()
+    ) -> dict[str, object]:
         entries: list[dict[str, object]] = []
-        if self.trade_symbols:
-            entries.append(
-                {"name": f"{TRADE_CHANNEL}.{BOARD}.{encoding}", "symbols": list(self.trade_symbols)}
-            )
+        symbols = [symbol for symbol in self.trade_symbols if symbol not in excluded]
+        if symbols:
+            entries.append({"name": f"{TRADE_CHANNEL}.{BOARD}.{encoding}", "symbols": symbols})
         entries.extend({"name": channel, "symbols": []} for channel in self.channels)
         return {"action": "subscribe", "channels": entries}
 
@@ -203,8 +216,11 @@ class DnseStreamSource:
         options: DnseStreamOptions | None = None,
         sleep: Sleep = asyncio.sleep,
         rng: random.Random | None = None,
+        sessions: SessionSnapshot | None = None,
     ) -> None:
         self._credentials = credentials
+        self._sessions = sessions
+        self._dropped: set[str] = set()
         self._options = options or DnseStreamOptions()
         self._shards = plan_shards(
             symbols,
@@ -259,24 +275,36 @@ class DnseStreamSource:
                     await task
 
     async def _run_shard(self, shard: Shard, bridge: QueueBridge) -> None:
+        loop = asyncio.get_running_loop()
         delays = self._new_delays()
+        rollover_delays = self._new_delays()
+        last_rollover: float | None = None
         connected_before = False
         while True:
             try:
                 async with self._connect(self._options.url) as socket:
                     await self._open(socket, shard)
                     delays = self._new_delays()
+                    if shard.has_session_channels:
+                        await self._seed_sessions(bridge)
                     if connected_before:
                         await self._backfill(shard, bridge)
                     connected_before = True
                     await self._pump(socket, bridge)
-                continue  # planned rollover: reconnect now, nothing was lost
             except (OSError, TimeoutError, websockets.WebSocketException) as exc:
                 logger.warning(
                     "dnse stream connection lost (%r); skipped so far %s", exc, self._feed.skipped
                 )
-            bridge.offer_disconnect()
-            await self._sleep(next(delays))
+                bridge.offer_disconnect()
+                await self._sleep(next(delays))
+                continue
+            # Planned rollover: nothing was lost (backfill covers the gap), so no DISCONNECTED.
+            now = loop.time()
+            repeated = last_rollover is not None and now - last_rollover < ROLLOVER_REPEAT_WINDOW_S
+            last_rollover = now
+            if not repeated:
+                rollover_delays = self._new_delays()
+            await self._sleep(next(rollover_delays) if repeated else self._options.rollover_delay_s)
 
     async def _open(self, socket: Any, shard: Shard) -> None:
         welcome = await self._recv_control(socket)
@@ -291,7 +319,7 @@ class DnseStreamSource:
                 "check DNSE_API_KEY / DNSE_API_SECRET and that the clock is within 5 minutes"
             )
         self.authenticated_connections += 1
-        await self._send(socket, shard.subscribe_message(self._options.encoding))
+        await self._send(socket, shard.subscribe_message(self._options.encoding, self._dropped))
         logger.info(
             "dnse stream subscribed %d symbols, %d channels",
             len(shard.trade_symbols),
@@ -361,14 +389,29 @@ class DnseStreamSource:
     async def _backfill(self, shard: Shard, bridge: QueueBridge) -> None:
         until_ms = self._now_ms()
         for symbol in shard.trade_symbols:
+            if symbol in self._dropped:
+                continue
             since_ms = self._feed.last_trade_ms(symbol) or self._started_ms
             try:
                 rows = await asyncio.to_thread(self._history.trades, symbol, since_ms, until_ms)
+            except SourceSymbolError as exc:
+                # Kept until restart; the next reconnect no longer subscribes it either.
+                self._dropped.add(symbol)
+                logger.warning("dnse does not know %s (%s); dropping it from the feed", symbol, exc)
+                continue
             except (SourceUnavailable, SourceAuthError) as exc:
                 logger.warning("dnse backfill for %s failed (%s); gap stays open", symbol, exc)
                 continue
             for tick in self._feed.accept_trade_rows(rows):
                 bridge.offer(tick)
+
+    async def _seed_sessions(self, bridge: QueueBridge) -> None:
+        """DNSE pushes phase changes only; after a (re)connect the current phase comes from
+        REST so a restart or a missed transition does not leave a stale phase."""
+        if self._sessions is None:
+            return
+        for event in await asyncio.to_thread(self._sessions.current_sessions):
+            bridge.offer(event)
 
     async def _send(self, socket: Any, message: Mapping[str, object]) -> None:
         if self._options.encoding == "msgpack":
@@ -390,6 +433,7 @@ def build_dnse_stream_source(
     instruments: Instruments,
     history: TradeHistory,
     clock: MarketClock,
+    sessions: SessionSnapshot | None = None,
 ) -> DnseStreamSource:
     api_key, api_secret = dnse_credentials(settings)
     return DnseStreamSource(
@@ -399,4 +443,5 @@ def build_dnse_stream_source(
         history=history,
         clock=clock,
         options=DnseStreamOptions(url=settings.dnse_stream_url),
+        sessions=sessions,
     )

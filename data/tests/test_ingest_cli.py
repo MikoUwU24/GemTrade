@@ -3,11 +3,13 @@ from collections.abc import Sequence
 import pytest
 
 from gemtrade_data.cli import (
+    VnContext,
     VnMarket,
     _ingest_specs,
     _parse_args,
     _source_market,
     build_ingest_sources,
+    resolve_aliases,
 )
 from gemtrade_data.realtime.dnse_stream import DnseStreamSource
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
@@ -32,6 +34,9 @@ def _load_market(requested: Sequence[str]) -> VnMarket:
     return VnMarket([aliases.get(symbol, symbol) for symbol in requested], INSTRUMENTS)
 
 
+VN = VnContext(load_market=_load_market, session=lambda _now: True)
+
+
 def test_dnse_primary_with_rest_poll_standby_resolves_the_futures_alias() -> None:
     args = _parse_args(
         [
@@ -44,7 +49,7 @@ def test_dnse_primary_with_rest_poll_standby_resolves_the_futures_alias() -> Non
             "fpt,vn30f1m,vnindex",
         ]
     )
-    sources = build_ingest_sources(args, _ingest_specs(args), _load_market)
+    sources = build_ingest_sources(args, _ingest_specs(args), VN)
     assert [source.name for source in sources] == ["dnse", "rest_poll"]
     stream = sources[0]
     assert isinstance(stream, DnseStreamSource)
@@ -57,9 +62,19 @@ def test_dnse_primary_with_rest_poll_standby_resolves_the_futures_alias() -> Non
 def test_dnse_needs_symbols() -> None:
     args = _parse_args(["ingest", "--primary", "dnse"])
     with pytest.raises(ValueError, match="--symbols"):
-        build_ingest_sources(args, _ingest_specs(args), _load_market)
+        build_ingest_sources(args, _ingest_specs(args), VN)
 
 
 def test_auto_session_for_vn_sources_is_the_hose_policy() -> None:
     markets = [_source_market("dnse", None), _source_market("rest_poll", None)]
     assert resolve_session_mode("auto", markets) == "hose"
+
+
+def test_alias_resolution_is_announced_with_the_restart_caveat(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    resolved = resolve_aliases(["FPT", "VN30F1M"], {"VN30F1M": "41I1GC000"})
+    assert resolved == ["FPT", "41I1GC000"]
+    err = capsys.readouterr().err
+    assert "VN30F1M -> 41I1GC000" in err
+    assert "restart" in err
