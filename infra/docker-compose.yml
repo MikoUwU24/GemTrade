@@ -102,7 +102,7 @@ services:
       dockerfile: infra/dagster/Dockerfile
     image: gemtrade-data:local
     profiles: ["realtime"]
-    # Arguments come from one variable so adding the DNSE source later is an env change only.
+    # Arguments come from one variable: switching to DNSE (`--primary dnse`) is an env change only.
     command: >-
       gemtrade-data ingest
       ${REALTIME_INGEST_ARGS:---primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always}

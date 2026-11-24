@@ -137,6 +137,8 @@ Three long-running services share the Dagster image (it already installs the dat
 | `processor` | `gemtrade-data process --clock {live,replay}` | `md:ticks` -> `bar1m:*`, `md:bars:1m`, `quote:*`, Postgres |
 | `archiver` | `gemtrade-data archive` | `md:ticks` -> Parquet under `/bronze/bronze/<source>/ticks/dt=.../` (volume `bronze`), acked after the file is on disk; SIGTERM flushes first (`stop_grace_period: 30s`) |
 
+Copy `infra/.env.example` to `infra/.env` first (the services read it via `env_file`; Compose refuses to start without it), then:
+
 ```bash
 pnpm realtime:up   # builds and starts ingestor + processor + archiver (live Binance BTCUSDT,ETHUSDT by default)
 docker compose -f infra/docker-compose.yml --profile realtime stop ingestor processor archiver
@@ -144,9 +146,21 @@ docker compose -f infra/docker-compose.yml --profile realtime stop ingestor proc
 
 Compose variables (shell or `infra/.env`; `.env.example` lists them):
 
-- `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Adding another source later (e.g. DNSE) only changes this variable.
+- `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Primaries: `binance`, `replay`, `dnse`; standbys: `replay`, `rest_poll`, `none`.
 - `REALTIME_PROCESSOR_CLOCK`: `live` (default) or `replay` (needed when the feed replays an old recording, so bars follow tick time).
 - `REALTIME_REPLAY_DIR`: host directory mounted at `/replay` (default `data/.bronze/replay`).
+
+Vietnamese market from DNSE (needs `DNSE_API_KEY` / `DNSE_API_SECRET` in `infra/.env`, and `seed-instruments` + `seed-derivatives` run so the symbols exist in `instruments`):
+
+```bash
+REALTIME_INGEST_ARGS="--primary dnse --standby rest_poll --symbols FPT,HPG,VCB,VN30F1M,VNINDEX,VN30 --session auto" \
+pnpm realtime:up
+```
+
+- `dnse` is the LightSpeed WebSocket (`tick_extra.G1` trades, `market_index.*` snapshots as index ticks, `session.{STO,STX,UPX,FIO}.G1` phases). Symbols are checked against `instruments` because the server accepts any name and then stays silent; `VN30F1M`/`VN30F2M` resolve to the front contracts via `continuous_futures`. Subscriptions are sharded at 200 (channel, symbol) pairs per connection, at most 10 connections per key. The source pings every 25 s, treats 60 s without any frame as a dead connection, reconnects with backoff (1 s doubling to 60 s), rolls over before the server's 8 h cap, and after every reconnect backfills missed trades from REST `/price/{symbol}/trades` (deduplicated by `(symbol, totalVolumeTraded)`, which is also the tick `seq`).
+- `rest_poll` polls the same REST trade history and emits only new trades. Interval `max(5 s, 0.4 s x symbols)` keeps one request per symbol per round under 9,000/h (DNSE allows 10,000/h for trades), so it suits a watchlist (about 25 symbols at 10 s), not the whole market; `--poll-interval` overrides it but may not go below that floor. Index symbols are ignored (no trades).
+- `--session auto` picks the HOSE session policy for `dnse`/`rest_poll`, so silence outside 09:00-11:30 / 13:00-14:45 on trading days is not a failover.
+- `DNSE_STREAM_URL` overrides the stream endpoint (sandbox: `wss://ws-sb-openapi.dnse.com.vn/v1/stream?encoding=msgpack`).
 
 Replay a 10-minute recording at x10 through the whole pipeline:
 
@@ -157,9 +171,16 @@ REALTIME_PROCESSOR_CLOCK=replay pnpm realtime:up
 
 The archiver flushes a Parquet file at 50,000 rows or 5 minutes, so its `XINFO GROUPS md:ticks` `pending` counts the buffered, not yet durable entries (up to ~50k); `lag` is the number to watch. Crypto bars are not written to `ohlcv_1m` by design; check `HGET quote:BINANCE:BTCUSDT json`, `bar1m:*` and `XLEN md:bars:1m`.
 
-Measured on the dev stack (replay x10 of `binance-2026-11-23.parquet`, 91,913 ticks): `quote:BINANCE:BTCUSDT` priced within seconds; `md:bars:1m` filled (14 closed bars after ~2 minutes of wall time); first tick Parquet (~490 KB, 50k rows) after ~50 s; processor and archiver `lag` 0-1, processor `pending` 0-3. Steady state: ingestor ~15% CPU / 255 MiB, processor ~22% / 57 MiB, archiver ~14% / 160 MiB. The ingestor sustains about 500 ticks/s in this setup, so a x10 replay of that recording takes about 3 minutes instead of 1.
+Measured on the dev stack (replay x10 of `binance-2026-11-23.parquet`, 91,913 ticks): `quote:BINANCE:BTCUSDT` priced within seconds; `md:bars:1m` filled (14 closed bars after ~2 minutes of wall time); first tick Parquet (~490 KB, 50k rows) after ~50 s; processor and archiver `lag` 0-1, processor `pending` 0-3. Steady state: ingestor ~15% CPU / 255 MiB, processor ~22% / 57 MiB, archiver ~14% / 160 MiB. The ingestor sustained about 500 ticks/s in this setup (x10 replay took about 3 minutes instead of 1). It now publishes in pipelined batches (flush at 500 ticks or after 5 ms); `test_ingestor_publishes_at_least_3000_ticks_per_second_to_valkey` measures ~38,000-40,000 ticks/s into local Valkey (4,300/s with one XADD per tick), well above the 1,482 trades/s ATC peak seen in the DNSE spike. A replay still paces itself with one `asyncio.sleep` per tick, so a fast replay remains bounded by that.
 
-Failover check (`--primary binance --standby replay --session always`, live Binance primary): the ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
+Failover check, live Binance primary with a replay standby:
+
+```bash
+REALTIME_INGEST_ARGS="--primary binance --standby replay --replay-file /replay/binance-2026-11-23.parquet --symbols BTCUSDT,ETHUSDT --session always" \
+pnpm realtime:up
+```
+
+The ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
 
 ## Dagster (nightly EOD)
 
