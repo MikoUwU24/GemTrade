@@ -238,6 +238,7 @@ class Processor:
         batch = _Batch()
         for entry_id, fields in entries:
             self._handle_entry(entry_id, fields, batch)
+        self._roll_day_by_clock()
         batch.bar_updates.extend(self._bars.close_due(self._now_ms()))
         self._write(batch)
         self._flush_bars()
@@ -298,6 +299,14 @@ class Processor:
             return
         self._unknown_logged.add(sym)
         logger.warning("tick for %s ignored: symbol not in instruments", sym)
+
+    def _roll_day_by_clock(self) -> None:
+        """Seed a new trading date as soon as the clock reaches it, not on its first tick: the
+        board must show today's reference before the open. A replay clock has no time until
+        the first tick, so it only rolls once a date was set from the feed."""
+        if isinstance(self._clock, EventTimeClock) and self._trading_date is None:
+            return
+        self._ensure_trading_date()
 
     def _ensure_trading_date(self) -> None:
         today = self._clock.trading_date()

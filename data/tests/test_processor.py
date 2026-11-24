@@ -469,3 +469,37 @@ def test_start_restores_phases_from_the_ingestor_state(
     processor.close()
 
     assert _quote(valkey, "FPT").session.value == "CONT"
+
+
+class WallClock:
+    """A live clock the test moves by hand (no advance_to: not driven by ticks)."""
+
+    def __init__(self, ts_ms: int) -> None:
+        self.ts_ms = ts_ms
+
+    def now(self) -> datetime.datetime:
+        return datetime.datetime.fromtimestamp(self.ts_ms / 1000, tz=datetime.UTC)
+
+    def trading_date(self) -> datetime.date:
+        return (self.now() + datetime.timedelta(hours=7)).date()
+
+
+def test_new_day_is_seeded_by_the_clock_before_any_tick(
+    valkey: redis.Redis, store: PgProcessorStore, db_conn: psycopg.Connection
+) -> None:
+    """M1: before the open the board must show today's reference, not yesterday's quote."""
+    _seed_day_two(db_conn)
+    clock = WallClock(T0)
+    seconds = itertools.count()
+    deps = ProcessorDeps(valkey, store, clock, monotonic=lambda: float(next(seconds)))
+    processor = Processor(deps, ProcessorOptions(consumer=CONSUMER, block_ms=None))
+    processor.start()
+    _publish(valkey, [_tick("VNM", T0, 60500, 7)])
+    _run_until_idle(processor)
+    assert _quote(valkey, "VNM").vol == 7
+    clock.ts_ms = T0 + 86_400_000 - 2 * 3_600_000  # next day, 07:15 VN, no tick yet
+    processor.step()
+    processor.close()
+
+    vnm = _quote(valkey, "VNM")
+    assert (vnm.px, vnm.ref, vnm.vol) == (61000, 61000, 0)
