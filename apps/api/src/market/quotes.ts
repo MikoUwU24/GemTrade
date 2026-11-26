@@ -1,0 +1,302 @@
+import {
+  QUOTES_SYMBOLS_MAX,
+  quoteSchema,
+  sessionPhaseSchema,
+  type Quote,
+  type SessionPhase,
+  type SessionResponse,
+} from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import type { Redis } from "ioredis";
+import { type Kysely, sql } from "kysely";
+
+import { ProblemError } from "../problem.js";
+
+const SYS_STATE_KEY = "sys:state";
+const DEFAULT_PHASE: SessionPhase = "CLOSED";
+const DEFAULT_SOURCE = "unknown";
+const WATCHLIST_PREFIX = "watchlist:";
+const VIETNAM_OFFSET_MS = 25_200_000;
+const ISO_DATE_LENGTH = 10;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
+const FLAT_BAND_PCT: Record<string, number> = {
+  HOSE: 0.07,
+  HNX: 0.1,
+  UPCOM: 0.15,
+};
+const DEFAULT_BAND_PCT = 0.07;
+
+export interface QuotesLookupOptions {
+  readonly db: Kysely<DB>;
+  readonly redis: Redis;
+  readonly clock: () => Date;
+}
+
+export function vnTradingDate(now: Date): string {
+  return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
+}
+
+function parsePhaseField(raw: string | undefined): SessionPhase {
+  if (raw === undefined) return DEFAULT_PHASE;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null && "phase" in parsed) {
+      const checked = sessionPhaseSchema.safeParse((parsed as { phase: unknown }).phase);
+      if (checked.success) return checked.data;
+    }
+  } catch {
+    // Ignore malformed hash field and fall back to CLOSED.
+  }
+  return DEFAULT_PHASE;
+}
+
+export async function readSysState(
+  redis: Redis,
+): Promise<{ readonly phase: SessionPhase; readonly source: string }> {
+  if (typeof redis.hgetall !== "function") {
+    return { phase: DEFAULT_PHASE, source: DEFAULT_SOURCE };
+  }
+  const stored = await redis.hgetall(SYS_STATE_KEY);
+  const phase = parsePhaseField(stored["phase:HOSE"]);
+  const source = stored["source"] ?? DEFAULT_SOURCE;
+  return { phase, source };
+}
+
+async function resolveWatchlistSymbols(
+  db: Kysely<DB>,
+  watchlistId: string,
+  userId: string | undefined,
+): Promise<string[]> {
+  if (userId === undefined) {
+    throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `No watchlist ${watchlistId} for this account.`);
+  }
+  const owned = await db
+    .selectFrom("watchlists")
+    .select("id")
+    .where("id", "=", watchlistId)
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+  if (owned === undefined) {
+    throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `No watchlist ${watchlistId} for this account.`);
+  }
+  const items = await db
+    .selectFrom("watchlist_items")
+    .select("symbol")
+    .where("watchlist_id", "=", watchlistId)
+    .orderBy("position")
+    .execute();
+  return items.map((item) => item.symbol);
+}
+
+async function resolveGroupSymbols(
+  db: Kysely<DB>,
+  group: string,
+  userId: string | undefined,
+): Promise<string[]> {
+  if (group.startsWith(WATCHLIST_PREFIX)) {
+    return resolveWatchlistSymbols(db, group.slice(WATCHLIST_PREFIX.length), userId);
+  }
+  if (group === "VN30") {
+    const rows = await db
+      .selectFrom("instrument_groups")
+      .innerJoin("instruments", "instruments.symbol", "instrument_groups.symbol")
+      .select("instrument_groups.symbol as symbol")
+      .where("instrument_groups.code", "=", "VN30")
+      .where("instruments.status", "=", "listed")
+      .orderBy("instrument_groups.symbol")
+      .execute();
+    return rows.map((row) => row.symbol);
+  }
+  if (group === "CW" || group === "FUT") {
+    const kind = group === "CW" ? "cw" : "future";
+    const rows = await db
+      .selectFrom("instruments")
+      .select("symbol")
+      .where("kind", "=", kind)
+      .where("status", "=", "listed")
+      .orderBy("symbol")
+      .limit(QUOTES_SYMBOLS_MAX)
+      .execute();
+    return rows.map((row) => row.symbol);
+  }
+  const rows = await db
+    .selectFrom("instruments")
+    .select("symbol")
+    .where("exchange", "=", group)
+    .where("kind", "in", ["stock", "etf"])
+    .where("status", "=", "listed")
+    .orderBy("symbol")
+    .limit(QUOTES_SYMBOLS_MAX)
+    .execute();
+  return rows.map((row) => row.symbol);
+}
+
+function parseRequestedSymbols(raw: string): string[] {
+  const unique = new Set<string>();
+  for (const token of raw.split(",")) {
+    const trimmed = token.trim().toUpperCase();
+    if (trimmed !== "") unique.add(trimmed);
+  }
+  if (unique.size === 0 || unique.size > QUOTES_SYMBOLS_MAX) {
+    throw new ProblemError(
+      HTTP_BAD_REQUEST,
+      "VALIDATION_FAILED",
+      `Provide between 1 and ${QUOTES_SYMBOLS_MAX} symbols.`,
+    );
+  }
+  return [...unique];
+}
+
+async function readValkeyQuotes(redis: Redis, symbols: readonly string[]): Promise<Map<string, Quote>> {
+  const found = new Map<string, Quote>();
+  if (symbols.length === 0 || typeof redis.pipeline !== "function") return found;
+  const pipe = redis.pipeline();
+  for (const symbol of symbols) {
+    pipe.hget(`quote:${symbol}`, "json");
+  }
+  const results = await pipe.exec();
+  if (!results) return found;
+  results.forEach(([, raw], index) => {
+    const symbol = symbols[index];
+    if (typeof raw !== "string" || symbol === undefined) return;
+    try {
+      const parsed = quoteSchema.safeParse(JSON.parse(raw));
+      if (parsed.success) found.set(symbol, parsed.data);
+    } catch {
+      // Ignore corrupt hash payload and fall back to DB.
+    }
+  });
+  return found;
+}
+
+interface FallbackRow {
+  readonly symbol: string;
+  readonly exchange: string;
+  readonly ref: number | null;
+  readonly ceil: number | null;
+  readonly floor: number | null;
+  readonly lastClose: number | null;
+}
+
+function toFallbackQuote(row: FallbackRow, session: SessionPhase): Quote {
+  const ref = row.ref ?? row.lastClose ?? 0;
+  const band = FLAT_BAND_PCT[row.exchange] ?? DEFAULT_BAND_PCT;
+  const ceil = row.ceil ?? Math.floor(ref * (1 + band));
+  const floor = row.floor ?? Math.ceil(ref * (1 - band));
+  return {
+    v: 1,
+    sym: row.symbol,
+    ts: 0,
+    px: ref,
+    ref,
+    ceil,
+    floor,
+    open: 0,
+    high: 0,
+    low: 0,
+    chg: 0,
+    chgPct: 0,
+    vol: 0,
+    bid: [],
+    ask: [],
+    session,
+  };
+}
+
+async function loadFallbackQuotes(
+  db: Kysely<DB>,
+  missing: readonly string[],
+  context: { readonly tradingDate: string; readonly session: SessionPhase },
+): Promise<Map<string, Quote>> {
+  const result = new Map<string, Quote>();
+  if (missing.length === 0) return result;
+  const { rows } = await sql<FallbackRow>`
+    SELECT i.symbol,
+           i.exchange,
+           rp.ref,
+           rp.ceil,
+           rp.floor,
+           d.close AS "lastClose"
+    FROM instruments i
+    LEFT JOIN reference_prices rp
+      ON rp.symbol = i.symbol AND rp.trading_date = ${context.tradingDate}::date
+    LEFT JOIN LATERAL (
+      SELECT close
+      FROM ohlcv_1d
+      WHERE ohlcv_1d.symbol = i.symbol
+      ORDER BY date DESC
+      LIMIT 1
+    ) d ON true
+    WHERE i.symbol IN (${sql.join(missing)})
+  `.execute(db);
+
+  for (const row of rows) {
+    result.set(row.symbol, toFallbackQuote(row, context.session));
+  }
+  return result;
+}
+
+export async function loadQuotesSnapshot(
+  options: QuotesLookupOptions,
+  query: { readonly symbols?: string | undefined; readonly group?: string | undefined },
+  userId: string | undefined,
+): Promise<{ readonly quotes: Quote[]; readonly session: SessionPhase }> {
+  const { db, redis, clock } = options;
+  const { phase: session } = await readSysState(redis);
+  const symbolList =
+    query.group !== undefined
+      ? await resolveGroupSymbols(db, query.group, userId)
+      : parseRequestedSymbols(query.symbols ?? "");
+  const cached = await readValkeyQuotes(redis, symbolList);
+  const missing = symbolList.filter((symbol) => !cached.has(symbol));
+  const fallbacks = await loadFallbackQuotes(db, missing, {
+    tradingDate: vnTradingDate(clock()),
+    session,
+  });
+  const quotes: Quote[] = [];
+  for (const symbol of symbolList) {
+    const quote = cached.get(symbol) ?? fallbacks.get(symbol);
+    if (quote !== undefined) quotes.push(quote);
+  }
+  return { quotes, session };
+}
+
+function extractQuoteTimestamp(raw: unknown): number {
+  if (typeof raw !== "string") return 0;
+  try {
+    const parsed = JSON.parse(raw) as { ts?: unknown };
+    return typeof parsed.ts === "number" ? parsed.ts : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function readLatestQuoteTimestamp(redis: Redis): Promise<number> {
+  if (typeof redis.keys !== "function" || typeof redis.pipeline !== "function") return 0;
+  const keys = await redis.keys("quote:*");
+  if (keys.length === 0) return 0;
+  const pipe = redis.pipeline();
+  for (const key of keys) pipe.hget(key, "json");
+  const results = await pipe.exec();
+  let latest = 0;
+  for (const [, raw] of results ?? []) {
+    const ts = extractQuoteTimestamp(raw);
+    if (ts > latest) latest = ts;
+  }
+  return latest;
+}
+
+export async function loadSessionStatus(options: QuotesLookupOptions): Promise<SessionResponse> {
+  const { redis, clock } = options;
+  const now = clock();
+  const { phase, source } = await readSysState(redis);
+  const latestQuoteTs = await readLatestQuoteTimestamp(redis);
+  const delayMs = latestQuoteTs > 0 ? Math.max(0, now.getTime() - latestQuoteTs) : 0;
+  return {
+    phase,
+    tradingDate: vnTradingDate(now),
+    source,
+    delayMs,
+  };
+}

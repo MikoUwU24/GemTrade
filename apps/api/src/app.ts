@@ -65,7 +65,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     transform: jsonSchemaTransform,
   });
 
-  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure });
 

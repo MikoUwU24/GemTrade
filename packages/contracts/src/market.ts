@@ -1,23 +1,40 @@
 import { z } from "zod";
 
+import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
+
 const SYMBOL_MAX_LENGTH = 20;
 const BARS_LIMIT_MAX = 5000;
 const BARS_LIMIT_DEFAULT = 1000;
 const INSTRUMENTS_LIMIT_MAX = 50;
 const INSTRUMENTS_LIMIT_DEFAULT = 20;
+export const QUOTES_SYMBOLS_MAX = 2000;
 
-export const timeframeSchema = z.enum(["1D", "1W", "1M"]);
+export const INTRADAY_TIMEFRAMES = ["1m", "5m", "15m", "1h"] as const;
+export const DAILY_TIMEFRAMES = ["1D", "1W", "1M"] as const;
+export const timeframeSchema = z.enum([...INTRADAY_TIMEFRAMES, ...DAILY_TIMEFRAMES]);
+
+const dateOrEpochMsSchema = z.union([
+  z.iso.date(),
+  z.string().regex(/^\d+$/, "Expected YYYY-MM-DD or epoch milliseconds"),
+]);
 
 export const barsQuerySchema = z.object({
-  symbol: z.string().min(1).max(SYMBOL_MAX_LENGTH).describe("Case-insensitive ticker, e.g. FPT"),
+  symbol: z.string().min(1).max(SYMBOL_MAX_LENGTH).describe("Case-insensitive ticker, e.g. FPT or VN30F1M"),
   tf: timeframeSchema.default("1D"),
-  to: z.iso.date().optional().describe("Last session date to include (inclusive)"),
+  from: dateOrEpochMsSchema
+    .optional()
+    .describe("First bar to include (inclusive): epoch ms for 1m/5m/15m/1h, YYYY-MM-DD for 1D/1W/1M"),
+  to: dateOrEpochMsSchema
+    .optional()
+    .describe("Last bar to include (inclusive): epoch ms for 1m/5m/15m/1h, YYYY-MM-DD for 1D/1W/1M"),
   limit: z.coerce.number().int().min(1).max(BARS_LIMIT_MAX).default(BARS_LIMIT_DEFAULT),
 });
 
 /** Prices are integers in the instrument's minor unit; divide by 10^priceScale to display. */
 export const barSchema = z.object({
-  time: z.iso.date().describe("Session date, or the first day of the 1W/1M bucket"),
+  time: z
+    .string()
+    .describe("YYYY-MM-DD for 1D/1W/1M, or epoch ms digits string for intraday 1m/5m/15m/1h"),
   open: z.number().int(),
   high: z.number().int(),
   low: z.number().int(),
@@ -56,6 +73,54 @@ export const instrumentSchema = z.object({
 
 export const instrumentsResponseSchema = z.object({
   instruments: z.array(instrumentSchema),
+});
+
+export const cwDetailSchema = z.object({
+  underlying: z.string(),
+  issuer: z.string(),
+  exercisePrice: z.number().int(),
+  conversionRatio: z.number(),
+  maturityDate: z.iso.date(),
+  lastTradingDate: z.iso.date(),
+});
+
+export const futureDetailSchema = z.object({
+  underlyingIndex: z.string(),
+  contractMonth: z.iso.date(),
+  lastTradingDate: z.iso.date(),
+  multiplier: z.number().int(),
+});
+
+export const instrumentDetailSchema = instrumentSchema.extend({
+  cw: cwDetailSchema.optional(),
+  future: futureDetailSchema.optional(),
+});
+
+export const QUOTE_GROUP_PATTERN = /^(VN30|HOSE|HNX|UPCOM|CW|FUT|watchlist:[0-9a-fA-F-]{36})$/;
+
+export const quotesQuerySchema = z
+  .object({
+    symbols: z.string().min(1).optional().describe("Comma-separated tickers, up to 2000"),
+    group: z
+      .string()
+      .regex(QUOTE_GROUP_PATTERN)
+      .optional()
+      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | watchlist:{id}"),
+  })
+  .refine((query) => (query.symbols !== undefined) !== (query.group !== undefined), {
+    message: "Provide exactly one of symbols or group",
+  });
+
+export const quotesResponseSchema = z.object({
+  quotes: z.array(quoteSchema),
+  session: sessionPhaseSchema,
+});
+
+export const sessionResponseSchema = z.object({
+  phase: sessionPhaseSchema,
+  tradingDate: z.iso.date(),
+  source: z.string(),
+  delayMs: z.number().int().nonnegative(),
 });
 
 export const problemCodeSchema = z.enum([
@@ -104,5 +169,11 @@ export type BarsResponse = z.infer<typeof barsResponseSchema>;
 export type InstrumentsQuery = z.infer<typeof instrumentsQuerySchema>;
 export type Instrument = z.infer<typeof instrumentSchema>;
 export type InstrumentsResponse = z.infer<typeof instrumentsResponseSchema>;
+export type CwDetail = z.infer<typeof cwDetailSchema>;
+export type FutureDetail = z.infer<typeof futureDetailSchema>;
+export type InstrumentDetail = z.infer<typeof instrumentDetailSchema>;
+export type QuotesQuery = z.infer<typeof quotesQuerySchema>;
+export type QuotesResponse = z.infer<typeof quotesResponseSchema>;
+export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type ProblemCode = z.infer<typeof problemCodeSchema>;
 export type Problem = z.infer<typeof problemSchema>;
