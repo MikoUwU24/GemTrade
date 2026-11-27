@@ -10,7 +10,7 @@ import { useWatchlists } from "../watchlist/use-watchlists";
 import { createMarketStore } from "./market-store";
 import { RealtimeProvider } from "./RealtimeProvider";
 import { useQuote } from "./use-quote";
-import { createWsClient, FLUSH_INTERVAL_MS, type SocketLike } from "./ws-client";
+import { createWsClient, FLUSH_INTERVAL_MS, STABLE_CONNECTION_MS, type SocketLike } from "./ws-client";
 
 const BATCH_WINDOW_MS = FLUSH_INTERVAL_MS;
 const PING_INTERVAL_MS = 25_000;
@@ -311,6 +311,53 @@ describe("WsClient err too_many_channels (N-C1)", () => {
     expect(warn).toHaveBeenCalled();
     release();
     warn.mockRestore();
+    client.close();
+  });
+});
+
+describe("WsClient reconnect backoff (R-2)", () => {
+  const SHORT_LIFE_MS = 1000;
+  const HELLO = { t: "hello", sid: "s", server_ts: 0, session: "CLOSED", limits: { max_ch: 200 } };
+
+  interface Step {
+    readonly hello: boolean;
+    readonly openForMs: number;
+    readonly expectedDelayMs: number;
+  }
+
+  // Each step: the newest socket opens, maybe says hello, lives `openForMs`, then the server closes it.
+  const STEPS: readonly Step[] = [
+    { hello: false, openForMs: 0, expectedDelayMs: 1000 },
+    { hello: false, openForMs: 0, expectedDelayMs: 2000 },
+    { hello: true, openForMs: SHORT_LIFE_MS, expectedDelayMs: 4000 },
+    { hello: true, openForMs: STABLE_CONNECTION_MS, expectedDelayMs: 1000 },
+  ];
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps escalating while the server closes right after the upgrade, and resets only after hello + 5 s open", () => {
+    const { sockets, client } = createTestClient();
+    for (const step of STEPS) {
+      const before = sockets.length;
+      const socket = sockets.at(-1);
+      if (!socket) throw new Error("Expected a socket");
+      act(() => {
+        socket.open();
+        if (step.hello) socket.receive(HELLO);
+        vi.advanceTimersByTime(step.openForMs);
+        socket.drop();
+        vi.advanceTimersByTime(step.expectedDelayMs - 1);
+      });
+      expect(sockets).toHaveLength(before);
+      act(() => vi.advanceTimersByTime(1));
+      expect(sockets).toHaveLength(before + 1);
+    }
     client.close();
   });
 });

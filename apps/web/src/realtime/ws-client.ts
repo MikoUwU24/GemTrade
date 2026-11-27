@@ -11,6 +11,7 @@ import { reconnectDelay } from "./reconnect-delay";
 // Coalesce window changes (board scroll) into at most one sub + one unsub per flush.
 export const FLUSH_INTERVAL_MS = 200;
 const PING_INTERVAL_MS = 25_000;
+export const STABLE_CONNECTION_MS = 5000;
 const SOCKET_OPEN_STATE = 1;
 // Half the server budget (TokenBucket 20/s, burst 20) so pings and bursts never trip `rate_limited`.
 const CLIENT_COMMANDS_PER_SECOND = 10;
@@ -196,6 +197,7 @@ class ManagedWsClient implements WsClient {
   private backoffUntilMs = 0;
   private batchTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private stableTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(options: WsClientOptions) {
@@ -209,6 +211,7 @@ class ManagedWsClient implements WsClient {
       eventListeners: this.eventListeners,
       onHello: (maxChannels) => {
         this.maxChannels = maxChannels;
+        this.armBackoffReset();
       },
       onError: (code, message) => this.handleServerError(code, message),
     };
@@ -377,7 +380,24 @@ class ManagedWsClient implements WsClient {
     this.batchTimer = setTimeout(() => this.flushBatch(), delayMs);
   }
 
+  /**
+   * The upgrade succeeds even when the server then fails (1011) or refuses (1008), so only a socket
+   * that said hello and stayed open for STABLE_CONNECTION_MS earns a fresh backoff.
+   */
+  private armBackoffReset(): void {
+    if (this.stableTimer !== null) clearTimeout(this.stableTimer);
+    const helloSocket = this.socket;
+    this.stableTimer = setTimeout(() => {
+      this.stableTimer = null;
+      if (this.socket === helloSocket && helloSocket?.readyState === SOCKET_OPEN_STATE) this.reconnectAttempt = 0;
+    }, STABLE_CONNECTION_MS);
+  }
+
   private clearTimers(): void {
+    if (this.stableTimer !== null) {
+      clearTimeout(this.stableTimer);
+      this.stableTimer = null;
+    }
     if (this.pingTimer !== null) {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
@@ -392,7 +412,6 @@ class ManagedWsClient implements WsClient {
     if (this.stopped || this.socket !== openedSocket) return;
     const isReconnect = this.hasConnectedOnce;
     this.hasConnectedOnce = true;
-    this.reconnectAttempt = 0;
     this.serverChannels.clear();
     this.recentCommands = [];
     this.trimmedChannels = 0;
