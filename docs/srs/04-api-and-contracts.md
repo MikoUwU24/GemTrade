@@ -23,13 +23,13 @@ Xác thực: **G** = khách được; **A** = cần phiên; **V** = cần phiên
 |---|---|---|---|---|
 | `GET /bars` | G | `symbol` (≤ 20 ký tự, không phân biệt hoa thường; `VN30F1M`, `VN30F2M` resolve qua view `continuous_futures`), `tf` ∈ `1m,5m,15m,1h,1D,1W,1M` (mặc định `1D`), `from`, `to`, `limit` 1–5000 (mặc định 1000) | `{ symbol, priceScale, timeframe, bars[{time,open,high,low,close,volume}] }` cũ → mới | `public, max-age=86400` nếu `to` có và trước hôm nay (ngày VN), ngược lại `no-store` |
 | `GET /instruments` | G | `q` (1–20 ký tự, tiền tố mã hoặc chứa tên), `limit` 1–50 (mặc định 20) | `{ instruments[] }` chỉ `status = listed` | |
-| `GET /instruments/:symbol` | G | | Instrument + `cw` hoặc `future` | `max-age=3600` |
+| `GET /instruments/:symbol` | G | | Instrument + `cw` hoặc `future` + `liveSymbol` (mã thật để subscribe `q:`/`bar:`; `VN30F1M`/`VN30F2M` trả hợp đồng tháng gần hiện hành, mã khác trả chính nó) | `max-age=3600`; alias (`liveSymbol ≠ symbol`) chỉ `max-age=60` vì đổi khi roll tháng |
 | `GET /quotes` | G (nhóm `watchlist:` cần phiên) | đúng một trong `symbols` (CSV, 1–2000 mã) hoặc `group` ∈ `VN30,HOSE,HNX,UPCOM,CW,FUT,watchlist:{uuid}` | `{ quotes[], session, priceScales }` | `max-age=1` |
 | `GET /session` | G | | `{ phase, tradingDate, source, delayMs }` | `max-age=5` |
 
 Chi tiết `bars`: `from`/`to` là epoch ms (chuỗi chữ số) với `1m,5m,15m,1h` và `YYYY-MM-DD` với `1D,1W,1M`, sai dạng là `400 VALIDATION_FAILED` (`validateRangeParameter`); `time` trả về cùng dạng (epoch ms chuỗi hoặc ngày). `1D` đọc `ohlcv_1d` (giá điều chỉnh), `1W`/`1M` gom `time_bucket('1 week' | '1 month')` từ `ohlcv_1d`, intraday đọc `ohlcv_1m`/`ohlcv_5m`/`ohlcv_15m`/`ohlcv_1h` (`market/queries.ts`). `time_bucket` tuần căn thứ Hai.
 
-Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; mã thiếu thì dựng quote dự phòng từ `reference_prices` của ngày VN (không có thì `ohlcv_1d.close` gần nhất), `vol = 0`, `ts = 0`, biên bằng số nguyên theo loại: index 0%, CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%. `group = CW|FUT|sàn` giới hạn `QUOTES_SYMBOLS_MAX = 2000`, chỉ `status = listed`; sàn chỉ gồm stock/etf. `watchlist:{id}` của khách hoặc người khác là `404 NOT_FOUND`. `session` lấy từ `phase:HOSE` trong `sys:state` (mặc định `CLOSED`). `/session`: `delayMs` = `now − ts` lớn nhất của mọi `quote:*` (quét `KEYS quote:*` mỗi lần gọi; không cache phía server, chỉ có header), `source` từ `sys:state.source` hoặc `unknown`.
+Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; mã thiếu thì dựng quote dự phòng từ `reference_prices` của ngày VN (không có thì `ohlcv_1d.close` gần nhất), `vol = 0`, `ts = 0`, biên bằng số nguyên theo loại: index 0%, CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%. `group = CW|FUT|sàn` giới hạn `QUOTES_SYMBOLS_MAX = 2000`, chỉ `status = listed`; sàn chỉ gồm stock/etf. `watchlist:{id}` của khách hoặc người khác là `404 NOT_FOUND`. `session` lấy từ `phase:HOSE` trong `sys:state` (mặc định `CLOSED`). `symbols` chấp nhận alias `VN30F1M`/`VN30F2M`: đọc quote của hợp đồng tháng gần, trả dưới tên alias. `/session`: `delayMs` = `now − ts` mới nhất của mọi `quote:*`, quét bằng `SCAN` (`MATCH quote:*`, `COUNT 1000`, không dùng `KEYS`) và cache trong tiến trình 5 s (`TtlCache`, `LATEST_QUOTE_TS_TTL_MS = 5000`; dùng chung một lần tải đang chạy, lỗi không được cache), ngoài ra có header; `source` từ `sys:state.source` hoặc `unknown`.
 
 ### Auth (`apps/api/src/auth/routes.ts`, prefix `/api/v1/auth`)
 
@@ -102,7 +102,7 @@ Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts
 
 Đăng ký ở `apps/api/src/ws/gateway.ts` (`registerGateway`), một route `GET /ws` (nâng cấp WebSocket, `perMessageDeflate: false`). Web gọi `/ws?v=1` nhưng **server không đọc tham số `v`**.
 
-**Kết nối**: nếu có header `Origin` mà khác `APP_ORIGIN` thì đóng `1008` "Origin mismatch" (không có `Origin`, ví dụ client không phải trình duyệt, vẫn được vào). Danh tính lấy từ cookie; chỉ người đã xác thực email mới có `userId`. Tối đa **5 kết nối đồng thời** mỗi khoá `user:{userId}` hoặc `ip:{ip}` (`MAX_CONNECTIONS_PER_USER`), vượt thì đóng `1008` "Too many connections". Tin client gửi trước `hello` được xếp hàng và xử lý sau `hello`.
+**Kết nối**: kiểm trong hook `preValidation` trước khi nâng cấp (`ws/origin-check.ts`, `isWsOriginAllowed`): `Origin` phải bằng đúng `APP_ORIGIN`, sai thì HTTP `403 ORIGIN_MISMATCH` (không còn đóng `1008`). Thiếu `Origin` cũng bị `403`, trừ khi `WS_ALLOW_MISSING_ORIGIN=true` **và** request không có cookie `gt_session`. Khung tối đa **16 KiB** (`WS_MAX_PAYLOAD_BYTES = 16_384`, vượt thì đóng `1009`). Danh tính lấy từ cookie; chỉ người đã xác thực email mới có `userId`. Tối đa **5 kết nối đồng thời** mỗi khoá `user:{userId}` hoặc `ip:{ip}` (`MAX_CONNECTIONS_PER_USER`), vượt thì đóng `1008` "Too many connections"; `ip:{ip}` lấy theo `TRUST_PROXY` (`client-ip.ts`). Lỗi bất ngờ khi xử lý lệnh hoặc `SUBSCRIBE` Valkey thất bại, hay đọc `sys:state` cho `hello` lỗi, đóng `1011` "Internal error" (log `error`, giải phóng slot kết nối, client tự nối lại). Tin client gửi trước `hello` được xếp hàng và xử lý sau `hello`.
 
 **Client → server** (`clientMessageSchema`):
 
@@ -123,9 +123,11 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
 | `evt` | `{kind, id}` (hiện chỉ `kind: "watchlist_changed"`) |
-| `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client |
+| `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
-| `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}` |
+| `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
+
+**Kiểm lệnh và `err`** (`GatewayClientSession.handlePayload`): mọi tin, kể cả `ping`, tốn một token trước khi parse. JSON hỏng → `err bad_channel` "Malformed JSON". Lệnh phải qua `clientMessageSchema`: sai (kênh sai dạng, thiếu trường) → một `err bad_channel` "Invalid command", cả lệnh bị từ chối, không echo kênh; `ch` dài hơn 200 → `err too_many_channels`. Với lệnh hợp lệ, kênh bị từ chối theo quyền (`user:` của người khác, vượt trần kênh) thì phần hợp lệ vẫn đăng ký và gửi **một** `err` kèm số lượng và ≤ 5 tên kênh (`ERR_SAMPLE_SIZE`). `err` bị bỏ qua khi bộ đệm gửi > 256 KiB (`ERR_BUFFER_LIMIT_BYTES`).
 
 **Giới hạn và hành vi** (`ws/core/`):
 
@@ -134,7 +136,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | Vòng đẩy | mỗi `DEFAULT_TICK_INTERVAL_MS = 250` ms (`gateway.ts`) |
 | Gộp quote/nến đang hình thành | ≤ 1 lần/giây (`FrameBatcher`, `DEFAULT_INTERVAL_MS = 1000`); giữ quote mới nhất mỗi mã; nến đóng không bị giãn 1 s, gửi ở vòng đẩy kế tiếp |
 | Số kênh | ≤ 200 mỗi kết nối (`MAX_CHANNELS_PER_CONNECTION`); vượt: `err too_many_channels` |
-| Tần suất `sub`/`unsub` | token bucket 20 thao tác/giây, burst **20** (`rate-limiter.ts`); vượt: `err rate_limited` |
+| Tần suất lệnh | token bucket 20 tin/giây, burst **20** (`rate-limiter.ts`), áp cho mọi tin gồm `ping`; vượt: `err rate_limited`. Web tự giữ ngân sách thấp hơn (10 lệnh/s, xem [06](06-web.md)) |
 | Back-pressure | bộ đệm gửi > 1 MiB (1.048.576 B): vòng đẩy không xả khung `q`/`bar` (`skip-market`; `evt`, `sys`, `pong`, `snap` không đi qua đường này nên vẫn gửi); > 4 MiB (4.194.304 B) liên tục 10 s: đóng `4008` |
 | Rảnh | 60 s không có tin client (`IDLE_TIMEOUT_MS`): đóng `1000` "Idle timeout" |
 | Kiểm lại phiên | mỗi `SESSION_RECHECK_INTERVAL_MS = 300_000` (khi có `ping`/`sub`/vòng đẩy) và ngay khi `sub` kênh `user:`; phiên hết hạn hoặc chưa xác thực thì bỏ kênh `user:` nhưng giữ kênh thị trường |

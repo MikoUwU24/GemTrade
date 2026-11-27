@@ -65,14 +65,16 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `SOURCE_DELAY_SEC` | data | Giãn cách request nguồn lịch sử, mặc định 1.0 |
 | `HISTORICAL_SOURCE` | data | `dnse` (mặc định) hoặc `ssi`; ghi đè bằng `--source` |
 | `DNSE_BASE_URL`, `DNSE_API_KEY`, `DNSE_API_SECRET`, `DNSE_DATE_HEADER`, `DNSE_API_VERSION` | data | `DNSE_BASE_URL` mặc định `https://openapi.dnse.com.vn` |
-| `DNSE_STREAM_URL` | data | Có trong `config.py`, **không có** trong `.env.example`; mặc định `wss://ws-openapi.dnse.com.vn/v1/stream?encoding=msgpack` |
+| `DNSE_STREAM_URL` | data | Có trong `config.py` và `.env.example`; mặc định `wss://ws-openapi.dnse.com.vn/v1/stream?encoding=msgpack` |
 | `SSI_BASE_URL`, `SSI_CONSUMER_ID`, `SSI_CONSUMER_SECRET` | data | Nguồn dự phòng SSI |
 | `VALKEY_URL` | data, api | Mặc định `redis://localhost:6380/0` (cả `cli.py` và `config.ts`) |
 | `TEST_VALKEY_URL` | test | Valkey db 15 |
-| `APP_ORIGIN` | api | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF/WS và gốc link trong mail |
+| `APP_ORIGIN` | api | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF (mutation) và kiểm `Origin` khi nâng cấp WS, và gốc link trong mail |
 | `SMTP_URL` | api | Mặc định `smtp://localhost:1025` |
 | `MAIL_FROM` | api | Mặc định `GemTrade <no-reply@gemtrade.local>` |
-| `API_PORT` | api | Mặc định 3001; **không có** trong `.env.example` |
+| `API_PORT` | api | Mặc định 3001 (`config.ts`); có trong `.env.example` |
+| `TRUST_PROXY` | api | `false` (mặc định), `true`, hoặc danh sách IP/CIDR phân cách dấu phẩy (Fastify `trustProxy`; không hỗ trợ số hop). Khác `false` thì giới hạn kết nối WS theo IP khách dùng `CF-Connecting-IP` (dự phòng client `X-Forwarded-For`); chỉ bật khi API chỉ truy cập được qua chuỗi proxy tin cậy, nếu không client giả mạo được IP (`client-ip.ts`). Đăng nhập sai (`login_fail`) vẫn khoá theo `request.ip` |
+| `WS_ALLOW_MISSING_ORIGIN` | api | `false` (mặc định) hoặc `true`: `true` cho phép nâng cấp `/ws` không có `Origin` khi không kèm cookie `gt_session` (công cụ không phải trình duyệt); không bao giờ cho request mang cookie |
 | `NODE_ENV` | api | `production` thêm `Secure` vào cookie phiên |
 | `API_DEV_URL` | web (Vite) | Đích proxy dev |
 | `GEMTRADE_PG_PORT`, `GEMTRADE_VALKEY_PORT` | Compose | Cổng host |

@@ -97,13 +97,13 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | Khoá / kênh | Kiểu | Ghi bởi | Đọc bởi | Ghi chú |
 |---|---|---|---|---|
 | `md:ticks` | stream | ingestor (`TickBus`), `md live` | processor, archiver | `MAXLEN ~ 2.000.000` (`DEFAULT_MAXLEN`); trường mọi giá trị là chuỗi |
-| `sys:session` | pub/sub | ingestor, `md replay` | processor, api `/ws` | `SessionEvent`, `ClockEvent`, `SourceSwitchEvent` |
+| `sys:session` | pub/sub | ingestor, `md replay` | processor, api `/ws` | `SessionEvent`, `ClockEvent`, `SourceSwitchEvent`; gateway `/ws` chỉ chuyển tiếp `session` của market `HOSE` (`BOARD_SESSION_MARKET`, khớp `hello`) và `source_switch`, bỏ pha của market khác |
 | `sys:state` | hash | `TickBus.publish_sys`, `set_active_source` | processor, api | `phase:{market}` = JSON `{"phase","ts"}`; `source`; `source_ts`; ghi cùng MULTI với mỗi publish |
 | `ingest:seq:{YYYY-MM-DD}` | hash | ingestor | ingestor | mã → `"{seq}:{ts}"`, TTL 4 ngày |
 | `quote:{sym}` | hash | processor | api (`/quotes`, snapshot WS) | trường `json` (Quote), `last_id` |
 | `bar1m:{sym}` | hash | processor | api (snapshot WS) | trường `json` (BarEvent) |
 | `q:{sym}` | pub/sub | processor | api `/ws` | Quote, ≤ 1/s |
-| `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số |
+| `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số (`VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`, khớp `INDEX_SYMBOLS` của `dnse_source.py`; web đăng ký đúng các mã này) |
 | `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/s, nến đóng publish ngay |
 | `md:bars:1m` | stream | processor | (chưa có consumer) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
