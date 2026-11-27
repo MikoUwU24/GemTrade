@@ -1,5 +1,6 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifySwagger from "@fastify/swagger";
+import fastifyWebsocket from "@fastify/websocket";
 import type { DB } from "@gemtrade/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
@@ -17,6 +18,7 @@ import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
+import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
 
 export const API_PREFIX = "/api/v1";
 
@@ -25,10 +27,12 @@ const SERVER_ERROR_STATUS = 500;
 export interface AppDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
+  readonly subscriber?: Redis;
   readonly mailer: Mailer;
   readonly clock: () => Date;
   /** The web app's origin: CSRF guard reference and base of mailed links. */
   readonly appOrigin: string;
+  readonly wsOptions?: GatewayOptions;
 }
 
 export interface AppOptions {
@@ -55,8 +59,28 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   const secure = options.secureCookies ?? false;
   app.register(fastifyCookie);
+  app.register(fastifyWebsocket);
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
+  const subscriber =
+    deps.subscriber ??
+    (typeof deps.redis.duplicate === "function" ? deps.redis.duplicate() : ({} as Redis));
+  const ownsSubscriber = deps.subscriber === undefined && typeof subscriber.disconnect === "function";
+  if (ownsSubscriber) {
+    app.addHook("onClose", async () => {
+      subscriber.disconnect();
+    });
+  }
+  app.register(async (wsApp) => {
+    await registerGateway(wsApp, {
+      db: deps.db,
+      redis: deps.redis,
+      subscriber,
+      clock: deps.clock,
+      appOrigin: deps.appOrigin,
+      options: deps.wsOptions,
+    });
+  });
 
   app.register(fastifySwagger, {
     openapi: {
