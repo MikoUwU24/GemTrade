@@ -7,18 +7,15 @@ import {
   type ISeriesApi,
   type MouseEventParams,
   type SeriesType,
-  type Time,
-  type UTCTimestamp,
 } from "lightweight-charts";
 import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-data";
 import { createPriceFormatter, formatNumber } from "../lib/format-number";
+import { fromChartTime, isIntradayTime, toChartTime } from "./chart-time";
 import type { ChartSurface } from "./surface";
 
 const PRICE_PANE_INDEX = 0;
 const VOLUME_PANE_INDEX = 1;
 const FIRST_OWN_PANE_INDEX = 2;
-const DATE_PART_WIDTH = 2;
-const MILLISECONDS_PER_SECOND = 1000;
 const UP_COLOR = "#16a34a";
 const DOWN_COLOR = "#dc2626";
 const UP_VOLUME_COLOR = "#16a34a80";
@@ -34,24 +31,6 @@ function candlePriceFormat(priceScale: number) {
 
 // MACD histogram reads better as bars around zero than as a third line.
 const HISTOGRAM_OUTPUTS = new Set(["hist"]);
-const DIGITS_PATTERN = /^\d+$/;
-
-function toChartTime(time: string): Time {
-  if (DIGITS_PATTERN.test(time)) {
-    return Math.floor(Number(time) / MILLISECONDS_PER_SECOND) as UTCTimestamp;
-  }
-  return time;
-}
-
-function fromChartTime(time: Time): string {
-  if (typeof time === "string") return time;
-  if (typeof time === "number") {
-    return String(time * MILLISECONDS_PER_SECOND);
-  }
-  const pad = (part: number) => String(part).padStart(DATE_PART_WIDTH, "0");
-  return `${time.year}-${pad(time.month)}-${pad(time.day)}`;
-}
-
 function paneIndexFor(pane: Pane, ownPaneOrdinal: number): number {
   if (pane === "price") return PRICE_PANE_INDEX;
   if (pane === "volume") return VOLUME_PANE_INDEX;
@@ -118,6 +97,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       candleSeries.applyOptions({ priceFormat: candlePriceFormat(priceScale) });
     },
     setCandles(candles: Candle[]) {
+      chart.applyOptions({ timeScale: { timeVisible: isIntradayTime(candles[0]?.time ?? ""), secondsVisible: false } });
       candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close })));
       volumeSeries.setData(
         candles.map(({ time, open, close, volume }) => ({
