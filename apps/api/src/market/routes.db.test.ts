@@ -27,6 +27,7 @@ const FIXTURE_SYMBOLS = [
   "CFPT2601",
   "41I1GC000",
   "41I1H1000",
+  "UP10",
 ];
 const HTTP = { ok: 200, badRequest: 400, notFound: 404 } as const;
 const PROBLEM_JSON = /^application\/problem\+json/;
