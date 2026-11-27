@@ -17,9 +17,10 @@ import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 import type { RawData, WebSocket } from "ws";
 
-import { resolveSession } from "../auth/session.js";
+import { readSessionToken, resolveSession } from "../auth/session.js";
 import { clientIpOf } from "../client-ip.js";
 import type { TrustProxySetting } from "../config.js";
+import { ProblemError } from "../problem.js";
 import { readSysState } from "../market/quotes.js";
 import { BACKPRESSURE_CLOSE_CODE, backpressureAction } from "./core/backpressure.js";
 import { ConnectionRegistry } from "./core/connection-registry.js";
@@ -28,11 +29,13 @@ import { isIdle } from "./core/heartbeat.js";
 import { TokenBucket } from "./core/rate-limiter.js";
 import { ClientSubscriptions, type RejectedChannel } from "./core/subscriptions.js";
 import { MarketSubscriber, type ChannelListener } from "./market-subscriber.js";
+import { isWsOriginAllowed } from "./origin-check.js";
 import { loadChannelSnapshots } from "./snapshots.js";
 
 const DEFAULT_TICK_INTERVAL_MS = 250;
 const SESSION_RECHECK_INTERVAL_MS = 300_000;
 const POLICY_VIOLATION_CLOSE_CODE = 1008;
+const HTTP_FORBIDDEN = 403;
 const IDLE_CLOSE_CODE = 1000;
 const OPEN_READY_STATE = 1;
 const TERMINATE_GRACE_MS = 1000;
@@ -49,6 +52,7 @@ export interface GatewayDeps {
   readonly clock: () => Date;
   readonly appOrigin: string;
   readonly trustProxy: TrustProxySetting;
+  readonly allowMissingOrigin: boolean;
   readonly options?: GatewayOptions;
 }
 
@@ -370,17 +374,7 @@ async function handleConnection(
   runtime: GatewayRuntime,
 ): Promise<void> {
   const { deps, registry, marketSub, clients } = runtime;
-  const origin = request.headers.origin;
-  if (origin !== undefined && origin !== deps.appOrigin) {
-    request.log.warn({ origin, appOrigin: deps.appOrigin }, "ws origin mismatch");
-    socket.close(POLICY_VIOLATION_CLOSE_CODE, "Origin mismatch");
-    return;
-  }
-  const resolvedAuth =
-    request.auth !== undefined
-      ? request.auth
-      : await resolveSession(deps.db, request.headers.cookie, deps.clock());
-  const verifiedUserId = resolvedAuth?.emailVerified ? resolvedAuth.userId : null;
+  const verifiedUserId = request.auth?.emailVerified ? request.auth.userId : null;
   const connectionKey = verifiedUserId !== null ? `user:${verifiedUserId}` : `ip:${clientIpOf(request, deps.trustProxy)}`;
   if (!registry.tryOpen(connectionKey)) {
     socket.close(POLICY_VIOLATION_CLOSE_CODE, "Too many connections");
@@ -443,7 +437,24 @@ export async function registerGateway(app: FastifyInstance, deps: GatewayDeps): 
   });
 
   const runtime: GatewayRuntime = { deps, registry, marketSub, clients };
-  app.get("/ws", { websocket: true }, async (socket: WebSocket, request: FastifyRequest) => {
-    await handleConnection(socket, request, runtime);
-  });
+  const rejectForeignOrigin = async (request: FastifyRequest): Promise<void> => {
+    const headers = {
+      origin: request.headers.origin,
+      hasSessionCookie: readSessionToken(request.headers.cookie) !== undefined,
+    };
+    if (isWsOriginAllowed(headers, deps)) return;
+    request.log.warn({ origin: headers.origin, appOrigin: deps.appOrigin }, "ws upgrade refused: origin");
+    throw new ProblemError(
+      HTTP_FORBIDDEN,
+      "ORIGIN_MISMATCH",
+      `WebSocket upgrades must send Origin ${deps.appOrigin}; connect from the GemTrade web app.`,
+    );
+  };
+  app.get(
+    "/ws",
+    { websocket: true, preValidation: rejectForeignOrigin },
+    async (socket: WebSocket, request: FastifyRequest) => {
+      await handleConnection(socket, request, runtime);
+    },
+  );
 }

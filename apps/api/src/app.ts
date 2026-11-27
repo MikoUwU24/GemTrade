@@ -44,9 +44,16 @@ export interface AppOptions {
   readonly secureCookies?: boolean;
   /** Fastify `trustProxy` (env TRUST_PROXY); also enables `CF-Connecting-IP` for the WS per-IP limit. */
   readonly trustProxy?: TrustProxySetting;
+  /** WS_ALLOW_MISSING_ORIGIN; default false (every upgrade must send APP_ORIGIN). */
+  readonly wsAllowMissingOrigin?: boolean;
 }
 
-function registerRealtime(app: FastifyInstance, deps: AppDeps, trustProxy: TrustProxySetting): void {
+interface RealtimeSettings {
+  readonly trustProxy: TrustProxySetting;
+  readonly allowMissingOrigin: boolean;
+}
+
+function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: RealtimeSettings): void {
   const subscriber =
     deps.subscriber ??
     (typeof deps.redis.duplicate === "function" ? deps.redis.duplicate() : ({} as Redis));
@@ -63,7 +70,8 @@ function registerRealtime(app: FastifyInstance, deps: AppDeps, trustProxy: Trust
       subscriber,
       clock: deps.clock,
       appOrigin: deps.appOrigin,
-      trustProxy,
+      trustProxy: settings.trustProxy,
+      allowMissingOrigin: settings.allowMissingOrigin,
       options: deps.wsOptions,
     });
   });
@@ -91,7 +99,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
-  registerRealtime(app, deps, trustProxy);
+  registerRealtime(app, deps, { trustProxy, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
 
   app.register(fastifySwagger, {
     openapi: {

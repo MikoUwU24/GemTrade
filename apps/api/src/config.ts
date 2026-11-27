@@ -25,6 +25,8 @@ const envSchema = z.object({
   // Off by default: only enable when the API is reachable solely through the proxy chain
   // (Vite dev proxy, Caddy, Cloudflare), otherwise clients can spoof their IP via headers.
   TRUST_PROXY: z.string().default("false").transform(parseTrustProxy),
+  // Default refuses WS upgrades without Origin; "true" admits cookie-less non-browser clients.
+  WS_ALLOW_MISSING_ORIGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
 });
 
 export interface ApiConfig {
@@ -36,6 +38,7 @@ export interface ApiConfig {
   readonly smtpUrl: string;
   readonly mailFrom: string;
   readonly trustProxy: TrustProxySetting;
+  readonly wsAllowMissingOrigin: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -55,5 +58,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     smtpUrl: values.SMTP_URL,
     mailFrom: values.MAIL_FROM,
     trustProxy: values.TRUST_PROXY,
+    wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
   };
 }

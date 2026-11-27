@@ -149,12 +149,14 @@ function attachClientReader(socket: WebSocket) {
 
 interface ConnectOptions {
   readonly cookie?: string;
-  readonly origin?: string;
+  /** `null` sends no Origin header at all. */
+  readonly origin?: string | null;
   readonly clientIp?: string;
 }
 
 async function connectClient(options: ConnectOptions = {}): Promise<TestClient> {
-  const headers: Record<string, string> = { origin: options.origin ?? APP_ORIGIN };
+  const headers: Record<string, string> = {};
+  if (options.origin !== null) headers["origin"] = options.origin ?? APP_ORIGIN;
   if (options.cookie !== undefined) headers["cookie"] = options.cookie;
   if (options.clientIp !== undefined) headers["cf-connecting-ip"] = options.clientIp;
   const socket = new WebSocket(wsUrl, { headers });
@@ -195,7 +197,9 @@ beforeAll(async () => {
   }
 });
 
-async function startApp(appOptions: { readonly trustProxy?: boolean } = {}): Promise<void> {
+async function startApp(
+  appOptions: { readonly trustProxy?: boolean; readonly wsAllowMissingOrigin?: boolean } = {},
+): Promise<void> {
   subscriber = new Redis(TEST_VALKEY_URL);
   app = buildApp(
     {
@@ -498,5 +502,44 @@ describe("WS gateway command validation and payload cap (C-3)", () => {
     const errorFrame = await client.nextMessage("err", (message) => message["t"] === "err");
     expect(errorFrame).toEqual({ t: "err", code: "bad_channel", msg: "Invalid command" });
     expect(await redis.pubsub("CHANNELS", "q:FPT")).toEqual([]);
+  });
+});
+
+describe("WS gateway Origin check before upgrade (I-3)", () => {
+  const HTTP_FORBIDDEN = 403;
+
+  function upgradeStatus(headers: Record<string, string>): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const socket = new WebSocket(wsUrl, { headers });
+      openClients.push(socket);
+      socket.once("unexpected-response", (_request, response) => {
+        resolve(response.statusCode ?? 0);
+        socket.terminate();
+      });
+      socket.once("open", () => reject(new Error("Upgrade unexpectedly accepted")));
+      // terminate() during the refused handshake emits an expected abort error; the status is the assertion.
+      socket.once("error", () => undefined);
+    });
+  }
+
+  it("refuses a mismatched Origin with 403 before the upgrade", async () => {
+    expect(await upgradeStatus({ origin: "http://evil.test" })).toBe(HTTP_FORBIDDEN);
+  });
+
+  it("refuses a missing Origin with 403 by default, with or without a session cookie", async () => {
+    expect(await upgradeStatus({})).toBe(HTTP_FORBIDDEN);
+    const { cookie } = await createVerifiedUser("no-origin");
+    expect(await upgradeStatus({ cookie })).toBe(HTTP_FORBIDDEN);
+  });
+
+  it("admits a cookie-less client without Origin only when WS_ALLOW_MISSING_ORIGIN is on", async () => {
+    await stopApp();
+    await startApp({ wsAllowMissingOrigin: true });
+    const guest = await connectClient({ origin: null });
+    expect(await guest.nextMessage("no-origin-hello", (message) => message["t"] === "hello")).toMatchObject({
+      t: "hello",
+    });
+    const { cookie } = await createVerifiedUser("no-origin-cookie");
+    expect(await upgradeStatus({ cookie })).toBe(HTTP_FORBIDDEN);
   });
 });
