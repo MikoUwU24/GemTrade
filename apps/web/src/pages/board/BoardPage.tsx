@@ -36,13 +36,21 @@ function FilterTab({ option, active, onSelect }: FilterTabProperties) {
   );
 }
 
+function LiveSessionBadge() {
+  const session = useSession();
+  return <SessionBadge phase={session.phase} delayMs={session.delayMs} />;
+}
+
 export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
   const { me } = useMe();
-  const watchlistsQuery = useWatchlists(me?.emailVerified ? me.id : undefined);
-  const watchlists = me ? (watchlistsQuery.data ?? []) : [];
+  const isVerified = Boolean(me?.emailVerified);
+  const watchlistsQuery = useWatchlists({
+    userId: isVerified ? me?.id : undefined,
+    enabled: isVerified,
+  });
+  const watchlists = isVerified ? (watchlistsQuery.data ?? []) : [];
   const options = boardFilterOptions(watchlists);
-  const session = useSession();
-  const { symbols, isLoading, error } = useBoardRows(group);
+  const { symbols, priceScaleOf, isLoading, error } = useBoardRows(group);
 
   return (
     <main className="flex flex-col gap-3 p-4">
@@ -57,7 +65,7 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
             />
           ))}
         </div>
-        <SessionBadge phase={session.phase} delayMs={session.delayMs} />
+        <LiveSessionBadge />
       </div>
 
       {error && (
@@ -65,7 +73,11 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
           Không tải được bảng giá, vui lòng thử lại sau.
         </p>
       )}
-      {isLoading ? <p className="text-sm text-muted-foreground">Đang tải bảng giá…</p> : <BoardTable symbols={symbols} />}
+      {isLoading ? (
+        <p className="text-sm text-muted-foreground">Đang tải bảng giá…</p>
+      ) : (
+        <BoardTable symbols={symbols} priceScaleOf={priceScaleOf} />
+      )}
     </main>
   );
 }

@@ -194,3 +194,36 @@ describe("WsClient watchlist invalidation", () => {
     wsClient.close();
   });
 });
+
+describe("WsClient explicit reconnect", () => {
+  it("reconnect() closes the current socket and opens a new one preserving active channel subscriptions", () => {
+    vi.useFakeTimers();
+    try {
+      const { sockets, client } = createTestClient();
+      const unsub = client.subscribe(["q:FPT"]);
+      const firstSocket = sockets[0];
+      if (!firstSocket) throw new Error("Expected initial socket");
+      act(() => {
+        firstSocket.open();
+        vi.advanceTimersByTime(BATCH_WINDOW_MS);
+      });
+      expect(firstSocket.sent.filter((message) => message["op"] === "sub")).toEqual([{ op: "sub", ch: ["q:FPT"] }]);
+
+      act(() => {
+        client.reconnect();
+      });
+      expect(sockets).toHaveLength(EXPECTED_SOCKETS_AFTER_RECONNECT);
+      const secondSocket = sockets[1];
+      if (!secondSocket) throw new Error("Expected reconnected socket");
+      act(() => {
+        secondSocket.open();
+        vi.advanceTimersByTime(BATCH_WINDOW_MS);
+      });
+      expect(secondSocket.sent.filter((message) => message["op"] === "sub")).toEqual([{ op: "sub", ch: ["q:FPT"] }]);
+      unsub();
+      client.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

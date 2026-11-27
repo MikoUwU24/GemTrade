@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
 import { useRealtime } from "../../realtime/RealtimeProvider";
-import { useQuote } from "../../realtime/use-quote";
+import { quoteChannelFor, useQuote } from "../../realtime/use-quote";
 import { visibleWindow } from "./board-filters";
 import { priceColor, priceColorClass } from "./price-color";
 import { QuoteCell } from "./QuoteCell";
@@ -184,6 +184,24 @@ function BoardTableHead() {
 
 const defaultPriceScaleOf = (): number => 0;
 
+function computeSpacerHeights(
+  virtualItems: readonly { readonly start: number; readonly end: number }[],
+  totalSize: number,
+  fallbackWindow: { readonly from: number; readonly to: number; readonly totalRows: number },
+): { readonly topHeight: number; readonly bottomHeight: number } {
+  if (virtualItems.length > 0) {
+    const first = virtualItems[0];
+    const last = virtualItems.at(-1);
+    return {
+      topHeight: first?.start ?? 0,
+      bottomHeight: Math.max(0, totalSize - (last?.end ?? 0)),
+    };
+  }
+  const topHeight = Math.max(0, fallbackWindow.from) * ROW_HEIGHT;
+  const remainingRows = Math.max(0, fallbackWindow.totalRows - 1 - fallbackWindow.to);
+  return { topHeight, bottomHeight: remainingRows * ROW_HEIGHT };
+}
+
 export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRange }: BoardTableProperties) {
   const { client } = useRealtime();
   const scrollReference = useRef<HTMLDivElement | null>(null);
@@ -206,7 +224,7 @@ export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibl
 
   useEffect(() => {
     if (!client || windowTo < windowFrom) return;
-    const channels = symbols.slice(windowFrom, windowTo + 1).map((symbol) => `q:${symbol}`);
+    const channels = symbols.slice(windowFrom, windowTo + 1).map((symbol) => quoteChannelFor(symbol));
     return client.subscribe(channels);
   }, [client, symbols, windowFrom, windowTo]);
 
@@ -214,12 +232,18 @@ export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibl
     virtualItems.length > 0
       ? virtualItems.map((item) => rows[item.index]).filter((row): row is (typeof rows)[number] => row !== undefined)
       : rows.slice(windowFrom, windowTo + 1);
+  const { topHeight, bottomHeight } = computeSpacerHeights(virtualItems, virtualizer.getTotalSize(), {
+    from: windowFrom,
+    to: windowTo,
+    totalRows: rows.length,
+  });
 
   return (
     <div ref={scrollReference} className="max-h-[75vh] overflow-auto rounded border">
       <table className="w-full border-collapse">
         <BoardTableHead />
         <tbody>
+          {topHeight > 0 && <tr data-spacer="top" aria-hidden style={{ height: topHeight }} />}
           {renderedRows.map((row) => (
             <BoardRow
               key={row.original.symbol}
@@ -227,6 +251,7 @@ export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibl
               priceScale={priceScaleOf(row.original.symbol)}
             />
           ))}
+          {bottomHeight > 0 && <tr data-spacer="bottom" aria-hidden style={{ height: bottomHeight }} />}
         </tbody>
       </table>
     </div>

@@ -1,12 +1,13 @@
 import { quotesResponseSchema, sessionResponseSchema, type QuotesResponse, type SessionResponse } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
 
 import { useApi } from "../../api/context";
 import { useRealtime } from "../../realtime/RealtimeProvider";
 
 export interface BoardRowsState {
   readonly symbols: readonly string[];
+  readonly priceScaleOf: (symbol: string) => number;
   readonly isLoading: boolean;
   readonly error: Error | null;
 }
@@ -37,9 +38,12 @@ export function useBoardRows(group: string): BoardRowsState {
     store.applySession(sessionQuery.data);
   }, [sessionQuery.data, store]);
 
+  const scales = quotesQuery.data?.priceScales;
+  const priceScaleOf = useCallback((symbol: string) => scales?.[symbol] ?? 0, [scales]);
   const symbols = quotesQuery.data?.quotes.map((item) => item.sym) ?? [];
   return {
     symbols,
+    priceScaleOf,
     isLoading: quotesQuery.isLoading,
     error: quotesQuery.error ?? null,
   };

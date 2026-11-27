@@ -301,6 +301,26 @@ describe("WS gateway fan-out and ref counting", () => {
   });
 });
 
+describe("WS gateway concurrent sub/unsub and close race", () => {
+  it("serializes sub/unsub messages and never leaks Valkey subscriptions when a client closes mid-sub", async () => {
+    const { cookie, userId } = await createVerifiedUser("racer");
+    const c1 = await connectClient({ cookie });
+    await c1.nextMessage("racer-hello", (message) => message["t"] === "hello");
+
+    c1.send({ op: "sub", ch: [`user:${userId}`, "q:RACE1"] });
+    c1.send({ op: "unsub", ch: ["q:RACE1"] });
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    expect(await redis.pubsub("CHANNELS", "q:RACE1")).toEqual([]);
+
+    const c2 = await connectClient({ cookie });
+    await c2.nextMessage("racer2-hello", (message) => message["t"] === "hello");
+    c2.send({ op: "sub", ch: [`user:${userId}`, "q:RACE2"] });
+    c2.socket.close();
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    expect(await redis.pubsub("CHANNELS", "q:RACE2")).toEqual([]);
+  });
+});
+
 describe("WS gateway user channel and session expiry", () => {
   it("rejects guest user:<id> subscription, delivers evt to verified owner, and drops user:<id> when session expires (Review Focus 5)", async () => {
     const { cookie, userId, sessionId } = await createVerifiedUser("alice");
@@ -374,6 +394,10 @@ describe("WS gateway backpressure and idle timeout", () => {
     clock.advance(TEN_SECONDS_MS);
     const closed = await slow.waitForClose();
     expect(closed.code).toBe(BACKPRESSURE_CLOSE_CODE);
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    fast.send({ op: "unsub", ch: ["q:FPT"] });
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    expect(await redis.pubsub("CHANNELS", "q:FPT")).toEqual([]);
   });
 
   it("answers malformed JSON with err bad_channel without dropping the connection, and closes after 60 s idle", async () => {

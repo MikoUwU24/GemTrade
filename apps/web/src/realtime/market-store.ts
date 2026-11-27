@@ -135,7 +135,6 @@ class ExternalMarketStore implements MarketStore {
 
   applyQ(ts: number, rows: readonly QuoteTupleRow[]): void {
     this.sessionState = { ...this.sessionState, lastFrameTs: ts };
-    notifySet(this.sessionListeners);
     for (const row of rows) {
       const existing = this.quotes.get(row[0]);
       this.setQuote(mergeQuoteRow(existing, row, { ts, phase: this.sessionState.phase }));
@@ -149,8 +148,13 @@ class ExternalMarketStore implements MarketStore {
   }
 
   applySession(update: Partial<SessionState>): void {
-    this.sessionState = { ...this.sessionState, ...update };
-    notifySet(this.sessionListeners);
+    const nextState: SessionState = { ...this.sessionState, ...update };
+    const changed =
+      nextState.phase !== this.sessionState.phase ||
+      nextState.source !== this.sessionState.source ||
+      nextState.delayMs !== this.sessionState.delayMs;
+    this.sessionState = nextState;
+    if (changed) notifySet(this.sessionListeners);
   }
 
   getQuote(symbol: string): Quote | undefined {

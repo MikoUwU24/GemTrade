@@ -20,12 +20,15 @@ const VIETNAM_OFFSET_MS = 25_200_000;
 const ISO_DATE_LENGTH = 10;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
-const FLAT_BAND_PCT: Record<string, number> = {
-  HOSE: 0.07,
-  HNX: 0.1,
-  UPCOM: 0.15,
+const PERCENT_DIVISOR = 100;
+const HOSE_BAND_PCT = 7;
+const HNX_BAND_PCT = 10;
+const UPCOM_BAND_PCT = 15;
+const EXCHANGE_BAND_PCT: Record<string, number> = {
+  HOSE: HOSE_BAND_PCT,
+  HNX: HNX_BAND_PCT,
+  UPCOM: UPCOM_BAND_PCT,
 };
-const DEFAULT_BAND_PCT = 0.07;
 
 export interface QuotesLookupOptions {
   readonly db: Kysely<DB>;
@@ -173,17 +176,29 @@ async function readValkeyQuotes(redis: Redis, symbols: readonly string[]): Promi
 interface FallbackRow {
   readonly symbol: string;
   readonly exchange: string;
+  readonly kind: string;
+  readonly priceScale: number;
   readonly ref: number | null;
   readonly ceil: number | null;
   readonly floor: number | null;
   readonly lastClose: number | null;
 }
 
+function bandPctFor(row: { readonly kind: string; readonly exchange: string }): number {
+  if (row.kind === "index") return 0;
+  if (row.kind === "cw" || row.kind === "future") return HOSE_BAND_PCT;
+  return EXCHANGE_BAND_PCT[row.exchange] ?? HOSE_BAND_PCT;
+}
+
 function toFallbackQuote(row: FallbackRow, session: SessionPhase): Quote {
   const ref = row.ref ?? row.lastClose ?? 0;
-  const band = FLAT_BAND_PCT[row.exchange] ?? DEFAULT_BAND_PCT;
-  const ceil = row.ceil ?? Math.floor(ref * (1 + band));
-  const floor = row.floor ?? Math.ceil(ref * (1 - band));
+  const pct = bandPctFor(row);
+  const ceil =
+    row.ceil ??
+    (pct === 0 ? 0 : Math.floor((ref * (PERCENT_DIVISOR + pct)) / PERCENT_DIVISOR));
+  const floor =
+    row.floor ??
+    (pct === 0 ? 0 : Math.ceil((ref * (PERCENT_DIVISOR - pct)) / PERCENT_DIVISOR));
   return {
     v: 1,
     sym: row.symbol,
@@ -204,6 +219,23 @@ function toFallbackQuote(row: FallbackRow, session: SessionPhase): Quote {
   };
 }
 
+async function loadInstrumentScales(
+  db: Kysely<DB>,
+  symbols: readonly string[],
+): Promise<Record<string, number>> {
+  const scales: Record<string, number> = {};
+  if (symbols.length === 0) return scales;
+  const rows = await db
+    .selectFrom("instruments")
+    .select(["symbol", "price_scale"])
+    .where("symbol", "in", [...symbols])
+    .execute();
+  for (const row of rows) {
+    scales[row.symbol] = row.price_scale;
+  }
+  return scales;
+}
+
 async function loadFallbackQuotes(
   db: Kysely<DB>,
   missing: readonly string[],
@@ -214,6 +246,8 @@ async function loadFallbackQuotes(
   const { rows } = await sql<FallbackRow>`
     SELECT i.symbol,
            i.exchange,
+           i.kind,
+           i.price_scale AS "priceScale",
            rp.ref,
            rp.ceil,
            rp.floor,
@@ -241,14 +275,21 @@ export async function loadQuotesSnapshot(
   options: QuotesLookupOptions,
   query: { readonly symbols?: string | undefined; readonly group?: string | undefined },
   userId: string | undefined,
-): Promise<{ readonly quotes: Quote[]; readonly session: SessionPhase }> {
+): Promise<{
+  readonly quotes: Quote[];
+  readonly session: SessionPhase;
+  readonly priceScales: Record<string, number>;
+}> {
   const { db, redis, clock } = options;
   const { phase: session } = await readSysState(redis);
   const symbolList =
     query.group !== undefined
       ? await resolveGroupSymbols(db, query.group, userId)
       : parseRequestedSymbols(query.symbols ?? "");
-  const cached = await readValkeyQuotes(redis, symbolList);
+  const [cached, priceScales] = await Promise.all([
+    readValkeyQuotes(redis, symbolList),
+    loadInstrumentScales(db, symbolList),
+  ]);
   const missing = symbolList.filter((symbol) => !cached.has(symbol));
   const fallbacks = await loadFallbackQuotes(db, missing, {
     tradingDate: vnTradingDate(clock()),
@@ -259,7 +300,7 @@ export async function loadQuotesSnapshot(
     const quote = cached.get(symbol) ?? fallbacks.get(symbol);
     if (quote !== undefined) quotes.push(quote);
   }
-  return { quotes, session };
+  return { quotes, session, priceScales };
 }
 
 function extractQuoteTimestamp(raw: unknown): number {

@@ -124,6 +124,18 @@ describe("BoardTable", () => {
     expect(unsubs).toContain("q:SYM000");
     client.close();
   });
+
+  it("renders top and bottom virtualizer spacer rows so a 100-row table maintains full scroll height", () => {
+    const { store, symbols, client } = setupBoardHarness();
+    const { container } = render(
+      <RealtimeProvider client={client} store={store}>
+        <BoardTable symbols={symbols} visibleRange={SCROLLED_WINDOW} />
+      </RealtimeProvider>,
+    );
+    const spacerRows = container.querySelectorAll("tbody tr[data-spacer]");
+    expect(spacerRows.length).toBeGreaterThan(0);
+    client.close();
+  });
 });
 
 describe("QuoteCell and SessionBadge", () => {

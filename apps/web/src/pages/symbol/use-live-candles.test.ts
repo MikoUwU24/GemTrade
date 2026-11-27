@@ -2,7 +2,7 @@ import type { Bar1m } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { Candle } from "../../chart-data";
-import { gapFillFrom, mergeGapFillCandles, mergeLiveBar, shouldRecomputeIndicators } from "./use-live-candles";
+import { accumulateClosedBars, gapFillFrom, mergeGapFillCandles, mergeLiveBar, shouldRecomputeIndicators } from "./use-live-candles";
 
 const T1 = 1_763_950_500_000;
 const T2 = 1_763_950_560_000;
@@ -76,10 +76,23 @@ describe("mergeLiveBar and gapFillFrom", () => {
     expect(merged.map((candle) => candle.time)).toEqual([String(T1), String(T2)]);
     expect(merged[0]?.close).toBe(UPDATED_CLOSE);
   });
+});
 
+describe("shouldRecomputeIndicators and accumulateClosedBars", () => {
   it("recomputes indicators only when a 1m live bar is closed, not on every unclosed frame", () => {
     expect(shouldRecomputeIndicators("1m", { closed: false })).toBe(false);
     expect(shouldRecomputeIndicators("1m", { closed: true })).toBe(true);
     expect(shouldRecomputeIndicators("1D", { closed: true })).toBe(false);
+  });
+
+  it("retains closed 1m live bars when the next minute opens so completed bars never vanish", () => {
+    const barT1Closed: Bar1m = [T1, OPEN_PX, UPDATED_HIGH, LOW_PX, UPDATED_CLOSE, VOL_2];
+    const barT2Open: Bar1m = [T2, UPDATED_CLOSE, UPDATED_HIGH, UPDATED_CLOSE, UPDATED_HIGH, VOL_1];
+    const afterT1Close = accumulateClosedBars(INITIAL_CANDLES, { b: barT1Closed, closed: true }, 0);
+    const withT2Open = mergeLiveBar(afterT1Close, barT2Open, false);
+    expect(withT2Open).toHaveLength(TWO_CANDLES);
+    expect(withT2Open[0]?.time).toBe(String(T1));
+    expect(withT2Open[0]?.close).toBe(UPDATED_CLOSE);
+    expect(withT2Open[1]?.time).toBe(String(T2));
   });
 });

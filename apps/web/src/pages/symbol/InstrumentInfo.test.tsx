@@ -12,6 +12,7 @@ const CONVERSION_RATIO = 4;
 const FUTURES_PX = 18_180;
 const VN30_PX = 181_025;
 const MULTIPLIER = 100_000;
+const BATCH_SETTLE_MS = 60;
 
 function makeQuote(sym: string, px: number): Quote {
   return {
@@ -99,5 +100,38 @@ describe("InstrumentInfo", () => {
     expect(screen.getByText(/2025-11-01/)).toBeDefined();
     expect(screen.getByText(/2025-11-20/)).toBeDefined();
     expect(screen.getByText(/\+7,8/)).toBeDefined();
+  });
+});
+
+describe("InstrumentInfo subscriptions", () => {
+  it("subscribes to idx:VN30 for futures underlying index and q:VN30F2511 for the futures contract", async () => {
+    const sent: Array<{ readonly op: string; readonly ch?: readonly string[] }> = [];
+    const socket = {
+      readyState: 1,
+      onopen: null as (() => void) | null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+      send(data: string) {
+        sent.push(JSON.parse(data) as { readonly op: string; readonly ch?: readonly string[] });
+      },
+      close() {},
+    };
+    const store = createMarketStore();
+    store.seedQuotes([makeQuote("VN30F2511", FUTURES_PX), makeQuote("VN30", VN30_PX)]);
+    const { createWsClient } = await import("../../realtime/ws-client");
+    const client = createWsClient({ url: "ws://localhost/ws?v=1", socketFactory: () => socket, store });
+    socket.onopen?.();
+
+    render(
+      <RealtimeProvider client={client} store={store}>
+        <InstrumentInfo detail={FUTURE_DETAIL} />
+      </RealtimeProvider>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, BATCH_SETTLE_MS));
+    const subChannels = sent.filter((item) => item.op === "sub").flatMap((item) => item.ch ?? []);
+    expect(subChannels).toContain("q:VN30F2511");
+    expect(subChannels).toContain("idx:VN30");
+    client.close();
   });
 });

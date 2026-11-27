@@ -5,16 +5,23 @@ export interface QuoteCellProperties {
   readonly formatted: string;
   readonly colorClass: string;
   readonly scheduleFrame?: (callback: FrameRequestCallback) => number;
+  readonly cancelFrame?: (handle: number) => void;
 }
 
 const defaultScheduleFrame = (callback: FrameRequestCallback): number =>
   globalThis.requestAnimationFrame(callback);
+const defaultCancelFrame = (handle: number): void => {
+  if (typeof globalThis.cancelAnimationFrame === "function") {
+    globalThis.cancelAnimationFrame(handle);
+  }
+};
 
 export function QuoteCell({
   value,
   formatted,
   colorClass,
   scheduleFrame = defaultScheduleFrame,
+  cancelFrame = defaultCancelFrame,
 }: QuoteCellProperties) {
   const previousReference = useRef<number | null>(null);
   const [flashClass, setFlashClass] = useState("");
@@ -24,10 +31,13 @@ export function QuoteCell({
     previousReference.current = value;
     if (previous === null || previous === 0 || value === 0 || previous === value) return;
     setFlashClass(value > previous ? "flash-up" : "flash-down");
-    scheduleFrame(() => {
+    const frameId = scheduleFrame(() => {
       setFlashClass("");
     });
-  }, [value, scheduleFrame]);
+    return () => {
+      cancelFrame(frameId);
+    };
+  }, [value, scheduleFrame, cancelFrame]);
 
   return <span className={`tabular-nums ${colorClass} ${flashClass}`.trim()}>{formatted}</span>;
 }

@@ -62,6 +62,47 @@ export function mergeGapFillCandles(
   return [...byTime.values()].sort((first, second) => Number(first.time) - Number(second.time));
 }
 
+export function accumulateClosedBars(
+  committedCandles: readonly Candle[],
+  liveBar: { readonly b: Bar1m; readonly closed: boolean } | undefined,
+  priceScale: number,
+): Candle[] {
+  if (!liveBar || !liveBar.closed) return [...committedCandles];
+  return mergeLiveBar(committedCandles, liveBar.b, { closed: true, priceScale });
+}
+
+export function shouldRecomputeIndicators(
+  tf: Timeframe,
+  liveBar: { readonly closed: boolean } | undefined,
+): boolean {
+  return tf === "1m" && liveBar !== undefined && liveBar.closed;
+}
+
+function useReconnectGapFill(
+  symbol: string,
+  isOneMinute: boolean,
+  handlers: {
+    readonly getCandles: () => readonly Candle[];
+    readonly onGapCandles: (incoming: readonly Candle[]) => void;
+  },
+): void {
+  const api = useApi();
+  const { client } = useRealtime();
+  useEffect(() => {
+    if (!client || !isOneMinute) return;
+    return client.onReconnect(() => {
+      const from = gapFillFrom(handlers.getCandles());
+      if (from === null) return;
+      void api
+        .getBars({ symbol, tf: "1m", from: String(from), limit: GAP_FILL_LIMIT })
+        .then((response) => {
+          handlers.onGapCandles(toCandles(response.bars, response.priceScale));
+        })
+        .catch(() => undefined);
+    });
+  }, [api, client, isOneMinute, symbol, handlers]);
+}
+
 export interface UseLiveCandlesOptions {
   readonly symbol: string;
   readonly tf: Timeframe;
@@ -74,10 +115,6 @@ export interface LiveCandlesResult {
   readonly indicatorCandles: Candle[] | undefined;
 }
 
-export function shouldRecomputeIndicators(tf: Timeframe, liveBar: { readonly closed: boolean } | undefined): boolean {
-  return tf === "1m" && liveBar !== undefined && liveBar.closed;
-}
-
 export function useLiveCandles({
   symbol,
   tf,
@@ -85,8 +122,6 @@ export function useLiveCandles({
   priceScale,
 }: UseLiveCandlesOptions): LiveCandlesResult {
   const isOneMinute = tf === "1m";
-  const api = useApi();
-  const { client } = useRealtime();
   const liveBar = useLiveBar(symbol, isOneMinute);
   const [gapCandles, setGapCandles] = useState<readonly Candle[]>([]);
   const latestCandlesReference = useRef<readonly Candle[]>([]);
@@ -95,42 +130,43 @@ export function useLiveCandles({
     setGapCandles([]);
   }, [symbol, tf]);
 
-  const mergedBase = useMemo(() => {
-    if (!baseCandles) return undefined;
-    return isOneMinute ? mergeGapFillCandles(baseCandles, gapCandles) : [...baseCandles];
-  }, [baseCandles, gapCandles, isOneMinute]);
+  useEffect(() => {
+    if (!isOneMinute || !liveBar || !liveBar.closed) return;
+    setGapCandles((previous) => accumulateClosedBars(previous, liveBar, priceScale));
+  }, [isOneMinute, liveBar, priceScale]);
 
-  const candles = useMemo(() => {
-    if (!mergedBase) return undefined;
-    if (!isOneMinute || !liveBar) return mergedBase;
-    return mergeLiveBar(mergedBase, liveBar.b, { closed: liveBar.closed, priceScale });
-  }, [mergedBase, isOneMinute, liveBar, priceScale]);
-
-  const indicatorCandles = useMemo(() => {
-    if (!mergedBase) return undefined;
-    if (!shouldRecomputeIndicators(tf, liveBar) || !liveBar) return mergedBase;
-    return mergeLiveBar(mergedBase, liveBar.b, { closed: true, priceScale });
-  }, [mergedBase, tf, liveBar, priceScale]);
+  const mergedBase = useMemo(
+    () => (baseCandles ? (isOneMinute ? mergeGapFillCandles(baseCandles, gapCandles) : [...baseCandles]) : undefined),
+    [baseCandles, gapCandles, isOneMinute],
+  );
+  const candles = useMemo(
+    () =>
+      mergedBase && isOneMinute && liveBar
+        ? mergeLiveBar(mergedBase, liveBar.b, { closed: liveBar.closed, priceScale })
+        : mergedBase,
+    [mergedBase, isOneMinute, liveBar, priceScale],
+  );
+  const indicatorCandles = useMemo(
+    () =>
+      mergedBase && shouldRecomputeIndicators(tf, liveBar) && liveBar
+        ? mergeLiveBar(mergedBase, liveBar.b, { closed: true, priceScale })
+        : mergedBase,
+    [mergedBase, tf, liveBar, priceScale],
+  );
 
   useEffect(() => {
     latestCandlesReference.current = candles ?? [];
   }, [candles]);
 
-  useEffect(() => {
-    if (!client || !isOneMinute) return;
-    return client.onReconnect(() => {
-      const from = gapFillFrom(latestCandlesReference.current);
-      if (from === null) return;
-      void api
-        .getBars({ symbol, tf: "1m", from: String(from), limit: GAP_FILL_LIMIT })
-        .then((response) => {
-          setGapCandles((previous) =>
-            mergeGapFillCandles(previous, toCandles(response.bars, response.priceScale)),
-          );
-        })
-        .catch(() => undefined);
-    });
-  }, [api, client, isOneMinute, symbol]);
+  const gapHandlers = useMemo(
+    () => ({
+      getCandles: () => latestCandlesReference.current,
+      onGapCandles: (incoming: readonly Candle[]) =>
+        setGapCandles((previous) => mergeGapFillCandles(previous, incoming)),
+    }),
+    [],
+  );
+  useReconnectGapFill(symbol, isOneMinute, gapHandlers);
 
   return { candles, indicatorCandles };
 }

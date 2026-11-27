@@ -84,3 +84,19 @@ describe("marketStore", () => {
     expect(store.getSession().phase).toBe("ATC");
   });
 });
+
+describe("marketStore session listener isolation", () => {
+  it("does not notify sessionListeners on every applyQ frame unless session phase/source/delay changes", () => {
+    const store = createMarketStore();
+    let sessionCalls = 0;
+    store.subscribeSession(() => {
+      sessionCalls += 1;
+    });
+    store.applyQ(BAR_TS + ONE_SECOND_MS, [["FPT", UPDATED_PX, UPDATED_CHG, UPDATED_CHG_PCT, UPDATED_VOL]]);
+    expect(sessionCalls).toBe(0);
+    store.applySession({ phase: "CONT" });
+    expect(sessionCalls).toBe(1);
+    store.applySession({ phase: "CONT" });
+    expect(sessionCalls).toBe(1);
+  });
+});

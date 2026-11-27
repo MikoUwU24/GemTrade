@@ -32,6 +32,7 @@ const SESSION_RECHECK_INTERVAL_MS = 300_000;
 const POLICY_VIOLATION_CLOSE_CODE = 1008;
 const IDLE_CLOSE_CODE = 1000;
 const OPEN_READY_STATE = 1;
+const TERMINATE_GRACE_MS = 1000;
 
 export interface GatewayOptions {
   readonly tickIntervalMs?: number;
@@ -104,6 +105,8 @@ class GatewayClientSession {
   private lastSeenMs: number;
   private lastAuthCheckMs: number;
   private overFourMbSinceMs: number | null = null;
+  private payloadQueue: Promise<void> = Promise.resolve();
+  private onCleanup: (() => void) | null = null;
   closed = false;
 
   constructor(config: ClientSessionConfig) {
@@ -120,26 +123,44 @@ class GatewayClientSession {
     this.onValkeyMessage = (channel, rawPayload) => this.routeValkeyPayload(channel, rawPayload);
   }
 
+  setCleanupHandler(handler: () => void): void {
+    this.onCleanup = handler;
+  }
+
   unsubscribeAll(): void {
-    for (const channel of this.subs.list()) {
+    const active = this.subs.list();
+    if (active.length === 0) return;
+    this.subs.remove(active);
+    for (const channel of active) {
       void this.marketSub.unsubscribe(channel, this.onValkeyMessage);
     }
+  }
+
+  beginClose(code: number, reason: string): void {
+    this.onCleanup?.();
+    this.socket.close(code, reason);
+    const killTimer = setTimeout(() => {
+      if (this.socket.readyState === OPEN_READY_STATE) {
+        this.socket.terminate();
+      }
+    }, TERMINATE_GRACE_MS);
+    killTimer.unref();
   }
 
   tick(): void {
     if (this.closed) return;
     const nowMs = this.deps.clock().getTime();
     if (isIdle(this.lastSeenMs, nowMs)) {
-      this.socket.close(IDLE_CLOSE_CODE, "Idle timeout");
+      this.beginClose(IDLE_CLOSE_CODE, "Idle timeout");
       return;
     }
-    void this.recheckAuthIfDue();
+    void this.recheckAuthIfDue().catch(() => undefined);
     const bufferedBytes =
       this.deps.options?.bufferedAmountOf?.(this.sid, this.socket) ?? this.socket.bufferedAmount;
     const decision = backpressureAction(bufferedBytes, this.overFourMbSinceMs, nowMs);
     this.overFourMbSinceMs = decision.overFourMbSinceMs;
     if (decision.action === "close-4008") {
-      this.socket.close(BACKPRESSURE_CLOSE_CODE, "Backpressure limit exceeded");
+      this.beginClose(BACKPRESSURE_CLOSE_CODE, "Backpressure limit exceeded");
       return;
     }
     if (decision.action === "skip-market") return;
@@ -148,7 +169,15 @@ class GatewayClientSession {
     }
   }
 
+  enqueuePayload(rawData: RawData): Promise<void> {
+    this.payloadQueue = this.payloadQueue
+      .then(() => this.handlePayload(rawData))
+      .catch(() => undefined);
+    return this.payloadQueue;
+  }
+
   async handlePayload(rawData: RawData): Promise<void> {
+    if (this.closed) return;
     const nowMs = this.deps.clock().getTime();
     this.lastSeenMs = nowMs;
     let decoded: unknown;
@@ -235,14 +264,24 @@ class GatewayClientSession {
     } else {
       await this.recheckAuthIfDue();
     }
+    if (this.closed) return;
     const { added, rejected } = this.subs.add(requested);
     for (const item of rejected) {
       sendFrame(this.socket, { t: "err", code: item.code, msg: item.channel });
     }
     for (const channel of added) {
+      if (this.closed) {
+        this.unsubscribeAll();
+        return;
+      }
       await this.marketSub.subscribe(channel, this.onValkeyMessage);
     }
+    if (this.closed) {
+      this.unsubscribeAll();
+      return;
+    }
     const snapshots = await loadChannelSnapshots(this.deps.redis, added);
+    if (this.closed) return;
     for (const snap of snapshots) {
       sendFrame(this.socket, snap);
     }
@@ -283,6 +322,7 @@ function bindSocketLifecycle(
 
   socket.on("close", cleanup);
   socket.on("error", cleanup);
+  session.setCleanupHandler(cleanup);
 
   return {
     enqueueOrDispatch(data: RawData) {
@@ -290,12 +330,13 @@ function bindSocketLifecycle(
         pendingMessages.push(data);
         return;
       }
-      void session.handlePayload(data);
+      void session.enqueuePayload(data);
     },
     async markReady() {
       ready = true;
       for (const queued of pendingMessages.splice(0)) {
-        await session.handlePayload(queued);
+        if (session.closed) break;
+        await session.enqueuePayload(queued);
       }
     },
   };
@@ -314,7 +355,9 @@ async function handleConnection(
     return;
   }
   const resolvedAuth =
-    request.auth ?? (await resolveSession(deps.db, request.headers.cookie, deps.clock()));
+    request.auth !== undefined
+      ? request.auth
+      : await resolveSession(deps.db, request.headers.cookie, deps.clock());
   const verifiedUserId = resolvedAuth?.emailVerified ? resolvedAuth.userId : null;
   const connectionKey = verifiedUserId !== null ? `user:${verifiedUserId}` : `ip:${request.ip}`;
   if (!registry.tryOpen(connectionKey)) {

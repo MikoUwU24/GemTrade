@@ -114,6 +114,7 @@ export const quotesQuerySchema = z
 export const quotesResponseSchema = z.object({
   quotes: z.array(quoteSchema),
   session: sessionPhaseSchema,
+  priceScales: z.record(z.string(), z.number().int()).optional(),
 });
 
 export const sessionResponseSchema = z.object({

@@ -52,3 +52,13 @@
     @apply bg-background text-foreground;
   }
 }
+
+.flash-up {
+  background-color: rgb(22 163 74 / 0.25);
+  transition: background-color 150ms ease-out;
+}
+
+.flash-down {
+  background-color: rgb(220 38 38 / 0.25);
+  transition: background-color 150ms ease-out;
+}

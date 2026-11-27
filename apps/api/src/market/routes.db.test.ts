@@ -410,6 +410,38 @@ describe("GET /api/v1/quotes group=VN30", () => {
     expect(fpt).toMatchObject({ sym: "FPT", px: 45_000, ref: 45_000, vol: 0, chg: 0, chgPct: 0 });
     const fpts = body.quotes.find((quote: { sym: string }) => quote.sym === "FPTS");
     expect(fpts).toMatchObject({ sym: "FPTS", px: 31_000, vol: 500_000 });
+    expect(body.priceScales).toMatchObject({ FPT: 0, FPTS: 0 });
+  });
+});
+
+describe("GET /api/v1/quotes fallback bands and priceScales", () => {
+  it("computes integer fallback price bands by kind (index=0%, future=7%, UPCOM=15% without float drift) and returns priceScales", async () => {
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "UP10", exchange: "UPCOM", name: "UPCOM 10k", kind: "stock", price_scale: 0 })
+      .execute();
+    await db
+      .insertInto("ohlcv_1d")
+      .values({ symbol: "UP10", date: "2026-11-23", open: 10_000, high: 10_000, low: 10_000, close: 10_000, volume: 100, source: "dnse" })
+      .execute();
+    await db
+      .insertInto("ohlcv_1d")
+      .values({ symbol: "VN30", date: "2026-11-23", open: 180_000, high: 180_000, low: 180_000, close: 180_000, volume: 100, source: "dnse" })
+      .execute();
+    await db
+      .insertInto("ohlcv_1d")
+      .values({ symbol: "41I1GC000", date: "2026-11-23", open: 10_000, high: 10_000, low: 10_000, close: 10_000, volume: 100, source: "dnse" })
+      .execute();
+
+    const { response, body } = await getJson("/api/v1/quotes?symbols=UP10,VN30,41I1GC000");
+    expect(response.statusCode).toBe(HTTP.ok);
+    const up10 = body.quotes.find((quote: { sym: string }) => quote.sym === "UP10");
+    expect(up10).toMatchObject({ ref: 10_000, ceil: 11_500, floor: 8500 });
+    const vn30 = body.quotes.find((quote: { sym: string }) => quote.sym === "VN30");
+    expect(vn30).toMatchObject({ ref: 180_000, ceil: 0, floor: 0 });
+    const fut = body.quotes.find((quote: { sym: string }) => quote.sym === "41I1GC000");
+    expect(fut).toMatchObject({ ref: 10_000, ceil: 10_700, floor: 9300 });
+    expect(body.priceScales).toMatchObject({ UP10: 0, VN30: 2, "41I1GC000": 1 });
   });
 });
 

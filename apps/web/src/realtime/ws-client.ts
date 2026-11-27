@@ -33,6 +33,7 @@ export interface WsClient {
   onEvent(kind: string, callback: (id: string) => void): () => void;
   onReconnect(callback: () => void): () => void;
   onStatusChange(callback: () => void): () => void;
+  reconnect(): void;
   close(): void;
 }
 
@@ -174,6 +175,19 @@ class ManagedWsClient implements WsClient {
     return () => {
       this.statusListeners.delete(callback);
     };
+  }
+
+  reconnect(): void {
+    if (this.stopped) return;
+    this.clearTimers();
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const previousSocket = this.socket;
+    this.socket = null;
+    previousSocket?.close();
+    this.connect();
   }
 
   close(): void {
