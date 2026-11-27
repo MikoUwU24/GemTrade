@@ -17,6 +17,8 @@ import type { Kysely } from "kysely";
 import type { RawData, WebSocket } from "ws";
 
 import { resolveSession } from "../auth/session.js";
+import { clientIpOf } from "../client-ip.js";
+import type { TrustProxySetting } from "../config.js";
 import { readSysState } from "../market/quotes.js";
 import { BACKPRESSURE_CLOSE_CODE, backpressureAction } from "./core/backpressure.js";
 import { ConnectionRegistry } from "./core/connection-registry.js";
@@ -45,6 +47,7 @@ export interface GatewayDeps {
   readonly subscriber: Redis;
   readonly clock: () => Date;
   readonly appOrigin: string;
+  readonly trustProxy: TrustProxySetting;
   readonly options?: GatewayOptions;
 }
 
@@ -359,7 +362,7 @@ async function handleConnection(
       ? request.auth
       : await resolveSession(deps.db, request.headers.cookie, deps.clock());
   const verifiedUserId = resolvedAuth?.emailVerified ? resolvedAuth.userId : null;
-  const connectionKey = verifiedUserId !== null ? `user:${verifiedUserId}` : `ip:${request.ip}`;
+  const connectionKey = verifiedUserId !== null ? `user:${verifiedUserId}` : `ip:${clientIpOf(request, deps.trustProxy)}`;
   if (!registry.tryOpen(connectionKey)) {
     socket.close(POLICY_VIOLATION_CLOSE_CODE, "Too many connections");
     return;

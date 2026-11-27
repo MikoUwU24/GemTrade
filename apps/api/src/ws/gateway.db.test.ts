@@ -31,6 +31,7 @@ const QUOTE_VOL = 1000;
 const MESSAGE_WAIT_MS = 1500;
 const SHORT_WAIT_MS = 150;
 const BACKPRESSURE_CLOSE_CODE = 4008;
+const POLICY_VIOLATION_CLOSE_CODE = 1008;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -146,9 +147,16 @@ function attachClientReader(socket: WebSocket) {
   return { messages, nextMessage };
 }
 
-async function connectClient(options: { cookie?: string; origin?: string } = {}): Promise<TestClient> {
+interface ConnectOptions {
+  readonly cookie?: string;
+  readonly origin?: string;
+  readonly clientIp?: string;
+}
+
+async function connectClient(options: ConnectOptions = {}): Promise<TestClient> {
   const headers: Record<string, string> = { origin: options.origin ?? APP_ORIGIN };
   if (options.cookie !== undefined) headers["cookie"] = options.cookie;
+  if (options.clientIp !== undefined) headers["cf-connecting-ip"] = options.clientIp;
   const socket = new WebSocket(wsUrl, { headers });
   openClients.push(socket);
   const { messages, nextMessage } = attachClientReader(socket);
@@ -187,11 +195,7 @@ beforeAll(async () => {
   }
 });
 
-beforeEach(async () => {
-  await db.deleteFrom("users").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
-  await redis.flushdb();
-  simulatedBuffers.clear();
-  clock = new FakeClock(new Date("2026-11-24T03:00:00Z"));
+async function startApp(appOptions: { readonly trustProxy?: boolean } = {}): Promise<void> {
   subscriber = new Redis(TEST_VALKEY_URL);
   app = buildApp(
     {
@@ -206,13 +210,13 @@ beforeEach(async () => {
         bufferedAmountOf: (sid, socket) => simulatedBuffers.get(sid) ?? socket.bufferedAmount,
       },
     },
-    { logger: false },
+    { logger: false, ...appOptions },
   );
   const address = await app.listen({ port: 0, host: "127.0.0.1" });
   wsUrl = `${address.replace("http://", "ws://")}/ws?v=1`;
-});
+}
 
-afterEach(async () => {
+async function stopApp(): Promise<void> {
   for (const client of openClients.splice(0)) {
     if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) {
       client.terminate();
@@ -220,6 +224,18 @@ afterEach(async () => {
   }
   await app.close();
   subscriber.disconnect();
+}
+
+beforeEach(async () => {
+  await db.deleteFrom("users").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
+  await redis.flushdb();
+  simulatedBuffers.clear();
+  clock = new FakeClock(new Date("2026-11-24T03:00:00Z"));
+  await startApp();
+});
+
+afterEach(async () => {
+  await stopApp();
 });
 
 afterAll(async () => {
@@ -411,5 +427,36 @@ describe("WS gateway backpressure and idle timeout", () => {
     clock.advance(SIXTY_SECONDS_MS);
     const closed = await client.waitForClose();
     expect(closed.code).toBeGreaterThan(0);
+  });
+});
+
+describe("WS gateway per-IP guest limit behind a proxy (C-2)", () => {
+  const GUEST_LIMIT = 5;
+
+  async function openGuests(count: number, clientIp: string): Promise<void> {
+    for (let index = 0; index < count; index += 1) {
+      const guest = await connectClient({ clientIp });
+      await guest.nextMessage(`guest-${clientIp}-${index}-hello`, (message) => message["t"] === "hello");
+    }
+  }
+
+  it("ignores CF-Connecting-IP while TRUST_PROXY is off, so the 6th guest from one peer is refused", async () => {
+    await openGuests(GUEST_LIMIT, "203.0.113.1");
+    const sixth = await connectClient({ clientIp: "203.0.113.2" });
+    expect((await sixth.waitForClose()).code).toBe(POLICY_VIOLATION_CLOSE_CODE);
+  });
+
+  it("keys guests by CF-Connecting-IP when the proxy is trusted: the 6th from one IP is refused, another IP still connects", async () => {
+    await stopApp();
+    await startApp({ trustProxy: true });
+    await openGuests(GUEST_LIMIT, "203.0.113.7");
+
+    const sixth = await connectClient({ clientIp: "203.0.113.7" });
+    expect((await sixth.waitForClose()).code).toBe(POLICY_VIOLATION_CLOSE_CODE);
+
+    const otherIp = await connectClient({ clientIp: "203.0.113.8" });
+    expect(await otherIp.nextMessage("other-ip-hello", (message) => message["t"] === "hello")).toMatchObject({
+      t: "hello",
+    });
   });
 });

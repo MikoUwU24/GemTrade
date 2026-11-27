@@ -14,6 +14,7 @@ import type { Kysely } from "kysely";
 import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
+import type { TrustProxySetting } from "./config.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
@@ -39,10 +40,36 @@ export interface AppOptions {
   readonly logger?: boolean;
   /** Adds `Secure` to the session cookie; true in production. */
   readonly secureCookies?: boolean;
+  /** Fastify `trustProxy` (env TRUST_PROXY); also enables `CF-Connecting-IP` for the WS per-IP limit. */
+  readonly trustProxy?: TrustProxySetting;
+}
+
+function registerRealtime(app: FastifyInstance, deps: AppDeps, trustProxy: TrustProxySetting): void {
+  const subscriber =
+    deps.subscriber ??
+    (typeof deps.redis.duplicate === "function" ? deps.redis.duplicate() : ({} as Redis));
+  const ownsSubscriber = deps.subscriber === undefined && typeof subscriber.disconnect === "function";
+  if (ownsSubscriber) {
+    app.addHook("onClose", async () => {
+      subscriber.disconnect();
+    });
+  }
+  app.register(async (wsApp) => {
+    await registerGateway(wsApp, {
+      db: deps.db,
+      redis: deps.redis,
+      subscriber,
+      clock: deps.clock,
+      appOrigin: deps.appOrigin,
+      trustProxy,
+      options: deps.wsOptions,
+    });
+  });
 }
 
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  const trustProxy = options.trustProxy ?? false;
+  const app = Fastify({ logger: options.logger ?? false, trustProxy });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -62,25 +89,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   app.register(fastifyWebsocket, { options: { perMessageDeflate: false } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
-  const subscriber =
-    deps.subscriber ??
-    (typeof deps.redis.duplicate === "function" ? deps.redis.duplicate() : ({} as Redis));
-  const ownsSubscriber = deps.subscriber === undefined && typeof subscriber.disconnect === "function";
-  if (ownsSubscriber) {
-    app.addHook("onClose", async () => {
-      subscriber.disconnect();
-    });
-  }
-  app.register(async (wsApp) => {
-    await registerGateway(wsApp, {
-      db: deps.db,
-      redis: deps.redis,
-      subscriber,
-      clock: deps.clock,
-      appOrigin: deps.appOrigin,
-      options: deps.wsOptions,
-    });
-  });
+  registerRealtime(app, deps, trustProxy);
 
   app.register(fastifySwagger, {
     openapi: {

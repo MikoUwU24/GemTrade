@@ -12,7 +12,7 @@ const subscriber = new Redis(config.valkeyUrl);
 const mailer = createSmtpMailer({ smtpUrl: config.smtpUrl, from: config.mailFrom });
 const app = buildApp(
   { db, redis, subscriber, mailer, clock: () => new Date(), appOrigin: config.appOrigin },
-  { logger: true, secureCookies: config.production },
+  { logger: true, secureCookies: config.production, trustProxy: config.trustProxy },
 );
 redis.on("error", (error: unknown) => app.log.error({ err: error }, "valkey connection error"));
 subscriber.on("error", (error: unknown) => app.log.error({ err: error }, "valkey subscriber error"));
