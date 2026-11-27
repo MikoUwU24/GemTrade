@@ -99,7 +99,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 
-**Tiêu chí nghiệm thu (AT-S4-xx)** — trạng thái cập nhật 2026-11-28 (nhánh `feat/p2-s4`). Các ✅ của P2d (AT-S4-05, 06, 08, 09) dựa trên test đã viết lại sau review P2d nhưng **chưa chạy lại**. ✅ đạt · 🟡 một phần · ⬜ chưa.
+**Tiêu chí nghiệm thu (AT-S4-xx)** — trạng thái cập nhật 2026-11-28 (nhánh `feat/p2-s4`). Các ✅ của P2d (AT-S4-05, 06, 08, 09) dựa trên test đã viết lại sau review P2d; toàn bộ bộ test chạy xanh tại `8b569a5`. ✅ đạt · 🟡 một phần · ⬜ chưa.
 
 | ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
 |---|---|---|---|---|
@@ -113,7 +113,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | AT-S4-08 | F-02 | **Given** bảng giá ở phiên có dữ liệu. **When** xem một mã tăng, giảm, trần, sàn, tham chiếu và bấm bộ lọc HOSE/HNX/UPCoM/VN30/phái sinh/CW/watchlist. **Then** màu tím = trần, xanh lam = sàn, vàng = tham chiếu, xanh lá = tăng, đỏ = giảm; danh sách đúng bộ lọc; hiện trạng thái phiên. | ✅ | `apps/web/src/pages/board/price-color.test.ts`, `apps/web/src/pages/board/board-filters.test.ts`, `apps/web/src/pages/board/BoardTable.test.tsx`, `apps/api/src/market/routes.db.test.ts` |
 | AT-S4-09 | F-02, F-03, BR-23 | **Given** đang trong phiên, mở trang mã. **When** có tick mới. **Then** nến 1m cuối trên biểu đồ cập nhật trực tiếp; nến đóng được ghi `ohlcv_1m`. | ✅ | `data/tests/test_bar_builder.py`, `data/tests/test_processor.py`, `apps/web/src/pages/symbol/use-live-candles.test.ts`, `apps/web/e2e/realtime.spec.ts` |
 | AT-S4-10 | F-02 | **Given** replay hoặc phiên thật. **When** đo `ts` gốc so với thời điểm trình duyệt nhận. **Then** độ trễ p95 ≤ 1,5 giây (gồm ≤ 1 giây gộp). | 🟡 | Gateway gộp 1 Hz (`FrameBatcher`), `/api/v1/session` báo `delayMs`, E2E hội tụ < 3 s (`apps/web/e2e/realtime.spec.ts`); telemetry histogram production để P8 |
-| AT-S4-11 | technical-design §9 #3 | **Given** Compose chạy Postgres, Valkey, Dagster, api + ingestor, processor, archiver, replay ×10. **When** đo RAM sau 30 phút. **Then** tổng nằm trong ngân sách architecture §8–§9 (laptop ≥ 16 GB; VPS 8 GB) và ghi vào `docs/superpowers/notes/p1-ram-spike.md`. | 🟡 | Số đo cũ trong `docs/superpowers/notes/p2-ram-remeasure.md` không hợp lệ (replay Binance, 20 tab chung một IP bị giới hạn 5 socket); cần đo lại bằng replay VN với `TRUST_PROXY=127.0.0.1` theo công thức trong note |
+| AT-S4-11 | technical-design §9 #3, #4 | **Given** Compose chạy Postgres, Valkey, Dagster, api + ingestor, processor, archiver, replay ×10. **When** đo RAM sau 30 phút. **Then** tổng nằm trong ngân sách architecture §8–§9 (laptop ≥ 16 GB; VPS 8 GB) và ghi vào `docs/superpowers/notes/p1-ram-spike.md`. | ✅ | Đo lại 2026-11-28 (`docs/superpowers/notes/p2-ram-remeasure.md`): replay ngày VN thật 2026-11-23 (bản ghi DNSE REST, 10 cổ phiếu + 2 CW HOSE) ×10 trong 32 phút, 20 tab khách `/board?group=HOSE` với `TRUST_PROXY=127.0.0.1` + `CF-Connecting-IP` riêng → 20/20 socket mở, không đóng 1008. Tổng đỉnh server 2.482 MiB (~2,4 GiB), trong ngân sách VPS 8 GB; riêng `ingestor + archiver` 536 MiB vượt dòng 300 MiB (ingestor replay nạp cả file). Gateway ≤ 1 frame/s/socket; bảng 434 dòng giữ 60 FPS (p95 16,7 ms) cả khi đứng yên lẫn khi cuộn. Mật độ nháy toàn thị trường chưa đo |
 
 ## S5 — Giao dịch cơ sở phần lõi (P3 phần 1)
 

@@ -215,7 +215,7 @@ DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disab
 pnpm --filter @gemtrade/web dev
 ```
 
-Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `CW`, or a signed-in user's watchlist tab) to watch the virtualized price board flash live updates, or http://localhost:5173/symbol/FPT?tf=1m to watch the forming 1-minute candle update in place. RAM and 400-row FPS measurements: `docs/superpowers/notes/p2-ram-remeasure.md`.
+Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `CW`, or a signed-in user's watchlist tab) to watch the virtualized price board flash live updates, or http://localhost:5173/symbol/FPT?tf=1m to watch the forming 1-minute candle update in place. RAM and 400-row FPS measurements: `docs/superpowers/notes/p2-ram-remeasure.md`; the 20-tab load probe is `node apps/web/e2e/board-load-probe.mjs` (needs the API started with `TRUST_PROXY=127.0.0.1` behind `vite preview`).
 
 ## Dagster (nightly EOD)
 
