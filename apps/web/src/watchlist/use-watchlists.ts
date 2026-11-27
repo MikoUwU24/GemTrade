@@ -12,9 +12,21 @@ export const WATCHLISTS_QUERY_KEY = ["watchlists"] as const;
 const SAVE_MUTATION_KEY = ["watchlists", "save"] as const;
 const VERSION_CONFLICT_STATUS = 412;
 
+const QUOTES_QUERY_ROOT = "quotes";
+const WATCHLIST_GROUP_PREFIX = "watchlist:";
+
+/** Board rows for `group=watchlist:{id}` are cached under ["quotes", "watchlist:{id}"] (use-board-rows). */
+function isWatchlistBoardQuery(queryKey: readonly unknown[]): boolean {
+  const group = queryKey[1];
+  return queryKey[0] === QUOTES_QUERY_ROOT && typeof group === "string" && group.startsWith(WATCHLIST_GROUP_PREFIX);
+}
+
 /** Also the entry point for the `watchlist_changed` socket event (P2d). */
-export function invalidateWatchlists(queryClient: QueryClient): Promise<void> {
-  return queryClient.invalidateQueries({ queryKey: WATCHLISTS_QUERY_KEY });
+export async function invalidateWatchlists(queryClient: QueryClient): Promise<void> {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: WATCHLISTS_QUERY_KEY }),
+    queryClient.invalidateQueries({ predicate: (query) => isWatchlistBoardQuery(query.queryKey) }),
+  ]);
 }
 
 export interface UseWatchlistsOptions {
