@@ -13,6 +13,8 @@ import { type Kysely, sql } from "kysely";
 import { ProblemError } from "../problem.js";
 
 const SYS_STATE_KEY = "sys:state";
+/** The board's session badge follows HOSE; `hello`, `/session` and forwarded `sys` frames all use it. */
+export const BOARD_SESSION_MARKET = "HOSE";
 const DEFAULT_PHASE: SessionPhase = "CLOSED";
 const DEFAULT_SOURCE = "unknown";
 const WATCHLIST_PREFIX = "watchlist:";
@@ -61,7 +63,7 @@ export async function readSysState(
     return { phase: DEFAULT_PHASE, source: DEFAULT_SOURCE };
   }
   const stored = await redis.hgetall(SYS_STATE_KEY);
-  const phase = parsePhaseField(stored["phase:HOSE"]);
+  const phase = parsePhaseField(stored[`phase:${BOARD_SESSION_MARKET}`]);
   const source = stored["source"] ?? DEFAULT_SOURCE;
   return { phase, source };
 }

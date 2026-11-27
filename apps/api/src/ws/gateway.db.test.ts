@@ -272,7 +272,7 @@ describe("WS gateway handshake and snapshots", () => {
 });
 
 describe("WS gateway fan-out and ref counting", () => {
-  it("coalesces 5 publishes on q:FPT within 1 second into a single q frame with the last price, and forwards sys:session", async () => {
+  it("coalesces 5 publishes on q:FPT within 1 second into a single q frame with the last price, and forwards only HOSE sys:session events (I-5)", async () => {
     const client = await connectClient();
     await client.nextMessage("hello", (message) => message["t"] === "hello");
     client.send({ op: "sub", ch: ["q:FPT"] });
@@ -292,10 +292,15 @@ describe("WS gateway fan-out and ref counting", () => {
 
     await redis.publish(
       "sys:session",
+      JSON.stringify({ v: 1, kind: "session", market: "BINANCE", phase: "BREAK", ts: clock.now().getTime() }),
+    );
+    await redis.publish(
+      "sys:session",
       JSON.stringify({ v: 1, kind: "session", market: "HOSE", phase: "CONT", ts: clock.now().getTime() }),
     );
     const sysFrame = await client.nextMessage("sys", (message) => message["t"] === "sys");
     expect(sysFrame).toEqual({ t: "sys", session: "CONT" });
+    expect(client.messages.filter((message) => message["t"] === "sys")).toEqual([]);
   });
 
   it("unsubscribes Valkey channel when all clients unsub or disconnect (Review Focus 2)", async () => {

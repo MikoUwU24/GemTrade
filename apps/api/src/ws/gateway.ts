@@ -21,7 +21,7 @@ import { readSessionToken, resolveSession } from "../auth/session.js";
 import { clientIpOf } from "../client-ip.js";
 import type { TrustProxySetting } from "../config.js";
 import { ProblemError } from "../problem.js";
-import { readSysState } from "../market/quotes.js";
+import { BOARD_SESSION_MARKET, readSysState } from "../market/quotes.js";
 import { BACKPRESSURE_CLOSE_CODE, backpressureAction } from "./core/backpressure.js";
 import { ConnectionRegistry } from "./core/connection-registry.js";
 import { FrameBatcher } from "./core/frame-batcher.js";
@@ -66,6 +66,7 @@ function parseSysFrame(rawPayload: string): ServerMessage | null {
     const parsed = sysMessageSchema.safeParse(JSON.parse(rawPayload));
     if (!parsed.success) return null;
     if (parsed.data.kind === "session") {
+      if (parsed.data.market !== BOARD_SESSION_MARKET) return null;
       return { t: "sys", session: parsed.data.phase };
     }
     if (parsed.data.kind === "source_switch") {
