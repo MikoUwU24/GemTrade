@@ -34,7 +34,6 @@ export class FakeClock {
   }
 }
 
-/** Deps for tests whose requests carry no session cookie and never reach Valkey. */
 /** Subscriber stand-in for tests that never open a WebSocket. */
 export function inertSubscriber(): SubscriberConnection {
   return {
@@ -46,6 +45,7 @@ export function inertSubscriber(): SubscriberConnection {
 
 const inertConnection = {} as Redis;
 
+/** Deps for tests whose requests carry no session cookie and never reach Valkey. */
 export function guestOnlyAppDeps(db: Kysely<DB>): AppDeps {
   return {
     db,

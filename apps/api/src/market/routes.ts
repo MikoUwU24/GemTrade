@@ -24,7 +24,8 @@ import {
   loadBars,
   searchInstruments,
 } from "./queries.js";
-import { loadQuotesSnapshot, loadSessionStatus, vnTradingDate } from "./quotes.js";
+import { loadQuotesSnapshot, loadSessionStatus, readLatestQuoteTimestamp, vnTradingDate } from "./quotes.js";
+import { TtlCache } from "./ttl-cache.js";
 
 export interface MarketRoutesOptions {
   readonly db: Kysely<DB>;
@@ -38,6 +39,8 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const EPOCH_MS_PATTERN = /^\d+$/;
 const HTTP_BAD_REQUEST = 400;
 const SYMBOL_MAX_LENGTH = 20;
+// /session is polled by every board tab; the newest quote ts only feeds a "delay" badge.
+const LATEST_QUOTE_TS_TTL_MS = 5000;
 
 const PROBLEM_RESPONSES = {
   400: problemSchema,
@@ -123,6 +126,11 @@ function registerInstrumentsRoutes(app: MarketApp, { db }: MarketRoutesOptions):
 }
 
 function registerQuotesAndSessionRoutes(app: MarketApp, options: MarketRoutesOptions): void {
+  const latestQuoteTs = new TtlCache({
+    ttlMs: LATEST_QUOTE_TS_TTL_MS,
+    clock: options.clock,
+    load: () => readLatestQuoteTimestamp(options.redis, app.log),
+  });
   app.get(
     "/quotes",
     {
@@ -148,7 +156,7 @@ function registerQuotesAndSessionRoutes(app: MarketApp, options: MarketRoutesOpt
       },
     },
     async (request, reply) => {
-      const status = await loadSessionStatus({ ...options, log: request.log });
+      const status = await loadSessionStatus({ ...options, log: request.log }, () => latestQuoteTs.read());
       void reply.header("Cache-Control", "max-age=5");
       return status;
     },

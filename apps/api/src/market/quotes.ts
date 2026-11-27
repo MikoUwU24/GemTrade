@@ -326,25 +326,37 @@ function extractQuoteTimestamp(raw: unknown, log: WarnLogger): number {
   return typeof parsed?.ts === "number" ? parsed.ts : 0;
 }
 
-async function readLatestQuoteTimestamp(redis: Redis, log: WarnLogger): Promise<number> {
-  const keys = await redis.keys("quote:*");
-  if (keys.length === 0) return 0;
-  const pipe = redis.pipeline();
-  for (const key of keys) pipe.hget(key, "json");
-  const results = await pipe.exec();
+const QUOTE_KEY_PATTERN = "quote:*";
+const SCAN_BATCH = 1000;
+
+/** SCAN, not KEYS: KEYS blocks Valkey for the whole keyspace walk. Callers cache the result (I-8). */
+export async function readLatestQuoteTimestamp(
+  redis: Pick<Redis, "scan" | "pipeline">,
+  log: WarnLogger,
+): Promise<number> {
   let latest = 0;
-  for (const [, raw] of results ?? []) {
-    const ts = extractQuoteTimestamp(raw, log);
-    if (ts > latest) latest = ts;
-  }
+  let cursor = "0";
+  do {
+    const [nextCursor, keys] = await redis.scan(cursor, "MATCH", QUOTE_KEY_PATTERN, "COUNT", SCAN_BATCH);
+    cursor = nextCursor;
+    if (keys.length === 0) continue;
+    const pipe = redis.pipeline();
+    for (const key of keys) pipe.hget(key, "json");
+    for (const [, raw] of (await pipe.exec()) ?? []) {
+      latest = Math.max(latest, extractQuoteTimestamp(raw, log));
+    }
+  } while (cursor !== "0");
   return latest;
 }
 
-export async function loadSessionStatus(options: QuotesLookupOptions): Promise<SessionResponse> {
+export async function loadSessionStatus(
+  options: QuotesLookupOptions,
+  readLatestQuoteTs: () => Promise<number>,
+): Promise<SessionResponse> {
   const { redis, clock, log } = options;
   const now = clock();
   const { phase, source } = await readSysState(redis, log);
-  const latestQuoteTs = await readLatestQuoteTimestamp(redis, log);
+  const latestQuoteTs = await readLatestQuoteTs();
   const delayMs = latestQuoteTs > 0 ? Math.max(0, now.getTime() - latestQuoteTs) : 0;
   return {
     phase,
