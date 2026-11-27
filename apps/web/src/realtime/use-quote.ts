@@ -3,7 +3,8 @@ import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { useRealtime } from "./RealtimeProvider";
 
-const INDEX_SYMBOLS: ReadonlySet<string> = new Set(["VNINDEX", "VN30", "HNX", "UPCOM", "HNX30"]);
+// Index instruments P2c publishes on `idx:{code}` (INDEX_SYMBOLS in data/.../dnse_source.py).
+const INDEX_SYMBOLS: ReadonlySet<string> = new Set(["VNINDEX", "VN30", "HNXINDEX", "UPCOMINDEX"]);
 
 export function quoteChannelFor(symbol: string): string {
   return INDEX_SYMBOLS.has(symbol) ? `idx:${symbol}` : `q:${symbol}`;
