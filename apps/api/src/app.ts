@@ -59,7 +59,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   const secure = options.secureCookies ?? false;
   app.register(fastifyCookie);
-  app.register(fastifyWebsocket);
+  app.register(fastifyWebsocket, { options: { perMessageDeflate: false } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
   const subscriber =

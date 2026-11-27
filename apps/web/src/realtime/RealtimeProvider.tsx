@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 
 import { createMarketStore, type MarketStore } from "./market-store";
 import { createWsClient, type WsClient } from "./ws-client";
@@ -32,13 +32,6 @@ export function RealtimeProvider({ client, store, children }: RealtimeProviderPr
     () => client ?? createWsClient({ url: defaultWsUrl(), store: activeStore }),
     [client, activeStore],
   );
-
-  useEffect(() => {
-    if (client !== undefined) return;
-    return () => {
-      activeClient.close();
-    };
-  }, [client, activeClient]);
 
   const value = useMemo(
     () => ({ client: activeClient, store: activeStore }),

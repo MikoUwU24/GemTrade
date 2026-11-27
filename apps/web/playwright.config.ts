@@ -1,21 +1,25 @@
 import { defineConfig } from "@playwright/test";
 
-const WEB_PORT = 5173;
-const API_PORT = 3001;
+const DEFAULT_WEB_PORT = 5175;
+const DEFAULT_API_PORT = 3005;
+const WEB_PORT = Number(process.env.PLAYWRIGHT_WEB_PORT ?? DEFAULT_WEB_PORT);
+const API_PORT = Number(process.env.PLAYWRIGHT_API_PORT ?? DEFAULT_API_PORT);
 const SERVER_START_TIMEOUT_MS = 60_000;
 const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
+const API_ORIGIN = `http://127.0.0.1:${API_PORT}`;
 const DEFAULT_VALKEY_URL = "redis://localhost:6380/0";
 const DEFAULT_SMTP_URL = "smtp://localhost:1025";
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 
 export default defineConfig({
   testDir: "e2e",
+  workers: 1,
   use: { baseURL: WEB_ORIGIN, browserName: "chromium" },
   webServer: [
     {
       // Requires `pnpm --filter @gemtrade/api build` first.
       command: "node ../api/dist/server.js",
-      url: `http://localhost:${API_PORT}/api/v1/instruments?q=FPT&limit=1`,
+      url: `${API_ORIGIN}/api/v1/instruments?q=FPT&limit=1`,
       env: {
         DATABASE_URL: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL,
         API_PORT: String(API_PORT),
@@ -24,13 +28,16 @@ export default defineConfig({
         // Must equal the browser's Origin or every write is rejected with 403.
         APP_ORIGIN: WEB_ORIGIN,
       },
-      reuseExistingServer: true,
+      reuseExistingServer: false,
       timeout: SERVER_START_TIMEOUT_MS,
     },
     {
       command: `pnpm exec vite --port ${WEB_PORT} --strictPort`,
-      url: `http://localhost:${WEB_PORT}`,
-      reuseExistingServer: true,
+      url: WEB_ORIGIN,
+      env: {
+        API_DEV_URL: API_ORIGIN,
+      },
+      reuseExistingServer: false,
       timeout: SERVER_START_TIMEOUT_MS,
     },
   ],

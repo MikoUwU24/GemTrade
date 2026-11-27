@@ -38,7 +38,7 @@ function FilterTab({ option, active, onSelect }: FilterTabProperties) {
 
 export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
   const { me } = useMe();
-  const watchlistsQuery = useWatchlists();
+  const watchlistsQuery = useWatchlists(me?.emailVerified ? me.id : undefined);
   const watchlists = me ? (watchlistsQuery.data ?? []) : [];
   const options = boardFilterOptions(watchlists);
   const session = useSession();

@@ -52,7 +52,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
 | `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
-| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out; `e2e/realtime.spec.ts` verifies two-tab `/board?group=VN30` price convergence within 3 s, live 1m candle updates on `/symbol/FPT?tf=1m`, and two-tab watchlist sync within 2 s (BR-11) |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
@@ -82,7 +82,10 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 pnpm --filter @gemtrade/api... build
 DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js
 
-curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1D | 1W | 1M, optional to=YYYY-MM-DD, limit 1-5000
+curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1m | 5m | 15m | 1h | 1D | 1W | 1M, optional from/to, limit 1-5000
+curl -s 'localhost:3001/api/v1/quotes?group=VN30'                # group: VN30 | HOSE | HNX | UPCOM | CW | FUT | watchlist:{id}, or symbols=FPT,VNM
+curl -s 'localhost:3001/api/v1/session'                          # { phase, tradingDate, source, delayMs }
+curl -s 'localhost:3001/api/v1/instruments/FPT'                  # instrument detail (+ cw or future block)
 curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix or name substring, limit 1-50
 curl -s 'localhost:3001/api/v1/openapi.json'
 ```
@@ -197,6 +200,22 @@ pnpm realtime:up
 ```
 
 The ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
+
+### Price board (dev)
+
+Start the realtime replay at ×10, the API server (which also serves the `/ws?v=1` WebSocket gateway), and the Vite web app, then open `/board`:
+
+```bash
+pnpm db:up && pnpm db:migrate
+REALTIME_INGEST_ARGS="--primary replay --replay-file /replay/dnse-2026-11-25.parquet --replay-speed 10 --replay-market HOSE --session always" \
+REALTIME_PROCESSOR_CLOCK=replay pnpm realtime:up
+
+pnpm --filter @gemtrade/api... build
+DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js &
+pnpm --filter @gemtrade/web dev
+```
+
+Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `CW`, or a signed-in user's watchlist tab) to watch the virtualized price board flash live updates, or http://localhost:5173/symbol/FPT?tf=1m to watch the forming 1-minute candle update in place. RAM and 400-row FPS measurements: `docs/superpowers/notes/p2-ram-remeasure.md`.
 
 ## Dagster (nightly EOD)
 

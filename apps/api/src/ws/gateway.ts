@@ -187,18 +187,23 @@ class GatewayClientSession {
       const parsed: unknown = JSON.parse(rawPayload);
       if (channel.startsWith("q:") || channel.startsWith("idx:")) {
         const quote = quoteSchema.safeParse(parsed);
-        if (quote.success) this.batcher.pushQuote(quote.data);
-        return;
+        if (quote.success) {
+          this.batcher.pushQuote(quote.data);
+          return;
+        }
       }
       if (channel.startsWith("bar:")) {
         const bar = barEventSchema.safeParse(parsed);
-        if (bar.success) this.batcher.pushBar(channel, bar.data);
-        return;
+        if (bar.success) {
+          this.batcher.pushBar(channel, bar.data);
+          return;
+        }
       }
       if (channel.startsWith("user:")) {
         const event = userEventSchema.safeParse(parsed);
         if (event.success) {
           sendFrame(this.socket, { t: "evt", kind: event.data.evt, id: event.data.id });
+          return;
         }
       }
     } catch {
@@ -304,6 +309,7 @@ async function handleConnection(
   const { deps, registry, marketSub, clients } = runtime;
   const origin = request.headers.origin;
   if (origin !== undefined && origin !== deps.appOrigin) {
+    request.log.warn({ origin, appOrigin: deps.appOrigin }, "ws origin mismatch");
     socket.close(POLICY_VIOLATION_CLOSE_CODE, "Origin mismatch");
     return;
   }

@@ -17,16 +17,16 @@ export function invalidateWatchlists(queryClient: QueryClient): Promise<void> {
   return queryClient.invalidateQueries({ queryKey: WATCHLISTS_QUERY_KEY });
 }
 
-export function useWatchlists() {
+export function useWatchlists(userId?: string) {
   const api = useWatchlistApi();
   const queryClient = useQueryClient();
   const { client } = useRealtime();
-  const me = queryClient.getQueryData<Me | null>(ME_QUERY_KEY);
-  const userId = me?.emailVerified ? me.id : undefined;
+  const cachedMe = queryClient.getQueryData<Me | null>(ME_QUERY_KEY);
+  const resolvedUserId = userId ?? (cachedMe?.emailVerified ? cachedMe.id : undefined);
 
   useEffect(() => {
     if (!client) return;
-    const unsubChannel = userId ? client.subscribe([`user:${userId}`]) : undefined;
+    const unsubChannel = resolvedUserId ? client.subscribe([`user:${resolvedUserId}`]) : undefined;
     const unsubEvent = client.onEvent("watchlist_changed", () => {
       void invalidateWatchlists(queryClient);
     });
@@ -38,7 +38,7 @@ export function useWatchlists() {
       unsubEvent();
       unsubReconnect();
     };
-  }, [client, queryClient, userId]);
+  }, [client, queryClient, resolvedUserId]);
 
   return useQuery({ queryKey: WATCHLISTS_QUERY_KEY, queryFn: api.list, refetchOnWindowFocus: true });
 }
