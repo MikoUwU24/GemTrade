@@ -253,6 +253,11 @@ afterAll(async () => {
   await closeDb(db);
 });
 
+async function expectNoBufferedFrame(client: TestClient, frameType: string): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+  expect(client.messages.filter((message) => message["t"] === frameType)).toEqual([]);
+}
+
 describe("WS gateway handshake and snapshots", () => {
   it("sends hello with limits.max_ch=200 on connect, snap when quote exists, and skips snap when quote is missing (Review Focus 3)", async () => {
     await redis.hset("quote:FPT", "json", makeQuoteJson("FPT", BASE_PX));
@@ -283,10 +288,15 @@ describe("WS gateway fan-out and ref counting", () => {
     client.send({ op: "sub", ch: ["q:FPT"] });
     await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
 
+    // The batcher sends the first quote on the next tick; only later ones wait out the 1 s window.
+    // Consume that leading frame first so the real 50 ms tick cannot split the burst below.
+    await redis.publish("q:FPT", makeQuoteJson("FPT", BASE_PX));
+    await client.nextMessage("leading q", (message) => message["t"] === "q");
+
     for (let index = 1; index <= QUOTE_COUNT; index += 1) {
       await redis.publish("q:FPT", makeQuoteJson("FPT", BASE_PX + index * PRICE_STEP));
     }
-    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    await expectNoBufferedFrame(client, "q");
     clock.advance(ONE_SECOND_MS);
 
     const quoteFrame = await client.nextMessage("q", (message) => message["t"] === "q");
@@ -294,6 +304,7 @@ describe("WS gateway fan-out and ref counting", () => {
       t: "q",
       d: [["FPT", BASE_PX + QUOTE_COUNT * PRICE_STEP, QUOTE_COUNT * PRICE_STEP, QUOTE_CHG_PCT, QUOTE_VOL]],
     });
+    await expectNoBufferedFrame(client, "q");
 
     await redis.publish(
       "sys:session",
