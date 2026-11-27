@@ -54,15 +54,15 @@ function CwInfoPanel({ cw, priceScale }: { readonly cw: CwDetail; readonly price
 }
 
 function FutureInfoPanel({
-  symbol,
+  liveSymbol,
   future,
   priceScale,
 }: {
-  readonly symbol: string;
+  readonly liveSymbol: string;
   readonly future: FutureDetail;
   readonly priceScale: number;
 }) {
-  const futureQuote = useQuote(symbol);
+  const futureQuote = useQuote(liveSymbol);
   const indexQuote = useQuote(future.underlyingIndex);
   const hasBasis = (futureQuote?.px ?? 0) > 0 && (indexQuote?.px ?? 0) > 0;
   const basis = hasBasis
@@ -101,7 +101,7 @@ export function InstrumentInfo({ detail }: { readonly detail: InstrumentDetail |
   if (detail.future) {
     return (
       <FutureInfoPanel
-        symbol={detail.symbol}
+        liveSymbol={detail.liveSymbol}
         future={detail.future}
         priceScale={detail.priceScale}
       />

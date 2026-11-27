@@ -55,7 +55,12 @@ function ChartPanel({ candles, series, priceScale }: ChartPanelProperties) {
 export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, setIndicators } = useSymbolRoute();
   const instrument = useInstrument(symbol);
-  const { priced, series, error } = useChartData({ symbol, tf, indicators });
+  const { priced, series, error } = useChartData({
+    symbol,
+    liveSymbol: instrument?.liveSymbol ?? "",
+    tf,
+    indicators,
+  });
 
   // A failed background refetch keeps the bars already on screen; only a load with nothing to show is fatal.
   if (error && !priced) {

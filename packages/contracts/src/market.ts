@@ -92,6 +92,11 @@ export const futureDetailSchema = z.object({
 });
 
 export const instrumentDetailSchema = instrumentSchema.extend({
+  liveSymbol: z
+    .string()
+    .describe(
+      "Code the realtime channels (q:, bar:) and /quotes rows are keyed by: the front-month contract for VN30F1M/VN30F2M, otherwise equal to symbol",
+    ),
   cw: cwDetailSchema.optional(),
   future: futureDetailSchema.optional(),
 });

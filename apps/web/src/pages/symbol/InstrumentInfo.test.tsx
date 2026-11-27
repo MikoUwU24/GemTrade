@@ -12,7 +12,7 @@ const CONVERSION_RATIO = 4;
 const FUTURES_PX = 18_180;
 const VN30_PX = 181_025;
 const MULTIPLIER = 100_000;
-const BATCH_SETTLE_MS = 60;
+const BATCH_SETTLE_MS = 300;
 
 function makeQuote(sym: string, px: number): Quote {
   return {
@@ -41,6 +41,7 @@ const CW_DETAIL: InstrumentDetail = {
   name: "CW FPT",
   kind: "cw",
   priceScale: 0,
+  liveSymbol: "CFPT2501",
   cw: {
     underlying: "FPT",
     issuer: "SSI",
@@ -52,7 +53,8 @@ const CW_DETAIL: InstrumentDetail = {
 };
 
 const FUTURE_DETAIL: InstrumentDetail = {
-  symbol: "VN30F2511",
+  symbol: "VN30F1M",
+  liveSymbol: "VN30F2511",
   exchange: "HNX",
   name: "VN30 Futures",
   kind: "future",
@@ -104,7 +106,7 @@ describe("InstrumentInfo", () => {
 });
 
 describe("InstrumentInfo subscriptions", () => {
-  it("subscribes to idx:VN30 for futures underlying index and q:VN30F2511 for the futures contract", async () => {
+  it("subscribes to idx:VN30 and to the front-month q:VN30F2511 (liveSymbol), never the alias q:VN30F1M (I-7)", async () => {
     const sent: Array<{ readonly op: string; readonly ch?: readonly string[] }> = [];
     const socket = {
       readyState: 1,
@@ -132,6 +134,7 @@ describe("InstrumentInfo subscriptions", () => {
     const subChannels = sent.filter((item) => item.op === "sub").flatMap((item) => item.ch ?? []);
     expect(subChannels).toContain("q:VN30F2511");
     expect(subChannels).toContain("idx:VN30");
+    expect(subChannels).not.toContain("q:VN30F1M");
     client.close();
   });
 });

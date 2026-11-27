@@ -445,6 +445,39 @@ describe("GET /api/v1/quotes fallback bands and priceScales", () => {
   });
 });
 
+describe("GET /api/v1/quotes VN30F1M alias (I-7)", () => {
+  it("reads the front-month contract's quote and answers it under sym VN30F1M", async () => {
+    await redis.hset(
+      "quote:41I1GC000",
+      "json",
+      JSON.stringify({
+        v: 1,
+        sym: "41I1GC000",
+        ts: Date.parse("2026-11-24T02:59:59Z"),
+        px: 13_020,
+        ref: 13_000,
+        ceil: 13_910,
+        floor: 12_090,
+        open: 13_000,
+        high: 13_050,
+        low: 12_980,
+        chg: 20,
+        chgPct: 0.15,
+        vol: 500,
+        bid: [],
+        ask: [],
+        session: "CONT",
+      }),
+    );
+
+    const { response, body } = await getJson("/api/v1/quotes?symbols=VN30F1M,FPT");
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(body.quotes.map((quote: { sym: string }) => quote.sym)).toEqual(["VN30F1M", "FPT"]);
+    expect(body.quotes[0]).toMatchObject({ sym: "VN30F1M", px: 13_020, vol: 500 });
+    expect(body.priceScales).toMatchObject({ VN30F1M: 1, FPT: 0 });
+  });
+});
+
 describe("GET /api/v1/quotes group=watchlist", () => {
   it("returns 404 when requesting group=watchlist:<id> owned by another user", async () => {
     const owner = await createVerifiedUserCookie("owner");
@@ -527,6 +560,7 @@ describe("GET /api/v1/instruments/:symbol", () => {
       name: "CW Alpha 2601",
       kind: "cw",
       priceScale: 0,
+      liveSymbol: "CFPT2601",
       cw: {
         underlying: "FPT",
         issuer: "SSI",
@@ -539,12 +573,14 @@ describe("GET /api/v1/instruments/:symbol", () => {
 
     const future = await getJson("/api/v1/instruments/VN30F1M");
     expect(future.response.statusCode).toBe(HTTP.ok);
+    expect(future.response.headers["cache-control"]).toBe("max-age=60");
     expect(future.body).toEqual({
       symbol: "VN30F1M",
       exchange: "HNX",
       name: "VN30F2612",
       kind: "future",
       priceScale: 1,
+      liveSymbol: "41I1GC000",
       future: {
         underlyingIndex: "VN30",
         contractMonth: "2026-12-01",

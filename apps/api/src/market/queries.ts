@@ -79,7 +79,8 @@ export async function findInstrumentDetail(
 ): Promise<InstrumentDetail | undefined> {
   const resolved = await findInstrument(db, symbol);
   if (resolved === undefined) return undefined;
-  const { instrument, actualSymbol } = resolved;
+  const { actualSymbol } = resolved;
+  const instrument = { ...resolved.instrument, liveSymbol: actualSymbol };
   if (instrument.kind === "cw") {
     const cw = await db
       .selectFrom("cw_details")

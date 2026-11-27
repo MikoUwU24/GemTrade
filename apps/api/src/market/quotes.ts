@@ -12,6 +12,7 @@ import type { Redis } from "ioredis";
 import { type Kysely, sql } from "kysely";
 
 import { ProblemError } from "../problem.js";
+import { resolveActualSymbol } from "./queries.js";
 
 const SYS_STATE_KEY = "sys:state";
 /** The board's session badge follows HOSE; `hello`, `/session` and forwarded `sys` frames all use it. */
@@ -292,11 +293,13 @@ export async function loadQuotesSnapshot(
 }> {
   const { db, redis, clock, log } = options;
   const { phase: session } = await readSysState(redis, log);
-  const symbolList =
+  const requested =
     query.group !== undefined
       ? await resolveGroupSymbols(db, query.group, userId)
       : parseRequestedSymbols(query.symbols ?? "");
-  const [cached, priceScales] = await Promise.all([
+  // VN30F1M/VN30F2M are aliases: read the front-month contract, answer under the alias.
+  const symbolList = await Promise.all(requested.map((symbol) => resolveActualSymbol(db, symbol)));
+  const [cached, actualScales] = await Promise.all([
     readValkeyQuotes(redis, symbolList, log),
     loadInstrumentScales(db, symbolList),
   ]);
@@ -306,10 +309,14 @@ export async function loadQuotesSnapshot(
     session,
   });
   const quotes: Quote[] = [];
-  for (const symbol of symbolList) {
-    const quote = cached.get(symbol) ?? fallbacks.get(symbol);
-    if (quote !== undefined) quotes.push(quote);
-  }
+  const priceScales: Record<string, number> = {};
+  requested.forEach((symbol, index) => {
+    const actual = symbolList[index] ?? symbol;
+    const quote = cached.get(actual) ?? fallbacks.get(actual);
+    if (quote !== undefined) quotes.push(actual === symbol ? quote : { ...quote, sym: symbol });
+    const scale = actualScales[actual];
+    if (scale !== undefined) priceScales[symbol] = scale;
+  });
   return { quotes, session, priceScales };
 }
 

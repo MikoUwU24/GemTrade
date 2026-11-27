@@ -114,7 +114,9 @@ function registerInstrumentsRoutes(app: MarketApp, { db }: MarketRoutesOptions):
       const symbol = request.params.symbol.toUpperCase();
       const detail = await findInstrumentDetail(db, symbol);
       if (detail === undefined) throw new InstrumentNotFound(symbol);
-      void reply.header("Cache-Control", "max-age=3600");
+      // An alias's liveSymbol moves on the monthly roll, so it must not outlive the day in caches.
+      const isAlias = detail.liveSymbol !== detail.symbol;
+      void reply.header("Cache-Control", isAlias ? "max-age=60" : "max-age=3600");
       return detail;
     },
   );

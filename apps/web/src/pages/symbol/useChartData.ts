@@ -6,11 +6,13 @@ import { useLiveCandles } from "./use-live-candles";
 
 interface ChartDataRequest {
   readonly symbol: string;
+  /** Realtime channel code (front-month contract for VN30F1M); "" until the instrument is known. */
+  readonly liveSymbol: string;
   readonly tf: Timeframe;
   readonly indicators: readonly IndicatorParams[];
 }
 
-export function useChartData({ symbol, tf, indicators }: ChartDataRequest) {
+export function useChartData({ symbol, liveSymbol, tf, indicators }: ChartDataRequest) {
   const { data, error, isPending } = useBars(symbol, tf, barsLimit(indicators));
   const basePriced = useMemo(
     () => (data ? { candles: toCandles(data.bars, data.priceScale), priceScale: data.priceScale } : undefined),
@@ -18,6 +20,7 @@ export function useChartData({ symbol, tf, indicators }: ChartDataRequest) {
   );
   const { candles, indicatorCandles } = useLiveCandles({
     symbol,
+    liveSymbol,
     tf,
     baseCandles: basePriced?.candles,
     priceScale: basePriced?.priceScale ?? 0,

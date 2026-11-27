@@ -108,6 +108,8 @@ function useReconnectGapFill(
 
 export interface UseLiveCandlesOptions {
   readonly symbol: string;
+  /** Channel code for `bar:{liveSymbol}:1m`; "" disables the live subscription. */
+  readonly liveSymbol: string;
   readonly tf: Timeframe;
   readonly baseCandles: readonly Candle[] | undefined;
   readonly priceScale: number;
@@ -120,12 +122,13 @@ export interface LiveCandlesResult {
 
 export function useLiveCandles({
   symbol,
+  liveSymbol,
   tf,
   baseCandles,
   priceScale,
 }: UseLiveCandlesOptions): LiveCandlesResult {
   const isOneMinute = tf === "1m";
-  const liveBar = useLiveBar(symbol, isOneMinute);
+  const liveBar = useLiveBar(liveSymbol, isOneMinute);
   const [gapCandles, setGapCandles] = useState<readonly Candle[]>([]);
   const latestCandlesReference = useRef<readonly Candle[]>([]);
 
