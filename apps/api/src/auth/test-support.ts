@@ -4,6 +4,7 @@ import type { Kysely } from "kysely";
 
 import type { AppDeps } from "../app.js";
 import type { MailMessage, Mailer } from "../mail/mailer.js";
+import type { SubscriberConnection } from "../ws/market-subscriber.js";
 
 /** Records mail instead of sending it; `failing` simulates an SMTP outage. */
 export class FakeMailer implements Mailer {
@@ -34,10 +35,22 @@ export class FakeClock {
 }
 
 /** Deps for tests whose requests carry no session cookie and never reach Valkey. */
+/** Subscriber stand-in for tests that never open a WebSocket. */
+export function inertSubscriber(): SubscriberConnection {
+  return {
+    on: () => inertConnection,
+    subscribe: async () => 0,
+    unsubscribe: async () => 0,
+  } as unknown as SubscriberConnection;
+}
+
+const inertConnection = {} as Redis;
+
 export function guestOnlyAppDeps(db: Kysely<DB>): AppDeps {
   return {
     db,
     redis: {} as Redis,
+    subscriber: inertSubscriber(),
     mailer: new FakeMailer(),
     clock: () => new Date("2026-11-24T03:00:00Z"),
     appOrigin: "http://localhost:5173",

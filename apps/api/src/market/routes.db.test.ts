@@ -4,7 +4,7 @@ import { Redis } from "ioredis";
 import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { FakeClock, FakeMailer } from "../auth/test-support.js";
+import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
 import { buildApp } from "../app.js";
 
@@ -180,7 +180,7 @@ beforeAll(async () => {
   }
   await deleteFixtures();
   await seedFixtures();
-  app = buildApp({ db, redis, mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
+  app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
   await app.ready();
 });
 

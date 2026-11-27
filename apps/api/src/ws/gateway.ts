@@ -12,7 +12,7 @@ import {
   type WsErrorCode,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyBaseLogger, FastifyInstance, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 import type { RawData, WebSocket } from "ws";
@@ -28,7 +28,7 @@ import { FrameBatcher } from "./core/frame-batcher.js";
 import { isIdle } from "./core/heartbeat.js";
 import { TokenBucket } from "./core/rate-limiter.js";
 import { ClientSubscriptions, type RejectedChannel } from "./core/subscriptions.js";
-import { MarketSubscriber, type ChannelListener } from "./market-subscriber.js";
+import { MarketSubscriber, type ChannelListener, type SubscriberConnection } from "./market-subscriber.js";
 import { isWsOriginAllowed } from "./origin-check.js";
 import { loadChannelSnapshots } from "./snapshots.js";
 
@@ -37,7 +37,9 @@ const SESSION_RECHECK_INTERVAL_MS = 300_000;
 const POLICY_VIOLATION_CLOSE_CODE = 1008;
 const HTTP_FORBIDDEN = 403;
 const IDLE_CLOSE_CODE = 1000;
+const INTERNAL_ERROR_CLOSE_CODE = 1011;
 const OPEN_READY_STATE = 1;
+const CLOSED_READY_STATE = 3;
 const TERMINATE_GRACE_MS = 1000;
 
 export interface GatewayOptions {
@@ -48,7 +50,7 @@ export interface GatewayOptions {
 export interface GatewayDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
-  readonly subscriber: Redis;
+  readonly subscriber: SubscriberConnection;
   readonly clock: () => Date;
   readonly appOrigin: string;
   readonly trustProxy: TrustProxySetting;
@@ -61,24 +63,27 @@ function sendFrame(socket: WebSocket, frame: ServerMessage): void {
   socket.send(JSON.stringify(frame));
 }
 
-function parseSysFrame(rawPayload: string): ServerMessage | null {
+function parseSysFrame(rawPayload: string, log: FastifyBaseLogger): ServerMessage | null {
+  let decoded: unknown;
   try {
-    const parsed = sysMessageSchema.safeParse(JSON.parse(rawPayload));
-    if (!parsed.success) return null;
-    if (parsed.data.kind === "session") {
-      if (parsed.data.market !== BOARD_SESSION_MARKET) return null;
-      return { t: "sys", session: parsed.data.phase };
-    }
-    if (parsed.data.kind === "source_switch") {
-      return {
-        t: "sys",
-        source_switch: { from: parsed.data.from, to: parsed.data.to },
-      };
-    }
-    return null;
-  } catch {
+    decoded = JSON.parse(rawPayload);
+  } catch (error) {
+    log.warn({ err: error }, "ws: dropped a sys:session message that is not JSON");
     return null;
   }
+  const parsed = sysMessageSchema.safeParse(decoded);
+  if (!parsed.success) {
+    log.warn({ issues: parsed.error.issues }, "ws: dropped a sys:session message that fails sysMessageSchema");
+    return null;
+  }
+  if (parsed.data.kind === "session") {
+    if (parsed.data.market !== BOARD_SESSION_MARKET) return null;
+    return { t: "sys", session: parsed.data.phase };
+  }
+  if (parsed.data.kind === "source_switch") {
+    return { t: "sys", source_switch: { from: parsed.data.from, to: parsed.data.to } };
+  }
+  return null;
 }
 
 const ERR_SAMPLE_SIZE = 5;
@@ -112,6 +117,7 @@ interface ClientSessionConfig {
   readonly verifiedUserId: string | null;
   readonly deps: GatewayDeps;
   readonly marketSub: MarketSubscriber;
+  readonly log: FastifyBaseLogger;
 }
 
 class GatewayClientSession {
@@ -124,6 +130,7 @@ class GatewayClientSession {
   private readonly batcher = new FrameBatcher();
   private readonly deps: GatewayDeps;
   private readonly marketSub: MarketSubscriber;
+  private readonly log: FastifyBaseLogger;
   private readonly onValkeyMessage: ChannelListener;
   private lastSeenMs: number;
   private lastAuthCheckMs: number;
@@ -140,6 +147,7 @@ class GatewayClientSession {
     this.subs = new ClientSubscriptions({ userId: config.verifiedUserId });
     this.deps = config.deps;
     this.marketSub = config.marketSub;
+    this.log = config.log;
     const nowMs = config.deps.clock().getTime();
     this.lastSeenMs = nowMs;
     this.lastAuthCheckMs = nowMs;
@@ -155,7 +163,10 @@ class GatewayClientSession {
     if (active.length === 0) return;
     this.subs.remove(active);
     for (const channel of active) {
-      void this.marketSub.unsubscribe(channel, this.onValkeyMessage);
+      // fire-and-forget: the client is gone; a failed UNSUBSCRIBE only leaves an idle Valkey channel.
+      this.marketSub.unsubscribe(channel, this.onValkeyMessage).catch((error: unknown) => {
+        this.log.warn({ err: error, channel }, "ws: Valkey unsubscribe failed during cleanup");
+      });
     }
   }
 
@@ -163,7 +174,8 @@ class GatewayClientSession {
     this.onCleanup?.();
     this.socket.close(code, reason);
     const killTimer = setTimeout(() => {
-      if (this.socket.readyState === OPEN_READY_STATE) {
+      // close() moves the socket to CLOSING, so anything short of CLOSED is a stalled handshake.
+      if (this.socket.readyState !== CLOSED_READY_STATE) {
         this.socket.terminate();
       }
     }, TERMINATE_GRACE_MS);
@@ -177,7 +189,10 @@ class GatewayClientSession {
       this.beginClose(IDLE_CLOSE_CODE, "Idle timeout");
       return;
     }
-    void this.recheckAuthIfDue().catch(() => undefined);
+    // fire-and-forget: a failed recheck keeps the current auth and retries after the next interval.
+    this.recheckAuthIfDue().catch((error: unknown) => {
+      this.log.error({ err: error, sid: this.sid }, "ws: session recheck failed");
+    });
     const bufferedBytes =
       this.deps.options?.bufferedAmountOf?.(this.sid, this.socket) ?? this.socket.bufferedAmount;
     const decision = backpressureAction(bufferedBytes, this.overFourMbSinceMs, nowMs);
@@ -192,11 +207,18 @@ class GatewayClientSession {
     }
   }
 
+  /** Per-connection boundary: an unexpected DB/Valkey failure closes this socket; the client resubscribes. */
   enqueuePayload(rawData: RawData): Promise<void> {
     this.payloadQueue = this.payloadQueue
       .then(() => this.handlePayload(rawData))
-      .catch(() => undefined);
+      .catch((error: unknown) => this.failConnection(error, "command failed"));
     return this.payloadQueue;
+  }
+
+  failConnection(error: unknown, context: string): void {
+    this.log.error({ err: error, sid: this.sid }, `ws: ${context}; closing with 1011`);
+    if (this.closed) return;
+    this.beginClose(INTERNAL_ERROR_CLOSE_CODE, "Internal error");
   }
 
   async handlePayload(rawData: RawData): Promise<void> {
@@ -238,31 +260,26 @@ class GatewayClientSession {
 
   private routeValkeyPayload(channel: string, rawPayload: string): void {
     if (!this.subs.has(channel)) return;
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(rawPayload);
-      if (channel.startsWith("q:") || channel.startsWith("idx:")) {
-        const quote = quoteSchema.safeParse(parsed);
-        if (quote.success) {
-          this.batcher.pushQuote(quote.data);
-          return;
-        }
-      }
-      if (channel.startsWith("bar:")) {
-        const bar = barEventSchema.safeParse(parsed);
-        if (bar.success) {
-          this.batcher.pushBar(channel, bar.data);
-          return;
-        }
-      }
-      if (channel.startsWith("user:")) {
-        const event = userEventSchema.safeParse(parsed);
-        if (event.success) {
-          sendFrame(this.socket, { t: "evt", kind: event.data.evt, id: event.data.id });
-          return;
-        }
-      }
-    } catch {
-      // Ignore malformed messages on Valkey pub/sub.
+      parsed = JSON.parse(rawPayload);
+    } catch (error) {
+      this.log.warn({ err: error, channel }, "ws: dropped a Valkey message that is not JSON");
+      return;
+    }
+    if (channel.startsWith("q:") || channel.startsWith("idx:")) {
+      const quote = quoteSchema.safeParse(parsed);
+      if (quote.success) this.batcher.pushQuote(quote.data);
+      return;
+    }
+    if (channel.startsWith("bar:")) {
+      const bar = barEventSchema.safeParse(parsed);
+      if (bar.success) this.batcher.pushBar(channel, bar.data);
+      return;
+    }
+    if (channel.startsWith("user:")) {
+      const event = userEventSchema.safeParse(parsed);
+      if (event.success) sendFrame(this.socket, { t: "evt", kind: event.data.evt, id: event.data.id });
     }
   }
 
@@ -307,7 +324,7 @@ class GatewayClientSession {
       this.unsubscribeAll();
       return;
     }
-    const snapshots = await loadChannelSnapshots(this.deps.redis, added);
+    const snapshots = await loadChannelSnapshots(this.deps.redis, added, this.log);
     if (this.closed) return;
     for (const snap of snapshots) {
       sendFrame(this.socket, snap);
@@ -360,11 +377,13 @@ function bindSocketLifecycle(
       void session.enqueuePayload(data);
     },
     async markReady() {
-      ready = true;
+      // Chain every queued message before accepting new ones so arrival order is preserved.
+      let drained = Promise.resolve();
       for (const queued of pendingMessages.splice(0)) {
-        if (session.closed) break;
-        await session.enqueuePayload(queued);
+        drained = session.enqueuePayload(queued);
       }
+      ready = true;
+      await drained;
     },
   };
 }
@@ -391,20 +410,26 @@ async function handleConnection(
     verifiedUserId,
     deps,
     marketSub,
+    log: request.log,
   });
   clients.add(session);
   const lifecycle = bindSocketLifecycle(socket, session, runtime);
   socket.on("message", lifecycle.enqueueOrDispatch);
 
-  const { phase } = await readSysState(deps.redis);
-  if (session.closed) return;
-  sendFrame(socket, {
-    t: "hello",
-    sid,
-    server_ts: deps.clock().getTime(),
-    session: phase,
-    limits: { max_ch: MAX_CHANNELS_PER_CONNECTION },
-  });
+  try {
+    const { phase } = await readSysState(deps.redis, request.log);
+    if (session.closed) return;
+    sendFrame(socket, {
+      t: "hello",
+      sid,
+      server_ts: deps.clock().getTime(),
+      session: phase,
+      limits: { max_ch: MAX_CHANNELS_PER_CONNECTION },
+    });
+  } catch (error) {
+    session.failConnection(error, "hello failed (sys:state read)");
+    return;
+  }
   await lifecycle.markReady();
 }
 
@@ -414,7 +439,7 @@ export async function registerGateway(app: FastifyInstance, deps: GatewayDeps): 
   const clients = new Set<GatewayClientSession>();
 
   await marketSub.start((_channel, rawPayload) => {
-    const sysFrame = parseSysFrame(rawPayload);
+    const sysFrame = parseSysFrame(rawPayload, app.log);
     if (sysFrame === null) return;
     for (const client of clients) {
       sendFrame(client.socket, sysFrame);

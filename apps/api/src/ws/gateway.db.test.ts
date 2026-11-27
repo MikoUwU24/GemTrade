@@ -7,6 +7,7 @@ import WebSocket from "ws";
 import { buildApp } from "../app.js";
 import { FakeClock, FakeMailer } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
+import type { SubscriberConnection } from "./market-subscriber.js";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -197,15 +198,19 @@ beforeAll(async () => {
   }
 });
 
-async function startApp(
-  appOptions: { readonly trustProxy?: boolean; readonly wsAllowMissingOrigin?: boolean } = {},
-): Promise<void> {
+interface StartOptions {
+  readonly trustProxy?: boolean;
+  readonly wsAllowMissingOrigin?: boolean;
+  readonly wrapSubscriber?: (real: Redis) => SubscriberConnection;
+}
+
+async function startApp({ wrapSubscriber, ...appOptions }: StartOptions = {}): Promise<void> {
   subscriber = new Redis(TEST_VALKEY_URL);
   app = buildApp(
     {
       db,
       redis,
-      subscriber,
+      subscriber: wrapSubscriber ? wrapSubscriber(subscriber) : subscriber,
       mailer: new FakeMailer(),
       clock: clock.now,
       appOrigin: APP_ORIGIN,
@@ -546,5 +551,34 @@ describe("WS gateway Origin check before upgrade (I-3)", () => {
     });
     const { cookie } = await createVerifiedUser("no-origin-cookie");
     expect(await upgradeStatus({ cookie })).toBe(HTTP_FORBIDDEN);
+  });
+});
+
+describe("WS gateway per-connection error boundary (C-4 / I-2)", () => {
+  const INTERNAL_ERROR_CLOSE_CODE = 1011;
+
+  it("closes with 1011 when Valkey refuses a SUBSCRIBE and releases the channel ref", async () => {
+    await stopApp();
+    await startApp({
+      wrapSubscriber: (real) =>
+        ({
+          on: real.on.bind(real),
+          unsubscribe: real.unsubscribe.bind(real),
+          subscribe: async (channel: string) => {
+            if (channel === "q:BROKEN") throw new Error("simulated Valkey SUBSCRIBE failure");
+            return real.subscribe(channel);
+          },
+        }) as unknown as SubscriberConnection,
+    });
+    const client = await connectClient();
+    await client.nextMessage("hello", (message) => message["t"] === "hello");
+    client.send({ op: "sub", ch: ["q:BROKEN"] });
+    expect((await client.waitForClose()).code).toBe(INTERNAL_ERROR_CLOSE_CODE);
+
+    const healthy = await connectClient();
+    await healthy.nextMessage("healthy-hello", (message) => message["t"] === "hello");
+    healthy.send({ op: "sub", ch: ["q:FPT"] });
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    expect(await redis.pubsub("CHANNELS", "q:FPT")).toEqual(["q:FPT"]);
   });
 });

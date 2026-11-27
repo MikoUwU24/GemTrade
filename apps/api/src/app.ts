@@ -20,6 +20,7 @@ import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
 import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
+import type { SubscriberConnection } from "./ws/market-subscriber.js";
 
 export const API_PREFIX = "/api/v1";
 
@@ -30,7 +31,8 @@ const WS_MAX_PAYLOAD_BYTES = 16_384;
 export interface AppDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
-  readonly subscriber?: Redis;
+  /** Dedicated connection in subscriber mode for the WS gateway; the caller owns its lifecycle. */
+  readonly subscriber: SubscriberConnection;
   readonly mailer: Mailer;
   readonly clock: () => Date;
   /** The web app's origin: CSRF guard reference and base of mailed links. */
@@ -54,20 +56,11 @@ interface RealtimeSettings {
 }
 
 function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: RealtimeSettings): void {
-  const subscriber =
-    deps.subscriber ??
-    (typeof deps.redis.duplicate === "function" ? deps.redis.duplicate() : ({} as Redis));
-  const ownsSubscriber = deps.subscriber === undefined && typeof subscriber.disconnect === "function";
-  if (ownsSubscriber) {
-    app.addHook("onClose", async () => {
-      subscriber.disconnect();
-    });
-  }
   app.register(async (wsApp) => {
     await registerGateway(wsApp, {
       db: deps.db,
       redis: deps.redis,
-      subscriber,
+      subscriber: deps.subscriber,
       clock: deps.clock,
       appOrigin: deps.appOrigin,
       trustProxy: settings.trustProxy,

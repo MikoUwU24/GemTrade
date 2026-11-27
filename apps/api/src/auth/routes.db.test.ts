@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { API_PREFIX, buildApp } from "../app.js";
 import { purgeDeletedUsers } from "./purge.js";
 import { requireVerifiedUser } from "./session.js";
-import { FakeClock, FakeMailer } from "./test-support.js";
+import { FakeClock, FakeMailer, inertSubscriber } from "./test-support.js";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -128,7 +128,7 @@ beforeEach(async () => {
   await redis.flushdb();
   mailer = new FakeMailer();
   clock = new FakeClock(new Date("2026-11-24T03:00:00Z"));
-  app = buildApp({ db, redis, mailer, clock: clock.now, appOrigin: APP_ORIGIN });
+  app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer, clock: clock.now, appOrigin: APP_ORIGIN });
   app.get(PROBE_URL, { preHandler: requireVerifiedUser }, async () => ({ ok: true }));
   await app.ready();
 });

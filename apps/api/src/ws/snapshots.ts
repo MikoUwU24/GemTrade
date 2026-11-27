@@ -4,6 +4,7 @@ import {
   type Channel,
   type ServerMessage,
 } from "@gemtrade/contracts";
+import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 
 const QUOTE_PREFIX = "q:";
@@ -25,11 +26,23 @@ function hashKeyForChannel(channel: Channel): { key: string; kind: "quote" | "ba
   return null;
 }
 
+function parseStoredJson(raw: string, context: { readonly channel: Channel; readonly log: WarnLogger }): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    context.log.warn({ err: error, channel: context.channel }, "ws: corrupt snapshot JSON in Valkey; snap skipped");
+    return undefined;
+  }
+}
+
+export type WarnLogger = Pick<FastifyBaseLogger, "warn">;
+
 export async function loadChannelSnapshots(
-  redis: Redis,
+  redis: Pick<Redis, "pipeline">,
   channels: readonly Channel[],
+  log: WarnLogger,
 ): Promise<ServerMessage[]> {
-  if (channels.length === 0 || typeof redis.pipeline !== "function") return [];
+  if (channels.length === 0) return [];
   const lookups: Array<{ readonly channel: Channel; readonly kind: "quote" | "bar" }> = [];
   const pipe = redis.pipeline();
   for (const channel of channels) {
@@ -45,17 +58,13 @@ export async function loadChannelSnapshots(
     const lookup = lookups[index];
     const raw = results?.[index]?.[1];
     if (lookup === undefined || typeof raw !== "string") continue;
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      if (lookup.kind === "quote") {
-        const quote = quoteSchema.safeParse(parsed);
-        if (quote.success) frames.push({ t: "snap", ch: lookup.channel, d: quote.data });
-      } else {
-        const bar = barEventSchema.safeParse(parsed);
-        if (bar.success) frames.push({ t: "snap", ch: lookup.channel, d: bar.data });
-      }
-    } catch {
-      // Ignore corrupt snapshot JSON in Valkey.
+    const parsed = parseStoredJson(raw, { channel: lookup.channel, log });
+    if (parsed === undefined) continue;
+    const checked = lookup.kind === "quote" ? quoteSchema.safeParse(parsed) : barEventSchema.safeParse(parsed);
+    if (checked.success) {
+      frames.push({ t: "snap", ch: lookup.channel, d: checked.data });
+    } else {
+      log.warn({ channel: lookup.channel }, "ws: snapshot in Valkey does not match its schema; snap skipped");
     }
   }
   return frames;

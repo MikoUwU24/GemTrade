@@ -7,6 +7,7 @@ import {
   type SessionResponse,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import { type Kysely, sql } from "kysely";
 
@@ -32,38 +33,45 @@ const EXCHANGE_BAND_PCT: Record<string, number> = {
   UPCOM: UPCOM_BAND_PCT,
 };
 
+export type WarnLogger = Pick<FastifyBaseLogger, "warn">;
+
 export interface QuotesLookupOptions {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
   readonly clock: () => Date;
+  readonly log: WarnLogger;
+}
+
+/** Valkey holds JSON written by our own processor; a parse failure is logged and treated as absent. */
+function parseValkeyJson(raw: string, context: { readonly key: string; readonly log: WarnLogger }): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch (error) {
+    context.log.warn({ err: error, key: context.key }, "corrupt JSON in Valkey; ignoring the value");
+    return undefined;
+  }
 }
 
 export function vnTradingDate(now: Date): string {
   return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
 }
 
-function parsePhaseField(raw: string | undefined): SessionPhase {
+function parsePhaseField(raw: string | undefined, log: WarnLogger): SessionPhase {
   if (raw === undefined) return DEFAULT_PHASE;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === "object" && parsed !== null && "phase" in parsed) {
-      const checked = sessionPhaseSchema.safeParse((parsed as { phase: unknown }).phase);
-      if (checked.success) return checked.data;
-    }
-  } catch {
-    // Ignore malformed hash field and fall back to CLOSED.
+  const parsed = parseValkeyJson(raw, { key: SYS_STATE_KEY, log });
+  if (typeof parsed === "object" && parsed !== null && "phase" in parsed) {
+    const checked = sessionPhaseSchema.safeParse((parsed as { phase: unknown }).phase);
+    if (checked.success) return checked.data;
   }
   return DEFAULT_PHASE;
 }
 
 export async function readSysState(
-  redis: Redis,
+  redis: Pick<Redis, "hgetall">,
+  log: WarnLogger,
 ): Promise<{ readonly phase: SessionPhase; readonly source: string }> {
-  if (typeof redis.hgetall !== "function") {
-    return { phase: DEFAULT_PHASE, source: DEFAULT_SOURCE };
-  }
   const stored = await redis.hgetall(SYS_STATE_KEY);
-  const phase = parsePhaseField(stored[`phase:${BOARD_SESSION_MARKET}`]);
+  const phase = parsePhaseField(stored[`phase:${BOARD_SESSION_MARKET}`], log);
   const source = stored["source"] ?? DEFAULT_SOURCE;
   return { phase, source };
 }
@@ -153,9 +161,13 @@ function parseRequestedSymbols(raw: string): string[] {
   return [...unique];
 }
 
-async function readValkeyQuotes(redis: Redis, symbols: readonly string[]): Promise<Map<string, Quote>> {
+async function readValkeyQuotes(
+  redis: Redis,
+  symbols: readonly string[],
+  log: WarnLogger,
+): Promise<Map<string, Quote>> {
   const found = new Map<string, Quote>();
-  if (symbols.length === 0 || typeof redis.pipeline !== "function") return found;
+  if (symbols.length === 0) return found;
   const pipe = redis.pipeline();
   for (const symbol of symbols) {
     pipe.hget(`quote:${symbol}`, "json");
@@ -165,12 +177,8 @@ async function readValkeyQuotes(redis: Redis, symbols: readonly string[]): Promi
   results.forEach(([, raw], index) => {
     const symbol = symbols[index];
     if (typeof raw !== "string" || symbol === undefined) return;
-    try {
-      const parsed = quoteSchema.safeParse(JSON.parse(raw));
-      if (parsed.success) found.set(symbol, parsed.data);
-    } catch {
-      // Ignore corrupt hash payload and fall back to DB.
-    }
+    const parsed = quoteSchema.safeParse(parseValkeyJson(raw, { key: `quote:${symbol}`, log }));
+    if (parsed.success) found.set(symbol, parsed.data);
   });
   return found;
 }
@@ -282,14 +290,14 @@ export async function loadQuotesSnapshot(
   readonly session: SessionPhase;
   readonly priceScales: Record<string, number>;
 }> {
-  const { db, redis, clock } = options;
-  const { phase: session } = await readSysState(redis);
+  const { db, redis, clock, log } = options;
+  const { phase: session } = await readSysState(redis, log);
   const symbolList =
     query.group !== undefined
       ? await resolveGroupSymbols(db, query.group, userId)
       : parseRequestedSymbols(query.symbols ?? "");
   const [cached, priceScales] = await Promise.all([
-    readValkeyQuotes(redis, symbolList),
+    readValkeyQuotes(redis, symbolList, log),
     loadInstrumentScales(db, symbolList),
   ]);
   const missing = symbolList.filter((symbol) => !cached.has(symbol));
@@ -305,18 +313,13 @@ export async function loadQuotesSnapshot(
   return { quotes, session, priceScales };
 }
 
-function extractQuoteTimestamp(raw: unknown): number {
+function extractQuoteTimestamp(raw: unknown, log: WarnLogger): number {
   if (typeof raw !== "string") return 0;
-  try {
-    const parsed = JSON.parse(raw) as { ts?: unknown };
-    return typeof parsed.ts === "number" ? parsed.ts : 0;
-  } catch {
-    return 0;
-  }
+  const parsed = parseValkeyJson(raw, { key: "quote:*", log }) as { ts?: unknown } | undefined;
+  return typeof parsed?.ts === "number" ? parsed.ts : 0;
 }
 
-async function readLatestQuoteTimestamp(redis: Redis): Promise<number> {
-  if (typeof redis.keys !== "function" || typeof redis.pipeline !== "function") return 0;
+async function readLatestQuoteTimestamp(redis: Redis, log: WarnLogger): Promise<number> {
   const keys = await redis.keys("quote:*");
   if (keys.length === 0) return 0;
   const pipe = redis.pipeline();
@@ -324,17 +327,17 @@ async function readLatestQuoteTimestamp(redis: Redis): Promise<number> {
   const results = await pipe.exec();
   let latest = 0;
   for (const [, raw] of results ?? []) {
-    const ts = extractQuoteTimestamp(raw);
+    const ts = extractQuoteTimestamp(raw, log);
     if (ts > latest) latest = ts;
   }
   return latest;
 }
 
 export async function loadSessionStatus(options: QuotesLookupOptions): Promise<SessionResponse> {
-  const { redis, clock } = options;
+  const { redis, clock, log } = options;
   const now = clock();
-  const { phase, source } = await readSysState(redis);
-  const latestQuoteTs = await readLatestQuoteTimestamp(redis);
+  const { phase, source } = await readSysState(redis, log);
+  const latestQuoteTs = await readLatestQuoteTimestamp(redis, log);
   const delayMs = latestQuoteTs > 0 ? Math.max(0, now.getTime() - latestQuoteTs) : 0;
   return {
     phase,

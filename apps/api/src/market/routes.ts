@@ -131,7 +131,7 @@ function registerQuotesAndSessionRoutes(app: MarketApp, options: MarketRoutesOpt
       },
     },
     async (request, reply) => {
-      const snapshot = await loadQuotesSnapshot(options, request.query, request.auth?.userId);
+      const snapshot = await loadQuotesSnapshot({ ...options, log: request.log }, request.query, request.auth?.userId);
       void reply.header("Cache-Control", "max-age=1");
       return snapshot;
     },
@@ -145,8 +145,8 @@ function registerQuotesAndSessionRoutes(app: MarketApp, options: MarketRoutesOpt
         response: { 200: sessionResponseSchema, ...PROBLEM_RESPONSES },
       },
     },
-    async (_request, reply) => {
-      const status = await loadSessionStatus(options);
+    async (request, reply) => {
+      const status = await loadSessionStatus({ ...options, log: request.log });
       void reply.header("Cache-Control", "max-age=5");
       return status;
     },

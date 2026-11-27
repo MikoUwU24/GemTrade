@@ -93,12 +93,15 @@ function useReconnectGapFill(
     return client.onReconnect(() => {
       const from = gapFillFrom(handlers.getCandles());
       if (from === null) return;
-      void api
+      // fire-and-forget: a failed gap-fill leaves the gap visible until the next reconnect or reload.
+      api
         .getBars({ symbol, tf: "1m", from: String(from), limit: GAP_FILL_LIMIT })
         .then((response) => {
           handlers.onGapCandles(toCandles(response.bars, response.priceScale));
         })
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          console.warn(`live candles: gap-fill for ${symbol} failed`, error);
+        });
     });
   }, [api, client, isOneMinute, symbol, handlers]);
 }
