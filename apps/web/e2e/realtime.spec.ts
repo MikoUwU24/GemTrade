@@ -14,6 +14,8 @@ const PASSWORD = "E2e-Realtime-Passw0rd!-long";
 const SYNC_TIMEOUT_MS = 3000;
 const WATCHLIST_SYNC_TIMEOUT_MS = 2000;
 const WS_SUB_SETTLE_MS = 300;
+const SNAP_TIMEOUT_MS = 10_000;
+const APP_WS_PATH = "/ws?v=1";
 const BASE_PRICE = 135_000;
 const UPDATED_PRICE = 136_500;
 const OPEN_PRICE = 134_000;
@@ -87,6 +89,45 @@ async function signInPage(page: Page, email: string): Promise<void> {
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
 }
 
+function isSnapFor(payload: string | Buffer, channel: string): boolean {
+  if (typeof payload !== "string") return false;
+  const frame = JSON.parse(payload) as { t?: string; ch?: string };
+  return frame.t === "snap" && frame.ch === channel;
+}
+
+/**
+ * Resolves once any app socket of the page receives the snapshot for `channel`. The gateway sends
+ * a snap only after its Valkey SUBSCRIBE succeeded, so a PUBLISH after this point must arrive live.
+ * Listens on every socket because React StrictMode's dev double mount opens and drops a first one.
+ * Call it before navigating.
+ */
+function waitForSnap(page: Page, channel: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`No snap for ${channel} within ${SNAP_TIMEOUT_MS} ms: the gateway never confirmed the sub`)),
+      SNAP_TIMEOUT_MS,
+    );
+    page.on("websocket", (socket) => {
+      if (!socket.url().includes(APP_WS_PATH)) return;
+      socket.on("framereceived", ({ payload }) => {
+        if (!isSnapFor(payload, channel)) return;
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  });
+}
+
+function makeBarJson(close: number, bucketMs: number): string {
+  return JSON.stringify({
+    v: 1,
+    sym: SYMBOL,
+    tf: "1m",
+    b: [bucketMs, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, close, VOLUME],
+    closed: false,
+  });
+}
+
 function makeQuoteJson(px: number): string {
   return JSON.stringify({
     v: 1,
@@ -119,6 +160,8 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
   const pageA = await contextA.newPage();
   const pageB = await contextB.newPage();
 
+  const boardSnapA = waitForSnap(pageA, `q:${SYMBOL}`);
+  const boardSnapB = waitForSnap(pageB, `q:${SYMBOL}`);
   await pageA.goto("/board?group=VN30");
   await pageB.goto("/board?group=VN30");
 
@@ -126,32 +169,23 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
   const rowB = pageB.locator(`tr[data-symbol="${SYMBOL}"]`);
   await expect(rowA).toBeVisible();
   await expect(rowB).toBeVisible();
-  await pageA.waitForTimeout(WS_SUB_SETTLE_MS);
+  await Promise.all([boardSnapA, boardSnapB]);
 
-  await publishValkeyCommand([
-    ["HSET", `quote:${SYMBOL}`, "json", makeQuoteJson(UPDATED_PRICE)],
-    ["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)],
-  ]);
+  // PUBLISH without HSET: a late subscribe would get the old snapshot, so only live push passes.
+  await publishValkeyCommand([["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)]]);
 
   await expect(rowA).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
   await expect(rowB).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
 
+  // Earlier runs leave the updated bar in Valkey; reset it so the snap cannot already show it.
+  await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
+  const barSnap = waitForSnap(pageA, `bar:${SYMBOL}:1m`);
   await pageA.goto(`/symbol/${SYMBOL}?tf=1m`);
   const legend = pageA.getByLabel("Chú giải");
   await expect(legend).toBeVisible();
-  await pageA.waitForTimeout(WS_SUB_SETTLE_MS);
+  await barSnap;
 
-  const barPayload = JSON.stringify({
-    v: 1,
-    sym: SYMBOL,
-    tf: "1m",
-    b: [bucketMs, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, UPDATED_PRICE, VOLUME],
-    closed: false,
-  });
-  await publishValkeyCommand([
-    ["HSET", `bar1m:${SYMBOL}`, "json", barPayload],
-    ["PUBLISH", `bar:${SYMBOL}:1m`, barPayload],
-  ]);
+  await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
 
   await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
   await contextA.close();
