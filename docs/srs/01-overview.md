@@ -1,0 +1,82 @@
+# 01. Tổng quan hệ thống
+
+## 1. Tiến trình đang chạy
+
+| Tiến trình | Mã nguồn | Cổng / vai trò | Khởi chạy |
+|---|---|---|---|
+| `api` | `apps/api` (Fastify 5, `src/server.ts`) | `API_PORT`, mặc định 3001; HTTP `/api/v1` và WebSocket `/ws` | `pnpm --filter @gemtrade/api build` rồi `node apps/api/dist/server.js` (`pnpm start`) |
+| `web` | `apps/web` (React 19 + Vite) | 5173; proxy `/api` và `/ws` (ws) tới `API_DEV_URL` (mặc định `http://127.0.0.1:3001`), `apps/web/vite.config.ts` | `pnpm --filter @gemtrade/web dev` |
+| `ingestor` | `data/src/gemtrade_data/realtime/ingestor.py` | Nguồn tick → `md:ticks`, `sys:session`; failover | Compose profile `realtime` |
+| `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
+| `archiver` | `realtime/archiver.py` | `md:ticks` → Parquet bronze | Compose profile `realtime` |
+| `dagster-webserver` | `orchestration/definitions.py` | `127.0.0.1:3070` | Compose profile `batch` |
+| `dagster-daemon` | cùng code location | chạy schedule `nightly_eod_schedule`, `preopen_reference_schedule` | Compose profile `batch` |
+| `postgres` | `timescale/timescaledb:2.17.2-pg16` | `GEMTRADE_PG_PORT`, mặc định **5433** | luôn có (không profile) |
+| `valkey` | `valkey/valkey:8.0`, `--maxmemory 256mb --maxmemory-policy noeviction` | `GEMTRADE_VALKEY_PORT`, mặc định **6380** | luôn có |
+| `mailpit` | `axllent/mailpit:v1.21` | SMTP `127.0.0.1:1025`, UI `127.0.0.1:8025` | luôn có |
+| `dbmate` | `ghcr.io/amacneil/dbmate:2.28.0` | chạy migration một lần | profile `tools` |
+
+Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image Dagster (`gemtrade-data:local`, `infra/dagster/Dockerfile`), có `init: true`; `archiver` có `stop_grace_period: 30s`; cả ba `restart: unless-stopped`. Postgres tạo thêm database `dagster` lúc khởi tạo (`db/init/01-dagster-db.sql`).
+
+## 2. Profile Compose và lệnh
+
+| Profile | Dịch vụ | Lệnh |
+|---|---|---|
+| (không) | `postgres`, `valkey`, `mailpit` | `pnpm db:up` |
+| `tools` | `dbmate` | `pnpm db:migrate`, `pnpm db:test:prepare` (DB `gemtrade_test`) |
+| `batch` | `dagster-webserver`, `dagster-daemon` | `pnpm batch:up` |
+| `realtime` | `ingestor`, `processor`, `archiver` | `pnpm realtime:up` |
+
+Biến Compose điều khiển realtime (`infra/docker-compose.yml`): `REALTIME_INGEST_ARGS` (mặc định `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`), `REALTIME_PROCESSOR_CLOCK` (`live` hoặc `replay`), `REALTIME_REPLAY_DIR` (mặc định `../data/.bronze/replay`, mount `/replay` chỉ đọc). Volume: `pgdata`, `bronze` (mount `/bronze`), `dagster_home`.
+
+## 3. Luồng dữ liệu
+
+```mermaid
+flowchart LR
+  DNSE[DNSE REST + stream] --> ING[ingestor]
+  BIN[Binance / replay] --> ING
+  ING -->|XADD md:ticks, PUBLISH sys:session| VK[(Valkey)]
+  VK -->|group processor| PRO[processor]
+  VK -->|group archiver| ARC[archiver]
+  PRO -->|quote:*, bar1m:*, q:*, bar:*:1m, idx:*, md:bars:1m| VK
+  PRO -->|upsert ohlcv_1m| PG[(Postgres/Timescale)]
+  ARC --> BR[(bronze Parquet)]
+  DG[Dagster / CLI] -->|ohlcv_1d, indicators_daily, catalog, reference_prices| PG
+  DNSE -->|history, secdef| DG
+  DG --> BR
+  PG --> API[api]
+  VK --> API
+  API -->|REST /api/v1, WS /ws| WEB[web]
+  API -->|SMTP| MP[Mailpit]
+```
+
+Hai đường: **batch** (CLI/Dagster, lịch sử ngày, chỉ báo, danh mục, giá tham chiếu; xem [02](02-data-plane.md)) và **realtime** (tick → bar/quote; xem [03](03-realtime.md)). `api` đọc Postgres cho lịch sử và Valkey cho quote/phiên; `/ws` đẩy pub/sub Valkey tới trình duyệt (xem [04](04-api-and-contracts.md)).
+
+## 4. Biến môi trường (chỉ tên)
+
+Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Settings.from_env`) và `cli.py`; API đọc qua `apps/api/src/config.ts`.
+
+| Biến | Dùng bởi | Ghi chú |
+|---|---|---|
+| `DATABASE_URL` | data, api | Bắt buộc (`Settings.from_env`, `config.ts`). `archive` không cần |
+| `TEST_DATABASE_URL` | test DB | DB `gemtrade_test` |
+| `BRONZE_URI` | data | Mặc định `file://./.bronze` (`DEFAULT_BRONZE_URI`); `archive` và `md build-replay` chỉ nhận `file://` |
+| `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | data | Chỉ khi `BRONZE_URI` không phải `file://` (`Settings.storage_options`) |
+| `SOURCE_DELAY_SEC` | data | Giãn cách request nguồn lịch sử, mặc định 1.0 |
+| `HISTORICAL_SOURCE` | data | `dnse` (mặc định) hoặc `ssi`; ghi đè bằng `--source` |
+| `DNSE_BASE_URL`, `DNSE_API_KEY`, `DNSE_API_SECRET`, `DNSE_DATE_HEADER`, `DNSE_API_VERSION` | data | `DNSE_BASE_URL` mặc định `https://openapi.dnse.com.vn` |
+| `DNSE_STREAM_URL` | data | Có trong `config.py`, **không có** trong `.env.example`; mặc định `wss://ws-openapi.dnse.com.vn/v1/stream?encoding=msgpack` |
+| `SSI_BASE_URL`, `SSI_CONSUMER_ID`, `SSI_CONSUMER_SECRET` | data | Nguồn dự phòng SSI |
+| `VALKEY_URL` | data, api | Mặc định `redis://localhost:6380/0` (cả `cli.py` và `config.ts`) |
+| `TEST_VALKEY_URL` | test | Valkey db 15 |
+| `APP_ORIGIN` | api | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF/WS và gốc link trong mail |
+| `SMTP_URL` | api | Mặc định `smtp://localhost:1025` |
+| `MAIL_FROM` | api | Mặc định `GemTrade <no-reply@gemtrade.local>` |
+| `API_PORT` | api | Mặc định 3001; **không có** trong `.env.example` |
+| `NODE_ENV` | api | `production` thêm `Secure` vào cookie phiên |
+| `API_DEV_URL` | web (Vite) | Đích proxy dev |
+| `GEMTRADE_PG_PORT`, `GEMTRADE_VALKEY_PORT` | Compose | Cổng host |
+| `REALTIME_INGEST_ARGS`, `REALTIME_PROCESSOR_CLOCK`, `REALTIME_REPLAY_DIR` | Compose | Xem mục 2 |
+| `PLAYWRIGHT_WEB_PORT`, `PLAYWRIGHT_API_PORT` | e2e | Mặc định 5175 và 3005 (`apps/web/playwright.config.ts`) |
+
+Không ghi giá trị khoá bí mật vào tài liệu; `infra/.env` bị gitignore.

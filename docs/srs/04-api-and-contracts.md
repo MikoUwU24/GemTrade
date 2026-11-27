@@ -1,0 +1,178 @@
+# 04. API, hợp đồng và dữ liệu
+
+`apps/api` (Fastify 5, `src/app.ts`: `buildApp`), `packages/contracts` (Zod), `packages/db` (Kysely, `src/schema.ts` sinh bằng `pnpm db:codegen`). Toàn bộ route nằm dưới `API_PREFIX = /api/v1`, trừ WebSocket `/ws`.
+
+## 1. Quy ước chung
+
+| Mục | Giá trị |
+|---|---|
+| Lỗi | RFC 9457 `application/problem+json`: `{ type: "about:blank", title, status, detail?, code, currentVersion? }` (`apps/api/src/problem.ts`, `problemSchema`); không có `requestId` trong body |
+| Thành công | Thân JSON trực tiếp theo schema (không bọc `data`); `204` không thân cho đăng xuất, xoá |
+| Giá | Số nguyên; chia `10^priceScale` để hiển thị |
+| Tài liệu máy | `GET /api/v1/openapi.json` (`@fastify/swagger`) |
+| Cache | Đặt `Cache-Control` theo route (mục 2) |
+| Không có | CORS (web dùng cùng origin qua proxy), rate limit chung, phân trang cursor |
+
+## 2. Route HTTP
+
+Xác thực: **G** = khách được; **A** = cần phiên; **V** = cần phiên và email đã xác thực.
+
+### Thị trường (`apps/api/src/market/routes.ts`)
+
+| Route | Auth | Tham số | Phản hồi | Cache-Control |
+|---|---|---|---|---|
+| `GET /bars` | G | `symbol` (≤ 20 ký tự, không phân biệt hoa thường; `VN30F1M`, `VN30F2M` resolve qua view `continuous_futures`), `tf` ∈ `1m,5m,15m,1h,1D,1W,1M` (mặc định `1D`), `from`, `to`, `limit` 1–5000 (mặc định 1000) | `{ symbol, priceScale, timeframe, bars[{time,open,high,low,close,volume}] }` cũ → mới | `public, max-age=86400` nếu `to` có và trước hôm nay (ngày VN), ngược lại `no-store` |
+| `GET /instruments` | G | `q` (1–20 ký tự, tiền tố mã hoặc chứa tên), `limit` 1–50 (mặc định 20) | `{ instruments[] }` chỉ `status = listed` | |
+| `GET /instruments/:symbol` | G | | Instrument + `cw` hoặc `future` | `max-age=3600` |
+| `GET /quotes` | G (nhóm `watchlist:` cần phiên) | đúng một trong `symbols` (CSV, 1–2000 mã) hoặc `group` ∈ `VN30,HOSE,HNX,UPCOM,CW,FUT,watchlist:{uuid}` | `{ quotes[], session, priceScales }` | `max-age=1` |
+| `GET /session` | G | | `{ phase, tradingDate, source, delayMs }` | `max-age=5` |
+
+Chi tiết `bars`: `from`/`to` là epoch ms (chuỗi chữ số) với `1m,5m,15m,1h` và `YYYY-MM-DD` với `1D,1W,1M`, sai dạng là `400 VALIDATION_FAILED` (`validateRangeParameter`); `time` trả về cùng dạng (epoch ms chuỗi hoặc ngày). `1D` đọc `ohlcv_1d` (giá điều chỉnh), `1W`/`1M` gom `time_bucket('1 week' | '1 month')` từ `ohlcv_1d`, intraday đọc `ohlcv_1m`/`ohlcv_5m`/`ohlcv_15m`/`ohlcv_1h` (`market/queries.ts`). `time_bucket` tuần căn thứ Hai.
+
+Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; mã thiếu thì dựng quote dự phòng từ `reference_prices` của ngày VN (không có thì `ohlcv_1d.close` gần nhất), `vol = 0`, `ts = 0`, biên bằng số nguyên theo loại: index 0%, CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%. `group = CW|FUT|sàn` giới hạn `QUOTES_SYMBOLS_MAX = 2000`, chỉ `status = listed`; sàn chỉ gồm stock/etf. `watchlist:{id}` của khách hoặc người khác là `404 NOT_FOUND`. `session` lấy từ `phase:HOSE` trong `sys:state` (mặc định `CLOSED`). `/session`: `delayMs` = `now − ts` lớn nhất của mọi `quote:*` (quét `KEYS quote:*` mỗi lần gọi; không cache phía server, chỉ có header), `source` từ `sys:state.source` hoặc `unknown`.
+
+### Auth (`apps/api/src/auth/routes.ts`, prefix `/api/v1/auth`)
+
+| Route | Auth | Thân | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `POST /register` | G | `{email, password, nickname, acceptTerms: true}` | 201 `{verificationEmail: "sent"\|"failed"}` | 409 `EMAIL_TAKEN`, 422 `PASSWORD_TOO_SHORT`/`PASSWORD_TOO_COMMON` |
+| `POST /verify-email` | G | `{token}` | 204 | 400 `TOKEN_INVALID`, 410 `TOKEN_USED`/`TOKEN_EXPIRED` |
+| `POST /resend-verification` | A | | 200 `{verificationEmail}` | 409 `EMAIL_ALREADY_VERIFIED`, 429 `RESEND_TOO_SOON` |
+| `POST /login` | G | `{email, password}` | 204 + cookie `gt_session` | 401 `INVALID_CREDENTIALS`, 429 `LOGIN_LOCKED` |
+| `POST /logout` | G | | 204, xoá cookie | |
+| `GET /me` | A | | `{id, email, nickname, role, emailVerified}` | 401 `UNAUTHENTICATED` |
+| `PATCH /me` | A | `{nickname}` | 200 `Me` | 429 `NICKNAME_CHANGE_TOO_SOON` |
+| `GET /sessions` | A | | `{sessions[{id, createdAt, lastSeenAt, userAgent, current}]}` (đã lọc phiên hết hạn) | |
+| `DELETE /sessions/:id` | A | | 204 | 404 `SESSION_NOT_FOUND` |
+| `POST /forgot-password` | G | `{email}` | luôn 204 | |
+| `POST /reset-password` | G | `{token, password}` | 204, xoá mọi phiên và cookie | 400/410 token, 422 mật khẩu |
+| `DELETE /account` | A | `{password}` | 204 (xoá mềm, xoá mọi phiên) | 403 `INVALID_PASSWORD`, 429 `ACCOUNT_DELETE_LOCKED` |
+
+Luật chi tiết ở [05](05-accounts-watchlists.md).
+
+### Watchlist (`apps/api/src/watchlist/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Header | Thân | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /watchlists` | | | `{watchlists[]}` cũ trước | |
+| `GET /watchlists/:id` | | | `Watchlist` + `ETag: "<version>"` | 404 `NOT_FOUND` |
+| `POST /watchlists` | | `{name, symbols[]}` | 201 + `ETag` | 422 `WATCHLIST_LIMIT`/`UNKNOWN_SYMBOL` |
+| `PUT /watchlists/:id` | `If-Match: "<version>"` | `{name, symbols[]}` | 200 + `ETag` | 428 `PRECONDITION_REQUIRED`, 412 `WATCHLIST_VERSION_CONFLICT` (+`currentVersion`), 404, 422 |
+| `DELETE /watchlists/:id` | `If-Match` | | 204 | 428, 412, 404 |
+
+## 3. Mã lỗi problem+json
+
+Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phát từ `apps/api/src/problem.ts` (`toProblem`) và route. Mã đã lộ ra client là hợp đồng: không đổi tên, chỉ thêm.
+
+| Mã | HTTP | Nguồn |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 (hoặc 4xx khác do Fastify) | validate schema, `If-Match` sai dạng, tham số `bars`/`quotes` |
+| `INSTRUMENT_NOT_FOUND` | 404 | `InstrumentNotFound` (`/bars`, `/instruments/:symbol`) |
+| `NOT_FOUND` | 404 | route lạ; watchlist không thuộc tài khoản |
+| `INTERNAL` | 500 | lỗi không lường trước (chi tiết ở log API) |
+| `ORIGIN_MISMATCH` | 403 | `origin-guard.ts` |
+| `UNAUTHENTICATED` | 401 | `requireAuth` |
+| `EMAIL_NOT_VERIFIED` | 403 | `requireVerifiedUser` |
+| `EMAIL_TAKEN` | 409 | `/register` |
+| `EMAIL_ALREADY_VERIFIED` | 409 | `/resend-verification` |
+| `PASSWORD_TOO_SHORT`, `PASSWORD_TOO_COMMON` | 422 | `/register`, `/reset-password` |
+| `INVALID_CREDENTIALS` | 401 | `/login` |
+| `INVALID_PASSWORD` | 403 | `DELETE /account` |
+| `LOGIN_LOCKED` | 429 | `/login` |
+| `ACCOUNT_DELETE_LOCKED` | 429 | `DELETE /account` |
+| `RESEND_TOO_SOON` | 429 | `/resend-verification` |
+| `TOKEN_INVALID` | 400 | `/verify-email`, `/reset-password` |
+| `TOKEN_USED`, `TOKEN_EXPIRED` | 410 | như trên |
+| `NICKNAME_CHANGE_TOO_SOON` | 429 | `PATCH /me` |
+| `SESSION_NOT_FOUND` | 404 | `DELETE /sessions/:id` |
+| `WATCHLIST_LIMIT` | 422 | `POST /watchlists` |
+| `UNKNOWN_SYMBOL` | 422 | ghi watchlist |
+| `PRECONDITION_REQUIRED` | 428 | thiếu `If-Match` |
+| `WATCHLIST_VERSION_CONFLICT` | 412 | `VersionConflictError`, kèm `currentVersion` |
+
+Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
+
+## 4. Cookie phiên và CSRF
+
+- Cookie `gt_session` (`SESSION_COOKIE`, `auth/session.ts`): `httpOnly`, `sameSite=lax`, `path=/`, `secure` khi `NODE_ENV=production`, `maxAge` 34.560.000 s (400 ngày; hạn thật 30 ngày không hoạt động do server áp). Giá trị là token ngẫu nhiên 32 byte base64url; DB chỉ giữ sha256 (`sessions.token_hash`).
+- Mỗi request: hook `onRequest` giải phiên (`resolveSession`), cập nhật `last_seen_at` tối đa mỗi 60 s, xoá hàng phiên hết hạn hoặc của user đã xoá, và xoá cookie nếu token không hợp lệ. `request.auth` là `null` với khách.
+- **CSRF**: mọi `POST/PUT/PATCH/DELETE` phải có header `Origin` đúng bằng `APP_ORIGIN`, ngược lại `403 ORIGIN_MISMATCH` (`auth/origin-guard.ts`). Request `GET` không bị kiểm.
+
+## 5. WebSocket `/ws`
+
+Đăng ký ở `apps/api/src/ws/gateway.ts` (`registerGateway`), một route `GET /ws` (nâng cấp WebSocket, `perMessageDeflate: false`). Web gọi `/ws?v=1` nhưng **server không đọc tham số `v`**.
+
+**Kết nối**: nếu có header `Origin` mà khác `APP_ORIGIN` thì đóng `1008` "Origin mismatch" (không có `Origin`, ví dụ client không phải trình duyệt, vẫn được vào). Danh tính lấy từ cookie; chỉ người đã xác thực email mới có `userId`. Tối đa **5 kết nối đồng thời** mỗi khoá `user:{userId}` hoặc `ip:{ip}` (`MAX_CONNECTIONS_PER_USER`), vượt thì đóng `1008` "Too many connections". Tin client gửi trước `hello` được xếp hàng và xử lý sau `hello`.
+
+**Client → server** (`clientMessageSchema`):
+
+| Frame | Ý nghĩa |
+|---|---|
+| `{"op":"sub","ch":[...]}` | Đăng ký ≤ 200 kênh mỗi frame |
+| `{"op":"unsub","ch":[...]}` | Huỷ |
+| `{"op":"ping","t":<ms>}` | Giữ kết nối; trả `pong` |
+
+Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `user:{uuid}` (`SYM` `[A-Z0-9:]{1,24}`, `CODE` `[A-Z0-9]{1,12}`). Kênh `user:` chỉ nhận khi `{uuid}` bằng `userId` đã xác thực.
+
+**Server → client** (`serverMessageSchema`, trường `t`):
+
+| `t` | Nội dung |
+|---|---|
+| `hello` | `{sid, server_ts, session, limits:{max_ch: 200}}`, gửi đầu tiên |
+| `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
+| `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
+| `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
+| `evt` | `{kind, id}` (hiện chỉ `kind: "watchlist_changed"`) |
+| `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client |
+| `pong` | `{ts}` |
+| `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}` |
+
+**Giới hạn và hành vi** (`ws/core/`):
+
+| Hành vi | Giá trị |
+|---|---|
+| Vòng đẩy | mỗi `DEFAULT_TICK_INTERVAL_MS = 250` ms (`gateway.ts`) |
+| Gộp quote/nến đang hình thành | ≤ 1 lần/giây (`FrameBatcher`, `DEFAULT_INTERVAL_MS = 1000`); giữ quote mới nhất mỗi mã; nến đóng không bị giãn 1 s, gửi ở vòng đẩy kế tiếp |
+| Số kênh | ≤ 200 mỗi kết nối (`MAX_CHANNELS_PER_CONNECTION`); vượt: `err too_many_channels` |
+| Tần suất `sub`/`unsub` | token bucket 20 thao tác/giây, burst **20** (`rate-limiter.ts`); vượt: `err rate_limited` |
+| Back-pressure | bộ đệm gửi > 1 MiB (1.048.576 B): vòng đẩy không xả khung `q`/`bar` (`skip-market`; `evt`, `sys`, `pong`, `snap` không đi qua đường này nên vẫn gửi); > 4 MiB (4.194.304 B) liên tục 10 s: đóng `4008` |
+| Rảnh | 60 s không có tin client (`IDLE_TIMEOUT_MS`): đóng `1000` "Idle timeout" |
+| Kiểm lại phiên | mỗi `SESSION_RECHECK_INTERVAL_MS = 300_000` (khi có `ping`/`sub`/vòng đẩy) và ngay khi `sub` kênh `user:`; phiên hết hạn hoặc chưa xác thực thì bỏ kênh `user:` nhưng giữ kênh thị trường |
+| Đóng | `beginClose` dọn ngay, `terminate()` nếu sau 1 s socket còn mở |
+| Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
+| JSON hỏng | `err bad_channel` "Malformed JSON" |
+
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{evt: "watchlist_changed", id, version}`).
+
+## 6. Package contracts
+
+`packages/contracts/src/` (xuất ở `index.ts`):
+
+| File | Nội dung |
+|---|---|
+| `market.ts` | `timeframeSchema`, `barsQuerySchema`, `barsResponseSchema`, instrument/detail (`cwDetailSchema`, `futureDetailSchema`), `quotesQuerySchema` (`QUOTE_GROUP_PATTERN`, `QUOTES_SYMBOLS_MAX = 2000`), `quotesResponseSchema`, `sessionResponseSchema`, `problemCodeSchema`, `problemSchema` |
+| `market-data.ts` | `tickSchema`, `quoteSchema`, `barEventSchema`, `bar1mSchema`, `sessionEventSchema`, `clockEventSchema`, `sourceSwitchEventSchema`, `sysMessageSchema`, `SESSION_PHASES` = `ATO, CONT, BREAK, ATC, CLOSED`, sổ lệnh tối đa 3 mức |
+| `ws.ts` | `clientMessageSchema`, `serverMessageSchema`, `channelSchema`, `userEventSchema`, `WS_ERROR_CODES`, `MAX_CHANNELS_PER_CONNECTION = 200` |
+| `auth.ts` | body/response auth; `PASSWORD_MIN_LENGTH = 10`, `PASSWORD_MAX_LENGTH = 128`, `NICKNAME_MIN_LENGTH = 3`, `NICKNAME_MAX_LENGTH = 30`, `USER_ROLES` |
+| `watchlist.ts` | `MAX_WATCHLISTS = 10`, `MAX_WATCHLIST_SYMBOLS = 100`, tên 1–50 ký tự, mã duy nhất, viết hoa |
+| `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
+
+Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
+
+## 7. Bảng DB theo chủ sở hữu
+
+Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham chiếu.
+
+| Chủ sở hữu (ghi) | Bảng / view | Migration |
+|---|---|---|
+| Data plane, batch | `instruments`, `cw_details`, `future_details`, `trading_calendar`, `job_runs`, `ohlcv_1d` | `20261120000001_reference.sql`, `20261120000002_ohlcv_1d.sql` |
+| Data plane, batch | `ohlcv_1d_raw`, `adjustment_events` | `20261207000002_adjustments.sql` |
+| Data plane, batch | `indicators_daily` | `20261207000001_indicators_daily.sql` |
+| Data plane, batch | `instrument_groups` (`VN30`, `CW:<underlying>`) | `20261222000002_instrument_groups.sql` |
+| Data plane, batch | `reference_prices` (`ref > 0`, `floor <= ref <= ceil`) | `20261223000001_reference_prices.sql` |
+| Data plane, realtime | `ohlcv_1m` (hypertable), `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (view tổng hợp liên tục) | `20261222000001_ohlcv_1m.sql` |
+| Data plane (đọc bởi API) | `continuous_futures_on(as_of)`, view `continuous_futures` | `20261222000003_vn30f1m_view.sql` |
+| API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
+| API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
+
+`sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.
