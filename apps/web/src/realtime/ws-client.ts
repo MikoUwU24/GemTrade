@@ -22,7 +22,8 @@ const RETRY_WINDOW_MS = 2000;
 const BACKOFF_BASE_MS = 250;
 const BACKOFF_MAX_MS = 5000;
 const BACKOFF_FACTOR = 2;
-const TRIM_STEP_CHANNELS = 20;
+// Server slots freed per too_many_channels by unsubscribing the oldest quote channels.
+const EVICT_STEP_CHANNELS = 20;
 const EVICTABLE_PREFIX = "q:";
 
 export type WsStatus = "connecting" | "open" | "closed";
@@ -175,10 +176,17 @@ class ManagedWsClient implements WsClient {
   private readonly random: () => number;
   private readonly store: MarketStore;
 
-  /** Insertion order = subscription age; a channel that drops to 0 and comes back moves to the end. */
+  /**
+   * Insertion order = time of the last 0→1 transition. The board releases and re-takes its window on
+   * every scroll, so its rows are usually the newest; long-lived quotes elsewhere are the oldest.
+   */
   private readonly refCounts = new Map<string, number>();
-  /** What this client believes the server holds; diffed against `refCounts` on every flush. */
+  /** A superset of what the server holds; diffed against `refCounts` on every flush. */
   private readonly serverChannels = new Set<string>();
+  /** In `serverChannels` but possibly not held (a refused or unanswered command): re-sub if wanted, unsub if not. */
+  private readonly unconfirmedChannels = new Set<string>();
+  /** Wanted channels dropped after too_many_channels; cleared when released or on reconnect. */
+  private readonly evictedChannels = new Set<string>();
   private recentCommands: SentCommand[] = [];
   private readonly bucket = new CommandBucket();
   private readonly eventListeners = new Map<string, Set<(id: string) => void>>();
@@ -192,7 +200,6 @@ class ManagedWsClient implements WsClient {
   private hasConnectedOnce = false;
   private stopped = false;
   private maxChannels = MAX_CHANNELS_PER_CONNECTION;
-  private trimmedChannels = 0;
   private backoffAttempt = 0;
   private backoffUntilMs = 0;
   private batchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -291,6 +298,7 @@ class ManagedWsClient implements WsClient {
       const current = this.refCounts.get(channel) ?? 0;
       if (current <= 1) {
         this.refCounts.delete(channel);
+        this.evictedChannels.delete(channel);
         this.scheduleBatch(FLUSH_INTERVAL_MS);
       } else {
         this.refCounts.set(channel, current - 1);
@@ -309,28 +317,44 @@ class ManagedWsClient implements WsClient {
       console.warn("ws: server rejected channels", message);
       return;
     }
+    this.markRecentCommandsUnconfirmed();
     if (code === "too_many_channels") {
-      console.warn("ws: server channel cap reached; trimming oldest quote channels", message);
-      this.trimmedChannels += TRIM_STEP_CHANNELS;
+      console.warn("ws: server channel cap reached; unsubscribing the oldest quote channels", message);
+      this.evictOldestQuoteChannels();
     }
-    this.requeueRecentCommands();
     const delayMs = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * BACKOFF_FACTOR ** this.backoffAttempt);
     this.backoffAttempt += 1;
     this.backoffUntilMs = this.clock() + delayMs;
     this.scheduleBatch(delayMs);
   }
 
-  /** Sub and unsub are idempotent on the server, so replaying recent commands is always safe. */
-  private requeueRecentCommands(): void {
+  /**
+   * The server does not say which command it refused, so every recent channel may or may not be held.
+   * Keeping them in `serverChannels` (never forgetting a possibly accepted sub) and flagging them makes
+   * the next flush re-send sub or unsub; both are idempotent on the server.
+   */
+  private markRecentCommandsUnconfirmed(): void {
     const cutoffMs = this.clock() - RETRY_WINDOW_MS;
     for (const command of this.recentCommands) {
       if (command.sentAtMs < cutoffMs) continue;
       for (const channel of command.channels) {
-        if (command.op === "sub") this.serverChannels.delete(channel);
-        else this.serverChannels.add(channel);
+        this.serverChannels.add(channel);
+        this.unconfirmedChannels.add(channel);
       }
     }
     this.recentCommands = [];
+  }
+
+  /** Frees real server slots: the evicted channels leave the target, so the next flush unsubs them. */
+  private evictOldestQuoteChannels(): void {
+    const candidates = [...this.refCounts.keys()].filter(
+      (channel) => channel.startsWith(EVICTABLE_PREFIX) && !this.evictedChannels.has(channel),
+    );
+    for (const channel of candidates.slice(0, EVICT_STEP_CHANNELS)) {
+      this.evictedChannels.add(channel);
+      this.serverChannels.add(channel);
+      this.unconfirmedChannels.add(channel);
+    }
   }
 
   private flushBatch(): void {
@@ -341,10 +365,12 @@ class ManagedWsClient implements WsClient {
       this.scheduleBatch(this.backoffUntilMs - nowMs);
       return;
     }
-    const budget = Math.max(1, this.maxChannels - this.trimmedChannels);
-    const target = selectServerChannels([...this.refCounts.keys()], budget);
+    const wanted = [...this.refCounts.keys()].filter((channel) => !this.evictedChannels.has(channel));
+    const target = selectServerChannels(wanted, this.maxChannels);
     const toUnsub = [...this.serverChannels].filter((channel) => !target.has(channel));
-    const toSub = [...target].filter((channel) => !this.serverChannels.has(channel));
+    const toSub = [...target].filter(
+      (channel) => !this.serverChannels.has(channel) || this.unconfirmedChannels.has(channel),
+    );
     if (toUnsub.length === 0 && toSub.length === 0) {
       this.backoffAttempt = 0;
       return;
@@ -365,6 +391,7 @@ class ManagedWsClient implements WsClient {
   private sendCommand(command: { readonly op: "sub" | "unsub"; readonly channels: string[] }, nowMs: number): void {
     this.socket?.send(JSON.stringify({ op: command.op, ch: command.channels }));
     for (const channel of command.channels) {
+      this.unconfirmedChannels.delete(channel);
       if (command.op === "sub") this.serverChannels.add(channel);
       else this.serverChannels.delete(channel);
     }
@@ -414,7 +441,8 @@ class ManagedWsClient implements WsClient {
     this.hasConnectedOnce = true;
     this.serverChannels.clear();
     this.recentCommands = [];
-    this.trimmedChannels = 0;
+    this.unconfirmedChannels.clear();
+    this.evictedChannels.clear();
     this.backoffAttempt = 0;
     this.backoffUntilMs = 0;
     this.setStatus("open");

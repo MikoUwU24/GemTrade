@@ -22,7 +22,7 @@ const MID_RANDOM = 0.5;
 const FIRST_BACKOFF_MS = 250;
 const SECOND_BACKOFF_MS = 500;
 const CAPPED_CHANNEL_COUNT = 30;
-const CHANNELS_AFTER_TRIM = 10;
+const EVICTED_COUNT = 20;
 const SYMBOL_PAD_WIDTH = 2;
 
 class FakeWebSocket implements SocketLike {
@@ -287,13 +287,20 @@ describe("WsClient err too_many_channels (N-C1)", () => {
     vi.useRealTimers();
   });
 
-  it("logs too_many_channels and trims the oldest quote channels below the server cap", () => {
+  function quoteChannels(prefix: string): string[] {
+    return Array.from(
+      { length: CAPPED_CHANNEL_COUNT },
+      (_unused, index) => `q:${prefix}${String(index).padStart(SYMBOL_PAD_WIDTH, "0")}`,
+    );
+  }
+
+  it("unsubscribes the 20 oldest quote channels to free server slots, then gets the full budget back for new channels", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const { sockets, client } = createTestClient();
     const socket = sockets[0];
     if (!socket) throw new Error("Expected socket");
-    const channels = Array.from({ length: CAPPED_CHANNEL_COUNT }, (_unused, index) => `q:S${String(index).padStart(SYMBOL_PAD_WIDTH, "0")}`);
-    const release = client.subscribe(channels);
+    const first = quoteChannels("S");
+    const releaseFirst = client.subscribe(first);
     act(() => {
       socket.open();
       socket.receive({ t: "hello", sid: "s", server_ts: 0, session: "CLOSED", limits: { max_ch: CAPPED_CHANNEL_COUNT } });
@@ -302,15 +309,46 @@ describe("WsClient err too_many_channels (N-C1)", () => {
     act(() => socket.receive({ t: "err", code: "too_many_channels", msg: "1 rejected: q:S29" }));
     act(() => vi.advanceTimersByTime(FIRST_BACKOFF_MS));
 
-    const lastSub = sentOps(socket, "sub").at(-1)?.["ch"] as string[] | undefined;
-    expect(lastSub).toBeDefined();
-    const held = new Set(lastSub);
-    expect(held.has("q:S00")).toBe(false);
-    expect(held.has("q:S29")).toBe(true);
-    expect(held.size).toBe(CHANNELS_AFTER_TRIM);
+    expect(sentOps(socket, "unsub").at(-1)?.["ch"]).toEqual(first.slice(0, EVICTED_COUNT));
+    expect(sentOps(socket, "sub").at(-1)?.["ch"]).toEqual(first.slice(EVICTED_COUNT));
     expect(warn).toHaveBeenCalled();
-    release();
+
+    releaseFirst();
+    const second = quoteChannels("T");
+    const releaseSecond = client.subscribe(second);
+    act(() => vi.advanceTimersByTime(BATCH_WINDOW_MS));
+    expect(sentOps(socket, "unsub").at(-1)?.["ch"]).toEqual(first.slice(EVICTED_COUNT));
+    expect(sentOps(socket, "sub").at(-1)?.["ch"]).toEqual(second);
+
+    releaseSecond();
     warn.mockRestore();
+    client.close();
+  });
+});
+
+describe("WsClient keeps a superset of server-held channels (R-3)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("still unsubscribes a channel whose sub may have been accepted before rate_limited, once it is no longer wanted", () => {
+    const { sockets, client } = createTestClient();
+    const socket = sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    const release = client.subscribe(["q:FPT"]);
+    act(() => {
+      socket.open();
+      vi.advanceTimersByTime(BATCH_WINDOW_MS);
+    });
+    act(() => socket.receive({ t: "err", code: "rate_limited" }));
+    release();
+    act(() => vi.advanceTimersByTime(FIRST_BACKOFF_MS));
+    expect(sentOps(socket, "unsub")).toEqual([{ op: "unsub", ch: ["q:FPT"] }]);
+    expect(sentOps(socket, "sub")).toEqual([{ op: "sub", ch: ["q:FPT"] }]);
     client.close();
   });
 });
