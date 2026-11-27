@@ -9,6 +9,7 @@ import {
   userEventSchema,
   type Channel,
   type ServerMessage,
+  type WsErrorCode,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -25,7 +26,7 @@ import { ConnectionRegistry } from "./core/connection-registry.js";
 import { FrameBatcher } from "./core/frame-batcher.js";
 import { isIdle } from "./core/heartbeat.js";
 import { TokenBucket } from "./core/rate-limiter.js";
-import { ClientSubscriptions } from "./core/subscriptions.js";
+import { ClientSubscriptions, type RejectedChannel } from "./core/subscriptions.js";
 import { MarketSubscriber, type ChannelListener } from "./market-subscriber.js";
 import { loadChannelSnapshots } from "./snapshots.js";
 
@@ -75,13 +76,27 @@ function parseSysFrame(rawPayload: string): ServerMessage | null {
   }
 }
 
-function isRawSubOrUnsub(
-  decoded: unknown,
-): decoded is { readonly op: "sub" | "unsub"; readonly ch: string[] } {
+const ERR_SAMPLE_SIZE = 5;
+// Error replies are best-effort: never queue them onto a client that is not draining its socket.
+const ERR_BUFFER_LIMIT_BYTES = 262_144;
+
+function sendError(socket: WebSocket, code: WsErrorCode, message?: string): void {
+  if (socket.bufferedAmount > ERR_BUFFER_LIMIT_BYTES) return;
+  sendFrame(socket, message === undefined ? { t: "err", code } : { t: "err", code, msg: message });
+}
+
+function isOversizedChannelList(decoded: unknown): boolean {
   if (typeof decoded !== "object" || decoded === null) return false;
-  const candidate = decoded as { op?: unknown; ch?: unknown };
-  if (candidate.op !== "sub" && candidate.op !== "unsub") return false;
-  return Array.isArray(candidate.ch) && candidate.ch.every((item) => typeof item === "string");
+  const channels = (decoded as { ch?: unknown }).ch;
+  return Array.isArray(channels) && channels.length > MAX_CHANNELS_PER_CONNECTION;
+}
+
+/** One reply per command; channel names are schema-validated (bounded) before they are echoed. */
+function summarizeRejected(rejected: readonly RejectedChannel[]): { code: WsErrorCode; msg: string } {
+  const code = rejected.some((item) => item.code === "too_many_channels") ? "too_many_channels" : "bad_channel";
+  const sample = rejected.slice(0, ERR_SAMPLE_SIZE).map((item) => item.channel);
+  const more = rejected.length > ERR_SAMPLE_SIZE ? ",…" : "";
+  return { code, msg: `${rejected.length} rejected: ${sample.join(",")}${more}` };
 }
 
 interface ClientSessionConfig {
@@ -183,34 +198,37 @@ class GatewayClientSession {
     if (this.closed) return;
     const nowMs = this.deps.clock().getTime();
     this.lastSeenMs = nowMs;
+    if (!this.rateLimiter.take(nowMs)) {
+      sendError(this.socket, "rate_limited");
+      return;
+    }
     let decoded: unknown;
     try {
       decoded = JSON.parse(String(rawData));
     } catch {
-      sendFrame(this.socket, { t: "err", code: "bad_channel", msg: "Malformed JSON" });
-      return;
-    }
-    if (isRawSubOrUnsub(decoded)) {
-      if (!this.rateLimiter.take(nowMs)) {
-        sendFrame(this.socket, { t: "err", code: "rate_limited" });
-        return;
-      }
-      if (decoded.op === "sub") {
-        await this.handleSub(decoded.ch);
-        return;
-      }
-      await this.handleUnsub(decoded.ch);
+      sendError(this.socket, "bad_channel", "Malformed JSON");
       return;
     }
     const parsed = clientMessageSchema.safeParse(decoded);
     if (!parsed.success) {
-      sendFrame(this.socket, { t: "err", code: "bad_channel" });
+      if (isOversizedChannelList(decoded)) {
+        sendError(this.socket, "too_many_channels", `At most ${MAX_CHANNELS_PER_CONNECTION} channels per command`);
+        return;
+      }
+      sendError(this.socket, "bad_channel", "Invalid command");
       return;
     }
-    if (parsed.data.op === "ping") {
-      await this.recheckAuthIfDue();
-      sendFrame(this.socket, { t: "pong", ts: nowMs });
+    const command = parsed.data;
+    if (command.op === "sub") {
+      await this.handleSub(command.ch);
+      return;
     }
+    if (command.op === "unsub") {
+      await this.handleUnsub(command.ch);
+      return;
+    }
+    await this.recheckAuthIfDue();
+    sendFrame(this.socket, { t: "pong", ts: nowMs });
   }
 
   private routeValkeyPayload(channel: string, rawPayload: string): void {
@@ -269,8 +287,9 @@ class GatewayClientSession {
     }
     if (this.closed) return;
     const { added, rejected } = this.subs.add(requested);
-    for (const item of rejected) {
-      sendFrame(this.socket, { t: "err", code: item.code, msg: item.channel });
+    if (rejected.length > 0) {
+      const summary = summarizeRejected(rejected);
+      sendError(this.socket, summary.code, summary.msg);
     }
     for (const channel of added) {
       if (this.closed) {

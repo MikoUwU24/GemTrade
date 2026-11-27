@@ -24,6 +24,8 @@ import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
 export const API_PREFIX = "/api/v1";
 
 const SERVER_ERROR_STATUS = 500;
+// 200 channels × ~40 chars ≈ 9 KiB is the largest legitimate command; ws closes larger frames with 1009.
+const WS_MAX_PAYLOAD_BYTES = 16_384;
 
 export interface AppDeps {
   readonly db: Kysely<DB>;
@@ -86,7 +88,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   const secure = options.secureCookies ?? false;
   app.register(fastifyCookie);
-  app.register(fastifyWebsocket, { options: { perMessageDeflate: false } });
+  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
   registerRealtime(app, deps, trustProxy);

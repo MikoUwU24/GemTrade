@@ -460,3 +460,43 @@ describe("WS gateway per-IP guest limit behind a proxy (C-2)", () => {
     });
   });
 });
+
+describe("WS gateway command validation and payload cap (C-3)", () => {
+  const OVERSIZED_FRAME_BYTES = 20_000;
+  const MESSAGE_TOO_BIG_CLOSE_CODE = 1009;
+  const OVER_LIMIT_CHANNELS = 201;
+  const MAX_ERR_MESSAGE_LENGTH = 200;
+  const JUNK_REPEAT = 50;
+
+  it("closes a connection that sends a frame above maxPayload with 1009", async () => {
+    const client = await connectClient();
+    await client.nextMessage("hello", (message) => message["t"] === "hello");
+    client.sendRaw(JSON.stringify({ op: "sub", ch: ["q:FPT"], pad: "x".repeat(OVERSIZED_FRAME_BYTES) }));
+    expect((await client.waitForClose()).code).toBe(MESSAGE_TOO_BIG_CLOSE_CODE);
+  });
+
+  it("answers a sub with more than 200 channels with one capped too_many_channels err and subscribes nothing", async () => {
+    const client = await connectClient();
+    await client.nextMessage("hello", (message) => message["t"] === "hello");
+    const channels = Array.from({ length: OVER_LIMIT_CHANNELS }, (_unused, index) => `q:S${index}`);
+    client.send({ op: "sub", ch: channels });
+
+    const errorFrame = await client.nextMessage("err", (message) => message["t"] === "err");
+    expect(errorFrame).toMatchObject({ t: "err", code: "too_many_channels" });
+    expect(String(errorFrame["msg"]).length).toBeLessThan(MAX_ERR_MESSAGE_LENGTH);
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+    expect(client.messages.filter((message) => message["t"] === "err")).toEqual([]);
+    expect(await redis.pubsub("CHANNELS", "q:S*")).toEqual([]);
+    expect(client.socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it("rejects a sub with one invalid channel as a whole with a single bad_channel err that does not echo the input", async () => {
+    const client = await connectClient();
+    await client.nextMessage("hello", (message) => message["t"] === "hello");
+    client.send({ op: "sub", ch: ["q:FPT", `q:${"lower-case-junk".repeat(JUNK_REPEAT)}`] });
+
+    const errorFrame = await client.nextMessage("err", (message) => message["t"] === "err");
+    expect(errorFrame).toEqual({ t: "err", code: "bad_channel", msg: "Invalid command" });
+    expect(await redis.pubsub("CHANNELS", "q:FPT")).toEqual([]);
+  });
+});
