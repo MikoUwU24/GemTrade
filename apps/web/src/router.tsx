@@ -1,7 +1,9 @@
+import { useCallback } from "react";
 import {
   createRootRoute,
   createRoute,
   createRouter,
+  Link,
   Outlet,
   useRouterState,
   stripSearchParams,
@@ -18,6 +20,7 @@ import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
+import { BoardPage } from "./pages/board/BoardPage";
 import { SymbolSearch } from "./search/SymbolSearch";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 
@@ -26,7 +29,12 @@ function AppLayout() {
   return (
     <ToastProvider>
       <header className="flex items-center justify-between gap-3 border-b p-3">
-        {isLanding ? <span /> : <SymbolSearch className="max-w-sm" />}
+        <div className="flex flex-1 items-center gap-4">
+          <Link to="/board" className="text-sm font-medium hover:underline">
+            Bảng giá
+          </Link>
+          {isLanding ? null : <SymbolSearch className="max-w-sm" />}
+        </div>
         <UserMenu />
       </header>
       <VerifyEmailBanner />
@@ -108,8 +116,30 @@ const resetPasswordRoute = createRoute({
 
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/account", component: AccountPage });
 
+const BOARD_SEARCH_DEFAULTS = { group: "VN30" } as const;
+const boardSearchSchema = z.object({
+  group: z.string().catch(BOARD_SEARCH_DEFAULTS.group).default(BOARD_SEARCH_DEFAULTS.group),
+});
+
+const boardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/board",
+  validateSearch: boardSearchSchema,
+  search: { middlewares: [stripSearchParams(BOARD_SEARCH_DEFAULTS)] },
+  component: function BoardRoute() {
+    const { group } = boardRoute.useSearch();
+    const navigate = boardRoute.useNavigate();
+    const handleGroupChange = useCallback(
+      (nextGroup: string) => void navigate({ search: { group: nextGroup } }),
+      [navigate],
+    );
+    return <BoardPage group={group} onGroupChange={handleGroupChange} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  boardRoute,
   symbolRoute,
   loginRoute,
   registerRoute,

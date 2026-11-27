@@ -89,8 +89,8 @@ export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClien
 
   return {
     send,
-    getBars: ({ symbol, tf, to, limit }) =>
-      request("/bars", { symbol, tf, to, limit }, barsResponseSchema),
+    getBars: ({ symbol, tf, from, to, limit }) =>
+      request("/bars", { symbol, tf, from, to, limit }, barsResponseSchema),
     searchInstruments: ({ q, limit }) =>
       request("/instruments", { q, limit }, instrumentsResponseSchema),
   };

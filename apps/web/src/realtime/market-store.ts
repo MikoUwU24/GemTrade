@@ -17,6 +17,7 @@ export interface SessionState {
   readonly phase: SessionPhase;
   readonly source?: string | undefined;
   readonly lastFrameTs?: number | undefined;
+  readonly delayMs?: number | undefined;
 }
 
 export interface MarketStore {
