@@ -3,6 +3,7 @@ import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
+import { InstrumentInfo } from "./InstrumentInfo";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { TimeframeToggle } from "./TimeframeToggle";
@@ -73,6 +74,7 @@ export function SymbolPage() {
         <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
         <TimeframeToggle value={tf} onChange={setTimeframe} />
       </header>
+      <InstrumentInfo detail={instrument} />
       {error && (
         <p role="status" className="text-xs text-destructive">
           {STALE_DATA_NOTICE}

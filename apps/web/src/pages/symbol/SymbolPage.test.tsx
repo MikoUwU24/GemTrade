@@ -133,6 +133,18 @@ it("switching to 1W refetches with tf=1W", async () => {
   expect(router.state.location.search).toMatchObject({ tf: "1W" });
 });
 
+it("TimeframeToggle exposes all 7 timeframes (1m, 5m, 15m, 1h, 1D, 1W, 1M) and switches tf search param", async () => {
+  const { client, getBars } = createFakeClient();
+  const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+  for (const label of ["1m", "5m", "15m", "1h", "1D", "1W", "1M"]) {
+    expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("radio", { name: "1m" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ tf: "1m" }));
+  expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ symbol: SYMBOL, tf: "1m" }));
+});
+
 it("adding RSI 14 updates url and surface", async () => {
   const { client, getBars } = createFakeClient();
   const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);

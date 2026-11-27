@@ -8,6 +8,7 @@ import {
   type MouseEventParams,
   type SeriesType,
   type Time,
+  type UTCTimestamp,
 } from "lightweight-charts";
 import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-data";
 import { createPriceFormatter, formatNumber } from "../lib/format-number";
@@ -18,7 +19,6 @@ const VOLUME_PANE_INDEX = 1;
 const FIRST_OWN_PANE_INDEX = 2;
 const DATE_PART_WIDTH = 2;
 const MILLISECONDS_PER_SECOND = 1000;
-const ISO_DATE_LENGTH = 10;
 const UP_COLOR = "#16a34a";
 const DOWN_COLOR = "#dc2626";
 const UP_VOLUME_COLOR = "#16a34a80";
@@ -34,11 +34,19 @@ function candlePriceFormat(priceScale: number) {
 
 // MACD histogram reads better as bars around zero than as a third line.
 const HISTOGRAM_OUTPUTS = new Set(["hist"]);
+const DIGITS_PATTERN = /^\d+$/;
 
-function toIsoDate(time: Time): string {
+function toChartTime(time: string): Time {
+  if (DIGITS_PATTERN.test(time)) {
+    return Math.floor(Number(time) / MILLISECONDS_PER_SECOND) as UTCTimestamp;
+  }
+  return time;
+}
+
+function fromChartTime(time: Time): string {
   if (typeof time === "string") return time;
   if (typeof time === "number") {
-    return new Date(time * MILLISECONDS_PER_SECOND).toISOString().slice(0, ISO_DATE_LENGTH);
+    return String(time * MILLISECONDS_PER_SECOND);
   }
   const pad = (part: number) => String(part).padStart(DATE_PART_WIDTH, "0");
   return `${time.year}-${pad(time.month)}-${pad(time.day)}`;
@@ -75,7 +83,7 @@ function drawIndicators(chart: IChartApi, indicators: readonly IndicatorSeries[]
     for (const [name, points] of Object.entries(indicator.outputs)) {
       const color = LINE_COLORS[drawn.length % LINE_COLORS.length] ?? UP_COLOR;
       const series = addOutputSeries(chart, { name, color, paneIndex });
-      series.setData(points.map((point) => ({ time: point.time, value: point.value })));
+      series.setData(points.map((point) => ({ time: toChartTime(point.time), value: point.value })));
       drawn.push(series);
     }
   }
@@ -110,10 +118,10 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       candleSeries.applyOptions({ priceFormat: candlePriceFormat(priceScale) });
     },
     setCandles(candles: Candle[]) {
-      candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time, open, high, low, close })));
+      candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close })));
       volumeSeries.setData(
         candles.map(({ time, open, close, volume }) => ({
-          time,
+          time: toChartTime(time),
           value: volume,
           color: close >= open ? UP_VOLUME_COLOR : DOWN_VOLUME_COLOR,
         })),
@@ -124,7 +132,8 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       indicatorSeries = drawIndicators(chart, series);
     },
     onCrosshair(listener) {
-      const handleMove = (event: MouseEventParams) => listener(event.time === undefined ? null : toIsoDate(event.time));
+      const handleMove = (event: MouseEventParams) =>
+        listener(event.time === undefined ? null : fromChartTime(event.time));
       chart.subscribeCrosshairMove(handleMove);
       return () => chart.unsubscribeCrosshairMove(handleMove);
     },
