@@ -1,9 +1,11 @@
 import { quotesResponseSchema, sessionResponseSchema, type QuotesResponse, type SessionResponse } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 
 import { useApi } from "../../api/context";
 import { useRealtime } from "../../realtime/RealtimeProvider";
+
+const NO_SYMBOLS: readonly string[] = [];
 
 export interface BoardRowsState {
   readonly symbols: readonly string[];
@@ -40,7 +42,11 @@ export function useBoardRows(group: string): BoardRowsState {
 
   const scales = quotesQuery.data?.priceScales;
   const priceScaleOf = useCallback((symbol: string) => scales?.[symbol] ?? 0, [scales]);
-  const symbols = quotesQuery.data?.quotes.map((item) => item.sym) ?? [];
+  // Stable identity: BoardTable re-subscribes and rebuilds rows whenever this array changes.
+  const symbols = useMemo(
+    () => quotesQuery.data?.quotes.map((item) => item.sym) ?? NO_SYMBOLS,
+    [quotesQuery.data],
+  );
   return {
     symbols,
     priceScaleOf,

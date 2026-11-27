@@ -1,6 +1,6 @@
 import type { Me, Watchlist } from "@gemtrade/contracts";
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { ME_QUERY_KEY } from "../auth/use-me";
@@ -30,16 +30,10 @@ export function useWatchlists(userIdOrOptions?: string | UseWatchlistsOptions) {
   const { client } = useRealtime();
   const cachedMe = queryClient.getQueryData<Me | null>(ME_QUERY_KEY);
   const resolvedUserId = options.userId ?? (cachedMe?.emailVerified ? cachedMe.id : undefined);
-  const previousUserIdReference = useRef<string | undefined>(resolvedUserId);
 
+  // Sign-in/out reconnects once via useRefreshIdentity; a fresh page load already sends the cookie on upgrade.
   useEffect(() => {
     if (!client) return;
-    if (resolvedUserId !== undefined && previousUserIdReference.current !== resolvedUserId) {
-      previousUserIdReference.current = resolvedUserId;
-      client.reconnect();
-    } else {
-      previousUserIdReference.current = resolvedUserId;
-    }
     const unsubChannel = resolvedUserId ? client.subscribe([`user:${resolvedUserId}`]) : undefined;
     const unsubEvent = client.onEvent("watchlist_changed", () => {
       void invalidateWatchlists(queryClient);

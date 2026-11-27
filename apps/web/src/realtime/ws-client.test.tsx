@@ -10,15 +10,20 @@ import { useWatchlists } from "../watchlist/use-watchlists";
 import { createMarketStore } from "./market-store";
 import { RealtimeProvider } from "./RealtimeProvider";
 import { useQuote } from "./use-quote";
-import { createWsClient, type SocketLike } from "./ws-client";
+import { createWsClient, FLUSH_INTERVAL_MS, type SocketLike } from "./ws-client";
 
-const BATCH_WINDOW_MS = 50;
+const BATCH_WINDOW_MS = FLUSH_INTERVAL_MS;
 const PING_INTERVAL_MS = 25_000;
 const RECONNECT_WAIT_MS = 1000;
 const BASE_PX = 125_000;
 const REFETCHED_COUNT = 2;
 const EXPECTED_SOCKETS_AFTER_RECONNECT = 2;
 const MID_RANDOM = 0.5;
+const FIRST_BACKOFF_MS = 250;
+const SECOND_BACKOFF_MS = 500;
+const CAPPED_CHANNEL_COUNT = 30;
+const CHANNELS_AFTER_TRIM = 10;
+const SYMBOL_PAD_WIDTH = 2;
 
 class FakeWebSocket implements SocketLike {
   readyState = 0;
@@ -107,7 +112,7 @@ describe("WsClient channel ref-counting and reconnect", () => {
     vi.useRealTimers();
   });
 
-  it("ref-counts channels across components, batches sub/unsub in 50 ms, pings every 25 s, and resubscribes on reconnect", () => {
+  it("ref-counts channels across components, batches sub/unsub per 200 ms flush, pings every 25 s, and resubscribes on reconnect", () => {
     const { sockets, store, client } = createTestClient();
     const { Harness, toggle } = createHarness(client, store);
     render(<Harness />);
@@ -225,5 +230,87 @@ describe("WsClient explicit reconnect", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+function sentOps(socket: FakeWebSocket, op: string) {
+  return socket.sent.filter((message) => message["op"] === op);
+}
+
+describe("WsClient err rate_limited (N-C1)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("re-sends the refused sub and unsub after err rate_limited, with growing backoff", () => {
+    const { sockets, client } = createTestClient();
+    const release = client.subscribe(["q:FPT"]);
+    const socket = sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    act(() => {
+      socket.open();
+      vi.advanceTimersByTime(BATCH_WINDOW_MS);
+    });
+    expect(sentOps(socket, "sub")).toEqual([{ op: "sub", ch: ["q:FPT"] }]);
+
+    act(() => socket.receive({ t: "err", code: "rate_limited" }));
+    act(() => vi.advanceTimersByTime(FIRST_BACKOFF_MS));
+    expect(sentOps(socket, "sub")).toEqual([
+      { op: "sub", ch: ["q:FPT"] },
+      { op: "sub", ch: ["q:FPT"] },
+    ]);
+
+    release();
+    act(() => vi.advanceTimersByTime(BATCH_WINDOW_MS));
+    expect(sentOps(socket, "unsub")).toEqual([{ op: "unsub", ch: ["q:FPT"] }]);
+    act(() => socket.receive({ t: "err", code: "rate_limited" }));
+    act(() => vi.advanceTimersByTime(SECOND_BACKOFF_MS));
+    expect(sentOps(socket, "unsub")).toEqual([
+      { op: "unsub", ch: ["q:FPT"] },
+      { op: "unsub", ch: ["q:FPT"] },
+    ]);
+    expect(sentOps(socket, "sub")).toHaveLength(REFETCHED_COUNT);
+    client.close();
+  });
+});
+
+describe("WsClient err too_many_channels (N-C1)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("logs too_many_channels and trims the oldest quote channels below the server cap", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { sockets, client } = createTestClient();
+    const socket = sockets[0];
+    if (!socket) throw new Error("Expected socket");
+    const channels = Array.from({ length: CAPPED_CHANNEL_COUNT }, (_unused, index) => `q:S${String(index).padStart(SYMBOL_PAD_WIDTH, "0")}`);
+    const release = client.subscribe(channels);
+    act(() => {
+      socket.open();
+      socket.receive({ t: "hello", sid: "s", server_ts: 0, session: "CLOSED", limits: { max_ch: CAPPED_CHANNEL_COUNT } });
+      vi.advanceTimersByTime(BATCH_WINDOW_MS);
+    });
+    act(() => socket.receive({ t: "err", code: "too_many_channels", msg: "1 rejected: q:S29" }));
+    act(() => vi.advanceTimersByTime(FIRST_BACKOFF_MS));
+
+    const lastSub = sentOps(socket, "sub").at(-1)?.["ch"] as string[] | undefined;
+    expect(lastSub).toBeDefined();
+    const held = new Set(lastSub);
+    expect(held.has("q:S00")).toBe(false);
+    expect(held.has("q:S29")).toBe(true);
+    expect(held.size).toBe(CHANNELS_AFTER_TRIM);
+    expect(warn).toHaveBeenCalled();
+    release();
+    warn.mockRestore();
+    client.close();
   });
 });

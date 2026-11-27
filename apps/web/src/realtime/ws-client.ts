@@ -1,11 +1,28 @@
-import { MAX_CHANNELS_PER_CONNECTION, serverMessageSchema } from "@gemtrade/contracts";
+import {
+  MAX_CHANNELS_PER_CONNECTION,
+  serverMessageSchema,
+  type ServerMessage,
+  type WsErrorCode,
+} from "@gemtrade/contracts";
 
 import type { MarketStore } from "./market-store";
 import { reconnectDelay } from "./reconnect-delay";
 
-const BATCH_WINDOW_MS = 50;
+// Coalesce window changes (board scroll) into at most one sub + one unsub per flush.
+export const FLUSH_INTERVAL_MS = 200;
 const PING_INTERVAL_MS = 25_000;
 const SOCKET_OPEN_STATE = 1;
+// Half the server budget (TokenBucket 20/s, burst 20) so pings and bursts never trip `rate_limited`.
+const CLIENT_COMMANDS_PER_SECOND = 10;
+const CLIENT_COMMAND_BURST = 10;
+const MILLISECONDS_PER_SECOND = 1000;
+// The server does not say which command it refused, so replay every command sent this recently.
+const RETRY_WINDOW_MS = 2000;
+const BACKOFF_BASE_MS = 250;
+const BACKOFF_MAX_MS = 5000;
+const BACKOFF_FACTOR = 2;
+const TRIM_STEP_CHANNELS = 20;
+const EVICTABLE_PREFIX = "q:";
 
 export type WsStatus = "connecting" | "open" | "closed";
 
@@ -41,59 +58,113 @@ function defaultSocketFactory(url: string): SocketLike {
   return new WebSocket(url) as unknown as SocketLike;
 }
 
-function sendChunks(
-  socket: SocketLike | null,
-  op: "sub" | "unsub",
-  channels: readonly string[],
-): void {
-  if (!socket || socket.readyState !== SOCKET_OPEN_STATE || channels.length === 0) return;
-  for (let start = 0; start < channels.length; start += MAX_CHANNELS_PER_CONNECTION) {
-    const slice = channels.slice(start, start + MAX_CHANNELS_PER_CONNECTION);
-    socket.send(JSON.stringify({ op, ch: slice }));
+interface SentCommand {
+  readonly op: "sub" | "unsub";
+  readonly channels: readonly string[];
+  readonly sentAtMs: number;
+}
+
+interface FrameHandlers {
+  readonly store: MarketStore;
+  readonly eventListeners: Map<string, Set<(id: string) => void>>;
+  readonly onHello: (maxChannels: number) => void;
+  readonly onError: (code: WsErrorCode, message: string | undefined) => void;
+}
+
+class CommandBucket {
+  private tokens = CLIENT_COMMAND_BURST;
+  private lastRefillMs: number | null = null;
+
+  take(nowMs: number): boolean {
+    if (this.lastRefillMs !== null && nowMs > this.lastRefillMs) {
+      const refill = ((nowMs - this.lastRefillMs) / MILLISECONDS_PER_SECOND) * CLIENT_COMMANDS_PER_SECOND;
+      this.tokens = Math.min(CLIENT_COMMAND_BURST, this.tokens + refill);
+    }
+    this.lastRefillMs = nowMs;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
   }
 }
 
-function dispatchServerFrame(
-  rawData: string,
-  store: MarketStore,
-  eventListeners: Map<string, Set<(id: string) => void>>,
-): void {
+function parseServerFrame(rawData: string): ServerMessage | null {
+  let decoded: unknown;
   try {
-    const parsed = serverMessageSchema.safeParse(JSON.parse(rawData));
-    if (!parsed.success) return;
-    const frame = parsed.data;
-    if (frame.t === "hello") {
+    decoded = JSON.parse(rawData);
+  } catch (error) {
+    console.warn("ws: dropped a server frame that is not JSON", error);
+    return null;
+  }
+  const parsed = serverMessageSchema.safeParse(decoded);
+  if (!parsed.success) {
+    console.warn("ws: dropped a server frame that does not match serverMessageSchema", parsed.error);
+    return null;
+  }
+  return parsed.data;
+}
+
+function applySysFrame(store: MarketStore, frame: Extract<ServerMessage, { t: "sys" }>): void {
+  store.applySession({
+    ...(frame.session ? { phase: frame.session } : {}),
+    ...(frame.source_switch ? { source: frame.source_switch.to } : {}),
+  });
+}
+
+function dispatchServerFrame(rawData: string, handlers: FrameHandlers): void {
+  const frame = parseServerFrame(rawData);
+  if (frame === null) return;
+  const { store } = handlers;
+  switch (frame.t) {
+    case "hello": {
       store.applySession({ phase: frame.session });
+      handlers.onHello(frame.limits.max_ch);
       return;
     }
-    if (frame.t === "snap") {
+    case "snap": {
       store.applySnap(frame.ch, frame.d);
       return;
     }
-    if (frame.t === "q") {
+    case "q": {
       store.applyQ(frame.ts, frame.d);
       return;
     }
-    if (frame.t === "bar") {
+    case "bar": {
       store.applyBar(frame.ch, frame.b, frame.closed);
       return;
     }
-    if (frame.t === "sys") {
-      store.applySession({
-        ...(frame.session ? { phase: frame.session } : {}),
-        ...(frame.source_switch ? { source: frame.source_switch.to } : {}),
-      });
+    case "sys": {
+      applySysFrame(store, frame);
       return;
     }
-    if (frame.t === "evt") {
-      const listeners = eventListeners.get(frame.kind);
-      if (listeners) {
-        for (const listener of listeners) listener(frame.id);
-      }
+    case "evt": {
+      for (const listener of handlers.eventListeners.get(frame.kind) ?? []) listener(frame.id);
+      return;
     }
-  } catch {
-    // Ignore malformed server frame.
+    case "err": {
+      handlers.onError(frame.code, frame.msg);
+      return;
+    }
+    case "pong": {
+      return;
+    }
   }
+}
+
+/** Channels to hold on the server: everything wanted, minus the oldest board quotes beyond the budget. */
+function selectServerChannels(wanted: readonly string[], budget: number): Set<string> {
+  const overflow = wanted.length - budget;
+  if (overflow <= 0) return new Set(wanted);
+  const evicted = new Set(wanted.filter((channel) => channel.startsWith(EVICTABLE_PREFIX)).slice(0, overflow));
+  console.warn(`ws: ${wanted.length} channels wanted, budget ${budget}; dropping ${evicted.size} oldest quote channels`);
+  return new Set(wanted.filter((channel) => !evicted.has(channel)).slice(0, budget));
+}
+
+function chunk(channels: readonly string[]): string[][] {
+  const chunks: string[][] = [];
+  for (let start = 0; start < channels.length; start += MAX_CHANNELS_PER_CONNECTION) {
+    chunks.push(channels.slice(start, start + MAX_CHANNELS_PER_CONNECTION));
+  }
+  return chunks;
 }
 
 class ManagedWsClient implements WsClient {
@@ -103,18 +174,26 @@ class ManagedWsClient implements WsClient {
   private readonly random: () => number;
   private readonly store: MarketStore;
 
+  /** Insertion order = subscription age; a channel that drops to 0 and comes back moves to the end. */
   private readonly refCounts = new Map<string, number>();
-  private readonly pendingSubs = new Set<string>();
-  private readonly pendingUnsubs = new Set<string>();
+  /** What this client believes the server holds; diffed against `refCounts` on every flush. */
+  private readonly serverChannels = new Set<string>();
+  private recentCommands: SentCommand[] = [];
+  private readonly bucket = new CommandBucket();
   private readonly eventListeners = new Map<string, Set<(id: string) => void>>();
   private readonly reconnectListeners = new Set<() => void>();
   private readonly statusListeners = new Set<() => void>();
+  private readonly frameHandlers: FrameHandlers;
 
   private socket: SocketLike | null = null;
   private currentStatus: WsStatus = "connecting";
   private reconnectAttempt = 0;
   private hasConnectedOnce = false;
   private stopped = false;
+  private maxChannels = MAX_CHANNELS_PER_CONNECTION;
+  private trimmedChannels = 0;
+  private backoffAttempt = 0;
+  private backoffUntilMs = 0;
   private batchTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -125,6 +204,14 @@ class ManagedWsClient implements WsClient {
     this.clock = options.clock ?? (() => Date.now());
     this.random = options.random ?? Math.random;
     this.store = options.store;
+    this.frameHandlers = {
+      store: this.store,
+      eventListeners: this.eventListeners,
+      onHello: (maxChannels) => {
+        this.maxChannels = maxChannels;
+      },
+      onError: (code, message) => this.handleServerError(code, message),
+    };
     this.connect();
   }
 
@@ -137,11 +224,7 @@ class ManagedWsClient implements WsClient {
     for (const channel of unique) {
       const current = this.refCounts.get(channel) ?? 0;
       this.refCounts.set(channel, current + 1);
-      if (current === 0) {
-        this.pendingUnsubs.delete(channel);
-        this.pendingSubs.add(channel);
-        this.scheduleBatch();
-      }
+      if (current === 0) this.scheduleBatch(FLUSH_INTERVAL_MS);
     }
     let active = true;
     return () => {
@@ -205,9 +288,7 @@ class ManagedWsClient implements WsClient {
       const current = this.refCounts.get(channel) ?? 0;
       if (current <= 1) {
         this.refCounts.delete(channel);
-        this.pendingSubs.delete(channel);
-        this.pendingUnsubs.add(channel);
-        this.scheduleBatch();
+        this.scheduleBatch(FLUSH_INTERVAL_MS);
       } else {
         this.refCounts.set(channel, current - 1);
       }
@@ -220,20 +301,80 @@ class ManagedWsClient implements WsClient {
     for (const listener of this.statusListeners) listener();
   }
 
+  private handleServerError(code: WsErrorCode, message: string | undefined): void {
+    if (code === "bad_channel") {
+      console.warn("ws: server rejected channels", message);
+      return;
+    }
+    if (code === "too_many_channels") {
+      console.warn("ws: server channel cap reached; trimming oldest quote channels", message);
+      this.trimmedChannels += TRIM_STEP_CHANNELS;
+    }
+    this.requeueRecentCommands();
+    const delayMs = Math.min(BACKOFF_MAX_MS, BACKOFF_BASE_MS * BACKOFF_FACTOR ** this.backoffAttempt);
+    this.backoffAttempt += 1;
+    this.backoffUntilMs = this.clock() + delayMs;
+    this.scheduleBatch(delayMs);
+  }
+
+  /** Sub and unsub are idempotent on the server, so replaying recent commands is always safe. */
+  private requeueRecentCommands(): void {
+    const cutoffMs = this.clock() - RETRY_WINDOW_MS;
+    for (const command of this.recentCommands) {
+      if (command.sentAtMs < cutoffMs) continue;
+      for (const channel of command.channels) {
+        if (command.op === "sub") this.serverChannels.delete(channel);
+        else this.serverChannels.add(channel);
+      }
+    }
+    this.recentCommands = [];
+  }
+
   private flushBatch(): void {
     this.batchTimer = null;
     if (!this.socket || this.socket.readyState !== SOCKET_OPEN_STATE) return;
-    const toSub = [...this.pendingSubs].filter((ch) => (this.refCounts.get(ch) ?? 0) > 0);
-    const toUnsub = [...this.pendingUnsubs].filter((ch) => (this.refCounts.get(ch) ?? 0) === 0);
-    this.pendingSubs.clear();
-    this.pendingUnsubs.clear();
-    sendChunks(this.socket, "sub", toSub);
-    sendChunks(this.socket, "unsub", toUnsub);
+    const nowMs = this.clock();
+    if (nowMs < this.backoffUntilMs) {
+      this.scheduleBatch(this.backoffUntilMs - nowMs);
+      return;
+    }
+    const budget = Math.max(1, this.maxChannels - this.trimmedChannels);
+    const target = selectServerChannels([...this.refCounts.keys()], budget);
+    const toUnsub = [...this.serverChannels].filter((channel) => !target.has(channel));
+    const toSub = [...target].filter((channel) => !this.serverChannels.has(channel));
+    if (toUnsub.length === 0 && toSub.length === 0) {
+      this.backoffAttempt = 0;
+      return;
+    }
+    const commands = [
+      ...chunk(toUnsub).map((channels) => ({ op: "unsub" as const, channels })),
+      ...chunk(toSub).map((channels) => ({ op: "sub" as const, channels })),
+    ];
+    for (const command of commands) {
+      if (!this.bucket.take(nowMs)) {
+        this.scheduleBatch(MILLISECONDS_PER_SECOND / CLIENT_COMMANDS_PER_SECOND);
+        return;
+      }
+      this.sendCommand(command, nowMs);
+    }
   }
 
-  private scheduleBatch(): void {
+  private sendCommand(command: { readonly op: "sub" | "unsub"; readonly channels: string[] }, nowMs: number): void {
+    this.socket?.send(JSON.stringify({ op: command.op, ch: command.channels }));
+    for (const channel of command.channels) {
+      if (command.op === "sub") this.serverChannels.add(channel);
+      else this.serverChannels.delete(channel);
+    }
+    const cutoffMs = nowMs - RETRY_WINDOW_MS;
+    this.recentCommands = [
+      ...this.recentCommands.filter((sent) => sent.sentAtMs >= cutoffMs),
+      { op: command.op, channels: command.channels, sentAtMs: nowMs },
+    ];
+  }
+
+  private scheduleBatch(delayMs: number): void {
     if (this.batchTimer !== null) return;
-    this.batchTimer = setTimeout(() => this.flushBatch(), BATCH_WINDOW_MS);
+    this.batchTimer = setTimeout(() => this.flushBatch(), delayMs);
   }
 
   private clearTimers(): void {
@@ -252,12 +393,13 @@ class ManagedWsClient implements WsClient {
     const isReconnect = this.hasConnectedOnce;
     this.hasConnectedOnce = true;
     this.reconnectAttempt = 0;
+    this.serverChannels.clear();
+    this.recentCommands = [];
+    this.trimmedChannels = 0;
+    this.backoffAttempt = 0;
+    this.backoffUntilMs = 0;
     this.setStatus("open");
-    for (const channel of this.refCounts.keys()) {
-      this.pendingSubs.add(channel);
-    }
-    this.pendingUnsubs.clear();
-    this.scheduleBatch();
+    this.scheduleBatch(FLUSH_INTERVAL_MS);
     this.pingTimer = setInterval(() => {
       if (this.socket && this.socket.readyState === SOCKET_OPEN_STATE) {
         this.socket.send(JSON.stringify({ op: "ping", t: this.clock() }));
@@ -284,8 +426,7 @@ class ManagedWsClient implements WsClient {
     const nextSocket = this.socketFactory(this.url);
     this.socket = nextSocket;
     nextSocket.onopen = () => this.handleOpen(nextSocket);
-    nextSocket.onmessage = (event) =>
-      dispatchServerFrame(event.data, this.store, this.eventListeners);
+    nextSocket.onmessage = (event) => dispatchServerFrame(event.data, this.frameHandlers);
     nextSocket.onclose = () => this.handleClose(nextSocket);
   }
 }

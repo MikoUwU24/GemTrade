@@ -1,10 +1,11 @@
 import type { Quote } from "@gemtrade/contracts";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createMarketStore } from "../../realtime/market-store";
 import { RealtimeProvider } from "../../realtime/RealtimeProvider";
-import { createWsClient, type SocketLike } from "../../realtime/ws-client";
+import { createWsClient, FLUSH_INTERVAL_MS, type SocketLike } from "../../realtime/ws-client";
+import { visibleWindow } from "./board-filters";
 import { BoardTable } from "./BoardTable";
 import { QuoteCell } from "./QuoteCell";
 import { SessionBadge } from "./SessionBadge";
@@ -15,7 +16,8 @@ const FLOOR_PX = 93_000;
 const UP_PX = 102_000;
 const DOWN_PX = 99_000;
 const ROW_COUNT = 100;
-const BATCH_WINDOW_MS = 60;
+const FLUSH_SLACK_MS = 50;
+const BATCH_WINDOW_MS = FLUSH_INTERVAL_MS + FLUSH_SLACK_MS;
 const DELAY_MS = 1200;
 const SYMBOL_PAD_WIDTH = 3;
 const INITIAL_END_INDEX = 5;
@@ -25,17 +27,30 @@ const SCROLLED_START_INDEX = 50;
 const SCROLLED_END_INDEX = 55;
 const SCROLLED_WINDOW: readonly [number, number] = [SCROLLED_START_INDEX, SCROLLED_END_INDEX];
 const FRAME_TIME_MS = 16;
+const LARGE_ROW_COUNT = 400;
+const SCROLL_STEP_ROWS = 3;
+const SCROLL_STEP_MS = 16;
+const VISIBLE_ROWS = 19;
+const ONE_SECOND_MS = 1000;
+const SERVER_COMMANDS_PER_SECOND = 20;
+const SETTLE_MS = 2000;
+
+interface SentFrame {
+  readonly op: string;
+  readonly ch?: readonly string[];
+  readonly atMs: number;
+}
 
 class FakeSocket implements SocketLike {
   readyState = 1;
-  readonly sent: Array<{ readonly op: string; readonly ch?: readonly string[] }> = [];
+  readonly sent: SentFrame[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { readonly data: string }) => void) | null = null;
   onclose: (() => void) | null = null;
   onerror: (() => void) | null = null;
 
   send(data: string): void {
-    this.sent.push(JSON.parse(data) as { readonly op: string; readonly ch?: readonly string[] });
+    this.sent.push({ ...(JSON.parse(data) as { readonly op: string; readonly ch?: readonly string[] }), atMs: Date.now() });
   }
 
   close(): void {
@@ -64,11 +79,11 @@ function makeQuote(sym: string, px = BASE_PX, vol = 0): Quote {
   };
 }
 
-function setupBoardHarness() {
+function setupBoardHarness(rowCount = ROW_COUNT) {
   const socket = new FakeSocket();
   const store = createMarketStore();
   const symbols = Array.from(
-    { length: ROW_COUNT },
+    { length: rowCount },
     (_, index) => `SYM${String(index).padStart(SYMBOL_PAD_WIDTH, "0")}`,
   );
   store.seedQuotes(symbols.map((sym) => makeQuote(sym, BASE_PX, 0)));
@@ -135,6 +150,63 @@ describe("BoardTable", () => {
     const spacerRows = container.querySelectorAll("tbody tr[data-spacer]");
     expect(spacerRows.length).toBeGreaterThan(0);
     client.close();
+  });
+});
+
+function maxCommandsInAnySecond(frames: readonly SentFrame[]): number {
+  return Math.max(
+    0,
+    ...frames.map((frame) => frames.filter((other) => other.atMs >= frame.atMs && other.atMs < frame.atMs + ONE_SECOND_MS).length),
+  );
+}
+
+function heldChannels(frames: readonly SentFrame[]): Set<string> {
+  const held = new Set<string>();
+  for (const frame of frames) {
+    for (const channel of frame.ch ?? []) {
+      if (frame.op === "sub") held.add(channel);
+      if (frame.op === "unsub") held.delete(channel);
+    }
+  }
+  return held;
+}
+
+describe("BoardTable scroll command budget (N-C1)", () => {
+  it("scrolling through 400 rows stays under the server's 20 commands/s, never re-subs a held channel, and ends holding exactly the window", () => {
+    vi.useFakeTimers();
+    try {
+      const { socket, store, symbols, client } = setupBoardHarness(LARGE_ROW_COUNT);
+      const renderAt = (start: number) => (
+        <RealtimeProvider client={client} store={store}>
+          <BoardTable symbols={symbols} visibleRange={[start, start + VISIBLE_ROWS]} />
+        </RealtimeProvider>
+      );
+      const { rerender } = render(renderAt(0));
+      let start = 0;
+      for (; start + VISIBLE_ROWS < LARGE_ROW_COUNT; start += SCROLL_STEP_ROWS) {
+        rerender(renderAt(start));
+        act(() => vi.advanceTimersByTime(SCROLL_STEP_MS));
+      }
+      act(() => vi.advanceTimersByTime(SETTLE_MS));
+
+      const commands = socket.sent.filter((frame) => frame.op === "sub" || frame.op === "unsub");
+      expect(maxCommandsInAnySecond(commands)).toBeLessThan(SERVER_COMMANDS_PER_SECOND);
+      const held = new Set<string>();
+      for (const frame of commands) {
+        for (const channel of frame.ch ?? []) {
+          if (frame.op === "sub") expect(held.has(channel)).toBe(false);
+          if (frame.op === "sub") held.add(channel);
+          else held.delete(channel);
+        }
+      }
+      const lastStart = start - SCROLL_STEP_ROWS;
+      const [from, to] = visibleWindow(lastStart, lastStart + VISIBLE_ROWS, LARGE_ROW_COUNT);
+      const expected = new Set(symbols.slice(from, to + 1).map((symbol) => `q:${symbol}`));
+      expect(heldChannels(commands)).toEqual(expected);
+      client.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

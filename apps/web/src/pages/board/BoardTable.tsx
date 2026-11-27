@@ -1,7 +1,7 @@
 import type { Quote } from "@gemtrade/contracts";
 import { getCoreRowModel, useLegacyTable, type LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
 import { useRealtime } from "../../realtime/RealtimeProvider";
@@ -202,7 +202,7 @@ function computeSpacerHeights(
   return { topHeight, bottomHeight: remainingRows * ROW_HEIGHT };
 }
 
-export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRange }: BoardTableProperties) {
+function BoardTableView({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRange }: BoardTableProperties) {
   const { client } = useRealtime();
   const scrollReference = useRef<HTMLDivElement | null>(null);
   const data = useMemo(() => symbols.map((symbol) => ({ symbol })), [symbols]);
@@ -257,3 +257,5 @@ export function BoardTable({ symbols, priceScaleOf = defaultPriceScaleOf, visibl
     </div>
   );
 }
+
+export const BoardTable = memo(BoardTableView);
