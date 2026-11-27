@@ -20,7 +20,15 @@ const SERVER_ERROR_STATUS = 500;
 const BASE_PRICE = 100_000;
 const DATE_WIDTH = 2;
 const DAYS_PER_MONTH = 28;
-const BAR_COUNTS = { "1D": DAILY_BARS, "1W": WEEKLY_BARS, "1M": MONTHLY_BARS } as const;
+const BAR_COUNTS: Record<Timeframe, number> = {
+  "1m": DAILY_BARS,
+  "5m": DAILY_BARS,
+  "15m": DAILY_BARS,
+  "1h": DAILY_BARS,
+  "1D": DAILY_BARS,
+  "1W": WEEKLY_BARS,
+  "1M": MONTHLY_BARS,
+};
 const GENERIC_ERROR = /Không tải được dữ liệu/;
 const NOT_FOUND_TEXT = /Không tìm thấy/;
 

@@ -1,8 +1,11 @@
-import type { Watchlist } from "@gemtrade/contracts";
+import type { Me, Watchlist } from "@gemtrade/contracts";
 import { useIsMutating, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
+import { ME_QUERY_KEY } from "../auth/use-me";
 import { useToast } from "../components/Toaster";
+import { useRealtime } from "../realtime/RealtimeProvider";
 import { useWatchlistApi, type SaveWatchlistInput } from "./watchlist-api";
 
 export const WATCHLISTS_QUERY_KEY = ["watchlists"] as const;
@@ -16,6 +19,27 @@ export function invalidateWatchlists(queryClient: QueryClient): Promise<void> {
 
 export function useWatchlists() {
   const api = useWatchlistApi();
+  const queryClient = useQueryClient();
+  const { client } = useRealtime();
+  const me = queryClient.getQueryData<Me | null>(ME_QUERY_KEY);
+  const userId = me?.emailVerified ? me.id : undefined;
+
+  useEffect(() => {
+    if (!client) return;
+    const unsubChannel = userId ? client.subscribe([`user:${userId}`]) : undefined;
+    const unsubEvent = client.onEvent("watchlist_changed", () => {
+      void invalidateWatchlists(queryClient);
+    });
+    const unsubReconnect = client.onReconnect(() => {
+      void invalidateWatchlists(queryClient);
+    });
+    return () => {
+      unsubChannel?.();
+      unsubEvent();
+      unsubReconnect();
+    };
+  }, [client, queryClient, userId]);
+
   return useQuery({ queryKey: WATCHLISTS_QUERY_KEY, queryFn: api.list, refetchOnWindowFocus: true });
 }
 
