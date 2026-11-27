@@ -1,5 +1,25 @@
 # P2 RAM re-measure & 400-row board FPS (technical-design §9 #3, #4; P2.11)
 
+> **Status 2026-11-28: the numbers below are invalid. Rerun pending.** They do not measure gateway fan-out or board load:
+>
+> - **Wrong feed.** The run replayed `binance-2026-11-23.parquet` (BTCUSDT/ETHUSDT). The 20 tabs watched `/board?group=HOSE`, and nothing publishes `q:{HOSE symbol}` from that recording, so the tabs received no quote traffic. The "1 Hz full-window updates, all visible rows flashing" and the `apps/api` 178 MiB peak were taken with zero quotes fanned out.
+> - **5 sockets, not 20.** All 20 tabs reached the API through the Vite proxy as `127.0.0.1`. The gateway caps guests at 5 connections per IP (`ConnectionRegistry`), so at most 5 sockets were live; the rest were closed with `1008` and kept reconnecting. `TRUST_PROXY` did not exist yet.
+> - **Window maths.** "≈45 channels per tab" does not match the window (75vh ≈ 19 rows + 2 × 10 overscan + 2 × 20 buffer ≈ 50–80 channels).
+> - **Client batching.** "Debounced 50 ms batching prevents WS churn" was the opposite of what the client did: it re-sent the whole window every 50 ms while scrolling (review N-C1). The client now sends only diffs, at most every 200 ms and ≤ 10 commands/s.
+>
+> `technical-design.md` §9 #3/#4 stay open until the rerun below is recorded here.
+>
+> ## Rerun recipe
+>
+> 1. **VN feed, not Binance.** Archive a real DNSE session (`REALTIME_INGEST_ARGS="--primary dnse --standby rest_poll --symbols <HOSE list> --session auto" pnpm realtime:up` during 09:00–14:45 with the archiver running), then build a replay file from it from `data/`: `uv run gemtrade-data md build-replay --src dnse --date <YYYY-MM-DD> --out .bronze/replay/dnse-<date>.parquet`. Replay it with `REALTIME_INGEST_ARGS="--primary replay --replay-file /replay/dnse-<date>.parquet --replay-speed 10 --session always"` and `REALTIME_PROCESSOR_CLOCK=replay`. If no archived session exists, use a synthetic publisher that writes `quote:{sym}` and publishes `q:{sym}` at about 1 Hz for each of ~400 HOSE symbols, and say so in the results.
+> 2. **Check the traffic before measuring:** `redis-cli -p 6380 PUBSUB NUMSUB q:FPT` must be ≥ 1 with a tab open, and the board rows must flash.
+> 3. **20 real sockets.** Either start the API with `TRUST_PROXY=true` and give each Chromium context its own `CF-Connecting-IP` (Playwright `extraHTTPHeaders`, e.g. `198.51.100.1`…`.20`; the Vite proxy forwards it), or sign in 4 verified accounts with 5 tabs each (5 connections per user). Confirm 20 open sockets (API log or a gateway client count) before sampling.
+> 4. **Record** per-tab subscribed channel counts (expect 50–80 on `/board?group=HOSE`), `docker stats` every 10 s, `apps/api` RSS, and the FPS probe during 1 Hz updates and during continuous scrolling. Replace the tables below with the new numbers and the run date.
+>
+> ---
+>
+> *Original 2026-11-27 text, kept for reference only:*
+
 Date: 2026-11-27. Machine: laptop (macOS), Docker Desktop VM limited to 7.75 GiB. Follow-up to `docs/superpowers/notes/p1-ram-spike.md` now that the realtime pipeline (`ingestor`, `processor`, `archiver`), the WebSocket gateway (`/ws?v=1`) and the virtualized `/board` price board exist.
 
 ## What ran
