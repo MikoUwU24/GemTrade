@@ -1,6 +1,6 @@
 # Accounts and watchlists — S4 (merged plan P2b)
 
-**Status:** Code complete and reviewed on `feat/p2-s4` (2026-11-24), PR to `main` together with `realtime-pipeline.md`. Covers P2.7 and P2.8 of `docs/sprint-plan.md` (S4). The WebSocket side (`user:{id}` fan-out, refetch on `watchlist_changed`) is P2d, not done.
+**Status:** Code complete and reviewed on `feat/p2-s4` (2026-11-24; WebSocket side completed 2026-11-27 in `gateway-and-price-board.md`), PR #6 to `main` together with `realtime-pipeline.md` and `gateway-and-price-board.md`. Covers P2.7 and P2.8 of `docs/sprint-plan.md` (S4).
 Verify against `apps/api/src/{auth,watchlist,mail}/`, `apps/web/src/{auth,watchlist,pages/auth,pages/account}/`, `db/migrations/202612210000*`, `packages/contracts/src/{auth,watchlist}.ts` before relying on this doc.
 
 **Source files merged:** local plans `docs/superpowers/plans/2026-11-24-p2b-auth-watchlist.md`, `2026-11-24-s4-shared-interfaces.md` (the P2b names); the P2b ledger (task reviews, rulings, whole-branch review fix wave). Implements business-spec §3 (BR-01…07), §4 F-07 (BR-10…12) and technical-design §4.1/§4.2; follows ADR-12 (REST is the source of truth, `user:{id}` is only a bell).
