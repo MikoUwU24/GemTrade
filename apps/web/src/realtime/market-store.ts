@@ -28,6 +28,8 @@ export interface MarketStore {
   applySession(update: Partial<SessionState>): void;
   getQuote(symbol: string): Quote | undefined;
   getBar(symbol: string): LiveBarState | undefined;
+  /** Final 1m bars seen live, oldest first: frames with `closed:true`, or a bar superseded by a newer bucket. */
+  getClosedBars(symbol: string): readonly Bar1m[];
   getSession(): SessionState;
   subscribe(symbol: string, callback: () => void): () => void;
   subscribeBar(symbol: string, callback: () => void): () => void;
@@ -38,6 +40,17 @@ const QUOTE_PREFIX = "q:";
 const IDX_PREFIX = "idx:";
 const BAR_PREFIX = "bar:";
 const BAR_SUFFIX = ":1m";
+// One VN trading day (09:00–15:00) of 1m bars plus margin; older bars come from REST /bars.
+const MAX_CLOSED_BARS = 400;
+const NO_CLOSED_BARS: readonly Bar1m[] = [];
+
+/** Returns a new list with `bar` inserted or replacing the bar of the same bucket, capped and sorted. */
+export function upsertClosedBar(bars: readonly Bar1m[], bar: Bar1m): readonly Bar1m[] {
+  const last = bars.at(-1);
+  if (last === undefined || bar[0] > last[0]) return [...bars, bar].slice(-MAX_CLOSED_BARS);
+  const others = bars.filter((existing) => existing[0] !== bar[0]);
+  return [...others, bar].toSorted((first, second) => first[0] - second[0]).slice(-MAX_CLOSED_BARS);
+}
 
 function notifySet(listeners: Set<() => void> | undefined): void {
   if (!listeners) return;
@@ -105,6 +118,7 @@ function mergeQuoteRow(
 class ExternalMarketStore implements MarketStore {
   private readonly quotes = new Map<string, Quote>();
   private readonly bars = new Map<string, LiveBarState>();
+  private readonly closedBars = new Map<string, readonly Bar1m[]>();
   private readonly quoteListeners = new Map<string, Set<() => void>>();
   private readonly barListeners = new Map<string, Set<() => void>>();
   private readonly sessionListeners = new Set<() => void>();
@@ -165,6 +179,10 @@ class ExternalMarketStore implements MarketStore {
     return this.bars.get(symbol);
   }
 
+  getClosedBars(symbol: string): readonly Bar1m[] {
+    return this.closedBars.get(symbol) ?? NO_CLOSED_BARS;
+  }
+
   getSession(): SessionState {
     return this.sessionState;
   }
@@ -184,12 +202,20 @@ class ExternalMarketStore implements MarketStore {
     };
   }
 
+  private recordClosedBar(symbol: string, bar: Bar1m): void {
+    this.closedBars.set(symbol, upsertClosedBar(this.getClosedBars(symbol), bar));
+  }
+
   private setQuote(quote: Quote): void {
     this.quotes.set(quote.sym, quote);
     notifySet(this.quoteListeners.get(quote.sym));
   }
 
   private setBar(symbol: string, state: LiveBarState): void {
+    const previous = this.bars.get(symbol);
+    // A frame for a newer bucket proves the previous bar final even if its closed frame was coalesced away.
+    if (previous !== undefined && previous.b[0] < state.b[0]) this.recordClosedBar(symbol, previous.b);
+    if (state.closed) this.recordClosedBar(symbol, state.b);
     this.bars.set(symbol, state);
     notifySet(this.barListeners.get(symbol));
   }

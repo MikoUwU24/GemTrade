@@ -2,7 +2,15 @@ import type { Bar1m } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 
 import type { Candle } from "../../chart-data";
-import { accumulateClosedBars, gapFillFrom, mergeGapFillCandles, mergeLiveBar, shouldRecomputeIndicators } from "./use-live-candles";
+import { createMarketStore } from "../../realtime/market-store";
+import {
+  closedBarsToCandles,
+  firstLiveTimeAfter,
+  gapFillFrom,
+  hasMinuteGap,
+  mergeGapFillCandles,
+  mergeLiveBar,
+} from "./use-live-candles";
 
 const T1 = 1_763_950_500_000;
 const T2 = 1_763_950_560_000;
@@ -78,21 +86,50 @@ describe("mergeLiveBar and gapFillFrom", () => {
   });
 });
 
-describe("shouldRecomputeIndicators and accumulateClosedBars", () => {
-  it("recomputes indicators only when a 1m live bar is closed, not on every unclosed frame", () => {
-    expect(shouldRecomputeIndicators("1m", { closed: false })).toBe(false);
-    expect(shouldRecomputeIndicators("1m", { closed: true })).toBe(true);
-    expect(shouldRecomputeIndicators("1D", { closed: true })).toBe(false);
+const T3 = 1_763_950_620_000;
+const T4 = 1_763_950_680_000;
+const THREE_CANDLES = 3;
+
+describe("closed live bars (N-I2)", () => {
+  it("keeps a bar whose closed frame was coalesced away once the next minute's partial frame arrives", () => {
+    const store = createMarketStore();
+    const barT1Partial: Bar1m = [T1, OPEN_PX, UPDATED_HIGH, LOW_PX, UPDATED_CLOSE, VOL_2];
+    const barT2Partial: Bar1m = [T2, UPDATED_CLOSE, UPDATED_HIGH, UPDATED_CLOSE, UPDATED_HIGH, VOL_1];
+    store.applyBar("bar:FPT:1m", barT1Partial, false);
+    expect(store.getClosedBars("FPT")).toEqual([]);
+    store.applyBar("bar:FPT:1m", barT2Partial, false);
+    expect(store.getClosedBars("FPT")).toEqual([barT1Partial]);
+
+    const candles = mergeLiveBar(
+      mergeGapFillCandles(INITIAL_CANDLES, closedBarsToCandles(store.getClosedBars("FPT"), 0)),
+      barT2Partial,
+      false,
+    );
+    expect(candles.map((candle) => candle.time)).toEqual([String(T1), String(T2)]);
+    expect(candles[0]?.close).toBe(UPDATED_CLOSE);
   });
 
-  it("retains closed 1m live bars when the next minute opens so completed bars never vanish", () => {
-    const barT1Closed: Bar1m = [T1, OPEN_PX, UPDATED_HIGH, LOW_PX, UPDATED_CLOSE, VOL_2];
-    const barT2Open: Bar1m = [T2, UPDATED_CLOSE, UPDATED_HIGH, UPDATED_CLOSE, UPDATED_HIGH, VOL_1];
-    const afterT1Close = accumulateClosedBars(INITIAL_CANDLES, { b: barT1Closed, closed: true }, 0);
-    const withT2Open = mergeLiveBar(afterT1Close, barT2Open, false);
-    expect(withT2Open).toHaveLength(TWO_CANDLES);
-    expect(withT2Open[0]?.time).toBe(String(T1));
-    expect(withT2Open[0]?.close).toBe(UPDATED_CLOSE);
-    expect(withT2Open[1]?.time).toBe(String(T2));
+  it("merges closed bars received before the REST load resolved", () => {
+    const store = createMarketStore();
+    const barT2Closed: Bar1m = [T2, UPDATED_CLOSE, UPDATED_HIGH, UPDATED_CLOSE, UPDATED_HIGH, VOL_1];
+    store.applyBar("bar:FPT:1m", barT2Closed, true);
+    const restLoadedLater: readonly Candle[] = INITIAL_CANDLES;
+    const merged = mergeGapFillCandles(restLoadedLater, closedBarsToCandles(store.getClosedBars("FPT"), 0));
+    expect(merged.map((candle) => candle.time)).toEqual([String(T1), String(T2)]);
+  });
+
+  it("asks for a gap-fill when the first live bar is more than one minute after the last REST bar", () => {
+    const liveT4: Bar1m = [T4, OPEN_PX, HIGH_PX, LOW_PX, CLOSE_PX, VOL_1];
+    const firstLive = firstLiveTimeAfter([], liveT4, T1);
+    expect(firstLive).toBe(T4);
+    expect(hasMinuteGap(T1, T4)).toBe(true);
+    expect(hasMinuteGap(T1, T2)).toBe(false);
+    expect(firstLiveTimeAfter([[T0, OPEN_PX, HIGH_PX, LOW_PX, CLOSE_PX, VOL_1]], undefined, T1)).toBeNull();
+
+    const gapFilled = mergeGapFillCandles(INITIAL_CANDLES, [
+      { time: String(T2), open: OPEN_PX, high: HIGH_PX, low: LOW_PX, close: CLOSE_PX, volume: VOL_1 },
+      { time: String(T3), open: OPEN_PX, high: HIGH_PX, low: LOW_PX, close: CLOSE_PX, volume: VOL_1 },
+    ]);
+    expect(gapFilled).toHaveLength(THREE_CANDLES);
   });
 });
