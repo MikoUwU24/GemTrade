@@ -1,16 +1,38 @@
 import { z } from "zod";
 
+import { compileTrustList } from "./client-ip.js";
+
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
 
-/** Fastify `trustProxy`: `false`, `true`, or a comma-separated list of trusted proxy IPs/CIDRs. */
-export type TrustProxySetting = boolean | string;
+/** `false`, or a comma-separated list of trusted proxy IPs/CIDRs (Fastify `trustProxy`). */
+export type TrustProxySetting = false | string;
 
+/** Throws with an operator-facing message on `true` or a malformed address. */
 export function parseTrustProxy(raw: string): TrustProxySetting {
-  const value = raw.trim().toLowerCase();
-  if (value === "" || value === "false" || value === "0") return false;
-  if (value === "true") return true;
-  return raw.trim();
+  const value = raw.trim();
+  const lowered = value.toLowerCase();
+  if (lowered === "" || lowered === "false" || lowered === "0") return false;
+  if (lowered === "true") {
+    throw new Error(
+      "TRUST_PROXY=true would let any client set its IP via X-Forwarded-For; list the proxy addresses instead, e.g. TRUST_PROXY=127.0.0.1,10.0.0.0/8",
+    );
+  }
+  try {
+    compileTrustList(value);
+  } catch (error) {
+    throw new Error(`TRUST_PROXY must be false or comma-separated IPs/CIDRs, got "${value}"`, { cause: error });
+  }
+  return value;
+}
+
+function trustProxyFromEnvironment(raw: string, context: z.RefinementCtx): TrustProxySetting {
+  try {
+    return parseTrustProxy(raw);
+  } catch (error) {
+    context.addIssue({ code: "custom", message: error instanceof Error ? error.message : String(error) });
+    return z.NEVER;
+  }
 }
 
 const envSchema = z.object({
@@ -22,9 +44,8 @@ const envSchema = z.object({
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
   SMTP_URL: z.url().default("smtp://localhost:1025"),
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
-  // Off by default: only enable when the API is reachable solely through the proxy chain
-  // (Vite dev proxy, Caddy, Cloudflare), otherwise clients can spoof their IP via headers.
-  TRUST_PROXY: z.string().default("false").transform(parseTrustProxy),
+  // Off by default. A list of proxy peers whose forwarding headers are believed; `true` is refused.
+  TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),
   // Default refuses WS upgrades without Origin; "true" admits cookie-less non-browser clients.
   WS_ALLOW_MISSING_ORIGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
 });

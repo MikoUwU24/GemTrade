@@ -73,7 +73,7 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `SMTP_URL` | api | Mặc định `smtp://localhost:1025` |
 | `MAIL_FROM` | api | Mặc định `GemTrade <no-reply@gemtrade.local>` |
 | `API_PORT` | api | Mặc định 3001 (`config.ts`); có trong `.env.example` |
-| `TRUST_PROXY` | api | `false` (mặc định), `true`, hoặc danh sách IP/CIDR phân cách dấu phẩy (Fastify `trustProxy`; không hỗ trợ số hop). Khác `false` thì giới hạn kết nối WS theo IP khách dùng `CF-Connecting-IP` (dự phòng client `X-Forwarded-For`); chỉ bật khi API chỉ truy cập được qua chuỗi proxy tin cậy, nếu không client giả mạo được IP (`client-ip.ts`). Đăng nhập sai (`login_fail`) vẫn khoá theo `request.ip` |
+| `TRUST_PROXY` | api | `false` (mặc định) hoặc danh sách IP/CIDR của proxy phân cách dấu phẩy (Fastify `trustProxy`). `true` bị từ chối khi khởi động (sẽ tin `X-Forwarded-For` của mọi client). Chỉ khi peer socket trực tiếp nằm trong danh sách thì mới tin `CF-Connecting-IP` (ưu tiên) hoặc `X-Forwarded-For`; peer khác dùng địa chỉ socket bất kể header (`client-ip.ts`, `createClientIpResolver`). Cùng một resolver cho giới hạn kết nối WS theo IP và khoá đăng nhập `login_fail:{email}:{ip}`. Nếu Caddy nhận kết nối không qua Cloudflare, Caddy phải ghi đè `CF-Connecting-IP` |
 | `WS_ALLOW_MISSING_ORIGIN` | api | `false` (mặc định) hoặc `true`: `true` cho phép nâng cấp `/ws` không có `Origin` khi không kèm cookie `gt_session` (công cụ không phải trình duyệt); không bao giờ cho request mang cookie |
 | `NODE_ENV` | api | `production` thêm `Secure` vào cookie phiên |
 | `API_DEV_URL` | web (Vite) | Đích proxy dev |

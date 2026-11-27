@@ -199,7 +199,7 @@ beforeAll(async () => {
 });
 
 interface StartOptions {
-  readonly trustProxy?: boolean;
+  readonly trustProxy?: string;
   readonly wsAllowMissingOrigin?: boolean;
   readonly wrapSubscriber?: (real: Redis) => SubscriberConnection;
 }
@@ -460,9 +460,20 @@ describe("WS gateway per-IP guest limit behind a proxy (C-2)", () => {
     expect((await sixth.waitForClose()).code).toBe(POLICY_VIOLATION_CLOSE_CODE);
   });
 
-  it("keys guests by CF-Connecting-IP when the proxy is trusted: the 6th from one IP is refused, another IP still connects", async () => {
+  it("ignores CF-Connecting-IP when TRUST_PROXY lists a different proxy than the socket peer (R-1)", async () => {
     await stopApp();
-    await startApp({ trustProxy: true });
+    await startApp({ trustProxy: "10.0.0.5" });
+    for (let index = 0; index < GUEST_LIMIT; index += 1) {
+      const guest = await connectClient({ clientIp: `198.51.100.${index}` });
+      await guest.nextMessage(`spoof-${index}-hello`, (message) => message["t"] === "hello");
+    }
+    const sixth = await connectClient({ clientIp: "198.51.100.99" });
+    expect((await sixth.waitForClose()).code).toBe(POLICY_VIOLATION_CLOSE_CODE);
+  });
+
+  it("keys guests by CF-Connecting-IP when the socket peer is a listed proxy: the 6th from one IP is refused, another IP still connects", async () => {
+    await stopApp();
+    await startApp({ trustProxy: "127.0.0.1" });
     await openGuests(GUEST_LIMIT, "203.0.113.7");
 
     const sixth = await connectClient({ clientIp: "203.0.113.7" });

@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fastify/cookie": "^11",
+    "@fastify/proxy-addr": "5.1.3",
     "@fastify/swagger": "^9",
     "@fastify/websocket": "^11.3.7",
     "@gemtrade/contracts": "workspace:*",

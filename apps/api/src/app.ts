@@ -14,6 +14,7 @@ import type { Kysely } from "kysely";
 import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
+import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
 import type { TrustProxySetting } from "./config.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
@@ -44,14 +45,14 @@ export interface AppOptions {
   readonly logger?: boolean;
   /** Adds `Secure` to the session cookie; true in production. */
   readonly secureCookies?: boolean;
-  /** Fastify `trustProxy` (env TRUST_PROXY); also enables `CF-Connecting-IP` for the WS per-IP limit. */
+  /** Fastify `trustProxy` (env TRUST_PROXY): proxy peers whose CF-Connecting-IP / X-Forwarded-For are believed. */
   readonly trustProxy?: TrustProxySetting;
   /** WS_ALLOW_MISSING_ORIGIN; default false (every upgrade must send APP_ORIGIN). */
   readonly wsAllowMissingOrigin?: boolean;
 }
 
 interface RealtimeSettings {
-  readonly trustProxy: TrustProxySetting;
+  readonly clientIp: ClientIpResolver;
   readonly allowMissingOrigin: boolean;
 }
 
@@ -63,7 +64,7 @@ function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: Realtim
       subscriber: deps.subscriber,
       clock: deps.clock,
       appOrigin: deps.appOrigin,
-      trustProxy: settings.trustProxy,
+      clientIp: settings.clientIp,
       allowMissingOrigin: settings.allowMissingOrigin,
       options: deps.wsOptions,
     });
@@ -92,7 +93,8 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
-  registerRealtime(app, deps, { trustProxy, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
+  const clientIp = createClientIpResolver(trustProxy);
+  registerRealtime(app, deps, { clientIp, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
 
   app.register(fastifySwagger, {
     openapi: {
@@ -103,7 +105,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure });
+  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
 
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
 
