@@ -1,6 +1,6 @@
 # Trading Core S5 (merged spec + plan)
 
-**Status:** Shipped on `feat/p3-s5` (2026-11-28). Verify against `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/trading/`, `apps/worker/`, `db/migrations/20270118000001..004_*.sql` before relying on it. Review fixes (C1, I1–I8, m1–m3, m6–m9, m11, m12, m15) landed 2026-11-28, see `docs/superpowers/plans/2026-11-28-s5-review.md` §Fixes.
+**Status:** Shipped on `feat/p3-s5` (2026-11-28). Verify against `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/trading/`, `apps/worker/`, `db/migrations/20270118000001..004_*.sql` before relying on it. Review fixes (C1, I1–I8, m1–m3, m6–m9, m11, m12, m15) landed 2026-11-28, see `docs/superpowers/plans/2026-11-28-s5-review.md` §Fixes. Still open in S5: P2.0b DNSE live verification (manual runbook, needs a trading day; ATO/ATC fill timing in Ruling 8/I8 rests on its result). `SMTP_URL` default changed to `smtp://127.0.0.1:1025` (Mailpit listens on IPv4 only).
 
 **Source files merged:** `docs/business-spec.md` §6 (F-08, F-09, BR-30…50, §6.4), `docs/technical-design.md` §1, TD-03…TD-07, TD-09, TD-13, §4.4, §6, §7, §8, `docs/architecture.md` M4, ADR-14…17, `docs/superpowers/plans/2026-11-28-p3-s5-trading-core.md`.
 
