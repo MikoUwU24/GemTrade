@@ -30,6 +30,9 @@ const PREFIX = "S5";
 const STOCK_SYM = `${PREFIX}A`;
 const CW_SYM = `${PREFIX}CW`;
 const IDX_SYM = `${PREFIX}IDX`;
+const SUSPENDED_SYM = `${PREFIX}SUS`;
+const ONE_DAY_MS = 86_400_000;
+const NO_LIMITS_DAY_OFFSET = 3; // 2026-11-26: no reference_prices row and no ohlcv_1d close
 const TRADE_DATE = "2026-11-23";
 const T2_DATE = "2026-11-25";
 const PLACED_MS = Date.parse("2026-11-23T03:05:30.000Z"); // 10:05:30 VN
@@ -96,12 +99,14 @@ beforeAll(async () => {
   await createTestInstrument(db, { symbol: STOCK_SYM, exchange: "HOSE", kind: "stock" });
   await createTestInstrument(db, { symbol: CW_SYM, exchange: "HOSE", kind: "cw" });
   await createTestInstrument(db, { symbol: IDX_SYM, exchange: "INDEX", kind: "index" });
+  await createTestInstrument(db, { symbol: SUSPENDED_SYM, exchange: "HOSE", kind: "stock" });
   await db
     .insertInto("reference_prices")
     .values([
       { symbol: STOCK_SYM, trading_date: TRADE_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" },
       { symbol: STOCK_SYM, trading_date: "2026-11-24", ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" },
       { symbol: STOCK_SYM, trading_date: T2_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" },
+      { symbol: SUSPENDED_SYM, trading_date: TRADE_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" },
     ])
     .execute();
 
@@ -118,8 +123,19 @@ beforeAll(async () => {
   await app.ready();
 });
 
+async function holdJournalCount(accountId: string): Promise<number> {
+  const row = await db
+    .selectFrom("ledger_journals")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("account_id", "=", accountId)
+    .where("kind", "=", "order_hold")
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
+
 beforeEach(async () => {
   clock = new FakeClock(new Date(PLACED_MS));
+  await db.updateTable("instruments").set({ status: "listed" }).where("symbol", "=", SUSPENDED_SYM).execute();
   await deleteTestUsers(db, DOMAIN);
   await setPhase("CONT");
 });
@@ -184,6 +200,8 @@ describe("trading API idempotency", () => {
     expect(first.statusCode).toBe(HTTP.created);
     expect(second.statusCode).toBe(HTTP.ok);
     expect(second.json().id).toBe(first.json().id);
+    expect((await call("GET", `/accounts/${accountId}`, { cookie })).json().cash.held).toBe(EXPECTED_HOLD_100);
+    expect(await holdJournalCount(accountId)).toBe(1);
 
     await setPhase("CLOSED");
     const afterClose = await call("POST", `/accounts/${accountId}/orders`, { cookie, body });
@@ -213,6 +231,49 @@ describe("trading API idempotency", () => {
   });
 });
 
+describe("trading API idempotency before validation (review I2, Ruling 5)", () => {
+  it("a repeat after the instrument was suspended returns 200 with the existing order", async () => {
+    const { cookie } = await createUserCookie("idem3");
+    const accountId = await getAccountId(cookie);
+    const body = { clientOrderId: "c1", symbol: SUSPENDED_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 };
+    const first = await call("POST", `/accounts/${accountId}/orders`, { cookie, body });
+    expect(first.statusCode).toBe(HTTP.created);
+    await db.updateTable("instruments").set({ status: "suspended" }).where("symbol", "=", SUSPENDED_SYM).execute();
+
+    const repeat = await call("POST", `/accounts/${accountId}/orders`, { cookie, body });
+    expect(repeat.statusCode).toBe(HTTP.ok);
+    expect(repeat.json().id).toBe(first.json().id);
+  });
+
+  it("a repeat on a later trading date without price limits returns 200 with the existing order", async () => {
+    const { cookie } = await createUserCookie("idem4");
+    const accountId = await getAccountId(cookie);
+    const body = { clientOrderId: "c1", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 };
+    const first = await call("POST", `/accounts/${accountId}/orders`, { cookie, body });
+    expect(first.statusCode).toBe(HTTP.created);
+    clock.advance(NO_LIMITS_DAY_OFFSET * ONE_DAY_MS);
+
+    const repeat = await call("POST", `/accounts/${accountId}/orders`, { cookie, body });
+    expect(repeat.statusCode).toBe(HTTP.ok);
+    expect(repeat.json().id).toBe(first.json().id);
+  });
+
+  it("a reused key naming an unknown symbol is 409 ORDER_IDEMPOTENCY_KEY_REUSED, not 422", async () => {
+    const { cookie } = await createUserCookie("idem5");
+    const accountId = await getAccountId(cookie);
+    await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "c1", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 },
+    });
+    const reused = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "c1", symbol: `${PREFIX}NOPE`, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 },
+    });
+    expect(reused.statusCode).toBe(HTTP.conflict);
+    expect(reused.json().code).toBe("ORDER_IDEMPOTENCY_KEY_REUSED");
+  });
+});
+
 describe("trading API concurrency & validation", () => {
 
   it("symbol case does not change the fingerprint", async () => {
@@ -233,21 +294,52 @@ describe("trading API concurrency & validation", () => {
   it("placeOrder concurrent duplicates create one order", async () => {
     const { cookie } = await createUserCookie("conc1");
     const accountId = await getAccountId(cookie);
-    const bodyA = { clientOrderId: "same", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 };
-    const bodyB = { clientOrderId: "same", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 200, limitPrice: 44_500 };
-    const responses = await Promise.all([
-      call("POST", `/accounts/${accountId}/orders`, { cookie, body: bodyA }),
-      call("POST", `/accounts/${accountId}/orders`, { cookie, body: bodyA }),
-      call("POST", `/accounts/${accountId}/orders`, { cookie, body: bodyA }),
-      call("POST", `/accounts/${accountId}/orders`, { cookie, body: bodyB }),
-      call("POST", `/accounts/${accountId}/orders`, { cookie, body: bodyB }),
-    ]);
-    const created = responses.filter((r) => r.statusCode === HTTP.created);
-    expect(created).toHaveLength(1);
-    const orders = await db.selectFrom("orders").select("id").where("account_id", "=", accountId).execute();
-    expect(orders).toHaveLength(1);
+    const identical = { clientOrderId: "same", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 };
+    const responses = await Promise.all(
+      [identical, identical, identical, identical].map((body) => call("POST", `/accounts/${accountId}/orders`, { cookie, body })),
+    );
+    const statuses = responses.map((r) => r.statusCode).sort((a, b) => a - b);
+    expect(statuses).toEqual([HTTP.ok, HTTP.ok, HTTP.ok, HTTP.created]);
+    const winnerId = responses.find((r) => r.statusCode === HTTP.created)!.json().id as string;
+    for (const response of responses) expect(response.json().id).toBe(winnerId);
+    expect(await holdJournalCount(accountId)).toBe(1);
+    expect((await call("GET", `/accounts/${accountId}`, { cookie })).json().cash.held).toBe(EXPECTED_HOLD_100);
   });
 
+});
+
+describe("trading API concurrent duplicates (review I6)", () => {
+  it("concurrent duplicates with mixed bodies: the winner gets 201, same-body repeats 200, other bodies 409", async () => {
+    const { cookie } = await createUserCookie("conc3");
+    const accountId = await getAccountId(cookie);
+    const bodyA = { clientOrderId: "same", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 };
+    const bodyB = { clientOrderId: "same", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 200, limitPrice: 44_500 };
+    const bodies = [bodyA, bodyA, bodyA, bodyB, bodyB];
+    const responses = await Promise.all(
+      bodies.map((body) => call("POST", `/accounts/${accountId}/orders`, { cookie, body })),
+    );
+    const winnerIndex = responses.findIndex((r) => r.statusCode === HTTP.created);
+    expect(responses.filter((r) => r.statusCode === HTTP.created)).toHaveLength(1);
+    const winnerBody = bodies[winnerIndex];
+    const winnerId = responses[winnerIndex]!.json().id as string;
+    responses.forEach((response, index) => {
+      if (index === winnerIndex) return;
+      if (bodies[index] === winnerBody) {
+        expect(response.statusCode).toBe(HTTP.ok);
+        expect(response.json().id).toBe(winnerId);
+      } else {
+        expect(response.statusCode).toBe(HTTP.conflict);
+        expect(response.json().code).toBe("ORDER_IDEMPOTENCY_KEY_REUSED");
+      }
+    });
+    const orders = await db.selectFrom("orders").select("id").where("account_id", "=", accountId).execute();
+    expect(orders).toHaveLength(1);
+    expect(await holdJournalCount(accountId)).toBe(1);
+  });
+
+});
+
+describe("trading API concurrent buys", () => {
   it("concurrent buys cannot overspend", async () => {
     const { cookie } = await createUserCookie("conc2");
     const accountId = await getAccountId(cookie);
