@@ -71,7 +71,7 @@ Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECOND
 |---|---|
 | Nến 1m (`bar_builder.py`) | Bucket theo `ts` sự kiện (`MINUTE_MS = 60_000`, giờ VN); tick trễ ≤ `DEFAULT_LATE_MS = 5_000` (theo từng mã) còn sửa nến và upsert lại; muộn hơn thì log rồi bỏ |
 | Ghi `ohlcv_1m` | Nến đóng đưa vào `proc:ohlcv_1m:pending`; flush mỗi `flush_interval_s = 1,0` qua `upsert_bars_1m` (`bars_repo.py`), lỗi thì giữ đệm và thử lại |
-| Quote | Ghi hash `quote:{sym}`; publish ≤ 1 lần/giây/kênh (`Coalescer`, `publish_interval_ms = 1000`) và một lần khi nến đóng; XACK trong cùng MULTI với hash và publish; khởi động lại bỏ qua entry ≤ `last_id` của mã |
+| Quote | Ghi hash `quote:{sym}`; publish ≤ 1 lần/giây/kênh (`Coalescer`, `publish_interval_ms = 1000`) và một lần khi nến đóng; XACK trong cùng MULTI với hash và publish; khởi động lại bỏ qua entry ≤ `last_id` của mã; bản ghi hỏng trong `quote:*`/`bar1m:*` khi khôi phục bị bỏ qua và ghi cảnh báo; khi đồng hồ hoặc tick replay lùi > `REPLAY_REWIND_MS = 60_000` thì đặt lại đồng hồ replay và trạng thái nến/quote của mã |
 | Quote đầu ngày | Seed `px = ref`, `vol = 0`, chuyển ngày theo **đồng hồ**, không theo tick đầu tiên; giới hạn đọc lại mỗi `reference_reload_s = 300` |
 | Giới hạn giá | Ưu tiên `reference_prices` của ngày; không có thì `ohlcv_1d.close` gần nhất + biên phẳng (`price_band.py`): CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%, index và crypto không biên (ceil = floor = 0; `ref = 0` cũng (0,0)); `chgPct` làm tròn 2 số, `ref = 0` cho 0,0 |
 | Pha phiên | Từ `sys:session` và `sys:state` (mặc định `CLOSED`); crypto luôn `CONT`; mã future dùng market `DERIVATIVES`, mã khác dùng `exchange` của instrument, mặc định `HOSE` |

@@ -546,3 +546,62 @@ def test_failed_limits_reload_is_logged_and_retried_next_interval(
     assert any("reference prices" in record.getMessage() for record in caplog.records)
     assert flaky.calls >= 3
     assert _quote(valkey, "CVPB2630").ref == 340
+
+
+def test_start_ignores_corrupt_restored_quote_and_bar_and_logs_warning(
+    valkey: redis.Redis, store: PgProcessorStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    valkey.hset("quote:FPT", "json", "not-valid-json")
+    valkey.hset(
+        "bar1m:FPT",
+        "json",
+        json.dumps({"v": 1, "sym": "FPT", "tf": "1m", "b": [T0, 1, 2, 1, 2, 10], "closed": False}),
+    )
+    with caplog.at_level(logging.WARNING):
+        processor = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("FPT", T0, 124000, vol=5)])
+    _run_until_idle(processor)
+    processor.close()
+
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any("quote:FPT" in msg for msg in warnings)
+    assert any("bar1m:FPT" in msg for msg in warnings)
+    assert _quote(valkey, "FPT").px == 124000
+    assert _quote(valkey, "FPT").vol == 5
+
+
+def test_replay_rewind_after_restart_still_publishes_quotes_and_updates_bars(
+    valkey: redis.Redis, store: PgProcessorStore
+) -> None:
+    later = T0 + 3_600_000
+    first = _processor(valkey, store, ReplayClock(), batch_size=10)
+    _publish(valkey, [_tick("FPT", later, 130000, vol=50)])
+    _run_until_idle(first)
+    first.close()
+
+    restarted_clock = ReplayClock()
+    restarted_clock.advance_to(later)
+    second = _processor(valkey, store, restarted_clock, batch_size=1)
+    listener = valkey.pubsub()
+    listener.subscribe("q:FPT")
+    _publish(
+        valkey,
+        [
+            _tick("FPT", T0, 124000, vol=10),
+            _tick("FPT", T0 + 1_000, 124100, vol=10),
+            _tick("FPT", T0 + 2_000, 124200, vol=10),
+            _tick("FPT", T0 + 3_000, 124300, vol=10),
+        ],
+    )
+    _run_until_idle(second)
+    published = [Quote.model_validate_json(d) for ch, d in _drain(listener) if ch == "q:FPT"]
+    listener.close()
+    second.close()
+
+    assert len(published) >= 3
+    quote = _quote(valkey, "FPT")
+    assert quote.px == 124300
+    assert quote.ts == T0 + 3_000
+    assert quote.vol == 40
+    bar = json.loads(str(valkey.hget("bar1m:FPT", "json")))
+    assert bar["b"][0] == T0 - (T0 % MINUTE)

@@ -122,7 +122,6 @@ function makeBarJson(close: number, bucketMs: number): string {
   return JSON.stringify({
     v: 1,
     sym: SYMBOL,
-    tf: "1m",
     b: [bucketMs, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, close, VOLUME],
     closed: false,
   });
@@ -157,39 +156,43 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
 
   const contextA: BrowserContext = await browser.newContext();
   const contextB: BrowserContext = await browser.newContext();
-  const pageA = await contextA.newPage();
-  const pageB = await contextB.newPage();
+  try {
+    const pageA = await contextA.newPage();
+    const pageB = await contextB.newPage();
 
-  const boardSnapA = waitForSnap(pageA, `q:${SYMBOL}`);
-  const boardSnapB = waitForSnap(pageB, `q:${SYMBOL}`);
-  await pageA.goto("/board?group=VN30");
-  await pageB.goto("/board?group=VN30");
+    const boardSnapA = waitForSnap(pageA, `q:${SYMBOL}`);
+    const boardSnapB = waitForSnap(pageB, `q:${SYMBOL}`);
+    await pageA.goto("/board?group=VN30");
+    await pageB.goto("/board?group=VN30");
 
-  const rowA = pageA.locator(`tr[data-symbol="${SYMBOL}"]`);
-  const rowB = pageB.locator(`tr[data-symbol="${SYMBOL}"]`);
-  await expect(rowA).toBeVisible();
-  await expect(rowB).toBeVisible();
-  await Promise.all([boardSnapA, boardSnapB]);
+    const rowA = pageA.locator(`tr[data-symbol="${SYMBOL}"]`);
+    const rowB = pageB.locator(`tr[data-symbol="${SYMBOL}"]`);
+    await expect(rowA).toBeVisible();
+    await expect(rowB).toBeVisible();
+    await Promise.all([boardSnapA, boardSnapB]);
 
-  // PUBLISH without HSET: a late subscribe would get the old snapshot, so only live push passes.
-  await publishValkeyCommand([["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)]]);
+    // PUBLISH without HSET: a late subscribe would get the old snapshot, so only live push passes.
+    await publishValkeyCommand([["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)]]);
 
-  await expect(rowA).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
-  await expect(rowB).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
+    await expect(rowA).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
+    await expect(rowB).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
 
-  // Earlier runs leave the updated bar in Valkey; reset it so the snap cannot already show it.
-  await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
-  const barSnap = waitForSnap(pageA, `bar:${SYMBOL}:1m`);
-  await pageA.goto(`/symbol/${SYMBOL}?tf=1m`);
-  const legend = pageA.getByLabel("Chú giải");
-  await expect(legend).toBeVisible();
-  await barSnap;
+    // Earlier runs leave the updated bar in Valkey; reset it so the snap cannot already show it.
+    await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
+    const barSnap = waitForSnap(pageA, `bar:${SYMBOL}:1m`);
+    await pageA.goto(`/symbol/${SYMBOL}?tf=1m`);
+    const legend = pageA.getByLabel("Chú giải");
+    await expect(legend).toBeVisible();
+    await barSnap;
 
-  await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
+    await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
 
-  await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
-  await contextA.close();
-  await contextB.close();
+    await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
+  } finally {
+    await contextA.close();
+    await contextB.close();
+    await publishValkeyCommand([["DEL", `quote:${SYMBOL}`, `bar1m:${SYMBOL}`]]);
+  }
 });
 
 test("watchlist changes sync across two signed-in tabs within 2s (BR-11)", async ({ browser }) => {

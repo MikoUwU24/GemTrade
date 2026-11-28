@@ -39,6 +39,10 @@ class ReplayClock:
         # Replay files can contain out-of-order ticks; time must never run backwards.
         self._ts_ms = max(self._ts_ms, ts_ms)
 
+    def reset_to(self, ts_ms: int) -> None:
+        """Rewind the replay clock when a looped or restarted feed jumps back."""
+        self._ts_ms = ts_ms
+
     def now(self) -> datetime.datetime:
         return datetime.datetime.fromtimestamp(self._ts_ms / 1000, tz=datetime.UTC)
 

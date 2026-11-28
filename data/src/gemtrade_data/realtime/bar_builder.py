@@ -78,6 +78,12 @@ class BarBuilder:
         else:
             self._open[sym] = bar
 
+    def reset(self, sym: str) -> None:
+        """Drop accumulated bars and watermark for `sym` (e.g. when a replay feed rewinds)."""
+        self._open.pop(sym, None)
+        self._closed.pop(sym, None)
+        self._watermarks_ms.pop(sym, None)
+
     def add(self, tick: Tick) -> list[BarUpdate]:
         watermark_ms = max(self._watermarks_ms.get(tick.sym, 0), tick.ts)
         self._watermarks_ms[tick.sym] = watermark_ms

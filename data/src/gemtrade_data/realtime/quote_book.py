@@ -69,6 +69,14 @@ class QuoteBook:
         state = self._states.get(sym)
         return self._quote(sym, state) if state is not None else self.opening_quote(sym, ts)
 
+    def latest_ts(self, sym: str) -> int | None:
+        state = self._states.get(sym)
+        return state.ts if state is not None else None
+
+    def reset(self, sym: str) -> None:
+        """Drop accumulated state for `sym` (e.g. when a replay feed rewinds)."""
+        self._states.pop(sym, None)
+
     def restore(self, quote: Quote) -> None:
         """Continue a quote written before a restart (same trading date)."""
         dumped = quote.model_dump(mode="json")
