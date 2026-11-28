@@ -13,6 +13,8 @@ from dagster import (
 )
 
 from gemtrade_data.orchestration.assets import (
+    CORPORATE_ASSETS,
+    CORPORATE_GROUP,
     EOD_ASSETS,
     EOD_GROUP,
     PREOPEN_ASSETS,
@@ -21,7 +23,7 @@ from gemtrade_data.orchestration.assets import (
 from gemtrade_data.orchestration.checks import EOD_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
-ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS]
+ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS]
 CHECKS = EOD_CHECKS
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
@@ -47,11 +49,22 @@ preopen_reference_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
+corporate_actions_sync_job = define_asset_job(
+    "corporate_actions_sync", selection=AssetSelection.groups(CORPORATE_GROUP)
+)
+
+corporate_actions_sync_schedule = ScheduleDefinition(
+    name="corporate_actions_sync_schedule",
+    job=corporate_actions_sync_job,
+    cron_schedule="30 5 * * 1-5",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
-    jobs=[nightly_eod, preopen_reference],
-    schedules=[nightly_eod_schedule, preopen_reference_schedule],
+    jobs=[nightly_eod, preopen_reference, corporate_actions_sync_job],
+    schedules=[nightly_eod_schedule, preopen_reference_schedule, corporate_actions_sync_schedule],
     resources={
         "gemtrade": GemtradeResource(
             database_url=EnvVar("DATABASE_URL"),

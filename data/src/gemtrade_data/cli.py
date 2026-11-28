@@ -15,9 +15,12 @@ import psycopg
 import redis
 
 from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_dnse_catalog
+from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
+from gemtrade_data.adapters.vnstock_events import VnstockEvents
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
@@ -28,6 +31,8 @@ from gemtrade_data.jobs.corporate_actions import (
     reconcile_corporate_actions,
     upsert_observations,
 )
+from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
+from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
@@ -202,6 +207,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="import manual corporate actions from CSV and reconcile into corporate_actions",
     )
     corp_import.add_argument("--file", type=Path, required=True)
+
+    corp_actions = commands.add_parser(
+        "corporate-actions", help="sync and post-check corporate actions"
+    ).add_subparsers(dest="ca_command", required=True)
+    corp_sync = corp_actions.add_parser("sync")
+    corp_sync.add_argument("--since", type=date.fromisoformat, default=None)
+    corp_actions.add_parser("postcheck")
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -709,6 +721,30 @@ def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace
     return run_job(conn, "import_corporate_actions", str(args.file), _work)
 
 
+def _corporate_actions(
+    conn: psycopg.Connection, settings: Settings, args: argparse.Namespace
+) -> JobOutcome:
+    today = vn_today()
+    if args.ca_command == "postcheck":
+        return run_job(
+            conn,
+            "corporate_actions_postcheck",
+            today.isoformat(),
+            lambda: postcheck_corporate_actions(conn, today=today),
+        )
+    lookback = (today - args.since).days if args.since is not None else 30
+    sources: Sequence[CorporateEventSource] = [
+        DnseEvents(build_dnse_client(settings)),
+        VnstockEvents(),
+    ]
+    return run_job(
+        conn,
+        "corporate_actions_sync",
+        today.isoformat(),
+        lambda: sync_corporate_actions(conn, sources, today=today, lookback_days=lookback),
+    )
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -720,6 +756,8 @@ def _run(
     try:
         if args.command == "import-corporate-actions":
             return _import_corporate_actions(conn, args)
+        if args.command == "corporate-actions":
+            return _corporate_actions(conn, settings, args)
         if args.command == "seed-derivatives":
             return _seed_derivatives(conn, build_catalog(settings), args)
         if args.command == "seed-groups":

@@ -1,4 +1,5 @@
 import os
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
@@ -6,8 +7,12 @@ import psycopg
 from dagster import ConfigurableResource
 
 from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_dnse_catalog
+from gemtrade_data.adapters.dnse_events import DnseEvents
+from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
+from gemtrade_data.adapters.vnstock_events import VnstockEvents
 from gemtrade_data.config import Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
@@ -35,6 +40,8 @@ class EodServices(Protocol):
     def secdefs(self) -> SecurityDefinitions: ...
 
     def trading_jobs(self) -> TradingJobs: ...
+
+    def corporate_sources(self) -> Sequence[CorporateEventSource]: ...
 
 
 class GemtradeResource(ConfigurableResource["GemtradeResource"]):
@@ -66,3 +73,6 @@ class GemtradeResource(ConfigurableResource["GemtradeResource"]):
         if not token:
             raise TradingJobsError("INTERNAL_JOBS_TOKEN is not set in the environment")
         return HttpTradingJobs(base_url=self.trading_jobs_url, token=token)
+
+    def corporate_sources(self) -> Sequence[CorporateEventSource]:
+        return [DnseEvents(build_dnse_client(self.settings())), VnstockEvents()]

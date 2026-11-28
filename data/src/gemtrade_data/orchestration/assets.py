@@ -14,6 +14,8 @@ from dagster import (
 )
 
 from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
+from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
@@ -27,6 +29,7 @@ from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outco
 
 EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
+CORPORATE_GROUP = "corporate"
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
@@ -165,6 +168,19 @@ def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_
     context.add_output_metadata(outcome_metadata(outcome))
 
 
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+def corporate_actions_postcheck(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    today = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "corporate_actions_postcheck",
+            today.isoformat(),
+            lambda: postcheck_corporate_actions(conn, today=today),
+        )
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
 @asset(group_name=EOD_GROUP)
 def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     _run_trading_job(context, gemtrade, "reconcile-ledger")
@@ -177,8 +193,26 @@ EOD_ASSETS = [
     ohlcv_1d,
     trading_calendar,
     indicators_daily,
+    corporate_actions_postcheck,
     trading_ledger_reconcile,
 ]
+
+
+@asset(group_name=CORPORATE_GROUP)
+def corporate_actions_sync(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    today = gemtrade.now().date()
+    sources = gemtrade.corporate_sources()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "corporate_actions_sync",
+            today.isoformat(),
+            lambda: sync_corporate_actions(conn, sources, today=today),
+        )
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+CORPORATE_ASSETS = [corporate_actions_sync]
 
 
 @asset(group_name=PREOPEN_GROUP)

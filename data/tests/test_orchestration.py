@@ -8,6 +8,7 @@ from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
 from dagster import AssetKey, ExecuteInProcessResult, materialize
 
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
+from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts._generated import InternalJobResult
@@ -28,6 +29,7 @@ EOD_ASSETS = {
     "ohlcv_1d",
     "trading_calendar",
     "indicators_daily",
+    "corporate_actions_postcheck",
     "trading_ledger_reconcile",
     *CATALOG_ASSETS,
 }
@@ -85,6 +87,9 @@ class FakeGemtrade:
 
     def trading_jobs(self) -> "FakeTradingJobs":
         return FakeTradingJobs()
+
+    def corporate_sources(self) -> list[CorporateEventSource]:
+        return []
 
 
 class FakeSecdefs:
@@ -160,6 +165,9 @@ def test_definitions_load() -> None:
         "trading_corporate_actions",
         "trading_instrument_expiry",
     }
+    corp_sync = defs.resolve_schedule_def("corporate_actions_sync_schedule")
+    assert corp_sync.cron_schedule == "30 5 * * 1-5"
+    assert corp_sync.execution_timezone == "Asia/Ho_Chi_Minh"
     defs.get_repository_def()
 
 
@@ -255,6 +263,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "refresh_daily",
         "build_calendar",
         "compute_indicators",
+        "corporate_actions_postcheck",
         "trading_reconcile_ledger",
     }
     assert all(
