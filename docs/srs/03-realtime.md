@@ -71,13 +71,15 @@ Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECOND
 |---|---|
 | Nến 1m (`bar_builder.py`) | Bucket theo `ts` sự kiện (`MINUTE_MS = 60_000`, giờ VN); tick trễ ≤ `DEFAULT_LATE_MS = 5_000` (theo từng mã) còn sửa nến và upsert lại; muộn hơn thì log rồi bỏ |
 | Ghi `ohlcv_1m` | Nến đóng đưa vào `proc:ohlcv_1m:pending`; flush mỗi `flush_interval_s = 1,0` qua `upsert_bars_1m` (`bars_repo.py`), lỗi thì giữ đệm và thử lại |
-| Quote | Ghi hash `quote:{sym}`; publish ≤ 1 lần/giây/kênh (`Coalescer`, `publish_interval_ms = 1000`) và một lần khi nến đóng; XACK trong cùng MULTI với hash và publish; khởi động lại bỏ qua entry ≤ `last_id` của mã; bản ghi hỏng trong `quote:*`/`bar1m:*` khi khôi phục bị bỏ qua và ghi cảnh báo; khi đồng hồ hoặc tick replay lùi > `REPLAY_REWIND_MS = 60_000` thì đặt lại đồng hồ replay và trạng thái nến/quote của mã |
+| Quote | Ghi hash `quote:{sym}`; publish ≤ 1 lần/250 ms/kênh (`Coalescer`, `PUBLISH_INTERVAL_MS = 250` là mặc định `publish_interval_ms`; không có biến môi trường hay cờ CLI; gateway gộp tiếp 1 frame/giây/kết nối) và một lần khi nến đóng; XACK trong cùng MULTI với hash và publish; khởi động lại bỏ qua entry ≤ `last_id` của mã; bản ghi hỏng trong `quote:*`/`bar1m:*` khi khôi phục bị bỏ qua và ghi cảnh báo; khi đồng hồ hoặc tick replay lùi > `REPLAY_REWIND_MS = 60_000` thì đặt lại đồng hồ replay và trạng thái nến/quote của mã |
 | Quote đầu ngày | Seed `px = ref`, `vol = 0`, chuyển ngày theo **đồng hồ**, không theo tick đầu tiên; giới hạn đọc lại mỗi `reference_reload_s = 300` |
 | Giới hạn giá | Ưu tiên `reference_prices` của ngày; không có thì `ohlcv_1d.close` gần nhất + biên phẳng (`price_band.py`): CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%, index và crypto không biên (ceil = floor = 0; `ref = 0` cũng (0,0)); `chgPct` làm tròn 2 số, `ref = 0` cho 0,0 |
 | Pha phiên | Từ `sys:session` và `sys:state` (mặc định `CLOSED`); crypto luôn `CONT`; mã future dùng market `DERIVATIVES`, mã khác dùng `exchange` của instrument, mặc định `HOSE` |
 | Kênh quote | `idx:{sym}` nếu `kind = index`, ngược lại `q:{sym}` (`quote_channel`) |
 | Crypto | `BINANCE:*` chỉ ở Valkey, không ghi `ohlcv_1m` |
 | Mã lạ | Log một lần, ack, bỏ qua |
+
+**Độ trễ đo được** (AT-S4-10, `docs/superpowers/notes/p2-latency.md`): từ `XADD md:ticks` tới trình duyệt nhận dòng `q` đầu tiên chứa tick, replay ×1, 20 tab, processor 250 ms: p50 0,76 s, **p95 1,24 s** (SLO kiến trúc p95 ≤ 1,5 s đạt), p99 1,55 s. Riêng tới `PUBLISH q:{sym}`: p50 0,25 s, p95 0,9 s (với `--clock replay` đồng hồ của `Coalescer` chỉ tiến khi có tick); phần còn lại là `FrameBatcher` của gateway (kiểm mỗi 250 ms, gửi khi đã ≥ 1 s từ khung `q` trước); gateway → trình duyệt vài ms. Valkey ~10 PUBLISH/s trong lần đo. Đo lại bằng `apps/web/e2e/latency-probe.mjs`.
 
 ## 3. Archiver (`archiver.py`)
 
@@ -102,9 +104,9 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `ingest:seq:{YYYY-MM-DD}` | hash | ingestor | ingestor | mã → `"{seq}:{ts}"`, TTL 4 ngày |
 | `quote:{sym}` | hash | processor | api (`/quotes`, snapshot WS) | trường `json` (Quote), `last_id` |
 | `bar1m:{sym}` | hash | processor | api (snapshot WS) | trường `json` (BarEvent) |
-| `q:{sym}` | pub/sub | processor | api `/ws` | Quote, ≤ 1/s |
-| `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số (`VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`, khớp `INDEX_SYMBOLS` của `dnse_source.py`; web đăng ký đúng các mã này) |
-| `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/s, nến đóng publish ngay |
+| `q:{sym}` | pub/sub | processor | api `/ws` | Quote, ≤ 1/250 ms |
+| `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số, ≤ 1/250 ms (`VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`, khớp `INDEX_SYMBOLS` của `dnse_source.py`; web đăng ký đúng các mã này) |
+| `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/250 ms, nến đóng publish ngay |
 | `md:bars:1m` | stream | processor | worker (group `matcher`) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
 | `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
@@ -129,4 +131,4 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
 
 ## 6. Bảng DB do realtime sở hữu
 
-`ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 2 giờ); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).
+`ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 30 ngày, `db/migrations/20270118000005_ohlcv_cagg_refresh_window.sql`; `20270118000006..8` làm mới toàn bộ một lần). Policy chỉ tổng hợp lại bucket bị vô hiệu, nên nến 1m ghi muộn (replay ngày cũ, backfill, processor ngừng) vào được view trong ≤ 1 phút. Dưới watermark, phần real-time của view không đọc `ohlcv_1m` thô, nên nến 1m **cũ hơn 30 ngày** ghi sau đó không hiện ở 5m/15m/1h cho tới khi chạy tay `CALL refresh_continuous_aggregate('ohlcv_5m', from, to)` (và `ohlcv_15m`, `ohlcv_1h`; mỗi lệnh một câu, ngoài transaction; xem `README.md`); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).

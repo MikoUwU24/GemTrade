@@ -3,68 +3,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useApi } from "../../api/context";
 import { toCandles, type Candle } from "../../chart-data";
+import type { LiveBarState } from "../../realtime/market-store";
 import { useRealtime } from "../../realtime/RealtimeProvider";
 import { useClosedBars, useLiveBar } from "../../realtime/use-live-bar";
+import { closedBarsToCandles, mergeGapFillCandles, mergeLiveBar } from "./live-candle-merge";
+import { useLiveBucketCandles } from "./use-live-bucket";
 
-const DECIMAL_BASE = 10;
+export { closedBarsToCandles, mergeGapFillCandles, mergeLiveBar } from "./live-candle-merge";
+
 const DIGITS_PATTERN = /^\d+$/;
 const GAP_FILL_LIMIT = 500;
 const ONE_MINUTE_MS = 60_000;
-const IDX_OPEN = 1;
-const IDX_HIGH = 2;
-const IDX_LOW = 3;
-const IDX_CLOSE = 4;
-const IDX_VOLUME = 5;
-
-export function mergeLiveBar(
-  candles: readonly Candle[],
-  bar: Bar1m,
-  closedOrOptions: boolean | { readonly closed: boolean; readonly priceScale?: number },
-): Candle[] {
-  const priceScale =
-    typeof closedOrOptions === "boolean" ? 0 : (closedOrOptions.priceScale ?? 0);
-  const divisor = DECIMAL_BASE ** priceScale;
-  const barTime = bar[0];
-  const nextCandle: Candle = {
-    time: String(barTime),
-    open: bar[IDX_OPEN] / divisor,
-    high: bar[IDX_HIGH] / divisor,
-    low: bar[IDX_LOW] / divisor,
-    close: bar[IDX_CLOSE] / divisor,
-    volume: bar[IDX_VOLUME],
-  };
-
-  const last = candles.at(-1);
-  if (!last) return [nextCandle];
-  const lastTime = Number(last.time);
-  if (!Number.isFinite(lastTime)) return [...candles];
-  if (barTime < lastTime) return [...candles];
-  if (barTime === lastTime) {
-    return [...candles.slice(0, -1), nextCandle];
-  }
-  return [...candles, nextCandle];
-}
 
 export function gapFillFrom(candles: readonly Candle[]): number | null {
   const last = candles.at(-1);
   if (!last || !DIGITS_PATTERN.test(last.time)) return null;
   const parsed = Number(last.time);
   return Number.isFinite(parsed) ? parsed : null;
-}
-
-export function mergeGapFillCandles(
-  baseCandles: readonly Candle[],
-  gapCandles: readonly Candle[],
-): Candle[] {
-  if (gapCandles.length === 0) return [...baseCandles];
-  const byTime = new Map<string, Candle>();
-  for (const candle of baseCandles) byTime.set(candle.time, candle);
-  for (const candle of gapCandles) byTime.set(candle.time, candle);
-  return [...byTime.values()].sort((first, second) => Number(first.time) - Number(second.time));
-}
-
-export function closedBarsToCandles(bars: readonly Bar1m[], priceScale: number): Candle[] {
-  return bars.reduce<Candle[]>((candles, bar) => mergeLiveBar(candles, bar, { closed: true, priceScale }), []);
 }
 
 /** Bucket of the earliest live bar after `afterMs`, or null when live data has not passed REST yet. */
@@ -168,8 +123,29 @@ function useMergedOneMinuteCandles(
 export function useLiveCandles(options: UseLiveCandlesOptions): LiveCandlesResult {
   const { symbol, liveSymbol, tf, priceScale } = options;
   const isOneMinute = tf === "1m";
-  const liveBar = useLiveBar(liveSymbol, isOneMinute);
+  // Every timeframe listens to bar:{sym}:1m; higher ones fold it into their forming bucket.
+  const liveBar = useLiveBar(liveSymbol);
   const closedBars = useClosedBars(liveSymbol);
+  const bucket = useLiveBucketCandles({
+    symbol,
+    tf: isOneMinute ? null : tf,
+    baseCandles: options.baseCandles,
+    priceScale,
+    liveBar,
+    closedBars,
+  });
+  const oneMinute = useOneMinuteCandles({ ...options, liveBar, closedBars });
+  return isOneMinute ? oneMinute : bucket;
+}
+
+function useOneMinuteCandles(
+  options: UseLiveCandlesOptions & {
+    readonly liveBar: LiveBarState | undefined;
+    readonly closedBars: readonly Bar1m[];
+  },
+): LiveCandlesResult {
+  const { symbol, tf, priceScale, liveBar, closedBars } = options;
+  const isOneMinute = tf === "1m";
   const [gapCandles, setGapCandles] = useState<readonly Candle[]>([]);
   const latestCandlesReference = useRef<readonly Candle[]>([]);
 

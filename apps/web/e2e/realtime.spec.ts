@@ -195,6 +195,24 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
   }
 });
 
+test("5m candle folds the live 1m bar into its forming bucket (BR-23)", async ({ page }) => {
+  const bucketMs = await ensureSymbolAndBar();
+  try {
+    await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
+    const barSnap = waitForSnap(page, `bar:${SYMBOL}:1m`);
+    await page.goto(`/symbol/${SYMBOL}?tf=5m`);
+    const legend = page.getByLabel("Chú giải");
+    await expect(legend).toBeVisible();
+    await barSnap;
+
+    await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
+
+    await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
+  } finally {
+    await publishValkeyCommand([["DEL", `bar1m:${SYMBOL}`]]);
+  }
+});
+
 test("watchlist changes sync across two signed-in tabs within 2s (BR-11)", async ({ browser }) => {
   const { email } = await createVerifiedUser();
   const context = await browser.newContext();

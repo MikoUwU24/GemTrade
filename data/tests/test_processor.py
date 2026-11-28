@@ -2,6 +2,7 @@ import datetime
 import itertools
 import json
 import logging
+import time
 from collections import Counter
 from collections.abc import Iterator
 
@@ -17,6 +18,7 @@ from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.processor import (
     BARS_STREAM,
     GROUP,
+    SESSIONS_KEY,
     PgProcessorStore,
     Processor,
     ProcessorDeps,
@@ -26,12 +28,14 @@ from gemtrade_data.realtime.processor import (
 pytestmark = [pytest.mark.redis, pytest.mark.db]
 
 MINUTE = 60_000
+PUBLISH_INTERVAL_MS = 250  # processor default (AT-S4-10: p95 ≤ 1.5 s behind the gateway's 1 Hz)
 # 2026-11-24 09:15:00 VN (02:15 UTC)
 T0 = int(datetime.datetime(2026, 11, 24, 2, 15, tzinfo=datetime.UTC).timestamp() * 1000)
 TRADING_DATE = datetime.date(2026, 11, 24)
 FPT_REF = 124100
 VNINDEX_REF = 125000
 CONSUMER = "processor-test"
+SESSION_APPLY_TIMEOUT_S = 5.0
 
 
 def _seed(conn: psycopg.Connection) -> None:
@@ -77,8 +81,12 @@ def _two_minutes() -> list[Tick]:
     return ticks
 
 
+def _max_per_window(quotes: list[Quote], window_ms: int) -> int:
+    return max(Counter(quote.ts // window_ms for quote in quotes).values())
+
+
 def _max_per_second(quotes: list[Quote]) -> int:
-    return max(Counter(quote.ts // 1000 for quote in quotes).values())
+    return _max_per_window(quotes, 1000)
 
 
 @pytest.fixture
@@ -107,6 +115,23 @@ def _publish(valkey: redis.Redis, ticks: list[Tick]) -> None:
     bus = TickBus(valkey, approximate=False)
     for tick in ticks:
         bus.publish_tick(tick)
+
+
+def _apply_session(processor: Processor, valkey: redis.Redis, market: str, phase: str) -> None:
+    """Publish a sys:session event and step until the processor has applied it.
+
+    The processor drains pub/sub with a zero timeout, so a single step() can run before the
+    message reaches its socket (seen on CI); stepping until proc:sessions holds the phase
+    makes the hand-off deterministic.
+    """
+    event = SessionEvent.model_validate(
+        {"v": 1, "kind": "session", "market": market, "phase": phase, "ts": T0 + 1}
+    )
+    valkey.publish("sys:session", event.model_dump_json())
+    deadline = time.monotonic() + SESSION_APPLY_TIMEOUT_S
+    while valkey.hget(SESSIONS_KEY, market) != phase:
+        assert time.monotonic() < deadline, f"processor never applied {market} {phase}"
+        processor.step()
 
 
 def _drain(pubsub: redis.client.PubSub) -> Iterator[tuple[str, str]]:
@@ -167,10 +192,12 @@ def test_replay_builds_quotes_bars_and_coalesced_publishes(
     assert "q:VNINDEX" not in channels
     fpt_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "q:FPT"]
     index_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "idx:VNINDEX"]
-    # Coalesced: at most one message per replay second per channel, out of 480 FPT ticks.
-    assert _max_per_second(fpt_quotes) == 1
+    # Coalesced to one message per 250 ms per channel: FPT ticks every 250 ms, so it publishes
+    # 4 times per replay second (not 1), never twice in one 250 ms window; VNINDEX ticks 1/s.
+    assert _max_per_window(fpt_quotes, PUBLISH_INTERVAL_MS) == 1
+    assert _max_per_second(fpt_quotes) == 1000 // PUBLISH_INTERVAL_MS
     assert _max_per_second(index_quotes) == 1
-    assert len(fpt_quotes) >= 2 * MINUTE // 1000 - 1
+    assert len(fpt_quotes) >= 2 * MINUTE // PUBLISH_INTERVAL_MS - 2
     closed_bars = [json.loads(d) for ch, d in messages if ch == "bar:FPT:1m"]
     assert sum(1 for event in closed_bars if event["closed"]) == 2
     assert _pending(valkey) == 0
@@ -260,10 +287,7 @@ def test_session_phase_and_crypto_continuous(valkey: redis.Redis, store: PgProce
     _run_until_idle(processor)
     assert _quote(valkey, "FPT").session.value == "CLOSED"
 
-    event = SessionEvent.model_validate(
-        {"v": 1, "kind": "session", "market": "HOSE", "phase": "CONT", "ts": T0}
-    )
-    valkey.publish("sys:session", event.model_dump_json())
+    _apply_session(processor, valkey, "HOSE", "CONT")
     _publish(valkey, [_tick("FPT", T0 + 1_000, 124100), _tick("BINANCE:BTCUSDT", T0, 10**12)])
     _run_until_idle(processor)
     processor.close()
@@ -373,11 +397,7 @@ def test_session_change_rewrites_quotes_of_that_market_without_publishing(
     _run_until_idle(processor)
     listener = valkey.pubsub()
     listener.subscribe("q:FPT")
-    event = SessionEvent.model_validate(
-        {"v": 1, "kind": "session", "market": "HOSE", "phase": "ATC", "ts": T0 + 1}
-    )
-    valkey.publish("sys:session", event.model_dump_json())
-    processor.step()
+    _apply_session(processor, valkey, "HOSE", "ATC")
     processor.close()
 
     assert _quote(valkey, "FPT").session.value == "ATC"
@@ -397,11 +417,7 @@ def test_futures_follow_the_derivatives_session_not_hnx_stocks(
     _publish(valkey, [_tick("41I1GC000", T0, 17_750)])
     _run_until_idle(processor)
     for market, phase in (("HNX", "CONT"), ("DERIVATIVES", "ATC")):
-        event = SessionEvent.model_validate(
-            {"v": 1, "kind": "session", "market": market, "phase": phase, "ts": T0 + 1}
-        )
-        valkey.publish("sys:session", event.model_dump_json())
-    processor.step()
+        _apply_session(processor, valkey, market, phase)
     processor.close()
     assert _quote(valkey, "41I1GC000").session.value == "ATC"
 

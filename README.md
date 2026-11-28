@@ -181,6 +181,12 @@ BRONZE_URI=file://$PWD/.bronze uv run gemtrade-data md build-replay --src dnse -
 
 (`--bronze-dir` overrides the directory; the Compose archiver writes to the `bronze` volume, copy it out first.) `ingest --replay-market` sets the session market of replay sources; the default is `HOSE` for bare VN symbols, else the symbol prefix.
 
+The `ohlcv_5m`/`ohlcv_15m`/`ohlcv_1h` refresh policies look back 30 days, so 1m bars written late (a replayed past day, a backfill, a processor outage) reach them within a minute. A replay or backfill of a day **older than 30 days** is not picked up: refresh its range by hand afterwards, one statement per call (it cannot run inside a transaction):
+
+```sql
+CALL refresh_continuous_aggregate('ohlcv_5m', '2026-09-01', '2026-09-02');  -- same for ohlcv_15m, ohlcv_1h
+```
+
 Replay a 10-minute recording at x10 through the whole pipeline:
 
 ```bash

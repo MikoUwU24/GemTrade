@@ -327,6 +327,8 @@ Ngoài `Tick` còn `Book` (top 3 giá mua/bán, đổi khi nguồn cung cấp), 
 | `sys:session` | Pub/Sub | ingestor | gateway, processor | Trạng thái phiên, chuyển nguồn |
 | `user:{id}` | Pub/Sub | API, processor, notifier | gateway | Lệnh khớp, alert bắn, watchlist đổi — chỉ là "chuông báo" |
 
+> **2026-11-28:** processor giảm khoảng phát `q:`/`idx:`/`bar:` (đang hình thành) xuống **≤ 1 lần/250 ms/kênh** (`PUBLISH_INTERVAL_MS`); gateway giữ 1 frame/giây/kết nối. Hai tầng gộp 1 giây nối tiếp đo được p95 1,84 s, vượt SLO §5.7.5; sau thay đổi p95 1,24 s (`docs/superpowers/notes/p2-latency.md`).
+
 **Archiver**: consumer group riêng gom tick thành Parquet mỗi **5 phút hoặc 50.000 dòng**, upload R2, **chỉ ack sau khi upload thành công** → không mất dữ liệu khi crash (có thể trùng, silver khử trùng).
 
 #### 5.7.3 Chặng 3 — Gateway → trình duyệt (WebSocket v1)
