@@ -60,6 +60,17 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `PUT /watchlists/:id` | `If-Match: "<version>"` | `{name, symbols[]}` | 200 + `ETag` | 428 `PRECONDITION_REQUIRED`, 412 `WATCHLIST_VERSION_CONFLICT` (+`currentVersion`), 404, 422 |
 | `DELETE /watchlists/:id` | `If-Match` | | 204 | 428, 412, 404 |
 
+### Giao dịch cơ sở (`apps/api/src/trading/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /accounts` | V | | 200 `{accounts[]}` (tạo idempotent base 1 tỷ) | |
+| `GET /accounts/:accountId` | V | | 200 `AccountDetail` (`cash`, `positions[]`) | 404 |
+| `POST /accounts/:accountId/orders` | V | `OrderPlaceBody` (`clientOrderId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`) | 201 `Order` (hoặc 200 nếu trùng idempotency key + fingerprint) | 409 `ORDER_IDEMPOTENCY_KEY_REUSED`/`ACCOUNT_STATUS_INACTIVE`, 422 `UNKNOWN_SYMBOL`/`ORDER_*`, 503 `ACCOUNT_LOCK_TIMEOUT` |
+| `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
+| `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
+| `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
+
 ## 3. Mã lỗi problem+json
 
 Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phát từ `apps/api/src/problem.ts` (`toProblem`) và route. Mã đã lộ ra client là hợp đồng: không đổi tên, chỉ thêm.
@@ -89,6 +100,9 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `UNKNOWN_SYMBOL` | 422 | ghi watchlist |
 | `PRECONDITION_REQUIRED` | 428 | thiếu `If-Match` |
 | `WATCHLIST_VERSION_CONFLICT` | 412 | `VersionConflictError`, kèm `currentVersion` |
+| `ORDER_SESSION_CLOSED`, `ORDER_TYPE_PHASE_MISMATCH`, `ORDER_PRICE_TICK_INVALID`, `ORDER_PRICE_OUT_OF_BAND`, `ORDER_QUANTITY_LOT_INVALID`, `ORDER_CASH_INSUFFICIENT`, `ORDER_POSITION_INSUFFICIENT`, `ORDER_INSTRUMENT_NOT_TRADABLE`, `ORDER_PRICE_LIMITS_UNAVAILABLE` | 422 | kiểm tra đặt lệnh (`placeOrder`) |
+| `ORDER_STATUS_NOT_CANCELLABLE`, `ORDER_IDEMPOTENCY_KEY_REUSED`, `ACCOUNT_STATUS_INACTIVE` | 409 | hủy lệnh, trùng `clientOrderId`, tài khoản không hoạt động |
+| `ACCOUNT_LOCK_TIMEOUT` | 503 | hết thời gian chờ khóa hàng `paper_accounts` (`lock_timeout = 5s`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
 
@@ -158,6 +172,8 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{e
 | `auth.ts` | body/response auth; `PASSWORD_MIN_LENGTH = 10`, `PASSWORD_MAX_LENGTH = 128`, `NICKNAME_MIN_LENGTH = 3`, `NICKNAME_MAX_LENGTH = 30`, `USER_ROLES` |
 | `watchlist.ts` | `MAX_WATCHLISTS = 10`, `MAX_WATCHLIST_SYMBOLS = 100`, tên 1–50 ký tự, mã duy nhất, viết hoa |
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
+| `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
+| `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -176,5 +192,6 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data plane (đọc bởi API) | `continuous_futures_on(as_of)`, view `continuous_futures` | `20261222000003_vn30f1m_view.sql` |
 | API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
+| API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

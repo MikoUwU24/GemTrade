@@ -105,10 +105,11 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `q:{sym}` | pub/sub | processor | api `/ws` | Quote, ≤ 1/s |
 | `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số (`VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`, khớp `INDEX_SYMBOLS` của `dnse_source.py`; web đăng ký đúng các mã này) |
 | `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/s, nến đóng publish ngay |
-| `md:bars:1m` | stream | processor | (chưa có consumer) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
+| `md:bars:1m` | stream | processor | worker (group `matcher`) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
+| `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
-| `user:{userId}` | pub/sub | api (watchlist) | api `/ws` | `watchlist_changed` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed` |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |
 | `resend_verify:{userId}` | string | api auth | api auth | `SET NX EX 60` |

@@ -5,6 +5,7 @@
 | Tiến trình | Mã nguồn | Cổng / vai trò | Khởi chạy |
 |---|---|---|---|
 | `api` | `apps/api` (Fastify 5, `src/server.ts`) | `API_PORT`, mặc định 3001; HTTP `/api/v1` và WebSocket `/ws` | `pnpm --filter @gemtrade/api build` rồi `node apps/api/dist/server.js` (`pnpm start`) |
+| `worker` | `apps/worker` (`src/main.ts`) | Vai trò `matcher`: khớp lệnh theo `md:bars:1m`, hết hạn phiên, thanh toán T+2 | `pnpm --filter @gemtrade/worker build` rồi `node apps/worker/dist/main.js` (`pnpm worker:start`) |
 | `web` | `apps/web` (React 19 + Vite) | 5173; proxy `/api` và `/ws` (ws) tới `API_DEV_URL` (mặc định `http://127.0.0.1:3001`), `apps/web/vite.config.ts` | `pnpm --filter @gemtrade/web dev` |
 | `ingestor` | `data/src/gemtrade_data/realtime/ingestor.py` | Nguồn tick → `md:ticks`, `sys:session`; failover | Compose profile `realtime` |
 | `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
@@ -80,5 +81,8 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `GEMTRADE_PG_PORT`, `GEMTRADE_VALKEY_PORT` | Compose | Cổng host |
 | `REALTIME_INGEST_ARGS`, `REALTIME_PROCESSOR_CLOCK`, `REALTIME_REPLAY_DIR` | Compose | Xem mục 2 |
 | `PLAYWRIGHT_WEB_PORT`, `PLAYWRIGHT_API_PORT` | e2e | Mặc định 5175 và 3005 (`apps/web/playwright.config.ts`) |
+| `MARKET_CLOCK` | api, worker | `live` (mặc định) hoặc `replay` (đồng hồ theo `sys:session`) |
+| `WORKER_ROLES` | worker | Danh sách vai trò phân cách dấu phẩy, mặc định `matcher` |
+| `WORKER_CONSUMER` | worker | Tên consumer trong group `matcher` trên `md:bars:1m`, mặc định `matcher-1` |
 
 Không ghi giá trị khoá bí mật vào tài liệu; `infra/.env` bị gitignore.

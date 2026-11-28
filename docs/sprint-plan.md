@@ -119,16 +119,32 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 **Mục tiêu:** đặt lệnh, phong tỏa, khớp LO/MP theo nến 1m với sổ cái cân.
 
-| Backlog | Liên kết |
-|---|---|
-| P3.1 `market_rule_sets` + seed + golden rules | TD-05 |
-| P3.2 `packages/trading-core` + `BasePolicy` | ADR-15, ADR-17 |
-| P3.3 Migration giao dịch + sổ cái kép + trigger cân | technical-design §4.4 |
-| P3.4 API đặt/hủy lệnh, khóa tài khoản | BR-33…39, TD-06 |
-| P3.5 `apps/worker` matcher | BR-40…45, ADR-16 |
-| P2.0b (mang sang từ S4) Kiểm chứng DNSE live trong một ngày giao dịch: `seed-reference` trước 9h, ingestor live đến sau ATC, đối chiếu field giá/khối lượng/bên mua-bán/pha phiên; đo lại FPS `/board` với toàn thị trường | F-02, BR-23, `realtime-pipeline.md` |
+| Backlog | Liên kết | Trạng thái |
+|---|---|---|
+| P3.1 `market_rule_sets` + seed + golden rules | TD-05 | ✅ |
+| P3.2 `packages/trading-core` + `BasePolicy` | ADR-15, ADR-17 | ✅ |
+| P3.3 Migration giao dịch + sổ cái kép + trigger cân | technical-design §4.4 | ✅ |
+| P3.4 API đặt/hủy lệnh, khóa tài khoản | BR-33…39, TD-06 | ✅ |
+| P3.5 `apps/worker` matcher | BR-40…45, ADR-16 | ✅ |
+| P3.6a Thanh toán chứng khoán T+2 (`sec.pending` → `sec.available`) — chuyển từ P3.6 sang S5 | BR-46, §6.4 | ✅ |
+| P2.0b (mang sang từ S4) Kiểm chứng DNSE live trong một ngày giao dịch: `seed-reference` trước 9h, ingestor live đến sau ATC, đối chiếu field giá/khối lượng/bên mua-bán/pha phiên; đo lại FPS `/board` với toàn thị trường | F-02, BR-23, `realtime-pipeline.md` | ⬜ (chưa có phiên live) |
 
 **Demo:** replay một ngày: LO mua FPT khớp đúng nến chạm giá, phí đúng; property test sổ cái xanh.
+
+| ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
+|---|---|---|---|---|
+| AT-S5-01 | P3.1, TD-05 | **Given** DB vừa migrate. **When** đọc `market_rule_sets` cho ngày bất kỳ. **Then** có đủ HOSE/HNX/UPCOM/CW/FEES/MATCHING khớp `seed.json`; bản ghi có `effective_from` tương lai không ảnh hưởng hôm nay. | ✅ | `packages/db/src/market-rules.db.test.ts`, `packages/trading-core/src/rule-set.test.ts` |
+| AT-S5-02 | BR-36, §6.4 | **Given** golden fixtures bước giá, biên độ, phí, T+2. **When** chạy test trading-core. **Then** mọi case khớp (vd. ref 44.900 HOSE → trần 48.000, sàn 41.800; phí 6.500.000 → 9.750). | ✅ | `packages/trading-core/src/rules.golden.test.ts` |
+| AT-S5-03 | BR-30, BR-37, BR-39 | **Given** người dùng đã xác thực. **When** `GET /accounts` rồi đặt LO mua 100 FPT giá 44.500 hai lần cùng `clientOrderId` và cùng nội dung, rồi lần ba cùng `clientOrderId` nhưng khối lượng 200 (kể cả gửi đồng thời). **Then** tài khoản 1 tỷ; lần 1 → 201, phong tỏa 4.456.675; lần 2 → 200 cùng lệnh, không phong tỏa thêm; lần 3 → 409 `ORDER_IDEMPOTENCY_KEY_REUSED`, không ghi gì; luôn chỉ một lệnh. | ✅ | `apps/api/src/trading/routes.db.test.ts` |
+| AT-S5-04 | BR-34, BR-35, BR-36, BR-46 | **Given** phiên `CLOSED`/`BREAK`, hoặc giá lệch bước/ngoài biên, lô lẻ, bán quá khả dụng, ATC trong phiên liên tục. **When** đặt lệnh. **Then** 422 với đúng mã (`ORDER_SESSION_CLOSED`, `ORDER_PRICE_TICK_INVALID`, `ORDER_PRICE_OUT_OF_BAND`, `ORDER_QUANTITY_LOT_INVALID`, `ORDER_POSITION_INSUFFICIENT`, `ORDER_TYPE_PHASE_MISMATCH`), không ghi gì. | ✅ | `apps/api/src/trading/routes.db.test.ts` |
+| AT-S5-05 | BR-40, BR-43, demo S5 | **Given** replay ngày 2026-11-23, LO mua 100 FPT giá 44.500. **When** nến 1m đầu tiên sau phút đặt lệnh có `low ≤ 44.500`. **Then** khớp đúng nến đó tại 44.500, phí 6.675, tiền khả dụng 995.543.325, phong tỏa 0, `sec.pending` 100 (T+2). | ✅ | `apps/worker/src/replay-day.db.test.ts`, demo replay 2026-11-23 (khớp `02:28:00Z`, RSS worker `30.864 KB`) |
+| AT-S5-12 | BR-46, §6.4 T+2, demo S5 | **Given** đã mua 100 FPT ngày D = 2026-11-23. **When** ngày D+1 đặt bán 100; ngày D+2 (2026-11-25) sau khi thanh toán chạy (khởi động worker hoặc đổi ngày giao dịch, kể cả đồng hồ replay) đặt LO bán 100 giá 46.000 và có nến chạm giá. **Then** D+1 → 422 `ORDER_POSITION_INSUFFICIENT`; D+2 → chứng khoán khả dụng 100, lệnh khớp 46.000, phí 6.900, thuế bán 4.600, tiền khả dụng 1.000.131.825; chạy lại thanh toán cùng ngày không sinh bút toán mới. | ✅ | `packages/trading-core/src/rules.golden.test.ts` (`settlement-due`), `packages/trading-store/src/settlement.db.test.ts`, `apps/worker/src/settlement.db.test.ts`, `apps/worker/src/replay-day.db.test.ts`, `apps/api/src/trading/routes.db.test.ts` |
+| AT-S5-06 | BR-43, BR-44 | **Given** LO 1.000 cp. **When** nến chạm giá có khối lượng 5.000, rồi nến sau chạm giá khối lượng 20.000; hoặc nến khối lượng 0. **Then** khớp 500 rồi 500; nến không khối lượng không khớp. | ✅ | `packages/trading-core/src/matching.golden.test.ts`, `apps/worker/src/matcher/matcher.db.test.ts` |
+| AT-S5-07 | BR-41 | **Given** phiên liên tục, quote 45.000. **When** đặt MKT mua 1.000. **Then** khớp ngay ≤ 10% khối lượng nến gần nhất tại 45.045 (+0,1%, không vượt trần), phần còn lại khớp ở các nến sau. | ✅ | `apps/worker/src/matcher/matcher.db.test.ts` |
+| AT-S5-08 | BR-32, TD-07 | **Given** sổ cái. **When** chèn bút toán lệch, sửa/xoá posting, hoặc worker nhận lại cùng nến / nến sửa. **Then** DB từ chối bút toán lệch và sửa/xoá; không có khớp trùng; projection khớp tổng sổ cái; property test xanh. | ✅ | `packages/db/src/ledger-schema.db.test.ts`, `packages/trading-core/src/ledger.property.test.ts`, `packages/trading-store/src/ledger.property.db.test.ts`, `apps/worker/src/matcher/matcher.db.test.ts` |
+| AT-S5-09 | BR-33, BR-37 | **Given** lệnh còn mở. **When** người dùng huỷ, hoặc phiên chuyển `CLOSED`. **Then** lệnh `cancelled`/`expired`, giải toả đúng phần còn phong tỏa; huỷ lại → 200, huỷ lệnh đã khớp → 409 `ORDER_STATUS_NOT_CANCELLABLE`. | ✅ | `apps/api/src/trading/routes.db.test.ts`, `apps/worker/src/matcher/expiry.db.test.ts` |
+| AT-S5-10 | TD-06 | **Given** hai lệnh mua đồng thời vượt tiền, hoặc huỷ đua với khớp. **When** xử lý song song. **Then** chỉ một lệnh được nhận; tiền khả dụng không âm; sổ cái cân. | ✅ | `apps/api/src/trading/routes.db.test.ts`, `apps/worker/src/matcher/matcher.db.test.ts` |
+| AT-S5-11 | P2.0b, F-02, BR-23 | **Given** một ngày giao dịch thật. **When** ingest DNSE live từ trước ATO tới sau ATC. **Then** giá, khối lượng, bên mua/bán, pha phiên khớp bảng giá công khai; `/board` toàn thị trường ≥ 55 FPS. | ⬜ | Chưa chạy (không phải ngày giao dịch) |
 
 ## S6 — Hoàn tất cơ sở, bắt đầu phái sinh (P3 phần 2 → P4) — 3 tuần, gồm Tết
 
@@ -136,7 +152,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 | Backlog | Liên kết |
 |---|---|
-| P3.6 Job EOD TS (`settle-t2`, cổ tức, đáo hạn CW) + `/internal/jobs` + asset Dagster | BR-47…50 |
+| P3.6 Job EOD TS (`settle-t2` gọi lại hàm thanh toán đã có từ S5, cổ tức, đáo hạn CW) + `/internal/jobs` + asset Dagster | BR-47…50 |
 | P3.7 Web: form đặt lệnh, sổ lệnh, danh mục, reset | F-08, F-09, BR-31 |
 | P3.8 Test tích hợp replay một ngày | |
 | P4.1 `DerivativesPolicy` | BR-51, BR-52 |

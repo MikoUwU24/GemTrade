@@ -10,6 +10,7 @@ Mô tả GemTrade **như đang chạy** ở `HEAD`, chia theo module, không lư
 | 04 | [API và hợp đồng](04-api-and-contracts.md) | Route HTTP, mã lỗi problem+json, cookie/CSRF, giao thức WS, contracts, bảng DB |
 | 05 | [Tài khoản và watchlist](05-accounts-watchlists.md) | Luồng auth, luật watchlist, mỗi luật gắn BR và file thi hành |
 | 06 | [Web](06-web.md) | Route, lấy dữ liệu, kho realtime, bảng giá, biểu đồ, test |
+| 07 | [Giao dịch cơ sở](07-trading.md) | Quy tắc thị trường, sổ cái kép, vòng đời lệnh, khớp lệnh 1m, thanh toán T+2 |
 
 ## Phạm vi
 
