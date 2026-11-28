@@ -1198,6 +1198,13 @@ CREATE INDEX job_runs_job_started_idx ON public.job_runs USING btree (job, start
 
 
 --
+-- Name: ledger_journals_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_journals_account ON public.ledger_journals USING btree (account_id);
+
+
+--
 -- Name: ledger_postings_account_unit; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1625,4 +1632,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261223000001'),
     ('20270118000001'),
     ('20270118000002'),
-    ('20270118000003');
+    ('20270118000003'),
+    ('20270118000004');
