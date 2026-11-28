@@ -1,6 +1,6 @@
 # P2 source→browser latency (architecture §5.7.5, AT-S4-10)
 
-> **Status 2026-11-28: measured, SLO not met.** p95 = **1.84 s** against the ≤ 1.5 s target (p50 0.93 s, p99 2.20 s, max 2.84 s), real VN day replayed ×1 for 16 min to 20 browser tabs. Almost all of the delay is the two 1 s coalescing stages in series (processor, then gateway); the network and browser hop is a few ms.
+> **Status 2026-11-28: SLO met after the fix.** With the processor publishing every 250 ms per channel (`1df663d`, gateway still 1 Hz per socket), p95 = **1.24 s** ≤ 1.5 s (p50 0.76 s, p99 1.55 s, max 2.25 s), real VN day replayed ×1 for 16 min to 20 browser tabs. The first run, with the processor at 1 s, gave p95 1.84 s (not met): two 1 s coalescing stages in series. The network and browser hop is a few ms in both runs.
 
 ## What is measured, and why not `ts`
 
@@ -24,7 +24,7 @@ The probe is `apps/web/e2e/latency-probe.mjs` (not run by CI): it opens N guest 
 - Host: `apps/api` (`node dist/server.js`, `NODE_ENV=production`, `TRUST_PROXY=127.0.0.1`, `MARKET_CLOCK=replay`) and `vite preview` (:4173) of the production web build, proxying `/api` and `/ws`.
 - Browser: `node apps/web/e2e/latency-probe.mjs --tabs 20 --minutes 16 --lookback-minutes 3`: 20 headless Chromium contexts on `/board?group=HOSE`, each with its own `CF-Connecting-IP` and scrolled to one of the 10 trading HOSE stocks (ACB … VNM), 7,992 `q` rows received in total.
 
-## Results (16.0 min, 20 tabs, 16,966 tick×tab samples)
+## Run 1: processor 1,000 ms (16.0 min, 20 tabs, 16,966 tick×tab samples)
 
 | | p50 | p95 | p99 | max |
 |---|---|---|---|---|
@@ -34,11 +34,30 @@ The probe is `apps/web/e2e/latency-probe.mjs` (not run by CI): it opens N guest 
 
 Gateway → browser is ≤ ~4 ms at every percentile (same machine). Per symbol p95 ranges from 1.28 s (ACB) to 2.20 s (SSI); busy symbols are not worse than quiet ones.
 
-## Reading
+## Run 2: processor 250 ms (16.0 min, 20 tabs, 17,218 tick×tab samples)
+
+Same method, file, tabs and flags; 2026-11-28, 19:40–19:56 VN, branch at `1df663d`. The processor ran on the host (`uv run gemtrade-data process --clock replay`, same code as the container image, Compose container stopped meanwhile). 12,159 ticks were `XADD`ed in the window, 8,088 `q` rows received; `base` again matched 100% of distinct row volumes for all 10 symbols; Valkey clock offset −0.8 ms; 0 censored pairs.
+
+| | p50 | p95 | p99 | max |
+|---|---|---|---|---|
+| **`XADD md:ticks` → browser receives** | **756 ms** | **1,244 ms** | **1,551 ms** | **2,249 ms** |
+| `XADD md:ticks` → gateway sends the `q` frame | 755 ms | 1,242 ms | 1,550 ms | 2,248 ms |
+| `XADD md:ticks` → processor `PUBLISH q:{sym}` (4-min sample right after, 2,197 ticks) | 252 ms | 905 ms | 1,056 ms | 1,738 ms |
+
+Per symbol p95: 1.18 s (VIC) to 1.49 s (HPG); every symbol is under 1.5 s.
+
+**Valkey publish rate:** `INFO commandstats` `cmdstat_publish` rose by 9,895 over the 969 s window = **10.2 PUBLISH/s** in total (all `q:`, `idx:`, `bar:` channels plus `md replay`'s 1/s `sys:session` clock events), against 10.6 `XADD`/s of ticks. For `q:*` alone, a pattern subscriber counted 1,070 publishes in 240 s = 4.5/s, against 780 in 240 s = 3.3/s with the 1 s interval (+37%; the 4× worst case only applies to a symbol trading more than 4 times a second). Valkey spent 1.7 µs per PUBLISH. Browsers still get at most 1 `q` frame per second per socket (the gateway's `FrameBatcher` is unchanged), so browser traffic did not change: 8,088 rows against 7,992.
+
+## Reading (run 1)
 
 - **SLO not met: p95 1.84 s > 1.5 s.** The architecture budget assumes one coalescing stage (≤ 1 s); the pipeline has two in series: the processor's `Coalescer` (≤ 1 publish/s/channel) and the gateway's `FrameBatcher` (1 Hz per socket). A tick that just misses both waits up to ~2 s, which is what p99/max show.
 - **Processor stage is above its own 1 s bound in replay** (p95 1.43 s): with `--clock replay` the coalescer's "now" is the replay clock, which only advances when a tick (or clock event) arrives, so a pending quote can wait for the next tick after its 1 s is up. A live processor uses the wall clock; the live figure for this stage is expected lower but is not measured.
-- Options (not done here, need a decision): keep one rate limit instead of two, e.g. the processor publishes every quote change (or on the leading edge) and only the gateway's `FrameBatcher` limits each socket to 1 frame/s. The gateway already checks every 250 ms (`DEFAULT_TICK_INTERVAL_MS`) and sends as soon as 1 s has passed since its last `q` frame, so on its own it adds ≤ 1 s; that should bring p95 to roughly 1.1 s.
+- Options (run 1):  keep one rate limit instead of two, e.g. the processor publishes every quote change (or on the leading edge) and only the gateway's `FrameBatcher` limits each socket to 1 frame/s. The gateway already checks every 250 ms (`DEFAULT_TICK_INTERVAL_MS`) and sends as soon as 1 s has passed since its last `q` frame, so on its own it adds ≤ 1 s; that should bring p95 to roughly 1.1 s. **Chosen (option A):** keep the gateway at 1 Hz and lower the processor interval to 250 ms (run 2, p95 1.24 s).
+- Not covered: a live DNSE session (DNSE's own delay before `XADD`), a remote network hop, full-market density.
+
+## Reading (run 2)
+
+- The processor stage now adds p50 0.25 s, p95 0.9 s; the processor's p95 is still above 250 ms because under `--clock replay` the coalescer's clock only moves when a tick arrives (see run 1). The remaining delay is mostly the gateway's 1 Hz frame (uniform 0–1 s wait).
 - Not covered: a live DNSE session (DNSE's own delay before `XADD`), a remote network hop, full-market density.
 
 ## Re-run
