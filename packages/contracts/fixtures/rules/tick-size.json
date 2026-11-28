@@ -1,0 +1,14 @@
+{
+  "cases": [
+    { "name": "HOSE stock below 10k", "input": { "table": "HOSE.stock", "price": 9990 }, "expected": { "tick": 10, "onTick": true } },
+    { "name": "HOSE stock at 10k boundary", "input": { "table": "HOSE.stock", "price": 10000 }, "expected": { "tick": 50, "onTick": true } },
+    { "name": "HOSE stock off 50 tick", "input": { "table": "HOSE.stock", "price": 10020 }, "expected": { "tick": 50, "onTick": false } },
+    { "name": "HOSE stock at 49950", "input": { "table": "HOSE.stock", "price": 49950 }, "expected": { "tick": 50, "onTick": true } },
+    { "name": "HOSE stock at 50k boundary", "input": { "table": "HOSE.stock", "price": 50000 }, "expected": { "tick": 100, "onTick": true } },
+    { "name": "HOSE stock off 100 tick", "input": { "table": "HOSE.stock", "price": 50050 }, "expected": { "tick": 100, "onTick": false } },
+    { "name": "HOSE ETF off 10 tick", "input": { "table": "HOSE.etf", "price": 12345 }, "expected": { "tick": 10, "onTick": false } },
+    { "name": "HNX stock on 100 tick", "input": { "table": "HNX.stock", "price": 12300 }, "expected": { "tick": 100, "onTick": true } },
+    { "name": "HNX stock off 100 tick", "input": { "table": "HNX.stock", "price": 12350 }, "expected": { "tick": 100, "onTick": false } },
+    { "name": "CW on 10 tick", "input": { "table": "CW", "price": 1230 }, "expected": { "tick": 10, "onTick": true } }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "cases": [
+    { "name": "Mon + 2", "input": { "tradeDate": "2026-11-23", "days": 2, "nonTradingDates": [] }, "expected": "2026-11-25" },
+    { "name": "Thu + 2 skips weekend", "input": { "tradeDate": "2026-11-26", "days": 2, "nonTradingDates": [] }, "expected": "2026-11-30" },
+    { "name": "Fri + 2 skips weekend", "input": { "tradeDate": "2026-11-27", "days": 2, "nonTradingDates": [] }, "expected": "2026-12-01" },
+    { "name": "Mon + 2 skips non-trading Tue", "input": { "tradeDate": "2026-11-23", "days": 2, "nonTradingDates": ["2026-11-24"] }, "expected": "2026-11-26" }
+  ]
+}
