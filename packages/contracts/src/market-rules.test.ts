@@ -15,18 +15,40 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SEED_PATH = resolve(HERE, "../market-rules/seed.json");
 
 describe("marketRulesSeedSchema", () => {
-  it("seed.json parses and covers every S5 scope once", () => {
+  it("seed.json parses and covers every scope once", () => {
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
     expect(seed.map((record) => record.scope).sort()).toEqual([
+      "CORPORATE",
       "CW",
       "FEES",
       "HNX",
       "HOSE",
       "MATCHING",
       "UPCOM",
+      "VN30F",
     ]);
     expect(new Set(seed.map((record) => record.effectiveFrom))).toEqual(new Set(["2000-01-01"]));
   });
+
+  it("VN30F and CORPORATE seeds carry §6.5 / BR-47/48 values", () => {
+    const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
+    expect(seed.find((record) => record.scope === "VN30F")?.params).toEqual({
+      lotSize: 1,
+      tickSizes: [{ minPrice: 0, tick: 1 }],
+      bandBps: 700,
+      initialMarginBps: 1700,
+      feePerContract: 20_000,
+      taxBps: 5,
+    });
+    expect(seed.find((record) => record.scope === "CORPORATE")?.params).toEqual({
+      cashPaymentFallbackDays: 15,
+      stockDividendLockDays: 20,
+      primarySource: "dnse",
+    });
+  });
+});
+
+describe("marketRulesSeedSchema details", () => {
 
   it("HOSE seed carries the §6.4 values", () => {
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));

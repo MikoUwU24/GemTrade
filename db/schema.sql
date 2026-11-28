@@ -324,6 +324,107 @@ CREATE VIEW public.continuous_futures AS
 
 
 --
+-- Name: corporate_action_observations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.corporate_action_observations (
+    id bigint NOT NULL,
+    source text NOT NULL,
+    symbol text NOT NULL,
+    kind text NOT NULL,
+    kind_class text GENERATED ALWAYS AS (
+CASE
+    WHEN (kind = 'cash_dividend'::text) THEN 'cash'::text
+    ELSE 'shares'::text
+END) STORED,
+    ex_date date NOT NULL,
+    record_date date,
+    payment_date date,
+    cash_per_share bigint,
+    ratio_numerator integer,
+    ratio_denominator integer,
+    raw jsonb NOT NULL,
+    observed_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT corporate_action_observations_cash_per_share_check CHECK ((cash_per_share > 0)),
+    CONSTRAINT corporate_action_observations_check CHECK (((kind = 'cash_dividend'::text) = (cash_per_share IS NOT NULL))),
+    CONSTRAINT corporate_action_observations_check1 CHECK (((kind = 'cash_dividend'::text) = ((ratio_numerator IS NULL) AND (ratio_denominator IS NULL)))),
+    CONSTRAINT corporate_action_observations_kind_check CHECK ((kind = ANY (ARRAY['cash_dividend'::text, 'stock_dividend'::text, 'bonus_shares'::text]))),
+    CONSTRAINT corporate_action_observations_ratio_denominator_check CHECK ((ratio_denominator > 0)),
+    CONSTRAINT corporate_action_observations_ratio_numerator_check CHECK ((ratio_numerator > 0)),
+    CONSTRAINT corporate_action_observations_source_check CHECK ((source = ANY (ARRAY['dnse'::text, 'vnstock'::text, 'manual'::text])))
+);
+
+
+--
+-- Name: corporate_action_observations_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.corporate_action_observations ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.corporate_action_observations_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: corporate_actions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.corporate_actions (
+    id bigint NOT NULL,
+    symbol text NOT NULL,
+    kind text NOT NULL,
+    kind_class text GENERATED ALWAYS AS (
+CASE
+    WHEN (kind = 'cash_dividend'::text) THEN 'cash'::text
+    ELSE 'shares'::text
+END) STORED,
+    ex_date date NOT NULL,
+    record_date date,
+    payment_date date,
+    cash_per_share bigint,
+    ratio_numerator integer,
+    ratio_denominator integer,
+    source text NOT NULL,
+    status text NOT NULL,
+    status_reason text,
+    note text,
+    reconciled_at timestamp with time zone DEFAULT now() NOT NULL,
+    applied_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT corporate_actions_cash_per_share_check CHECK ((cash_per_share > 0)),
+    CONSTRAINT corporate_actions_check CHECK (((kind = 'cash_dividend'::text) = (cash_per_share IS NOT NULL))),
+    CONSTRAINT corporate_actions_check1 CHECK (((kind = 'cash_dividend'::text) = ((ratio_numerator IS NULL) AND (ratio_denominator IS NULL)))),
+    CONSTRAINT corporate_actions_check2 CHECK (((payment_date IS NULL) OR ((kind = 'cash_dividend'::text) AND (payment_date >= ex_date)))),
+    CONSTRAINT corporate_actions_check3 CHECK (((record_date IS NULL) OR (record_date >= ex_date))),
+    CONSTRAINT corporate_actions_check4 CHECK (((applied_at IS NULL) OR (status <> 'conflict'::text))),
+    CONSTRAINT corporate_actions_check5 CHECK (((source = 'manual'::text) = (status = 'manual'::text))),
+    CONSTRAINT corporate_actions_kind_check CHECK ((kind = ANY (ARRAY['cash_dividend'::text, 'stock_dividend'::text, 'bonus_shares'::text]))),
+    CONSTRAINT corporate_actions_ratio_denominator_check CHECK ((ratio_denominator > 0)),
+    CONSTRAINT corporate_actions_ratio_numerator_check CHECK ((ratio_numerator > 0)),
+    CONSTRAINT corporate_actions_source_check CHECK ((source = ANY (ARRAY['dnse'::text, 'vnstock'::text, 'manual'::text]))),
+    CONSTRAINT corporate_actions_status_check CHECK ((status = ANY (ARRAY['confirmed'::text, 'single_source'::text, 'conflict'::text, 'manual'::text])))
+);
+
+
+--
+-- Name: corporate_actions_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.corporate_actions ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.corporate_actions_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: cw_details; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -389,6 +490,33 @@ CREATE TABLE public.future_details (
 
 
 --
+-- Name: futures_balances; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.futures_balances (
+    account_id uuid NOT NULL,
+    cash bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: futures_positions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.futures_positions (
+    account_id uuid NOT NULL,
+    symbol text NOT NULL,
+    net_qty integer DEFAULT 0 NOT NULL,
+    avg_price bigint DEFAULT 0 NOT NULL,
+    last_settle_price bigint,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT futures_positions_avg_price_check CHECK ((avg_price >= 0)),
+    CONSTRAINT futures_positions_last_settle_price_check CHECK ((last_settle_price > 0))
+);
+
+
+--
 -- Name: indicators_daily; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -422,6 +550,21 @@ CREATE TABLE public.indicators_daily (
 CREATE TABLE public.instrument_groups (
     code text NOT NULL,
     symbol text NOT NULL
+);
+
+
+--
+-- Name: instrument_settlements; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.instrument_settlements (
+    symbol text NOT NULL,
+    settled_on date NOT NULL,
+    settlement_price bigint NOT NULL,
+    closes_source text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT instrument_settlements_closes_source_check CHECK ((closes_source = ANY (ARRAY['ohlcv_1d_raw'::text, 'ohlcv_1d'::text]))),
+    CONSTRAINT instrument_settlements_settlement_price_check CHECK ((settlement_price > 0))
 );
 
 
@@ -494,8 +637,8 @@ CREATE TABLE public.ledger_journals (
     trading_date date NOT NULL,
     occurred_at timestamp with time zone NOT NULL,
     idempotency_key text NOT NULL,
-    CONSTRAINT ledger_journals_kind_check CHECK ((kind = ANY (ARRAY['account_open'::text, 'order_hold'::text, 'order_fill'::text, 'order_release'::text, 'settlement'::text]))),
-    CONSTRAINT ledger_journals_ref_type_check CHECK ((ref_type = ANY (ARRAY['account'::text, 'order'::text])))
+    CONSTRAINT ledger_journals_kind_check CHECK ((kind = ANY (ARRAY['account_open'::text, 'order_hold'::text, 'order_fill'::text, 'order_release'::text, 'settlement'::text, 'corporate_action'::text, 'instrument_expiry'::text]))),
+    CONSTRAINT ledger_journals_ref_type_check CHECK ((ref_type = ANY (ARRAY['account'::text, 'order'::text, 'corporate_action'::text, 'instrument'::text])))
 );
 
 
@@ -526,11 +669,13 @@ CREATE TABLE public.ledger_postings (
     amount bigint NOT NULL,
     available_on date,
     CONSTRAINT ledger_postings_amount_check CHECK ((amount <> 0)),
-    CONSTRAINT ledger_postings_bucket_check CHECK ((bucket = ANY (ARRAY['cash.available'::text, 'cash.held'::text, 'sec.available'::text, 'sec.held'::text, 'sec.pending'::text, 'sys.capital'::text, 'sys.market'::text, 'sys.fees'::text, 'sys.tax'::text]))),
+    CONSTRAINT ledger_postings_bucket_check CHECK ((bucket = ANY (ARRAY['cash.available'::text, 'cash.held'::text, 'sec.available'::text, 'sec.held'::text, 'sec.pending'::text, 'fut.cash'::text, 'fut.position'::text, 'sys.capital'::text, 'sys.market'::text, 'sys.fees'::text, 'sys.tax'::text, 'sys.mtm'::text, 'sys.corporate'::text]))),
     CONSTRAINT ledger_postings_check CHECK (((account_id = '00000000-0000-0000-0000-000000000000'::uuid) = (bucket ~~ 'sys.%'::text))),
     CONSTRAINT ledger_postings_check1 CHECK (((bucket = 'sec.pending'::text) = (available_on IS NOT NULL))),
     CONSTRAINT ledger_postings_check2 CHECK (((bucket !~~ 'cash.%'::text) OR (unit = 'VND'::text))),
-    CONSTRAINT ledger_postings_check3 CHECK (((bucket <> ALL (ARRAY['sec.available'::text, 'sec.held'::text, 'sec.pending'::text])) OR (unit <> 'VND'::text)))
+    CONSTRAINT ledger_postings_check3 CHECK (((bucket <> ALL (ARRAY['sec.available'::text, 'sec.held'::text, 'sec.pending'::text])) OR (unit <> 'VND'::text))),
+    CONSTRAINT ledger_postings_fut_cash_unit CHECK (((bucket <> 'fut.cash'::text) OR (unit = 'VND'::text))),
+    CONSTRAINT ledger_postings_fut_position_unit CHECK (((bucket <> 'fut.position'::text) OR (unit <> 'VND'::text)))
 );
 
 
@@ -559,7 +704,7 @@ CREATE TABLE public.market_rule_sets (
     params jsonb NOT NULL,
     created_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT market_rule_sets_scope_check CHECK ((scope = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text, 'CW'::text, 'VN30F'::text, 'FEES'::text, 'MATCHING'::text])))
+    CONSTRAINT market_rule_sets_scope_check CHECK ((scope = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text, 'CW'::text, 'VN30F'::text, 'FEES'::text, 'MATCHING'::text, 'CORPORATE'::text])))
 );
 
 
@@ -716,18 +861,24 @@ CREATE TABLE public.orders (
     eligible_from timestamp with time zone NOT NULL,
     trading_date date NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    margin_price bigint,
+    requested_symbol text,
     CONSTRAINT orders_check CHECK (((filled_qty >= 0) AND (filled_qty <= qty))),
     CONSTRAINT orders_check1 CHECK (((type = 'LO'::text) = (limit_price IS NOT NULL))),
-    CONSTRAINT orders_check2 CHECK (((side = 'buy'::text) = (hold_price IS NOT NULL))),
     CONSTRAINT orders_check3 CHECK (((status <> 'filled'::text) OR (filled_qty = qty))),
     CONSTRAINT orders_client_order_id_check CHECK ((client_order_id ~ '^[A-Za-z0-9_-]{1,64}$'::text)),
+    CONSTRAINT orders_derivatives_no_hold_check CHECK (((market <> 'DERIVATIVES'::text) OR ((hold_price IS NULL) AND (held_cash_remaining = 0)))),
     CONSTRAINT orders_held_cash_remaining_check CHECK ((held_cash_remaining >= 0)),
     CONSTRAINT orders_hold_price_check CHECK ((hold_price > 0)),
+    CONSTRAINT orders_hold_price_side_check CHECK (((market = 'DERIVATIVES'::text) OR ((side = 'buy'::text) = (hold_price IS NOT NULL)))),
     CONSTRAINT orders_limit_price_check CHECK ((limit_price > 0)),
-    CONSTRAINT orders_market_check CHECK ((market = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text]))),
+    CONSTRAINT orders_margin_price_check CHECK ((margin_price > 0)),
+    CONSTRAINT orders_margin_price_market_check CHECK (((market = 'DERIVATIVES'::text) = (margin_price IS NOT NULL))),
+    CONSTRAINT orders_market_check CHECK ((market = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text, 'DERIVATIVES'::text]))),
     CONSTRAINT orders_origin_check CHECK ((origin = ANY (ARRAY['user'::text, 'liquidation'::text]))),
     CONSTRAINT orders_qty_check CHECK ((qty > 0)),
     CONSTRAINT orders_request_fingerprint_check CHECK (((length(request_fingerprint) >= 1) AND (length(request_fingerprint) <= 128))),
+    CONSTRAINT orders_requested_symbol_check CHECK (((requested_symbol IS NULL) OR ((market = 'DERIVATIVES'::text) AND (requested_symbol = ANY (ARRAY['VN30F1M'::text, 'VN30F2M'::text]))))),
     CONSTRAINT orders_side_check CHECK ((side = ANY (ARRAY['buy'::text, 'sell'::text]))),
     CONSTRAINT orders_status_check CHECK ((status = ANY (ARRAY['open'::text, 'partially_filled'::text, 'filled'::text, 'cancelled'::text, 'expired'::text]))),
     CONSTRAINT orders_type_check CHECK ((type = ANY (ARRAY['LO'::text, 'MKT'::text, 'ATO'::text, 'ATC'::text])))
@@ -747,7 +898,9 @@ CREATE TABLE public.paper_accounts (
     initial_cash bigint NOT NULL,
     status text DEFAULT 'active'::text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    closed_at timestamp with time zone,
     CONSTRAINT paper_accounts_check CHECK (((kind = 'system'::text) = (user_id IS NULL))),
+    CONSTRAINT paper_accounts_closed_at_check CHECK (((status = 'closed'::text) = (closed_at IS NOT NULL))),
     CONSTRAINT paper_accounts_initial_cash_check CHECK ((initial_cash >= 0)),
     CONSTRAINT paper_accounts_kind_check CHECK ((kind = ANY (ARRAY['system'::text, 'base'::text, 'derivatives'::text]))),
     CONSTRAINT paper_accounts_period_no_check CHECK ((period_no > 0)),
@@ -904,6 +1057,38 @@ ALTER TABLE ONLY public.cash_balances
 
 
 --
+-- Name: corporate_action_observations corporate_action_observations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_action_observations
+    ADD CONSTRAINT corporate_action_observations_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: corporate_action_observations corporate_action_observations_source_symbol_kind_class_ex_d_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_action_observations
+    ADD CONSTRAINT corporate_action_observations_source_symbol_kind_class_ex_d_key UNIQUE (source, symbol, kind_class, ex_date);
+
+
+--
+-- Name: corporate_actions corporate_actions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_actions
+    ADD CONSTRAINT corporate_actions_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: corporate_actions corporate_actions_symbol_kind_class_ex_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_actions
+    ADD CONSTRAINT corporate_actions_symbol_kind_class_ex_date_key UNIQUE (symbol, kind_class, ex_date);
+
+
+--
 -- Name: cw_details cw_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -936,6 +1121,22 @@ ALTER TABLE ONLY public.future_details
 
 
 --
+-- Name: futures_balances futures_balances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.futures_balances
+    ADD CONSTRAINT futures_balances_pkey PRIMARY KEY (account_id);
+
+
+--
+-- Name: futures_positions futures_positions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.futures_positions
+    ADD CONSTRAINT futures_positions_pkey PRIMARY KEY (account_id, symbol);
+
+
+--
 -- Name: indicators_daily indicators_daily_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -949,6 +1150,14 @@ ALTER TABLE ONLY public.indicators_daily
 
 ALTER TABLE ONLY public.instrument_groups
     ADD CONSTRAINT instrument_groups_pkey PRIMARY KEY (code, symbol);
+
+
+--
+-- Name: instrument_settlements instrument_settlements_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.instrument_settlements
+    ADD CONSTRAINT instrument_settlements_pkey PRIMARY KEY (symbol);
 
 
 --
@@ -1177,6 +1386,13 @@ CREATE INDEX auth_tokens_user_id_idx ON public.auth_tokens USING btree (user_id)
 
 
 --
+-- Name: corporate_actions_unapplied; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX corporate_actions_unapplied ON public.corporate_actions USING btree (ex_date) WHERE (applied_at IS NULL);
+
+
+--
 -- Name: indicators_daily_date_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1223,6 +1439,13 @@ CREATE INDEX ledger_postings_journal ON public.ledger_postings USING btree (jour
 --
 
 CREATE INDEX ledger_postings_pending ON public.ledger_postings USING btree (account_id, unit, available_on) WHERE (bucket = 'sec.pending'::text);
+
+
+--
+-- Name: ledger_postings_sec_unit; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_postings_sec_unit ON public.ledger_postings USING btree (unit, account_id) WHERE (bucket = ANY (ARRAY['sec.available'::text, 'sec.held'::text, 'sec.pending'::text]));
 
 
 --
@@ -1418,6 +1641,22 @@ ALTER TABLE ONLY public.cash_balances
 
 
 --
+-- Name: corporate_action_observations corporate_action_observations_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_action_observations
+    ADD CONSTRAINT corporate_action_observations_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: corporate_actions corporate_actions_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.corporate_actions
+    ADD CONSTRAINT corporate_actions_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
 -- Name: cw_details cw_details_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1458,6 +1697,30 @@ ALTER TABLE ONLY public.future_details
 
 
 --
+-- Name: futures_balances futures_balances_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.futures_balances
+    ADD CONSTRAINT futures_balances_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: futures_positions futures_positions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.futures_positions
+    ADD CONSTRAINT futures_positions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: futures_positions futures_positions_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.futures_positions
+    ADD CONSTRAINT futures_positions_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
 -- Name: indicators_daily indicators_daily_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1471,6 +1734,14 @@ ALTER TABLE ONLY public.indicators_daily
 
 ALTER TABLE ONLY public.instrument_groups
     ADD CONSTRAINT instrument_groups_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: instrument_settlements instrument_settlements_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.instrument_settlements
+    ADD CONSTRAINT instrument_settlements_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
 
 
 --
@@ -1637,4 +1908,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20270118000005'),
     ('20270118000006'),
     ('20270118000007'),
-    ('20270118000008');
+    ('20270118000008'),
+    ('20270201000001'),
+    ('20270201000002'),
+    ('20270201000003'),
+    ('20270201000004');

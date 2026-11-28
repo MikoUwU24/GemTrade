@@ -52,6 +52,18 @@
     }
   },
   {
+    "scope": "VN30F",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 1,
+      "tickSizes": [{ "minPrice": 0, "tick": 1 }],
+      "bandBps": 700,
+      "initialMarginBps": 1700,
+      "feePerContract": 20000,
+      "taxBps": 5
+    }
+  },
+  {
     "scope": "FEES",
     "effectiveFrom": "2000-01-01",
     "params": {
@@ -65,6 +77,15 @@
     "params": {
       "volumeParticipationBps": 1000,
       "marketSlippageBps": 10
+    }
+  },
+  {
+    "scope": "CORPORATE",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "cashPaymentFallbackDays": 15,
+      "stockDividendLockDays": 20,
+      "primarySource": "dnse"
     }
   }
 ]
