@@ -1,0 +1,32 @@
+import type { DB } from "@gemtrade/db";
+import { settlementDate } from "@gemtrade/trading-core";
+import type { Kysely } from "kysely";
+
+const CALENDAR_LOOKAHEAD_DAYS = 14;
+const MS_PER_DAY = 86_400_000;
+const ISO_DATE_LENGTH = 10;
+
+export async function loadSettlementDate(
+  db: Kysely<DB>,
+  input: { readonly tradeDate: string; readonly days: number },
+): Promise<string> {
+  const endDate = new Date(
+    Date.parse(`${input.tradeDate}T00:00:00.000Z`) + CALENDAR_LOOKAHEAD_DAYS * MS_PER_DAY,
+  )
+    .toISOString()
+    .slice(0, ISO_DATE_LENGTH);
+
+  const rows = await db
+    .selectFrom("trading_calendar")
+    .select("date")
+    .where("is_trading_day", "=", false)
+    .where("date", ">=", input.tradeDate)
+    .where("date", "<=", endDate)
+    .execute();
+
+  return settlementDate({
+    tradeDate: input.tradeDate,
+    days: input.days,
+    nonTradingDates: new Set(rows.map((row) => row.date)),
+  });
+}

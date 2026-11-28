@@ -42,12 +42,15 @@ const envSchema = z.object({
   VALKEY_URL: z.url().default("redis://localhost:6380/0"),
   // Exact scheme://host[:port] the browser sends as Origin; normalised so a trailing slash still matches.
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
-  SMTP_URL: z.url().default("smtp://localhost:1025"),
+  SMTP_URL: z.url().default("smtp://127.0.0.1:1025"),
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
   // Off by default. A list of proxy peers whose forwarding headers are believed; `true` is refused.
   TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),
   // Default refuses WS upgrades without Origin; "true" admits cookie-less non-browser clients.
   WS_ALLOW_MISSING_ORIGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  MARKET_CLOCK: z.enum(["live", "replay"], {
+    error: "MARKET_CLOCK must be one of: live, replay",
+  }).default("live"),
 });
 
 export interface ApiConfig {
@@ -60,6 +63,7 @@ export interface ApiConfig {
   readonly mailFrom: string;
   readonly trustProxy: TrustProxySetting;
   readonly wsAllowMissingOrigin: boolean;
+  readonly marketClock: "live" | "replay";
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -80,5 +84,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     mailFrom: values.MAIL_FROM,
     trustProxy: values.TRUST_PROXY,
     wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
+    marketClock: values.MARKET_CLOCK,
   };
 }

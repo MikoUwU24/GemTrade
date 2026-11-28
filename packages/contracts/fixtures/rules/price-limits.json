@@ -1,0 +1,9 @@
+{
+  "cases": [
+    { "name": "HOSE stock 44900", "input": { "table": "HOSE.stock", "bandBps": 700, "ref": 44900 }, "expected": { "ref": 44900, "ceil": 48000, "floor": 41800 } },
+    { "name": "HOSE stock 65000", "input": { "table": "HOSE.stock", "bandBps": 700, "ref": 65000 }, "expected": { "ref": 65000, "ceil": 69500, "floor": 60500 } },
+    { "name": "HOSE stock 9500 crosses 10k", "input": { "table": "HOSE.stock", "bandBps": 700, "ref": 9500 }, "expected": { "ref": 9500, "ceil": 10150, "floor": 8840 } },
+    { "name": "HNX stock 20000", "input": { "table": "HNX.stock", "bandBps": 1000, "ref": 20000 }, "expected": { "ref": 20000, "ceil": 22000, "floor": 18000 } },
+    { "name": "UPCOM stock 12300", "input": { "table": "UPCOM.stock", "bandBps": 1500, "ref": 12300 }, "expected": { "ref": 12300, "ceil": 14100, "floor": 10500 } }
+  ]
+}

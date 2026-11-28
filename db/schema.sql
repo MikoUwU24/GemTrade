@@ -44,6 +44,54 @@ CREATE FUNCTION public.continuous_futures_on(as_of date) RETURNS TABLE(alias tex
 $$;
 
 
+--
+-- Name: ledger_assert_journal_balanced(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ledger_assert_journal_balanced() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE offending record;
+BEGIN
+  SELECT unit, sum(amount) AS total INTO offending FROM ledger_postings
+   WHERE journal_id = NEW.journal_id GROUP BY unit HAVING sum(amount) <> 0 LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'ledger journal % is unbalanced for unit %: postings sum to %',
+      NEW.journal_id, offending.unit, offending.total USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+
+
+--
+-- Name: ledger_assert_journal_has_postings(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ledger_assert_journal_has_postings() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM ledger_postings WHERE journal_id = NEW.id) THEN
+    RAISE EXCEPTION 'ledger journal % (%) has no postings', NEW.id, NEW.idempotency_key USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END $$;
+
+
+--
+-- Name: ledger_forbid_rewrite(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ledger_forbid_rewrite() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  IF TG_OP = 'DELETE' AND current_setting('gemtrade.allow_ledger_delete', true) = 'on' THEN RETURN OLD; END IF;
+  RAISE EXCEPTION 'ledger is append-only (% on %); post a reversing journal instead', TG_OP, TG_TABLE_NAME
+    USING ERRCODE = 'restrict_violation';
+END $$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -252,6 +300,20 @@ CREATE TABLE public.auth_tokens (
 
 
 --
+-- Name: cash_balances; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.cash_balances (
+    account_id uuid NOT NULL,
+    available bigint DEFAULT 0 NOT NULL,
+    held bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT cash_balances_available_check CHECK ((available >= 0)),
+    CONSTRAINT cash_balances_held_check CHECK ((held >= 0))
+);
+
+
+--
 -- Name: continuous_futures; Type: VIEW; Schema: public; Owner: -
 --
 
@@ -275,6 +337,40 @@ CREATE TABLE public.cw_details (
     last_trading_date date NOT NULL,
     CONSTRAINT cw_details_conversion_ratio_check CHECK ((conversion_ratio > (0)::numeric)),
     CONSTRAINT cw_details_exercise_price_check CHECK ((exercise_price > 0))
+);
+
+
+--
+-- Name: fills; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.fills (
+    id bigint NOT NULL,
+    order_id uuid NOT NULL,
+    bar_ts timestamp with time zone NOT NULL,
+    qty integer NOT NULL,
+    price bigint NOT NULL,
+    fee bigint NOT NULL,
+    tax bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT fills_fee_check CHECK ((fee >= 0)),
+    CONSTRAINT fills_price_check CHECK ((price > 0)),
+    CONSTRAINT fills_qty_check CHECK ((qty > 0)),
+    CONSTRAINT fills_tax_check CHECK ((tax >= 0))
+);
+
+
+--
+-- Name: fills_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.fills ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.fills_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 
@@ -383,6 +479,102 @@ CREATE SEQUENCE public.job_runs_id_seq
 --
 
 ALTER SEQUENCE public.job_runs_id_seq OWNED BY public.job_runs.id;
+
+
+--
+-- Name: ledger_journals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ledger_journals (
+    id bigint NOT NULL,
+    account_id uuid NOT NULL,
+    kind text NOT NULL,
+    ref_type text NOT NULL,
+    ref_id text NOT NULL,
+    trading_date date NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    idempotency_key text NOT NULL,
+    CONSTRAINT ledger_journals_kind_check CHECK ((kind = ANY (ARRAY['account_open'::text, 'order_hold'::text, 'order_fill'::text, 'order_release'::text, 'settlement'::text]))),
+    CONSTRAINT ledger_journals_ref_type_check CHECK ((ref_type = ANY (ARRAY['account'::text, 'order'::text])))
+);
+
+
+--
+-- Name: ledger_journals_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ledger_journals ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ledger_journals_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: ledger_postings; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ledger_postings (
+    id bigint NOT NULL,
+    journal_id bigint NOT NULL,
+    account_id uuid NOT NULL,
+    bucket text NOT NULL,
+    unit text NOT NULL,
+    amount bigint NOT NULL,
+    available_on date,
+    CONSTRAINT ledger_postings_amount_check CHECK ((amount <> 0)),
+    CONSTRAINT ledger_postings_bucket_check CHECK ((bucket = ANY (ARRAY['cash.available'::text, 'cash.held'::text, 'sec.available'::text, 'sec.held'::text, 'sec.pending'::text, 'sys.capital'::text, 'sys.market'::text, 'sys.fees'::text, 'sys.tax'::text]))),
+    CONSTRAINT ledger_postings_check CHECK (((account_id = '00000000-0000-0000-0000-000000000000'::uuid) = (bucket ~~ 'sys.%'::text))),
+    CONSTRAINT ledger_postings_check1 CHECK (((bucket = 'sec.pending'::text) = (available_on IS NOT NULL))),
+    CONSTRAINT ledger_postings_check2 CHECK (((bucket !~~ 'cash.%'::text) OR (unit = 'VND'::text))),
+    CONSTRAINT ledger_postings_check3 CHECK (((bucket <> ALL (ARRAY['sec.available'::text, 'sec.held'::text, 'sec.pending'::text])) OR (unit <> 'VND'::text)))
+);
+
+
+--
+-- Name: ledger_postings_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.ledger_postings ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.ledger_postings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: market_rule_sets; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.market_rule_sets (
+    id bigint NOT NULL,
+    scope text NOT NULL,
+    effective_from date NOT NULL,
+    params jsonb NOT NULL,
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT market_rule_sets_scope_check CHECK ((scope = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text, 'CW'::text, 'VN30F'::text, 'FEES'::text, 'MATCHING'::text])))
+);
+
+
+--
+-- Name: market_rule_sets_id_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.market_rule_sets ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.market_rule_sets_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -498,6 +690,89 @@ UNION ALL
    FROM public.ohlcv_1m
   WHERE (ohlcv_1m.ts >= COALESCE(_timescaledb_functions.to_timestamp(_timescaledb_functions.cagg_watermark(6)), '-infinity'::timestamp with time zone))
   GROUP BY ohlcv_1m.symbol, (public.time_bucket('00:05:00'::interval, ohlcv_1m.ts));
+
+
+--
+-- Name: orders; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.orders (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    account_id uuid NOT NULL,
+    client_order_id text NOT NULL,
+    symbol text NOT NULL,
+    market text NOT NULL,
+    side text NOT NULL,
+    type text NOT NULL,
+    qty integer NOT NULL,
+    limit_price bigint,
+    hold_price bigint,
+    held_cash_remaining bigint DEFAULT 0 NOT NULL,
+    request_fingerprint text NOT NULL,
+    filled_qty integer DEFAULT 0 NOT NULL,
+    status text DEFAULT 'open'::text NOT NULL,
+    origin text DEFAULT 'user'::text NOT NULL,
+    placed_at timestamp with time zone NOT NULL,
+    eligible_from timestamp with time zone NOT NULL,
+    trading_date date NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT orders_check CHECK (((filled_qty >= 0) AND (filled_qty <= qty))),
+    CONSTRAINT orders_check1 CHECK (((type = 'LO'::text) = (limit_price IS NOT NULL))),
+    CONSTRAINT orders_check2 CHECK (((side = 'buy'::text) = (hold_price IS NOT NULL))),
+    CONSTRAINT orders_check3 CHECK (((status <> 'filled'::text) OR (filled_qty = qty))),
+    CONSTRAINT orders_client_order_id_check CHECK ((client_order_id ~ '^[A-Za-z0-9_-]{1,64}$'::text)),
+    CONSTRAINT orders_held_cash_remaining_check CHECK ((held_cash_remaining >= 0)),
+    CONSTRAINT orders_hold_price_check CHECK ((hold_price > 0)),
+    CONSTRAINT orders_limit_price_check CHECK ((limit_price > 0)),
+    CONSTRAINT orders_market_check CHECK ((market = ANY (ARRAY['HOSE'::text, 'HNX'::text, 'UPCOM'::text]))),
+    CONSTRAINT orders_origin_check CHECK ((origin = ANY (ARRAY['user'::text, 'liquidation'::text]))),
+    CONSTRAINT orders_qty_check CHECK ((qty > 0)),
+    CONSTRAINT orders_request_fingerprint_check CHECK (((length(request_fingerprint) >= 1) AND (length(request_fingerprint) <= 128))),
+    CONSTRAINT orders_side_check CHECK ((side = ANY (ARRAY['buy'::text, 'sell'::text]))),
+    CONSTRAINT orders_status_check CHECK ((status = ANY (ARRAY['open'::text, 'partially_filled'::text, 'filled'::text, 'cancelled'::text, 'expired'::text]))),
+    CONSTRAINT orders_type_check CHECK ((type = ANY (ARRAY['LO'::text, 'MKT'::text, 'ATO'::text, 'ATC'::text])))
+);
+
+
+--
+-- Name: paper_accounts; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.paper_accounts (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    user_id uuid,
+    kind text NOT NULL,
+    purpose text DEFAULT 'personal'::text NOT NULL,
+    period_no integer DEFAULT 1 NOT NULL,
+    initial_cash bigint NOT NULL,
+    status text DEFAULT 'active'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT paper_accounts_check CHECK (((kind = 'system'::text) = (user_id IS NULL))),
+    CONSTRAINT paper_accounts_initial_cash_check CHECK ((initial_cash >= 0)),
+    CONSTRAINT paper_accounts_kind_check CHECK ((kind = ANY (ARRAY['system'::text, 'base'::text, 'derivatives'::text]))),
+    CONSTRAINT paper_accounts_period_no_check CHECK ((period_no > 0)),
+    CONSTRAINT paper_accounts_purpose_check CHECK ((purpose = ANY (ARRAY['system'::text, 'personal'::text, 'competition'::text]))),
+    CONSTRAINT paper_accounts_status_check CHECK ((status = ANY (ARRAY['active'::text, 'frozen'::text, 'closed'::text])))
+);
+
+
+--
+-- Name: positions; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.positions (
+    account_id uuid NOT NULL,
+    symbol text NOT NULL,
+    qty_available bigint DEFAULT 0 NOT NULL,
+    qty_held bigint DEFAULT 0 NOT NULL,
+    qty_pending bigint DEFAULT 0 NOT NULL,
+    avg_cost bigint DEFAULT 0 NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT positions_avg_cost_check CHECK ((avg_cost >= 0)),
+    CONSTRAINT positions_qty_available_check CHECK ((qty_available >= 0)),
+    CONSTRAINT positions_qty_held_check CHECK ((qty_held >= 0)),
+    CONSTRAINT positions_qty_pending_check CHECK ((qty_pending >= 0))
+);
 
 
 --
@@ -621,11 +896,35 @@ ALTER TABLE ONLY public.auth_tokens
 
 
 --
+-- Name: cash_balances cash_balances_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balances
+    ADD CONSTRAINT cash_balances_pkey PRIMARY KEY (account_id);
+
+
+--
 -- Name: cw_details cw_details_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.cw_details
     ADD CONSTRAINT cw_details_pkey PRIMARY KEY (symbol);
+
+
+--
+-- Name: fills fills_order_id_bar_ts_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fills
+    ADD CONSTRAINT fills_order_id_bar_ts_key UNIQUE (order_id, bar_ts);
+
+
+--
+-- Name: fills fills_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fills
+    ADD CONSTRAINT fills_pkey PRIMARY KEY (id);
 
 
 --
@@ -669,6 +968,46 @@ ALTER TABLE ONLY public.job_runs
 
 
 --
+-- Name: ledger_journals ledger_journals_idempotency_key_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_journals
+    ADD CONSTRAINT ledger_journals_idempotency_key_key UNIQUE (idempotency_key);
+
+
+--
+-- Name: ledger_journals ledger_journals_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_journals
+    ADD CONSTRAINT ledger_journals_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ledger_postings ledger_postings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_postings
+    ADD CONSTRAINT ledger_postings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: market_rule_sets market_rule_sets_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.market_rule_sets
+    ADD CONSTRAINT market_rule_sets_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: market_rule_sets market_rule_sets_scope_effective_from_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.market_rule_sets
+    ADD CONSTRAINT market_rule_sets_scope_effective_from_key UNIQUE (scope, effective_from);
+
+
+--
 -- Name: ohlcv_1d ohlcv_1d_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -690,6 +1029,38 @@ ALTER TABLE ONLY public.ohlcv_1d_raw
 
 ALTER TABLE ONLY public.ohlcv_1m
     ADD CONSTRAINT ohlcv_1m_pkey PRIMARY KEY (symbol, ts);
+
+
+--
+-- Name: orders orders_account_id_client_order_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_account_id_client_order_id_key UNIQUE (account_id, client_order_id);
+
+
+--
+-- Name: orders orders_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: paper_accounts paper_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_accounts
+    ADD CONSTRAINT paper_accounts_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: positions positions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.positions
+    ADD CONSTRAINT positions_pkey PRIMARY KEY (account_id, symbol);
 
 
 --
@@ -827,6 +1198,34 @@ CREATE INDEX job_runs_job_started_idx ON public.job_runs USING btree (job, start
 
 
 --
+-- Name: ledger_journals_account; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_journals_account ON public.ledger_journals USING btree (account_id);
+
+
+--
+-- Name: ledger_postings_account_unit; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_postings_account_unit ON public.ledger_postings USING btree (account_id, unit);
+
+
+--
+-- Name: ledger_postings_journal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_postings_journal ON public.ledger_postings USING btree (journal_id);
+
+
+--
+-- Name: ledger_postings_pending; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_postings_pending ON public.ledger_postings USING btree (account_id, unit, available_on) WHERE (bucket = 'sec.pending'::text);
+
+
+--
 -- Name: ohlcv_1d_date_idx; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -838,6 +1237,34 @@ CREATE INDEX ohlcv_1d_date_idx ON public.ohlcv_1d USING btree (date DESC);
 --
 
 CREATE INDEX ohlcv_1m_ts_idx ON public.ohlcv_1m USING btree (ts DESC);
+
+
+--
+-- Name: orders_account_date; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX orders_account_date ON public.orders USING btree (account_id, trading_date DESC, placed_at DESC);
+
+
+--
+-- Name: orders_open_by_market; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX orders_open_by_market ON public.orders USING btree (market, trading_date) WHERE (status = ANY (ARRAY['open'::text, 'partially_filled'::text]));
+
+
+--
+-- Name: orders_open_by_symbol; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX orders_open_by_symbol ON public.orders USING btree (symbol, trading_date) WHERE (status = ANY (ARRAY['open'::text, 'partially_filled'::text]));
+
+
+--
+-- Name: paper_accounts_one_active_personal; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX paper_accounts_one_active_personal ON public.paper_accounts USING btree (user_id, kind) WHERE ((status = 'active'::text) AND (purpose = 'personal'::text));
 
 
 --
@@ -911,6 +1338,34 @@ CREATE TRIGGER ts_insert_blocker BEFORE INSERT ON _timescaledb_internal._materia
 
 
 --
+-- Name: ledger_journals ledger_journals_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ledger_journals_append_only BEFORE DELETE OR UPDATE ON public.ledger_journals FOR EACH ROW EXECUTE FUNCTION public.ledger_forbid_rewrite();
+
+
+--
+-- Name: ledger_journals ledger_journals_not_empty; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER ledger_journals_not_empty AFTER INSERT ON public.ledger_journals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.ledger_assert_journal_has_postings();
+
+
+--
+-- Name: ledger_postings ledger_postings_append_only; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER ledger_postings_append_only BEFORE DELETE OR UPDATE ON public.ledger_postings FOR EACH ROW EXECUTE FUNCTION public.ledger_forbid_rewrite();
+
+
+--
+-- Name: ledger_postings ledger_postings_balanced; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE CONSTRAINT TRIGGER ledger_postings_balanced AFTER INSERT ON public.ledger_postings DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.ledger_assert_journal_balanced();
+
+
+--
 -- Name: ohlcv_1m ts_cagg_invalidation_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -955,6 +1410,14 @@ ALTER TABLE ONLY public.auth_tokens
 
 
 --
+-- Name: cash_balances cash_balances_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.cash_balances
+    ADD CONSTRAINT cash_balances_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
 -- Name: cw_details cw_details_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -968,6 +1431,14 @@ ALTER TABLE ONLY public.cw_details
 
 ALTER TABLE ONLY public.cw_details
     ADD CONSTRAINT cw_details_underlying_fkey FOREIGN KEY (underlying) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: fills fills_order_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.fills
+    ADD CONSTRAINT fills_order_id_fkey FOREIGN KEY (order_id) REFERENCES public.orders(id) ON DELETE CASCADE;
 
 
 --
@@ -1003,6 +1474,38 @@ ALTER TABLE ONLY public.instrument_groups
 
 
 --
+-- Name: ledger_journals ledger_journals_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_journals
+    ADD CONSTRAINT ledger_journals_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ledger_postings ledger_postings_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_postings
+    ADD CONSTRAINT ledger_postings_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ledger_postings ledger_postings_journal_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ledger_postings
+    ADD CONSTRAINT ledger_postings_journal_id_fkey FOREIGN KEY (journal_id) REFERENCES public.ledger_journals(id) ON DELETE CASCADE;
+
+
+--
+-- Name: market_rule_sets market_rule_sets_created_by_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.market_rule_sets
+    ADD CONSTRAINT market_rule_sets_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.users(id) ON DELETE SET NULL;
+
+
+--
 -- Name: ohlcv_1d_raw ohlcv_1d_raw_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1024,6 +1527,46 @@ ALTER TABLE ONLY public.ohlcv_1d
 
 ALTER TABLE ONLY public.ohlcv_1m
     ADD CONSTRAINT ohlcv_1m_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: orders orders_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: orders orders_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orders
+    ADD CONSTRAINT orders_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
+
+
+--
+-- Name: paper_accounts paper_accounts_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.paper_accounts
+    ADD CONSTRAINT paper_accounts_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id) ON DELETE CASCADE;
+
+
+--
+-- Name: positions positions_account_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.positions
+    ADD CONSTRAINT positions_account_id_fkey FOREIGN KEY (account_id) REFERENCES public.paper_accounts(id) ON DELETE CASCADE;
+
+
+--
+-- Name: positions positions_symbol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.positions
+    ADD CONSTRAINT positions_symbol_fkey FOREIGN KEY (symbol) REFERENCES public.instruments(symbol);
 
 
 --
@@ -1086,4 +1629,8 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20261222000001'),
     ('20261222000002'),
     ('20261222000003'),
-    ('20261223000001');
+    ('20261223000001'),
+    ('20270118000001'),
+    ('20270118000002'),
+    ('20270118000003'),
+    ('20270118000004');

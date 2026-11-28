@@ -20,6 +20,7 @@
     "test:db": "vitest run --dir src '.db.test.ts'"
   },
   "devDependencies": {
+    "@gemtrade/contracts": "workspace:*",
     "@gemtrade/eslint-config": "workspace:*",
     "@types/pg": "^8.23.1",
     "eslint": "^9",

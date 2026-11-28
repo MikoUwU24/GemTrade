@@ -1,0 +1,30 @@
+{
+  "name": "@gemtrade/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js",
+    "lint": "eslint --max-warnings 0 .",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests --exclude '**/node_modules/**' --exclude '**/*.db.test.ts'",
+    "test:db": "vitest run --dir src --no-file-parallelism '.db.test.ts'"
+  },
+  "dependencies": {
+    "@gemtrade/contracts": "workspace:*",
+    "@gemtrade/db": "workspace:*",
+    "@gemtrade/trading-core": "workspace:*",
+    "@gemtrade/trading-store": "workspace:*",
+    "ioredis": "^5",
+    "kysely": "^0.29.9",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@gemtrade/eslint-config": "workspace:*",
+    "@types/node": "^24",
+    "eslint": "^9",
+    "typescript": "^5",
+    "vitest": "^3"
+  }
+}

@@ -19,6 +19,7 @@ import type { TrustProxySetting } from "./config.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { tradingRoutes } from "./trading/routes.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
 import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
 import type { SubscriberConnection } from "./ws/market-subscriber.js";
@@ -36,6 +37,7 @@ export interface AppDeps {
   readonly subscriber: SubscriberConnection;
   readonly mailer: Mailer;
   readonly clock: () => Date;
+  readonly marketClock?: () => Date;
   /** The web app's origin: CSRF guard reference and base of mailed links. */
   readonly appOrigin: string;
   readonly wsOptions?: GatewayOptions;
@@ -105,6 +107,12 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(tradingRoutes, {
+    prefix: API_PREFIX,
+    db: deps.db,
+    redis: deps.redis,
+    marketClock: deps.marketClock ?? deps.clock,
+  });
   app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
 
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());

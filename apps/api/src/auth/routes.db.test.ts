@@ -551,3 +551,47 @@ describe("login lockout behind TRUST_PROXY (R-1)", () => {
     expect(await redis.get(`login_fail:${EMAIL}:${REAL_CLIENT_IP}`)).toBe(String(MAX_FAILED_LOGINS + 1));
   });
 });
+
+describe("purgeDeletedUsers with ledger activity", () => {
+  it("purgeDeletedUsers removes a user who placed an order", async () => {
+    await registerUser();
+    const userRow = await db.selectFrom("users").select("id").where("email", "=", EMAIL).executeTakeFirstOrThrow();
+    await db.updateTable("users").set({ email_verified_at: clock.now(), deleted_at: clock.now() }).where("id", "=", userRow.id).execute();
+    const account = await db
+      .insertInto("paper_accounts")
+      .values({ user_id: userRow.id, kind: "base", initial_cash: 1_000_000_000 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await db.transaction().execute(async (trx) => {
+      const journal = await trx
+        .insertInto("ledger_journals")
+        .values({
+          account_id: account.id,
+          kind: "account_open",
+          ref_type: "account",
+          ref_id: account.id,
+          trading_date: "2026-11-23",
+          occurred_at: clock.now(),
+          idempotency_key: `purge-test:${account.id}`,
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await trx
+        .insertInto("ledger_postings")
+        .values([
+          { journal_id: journal.id, account_id: account.id, bucket: "cash.available", unit: "VND", amount: 100 },
+          { journal_id: journal.id, account_id: "00000000-0000-0000-0000-000000000000", bucket: "sys.capital", unit: "VND", amount: -100 },
+        ])
+        .execute();
+    });
+
+    const purgeWaitDays = 8;
+    const futureDate = new Date(clock.now().getTime() + purgeWaitDays * DAY_MS);
+    const purged = await purgeDeletedUsers(db, futureDate);
+    expect(purged).toBeGreaterThanOrEqual(1);
+    const remainingUser = await db.selectFrom("users").select("id").where("id", "=", userRow.id).executeTakeFirst();
+    expect(remainingUser).toBeUndefined();
+    const systemAccount = await db.selectFrom("paper_accounts").select("id").where("id", "=", "00000000-0000-0000-0000-000000000000").executeTakeFirst();
+    expect(systemAccount).toBeDefined();
+  });
+});

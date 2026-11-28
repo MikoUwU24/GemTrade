@@ -1,0 +1,165 @@
+{
+  "context": {
+    "lotSize": 100,
+    "matching": { "volumeParticipationBps": 1000, "marketSlippageBps": 10 },
+    "limits": { "ref": 44900, "ceil": 48000, "floor": 41800 }
+  },
+  "cases": [
+    {
+      "name": "lo-buy-before-eligible",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 1000, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795402980000, "open": 44500, "high": 45000, "low": 44000, "close": 44500, "volume": 50000 },
+      "expected": null
+    },
+    {
+      "name": "lo-buy-not-touched",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 1000, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403040000, "open": 44600, "high": 44800, "low": 44550, "close": 44700, "volume": 50000 },
+      "expected": null
+    },
+    {
+      "name": "lo-buy-touch-capped",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 1000, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 44600, "high": 44700, "low": 44500, "close": 44550, "volume": 5000 },
+      "expected": { "barStartMs": 1795403100000, "quantity": 500, "price": 44500 }
+    },
+    {
+      "name": "lo-buy-rest",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 1000, "filledQuantity": 500, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403160000, "open": 44500, "high": 44600, "low": 44400, "close": 44500, "volume": 20000 },
+      "expected": { "barStartMs": 1795403160000, "quantity": 500, "price": 44500 }
+    },
+    {
+      "name": "lo-sell-not-touched",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "LO", "quantity": 200, "filledQuantity": 0, "limitPrice": 46000, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 45800, "high": 45950, "low": 45700, "close": 45900, "volume": 2000 },
+      "expected": null
+    },
+    {
+      "name": "lo-sell-touch",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "LO", "quantity": 200, "filledQuantity": 0, "limitPrice": 46000, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403160000, "open": 45900, "high": 46000, "low": 45850, "close": 45950, "volume": 2000 },
+      "expected": { "barStartMs": 1795403160000, "quantity": 200, "price": 46000 }
+    },
+    {
+      "name": "cap-rounds-to-zero",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 100, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 44500, "high": 44600, "low": 44000, "close": 44500, "volume": 900 },
+      "expected": null
+    },
+    {
+      "name": "zero-volume-bar",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 100, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 44500, "high": 44600, "low": 44000, "close": 44500, "volume": 0 },
+      "expected": null
+    },
+    {
+      "name": "other-trading-date",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 100, "filledQuantity": 0, "limitPrice": 44500, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795489500000, "open": 44500, "high": 44600, "low": 44000, "close": 44500, "volume": 50000 },
+      "expected": null
+    },
+    {
+      "name": "mkt-buy-slip",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "MKT", "quantity": 100, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 44900, "high": 45100, "low": 44800, "close": 45000, "volume": 5000 },
+      "expected": { "barStartMs": 1795403100000, "quantity": 100, "price": 45045 }
+    },
+    {
+      "name": "mkt-buy-clamp-ceil",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "MKT", "quantity": 100, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 47900, "high": 48000, "low": 47900, "close": 47990, "volume": 5000 },
+      "expected": { "barStartMs": 1795403100000, "quantity": 100, "price": 48000 }
+    },
+    {
+      "name": "mkt-sell-slip",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "MKT", "quantity": 100, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 45100, "high": 45100, "low": 44900, "close": 45000, "volume": 5000 },
+      "expected": { "barStartMs": 1795403100000, "quantity": 100, "price": 44955 }
+    },
+    {
+      "name": "ato-full-no-cap",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATO", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795400100000, "open": 44900, "high": 44900, "low": 44900, "close": 44900, "volume": 300 },
+      "expected": { "barStartMs": 1795400100000, "quantity": 1000, "price": 44900 }
+    },
+    {
+      "name": "ato-no-fill-after-auction-bar",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATO", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795400160000, "open": 44900, "high": 45000, "low": 44850, "close": 44950, "volume": 50000 },
+      "expected": null
+    },
+    {
+      "name": "ato-sell-no-fill-on-continuous-bar",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "ATO", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 45100, "high": 45100, "low": 44900, "close": 45000, "volume": 5000 },
+      "expected": null
+    },
+    {
+      "name": "atc-full-close",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795419900000, "open": 46850, "high": 46850, "low": 46850, "close": 46850, "volume": 100 },
+      "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 46850 }
+    },
+    {
+      "name": "ato-buy-open-above-ceil-clamped",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATO", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795400100000, "open": 49000, "high": 49000, "low": 49000, "close": 49000, "volume": 300 },
+      "expected": { "barStartMs": 1795400100000, "quantity": 1000, "price": 48000 }
+    },
+    {
+      "name": "atc-buy-close-above-ceil-clamped",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795419900000, "open": 49500, "high": 49500, "low": 49500, "close": 49500, "volume": 100 },
+      "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 48000 }
+    },
+    {
+      "name": "atc-sell-close-below-floor-clamped",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795419900000, "open": 0, "high": 0, "low": 0, "close": 0, "volume": 100 },
+      "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 41800 }
+    },
+    {
+      "name": "ceiling-buy-fills",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "LO", "quantity": 100, "filledQuantity": 0, "limitPrice": 48000, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 48000, "high": 48000, "low": 48000, "close": 48000, "volume": 10000 },
+      "expected": { "barStartMs": 1795403100000, "quantity": 100, "price": 48000 }
+    },
+    {
+      "name": "mkt-now",
+      "fn": "now",
+      "order": { "side": "buy", "type": "MKT", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "lastPrice": 45000,
+      "referenceBar": { "startMs": 1795402920000, "open": 44900, "high": 45000, "low": 44850, "close": 45000, "volume": 3000 },
+      "expected": { "barStartMs": 1795402920000, "quantity": 300, "price": 45045 }
+    },
+    {
+      "name": "mkt-now-after-partial",
+      "fn": "now",
+      "order": { "side": "buy", "type": "MKT", "quantity": 1000, "filledQuantity": 300, "limitPrice": null, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },
+      "lastPrice": 45000,
+      "referenceBar": { "startMs": 1795402920000, "open": 44900, "high": 45000, "low": 44850, "close": 45000, "volume": 3000 },
+      "expected": null
+    }
+  ]
+}

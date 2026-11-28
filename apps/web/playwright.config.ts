@@ -8,7 +8,7 @@ const SERVER_START_TIMEOUT_MS = 60_000;
 const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 const API_ORIGIN = `http://127.0.0.1:${API_PORT}`;
 const DEFAULT_VALKEY_URL = "redis://localhost:6380/0";
-const DEFAULT_SMTP_URL = "smtp://localhost:1025";
+const DEFAULT_SMTP_URL = "smtp://127.0.0.1:1025";
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 
 export default defineConfig({

@@ -139,8 +139,9 @@ jobs:
 
       - name: TS DB integration tests
         run: |
-          pnpm turbo run build --filter=@gemtrade/api^...
-          pnpm --filter @gemtrade/db --filter @gemtrade/api test:db
+          pnpm turbo run build --filter=@gemtrade/api^... --filter=@gemtrade/trading-store^... --filter=@gemtrade/worker^...
+          # One package at a time: they share gemtrade_test and Valkey, and their fixtures/cleanup collide when run in parallel.
+          pnpm --workspace-concurrency=1 --filter @gemtrade/db --filter @gemtrade/trading-store --filter @gemtrade/api --filter @gemtrade/worker test:db
 
       - name: DB integration tests
         working-directory: data

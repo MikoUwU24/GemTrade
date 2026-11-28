@@ -1,0 +1,9 @@
+{
+  "cases": [
+    { "name": "2026-11-25 zero qty ignored", "input": { "tradingDate": "2026-11-25" }, "expected": [] },
+    { "name": "2026-11-26 HPG due", "input": { "tradingDate": "2026-11-26" }, "expected": [{ "symbol": "HPG", "availableOn": "2026-11-26", "quantity": 100 }] },
+    { "name": "2026-11-28 Sat HPG due", "input": { "tradingDate": "2026-11-28" }, "expected": [{ "symbol": "HPG", "availableOn": "2026-11-26", "quantity": 100 }] },
+    { "name": "2026-11-30 Mon FPT not yet due", "input": { "tradingDate": "2026-11-30" }, "expected": [{ "symbol": "HPG", "availableOn": "2026-11-26", "quantity": 100 }] },
+    { "name": "2026-12-01 both FPT and HPG due", "input": { "tradingDate": "2026-12-01" }, "expected": [{ "symbol": "FPT", "availableOn": "2026-12-01", "quantity": 100 }, { "symbol": "HPG", "availableOn": "2026-11-26", "quantity": 100 }] }
+  ]
+}

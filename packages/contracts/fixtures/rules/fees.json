@@ -1,0 +1,11 @@
+{
+  "cases": [
+    { "name": "fee 6500000", "input": { "op": "fee", "value": 6500000 }, "expected": 9750 },
+    { "name": "fee 4450000", "input": { "op": "fee", "value": 4450000 }, "expected": 6675 },
+    { "name": "fee rounds up", "input": { "op": "fee", "value": 1234567 }, "expected": 1852 },
+    { "name": "tax rounds up", "input": { "op": "tax", "value": 1234567 }, "expected": 1235 },
+    { "name": "hold 100 @ 65000", "input": { "op": "hold", "quantity": 100, "price": 65000, "lotSize": 100 }, "expected": 6509750 },
+    { "name": "hold 100 @ 44500", "input": { "op": "hold", "quantity": 100, "price": 44500, "lotSize": 100 }, "expected": 4456675 },
+    { "name": "hold per lot 300 @ 44950", "input": { "op": "hold", "quantity": 300, "price": 44950, "lotSize": 100 }, "expected": 13505229 }
+  ]
+}

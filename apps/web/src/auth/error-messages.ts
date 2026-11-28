@@ -30,6 +30,19 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   UNKNOWN_SYMBOL: "Mã không tồn tại.",
   PRECONDITION_REQUIRED: GENERIC_ERROR_MESSAGE,
   WATCHLIST_VERSION_CONFLICT: "Danh sách đã được thay đổi ở nơi khác",
+  ORDER_SESSION_CLOSED: "Phiên giao dịch đã đóng.",
+  ORDER_TYPE_PHASE_MISMATCH: "Loại lệnh không hợp lệ trong phiên hiện tại.",
+  ORDER_PRICE_TICK_INVALID: "Giá đặt không đúng bước giá quy định.",
+  ORDER_PRICE_OUT_OF_BAND: "Giá đặt nằm ngoài biên độ trần/sàn.",
+  ORDER_QUANTITY_LOT_INVALID: "Khối lượng phải là bội số của lô giao dịch.",
+  ORDER_CASH_INSUFFICIENT: "Số dư tiền khả dụng không đủ.",
+  ORDER_POSITION_INSUFFICIENT: "Số lượng chứng khoán khả dụng không đủ.",
+  ORDER_INSTRUMENT_NOT_TRADABLE: "Mã chứng khoán hiện không thể giao dịch.",
+  ORDER_PRICE_LIMITS_UNAVAILABLE: "Chưa có giá tham chiếu/biên độ cho mã này.",
+  ORDER_STATUS_NOT_CANCELLABLE: "Lệnh ở trạng thái không thể hủy.",
+  ORDER_IDEMPOTENCY_KEY_REUSED: "Mã lệnh trùng lặp với nội dung khác.",
+  ACCOUNT_STATUS_INACTIVE: "Tài khoản giao dịch không ở trạng thái hoạt động.",
+  ACCOUNT_LOCK_TIMEOUT: "Hệ thống đang bận, vui lòng thử lại sau vài giây.",
 };
 
 export function messageForError(error: unknown): string {
