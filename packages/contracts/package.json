@@ -27,6 +27,6 @@
     "@gemtrade/eslint-config": "workspace:*",
     "eslint": "^9",
     "typescript": "^5",
-    "vitest": "^3"
+    "vitest": "^3.2.7"
   }
 }

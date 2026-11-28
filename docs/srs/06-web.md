@@ -13,6 +13,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/` | `LandingPage` (ô `SymbolSearch`) | |
 | `/board` | `BoardPage` | `group` (mặc định `VN30`, bị bỏ khỏi URL khi bằng mặc định) |
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
+| `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn) |
 | `/login` | `LoginPage` | `next` |
 | `/register` | `RegisterPage` | |
 | `/verify-email` | `VerifyEmailPage` | `token` |
@@ -20,7 +21,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/reset-password` | `ResetPasswordPage` | `token` |
 | `/account` | `AccountPage` (trong `RequireAuth`) | |
 
-`AppLayout`: thanh đầu có liên kết "Bảng giá" tới `/board`, ô tìm mã (ẩn ở `/`), `UserMenu`; `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+`AppLayout`: thanh đầu có liên kết "Bảng giá" tới `/board`, "Giao dịch" tới `/trade`, ô tìm mã (ẩn ở `/`), `UserMenu`; `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
 
 ## 3. Lấy dữ liệu
 
@@ -64,6 +65,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | Loại | Nơi | Ghi chú |
 |---|---|---|
 | Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả |
-| E2E | `apps/web/e2e/{chart,account,realtime}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; không chạy trong CI |
+| E2E | `apps/web/e2e/{chart,account,realtime}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005) và Vite (cổng 5175) với `reuseExistingServer: false`, bỏ qua `trading.spec.ts` |
+| E2E giao dịch | `apps/web/e2e/trading.spec.ts` (`playwright.trading.config.ts`) | `pnpm --filter @gemtrade/web test:e2e:trading`; khởi động API (3006), Worker `matcher,eod` (8096), Vite (5176), Valkey db 13, replay `2030-01-07`: khớp lệnh live + chặn T+2, hủy giải tỏa, đặt lại giai đoạn |
 | Probe đo tay (không chạy CI) | `apps/web/e2e/board-load-probe.mjs` (RAM/FPS, N tab khách), `apps/web/e2e/latency-probe.mjs` (độ trễ `md:ticks` → trình duyệt theo từng tick, đọc `XRANGE md:ticks` sau khi chạy) | Cần API với `TRUST_PROXY=127.0.0.1`, `vite preview` và một replay đang chạy; cách chạy và kết quả ở `docs/superpowers/notes/p2-ram-remeasure.md`, `p2-latency.md` |
 | Nội dung e2e | `chart`: RSI 14 trên legend bằng `indicators_daily.rsi14`; `account`: đăng ký, xác thực qua Mailpit, đăng nhập, watchlist, đăng xuất; `realtime`: hai tab `/board?group=VN30` hội tụ giá trong 3 s kèm nến 1m cập nhật trực tiếp, nến 5m gộp khung 1m live trong 3 s (BR-23), và watchlist đồng bộ hai tab trong 2 s (BR-11) |

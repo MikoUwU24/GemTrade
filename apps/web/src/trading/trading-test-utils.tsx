@@ -7,7 +7,7 @@ import { createFakeClient, type FakeRoute } from "../auth/test-utils";
 import { ToastProvider } from "../components/Toaster";
 
 export const ACCOUNT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-export const ORDER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ORDER_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 export function makeOrder(overrides: Partial<Order> = {}): Order {
   return {

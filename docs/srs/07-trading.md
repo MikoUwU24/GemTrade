@@ -20,7 +20,9 @@ Cài đặt lõi giao dịch giả lập tài khoản cơ sở: quy tắc thị 
 - `postJournal` (`packages/trading-store/src/journal.ts`) kiểm cân bằng trước khi ghi, idempotent theo `idempotency_key`, và cập nhật bảng chiếu `cash_balances` / `positions`. DB áp đặt cân bằng và chỉ-thêm bằng trigger (`db/migrations/20270118000003_ledger.sql`).
 - `reconcileAccount` (`packages/trading-store/src/reconcile.ts`) đối chiếu tổng `ledger_postings` với `cash_balances` và `positions`, và đối chiếu số đã phong tỏa với lệnh đang mở: Σ `held_cash_remaining` của lệnh mua mở = `cash.held` (bucket báo lỗi `orders.held_cash`), Σ khối lượng chưa khớp của lệnh bán mở = `sec.held` theo mã (`orders.held_qty`).
 - Index `ledger_journals_account` trên `ledger_journals(account_id)` (`db/migrations/20270118000004_ledger_journals_account_index.sql`) cho cascade xóa người dùng (BR-05) và truy vấn theo tài khoản.
-- Thanh toán chứng khoán T+2 (`packages/trading-store/src/settlement.ts`): **đã chuyển từ P3.6 sang S5** — `settleAccount` / `settleDueSecurities` chuyển `sec.pending` có `available_on <= tradingDate` sang `sec.available` với `idempotency_key = settle:{accountId}:{tradingDate}`. **S6 P3.6 vẫn phụ trách:** job EOD Dagster (`POST /internal/jobs/{name}`, `settle-t2` gọi lại hàm này), cổ tức tiền/cổ phiếu (BR-47/48), đáo hạn CW (BR-49), hủy niêm yết (BR-50), và job đối chiếu ban đêm.
+- Thanh toán chứng khoán T+2 (`packages/trading-store/src/settlement.ts`): `settleAccount` / `settleDueSecurities` chuyển `sec.pending` có `available_on <= tradingDate` sang `sec.available` với `idempotency_key = settle:{accountId}:{tradingDate}`.
+- **Job EOD HTTP (`apps/worker/src/eod/server.ts`, `apps/worker/src/eod/jobs.ts`)**: mở trên `INTERNAL_JOBS_PORT` (8091), xác thực Bearer `INTERNAL_JOBS_TOKEN`, chống chạy trùng (`409 JOB_ALREADY_RUNNING`): `settle-t2`, `corporate-actions` (BR-47/48: cổ tức tiền trừ thuế 5% vào ngày thanh toán theo snapshot EOD `ex_date - 1`, cổ tức cổ phiếu/thưởng cộng `sec.pending` mở khóa sau 20 phiên và pha loãng `avg_cost`), `expire-instruments` (BR-49/50: đáo hạn CW theo bình quân 5 phiên đóng cửa mã cơ sở trước đáo hạn trừ thuế 10 bps, hết hạn lệnh mở mã `delisted`), và `reconcile-ledger` (kiểm tra tổng sổ cái vs projection).
+- **Đặt lại tài khoản (`apps/api/src/trading/reset-account.ts`, `packages/trading-store/src/accounts.ts`, BR-31)**: đóng giai đoạn cũ (chỉ đọc), hủy lệnh chờ, tạo giai đoạn mới `BASE_INITIAL_CASH = 1_000_000_000`, khóa đặt lại 7 ngày (`429 ACCOUNT_RESET_TOO_SOON`).
 
 ## 3. Worker khớp lệnh (`apps/worker`)
 
@@ -43,6 +45,7 @@ Cài đặt lõi giao dịch giả lập tài khoản cơ sở: quy tắc thị 
 | BR | Nội dung | File thi hành |
 |---|---|---|
 | BR-30 | Tài khoản cơ sở 1 tỷ VND | `packages/trading-store/src/accounts.ts` (`ensureBaseAccount`) |
+| BR-31 | Đặt lại tài khoản cơ sở về 1 tỷ VND, khóa 7 ngày, giữ giai đoạn cũ | `packages/trading-store/src/accounts.ts`, `apps/api/src/trading/reset-account.ts` |
 | BR-32 | Sổ cái kép cân bằng, chỉ-thêm | `db/migrations/20270118000003_ledger.sql`, `packages/trading-core/src/ledger.ts`, `packages/trading-store/src/journal.ts` |
 | BR-33 | Loại lệnh LO/MKT/ATO/ATC và hủy; ATO hết hạn khi rời phiên ATO | `packages/contracts/src/trading.ts`, `packages/trading-core/src/auction.ts`, `apps/api/src/trading/cancel-order.ts`, `apps/worker/src/matcher/expiry.ts` |
 | BR-34, BR-35 | Kiểm tra phiên giao dịch | `packages/trading-core/src/session.ts` (`phaseRejection`) |
@@ -52,3 +55,7 @@ Cài đặt lõi giao dịch giả lập tài khoản cơ sở: quy tắc thị 
 | BR-39 | Idempotency `clientOrderId` + fingerprint | `packages/trading-core/src/fingerprint.ts`, `apps/api/src/trading/place-order.ts` |
 | BR-40…45 | Quy tắc khớp nến 1m (BR-42: ATO chỉ trên nến 09:15, giá ATO/ATC kẹp biên độ) | `packages/trading-core/src/matching.ts`, `packages/trading-core/src/auction.ts`, `apps/worker/src/matcher/apply-bar-fill.ts`, `market-order.ts` |
 | BR-46 | Thanh toán T+2, chỉ bán `sec.available` | `packages/trading-core/src/settlement.ts`, `packages/trading-store/src/settlement.ts`, `apps/worker/src/settlement.ts` |
+| BR-47 | Cổ tức tiền mặt (thuế 5%) trả vào ngày thanh toán cho người giữ cuối `ex_date - 1` | `packages/trading-core/src/corporate-actions.ts`, `packages/trading-store/src/corporate-actions.ts` |
+| BR-48 | Cổ tức cổ phiếu / thưởng cộng `sec.pending`, mở khóa +20 phiên, pha loãng `avg_cost` | `packages/trading-core/src/corporate-actions.ts`, `packages/trading-store/src/corporate-actions.ts` |
+| BR-49 | Đáo hạn CW (bình quân 5 phiên mã cơ sở − giá thực hiện, trừ thuế 10 bps) | `packages/trading-core/src/warrant-expiry.ts`, `packages/trading-store/src/warrant-expiry.ts` |
+| BR-50 | Hủy niêm yết: đóng băng vị thế theo `lastClose`, hết hạn lệnh mở, cấm bán | `apps/worker/src/eod/jobs.ts`, `apps/api/src/trading/place-order.ts`, `apps/web/src/trading/portfolio.ts` |

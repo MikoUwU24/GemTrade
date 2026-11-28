@@ -76,8 +76,8 @@ describe("OrderForm base", () => {
     const posted: unknown[] = [];
     const order: Order = makeOrder();
     renderTrading(<OrderForm accountId={ACCOUNT_ID} symbol="FPT" context={BASE_CONTEXT} />, [
-      route("POST", ORDERS_PATH, ({ body }) => {
-        posted.push(body);
+      route("POST", ORDERS_PATH, (options) => {
+        posted.push(options?.body);
         return order;
       }),
     ]);
@@ -93,8 +93,8 @@ describe("OrderForm base", () => {
   it("blocks an off-tick price with the tick message and sends nothing", async () => {
     const posted: unknown[] = [];
     renderTrading(<OrderForm accountId={ACCOUNT_ID} symbol="FPT" context={BASE_CONTEXT} />, [
-      route("POST", ORDERS_PATH, ({ body }) => {
-        posted.push(body);
+      route("POST", ORDERS_PATH, (options) => {
+        posted.push(options?.body);
         return makeOrder();
       }),
     ]);
@@ -148,8 +148,8 @@ describe("OrderForm retry", () => {
     let attempt = 0;
     const order = makeOrder();
     renderTrading(<OrderForm accountId={ACCOUNT_ID} symbol="FPT" context={BASE_CONTEXT} />, [
-      route("POST", ORDERS_PATH, ({ body }) => {
-        const payload = body as { clientOrderId: string };
+      route("POST", ORDERS_PATH, (options) => {
+        const payload = options?.body as { clientOrderId: string };
         ids.push(payload.clientOrderId);
         attempt += 1;
         if (attempt === 1) throw new Error("network");

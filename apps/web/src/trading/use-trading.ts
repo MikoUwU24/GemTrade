@@ -1,4 +1,4 @@
-import type { AccountKind, OrderPlaceBody } from "@gemtrade/contracts";
+import type { OrderPlaceBody } from "@gemtrade/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { messageForError } from "../auth/error-messages";
@@ -6,7 +6,7 @@ import { useToast } from "../components/Toaster";
 import { useRealtime } from "../realtime/RealtimeProvider";
 import { useTradingApi } from "./trading-api";
 
-export const TRADING_QUERY_KEYS = {
+const TRADING_QUERY_KEYS = {
   all: ["trading"],
   accounts: ["trading", "accounts"],
   account: (id: string) => ["trading", "account", id],
@@ -20,12 +20,6 @@ export function useAccounts() {
     queryKey: TRADING_QUERY_KEYS.accounts,
     queryFn: api.listAccounts,
   });
-}
-
-export function useActiveAccount(kind: AccountKind) {
-  const query = useAccounts();
-  const active = query.data?.find((account) => account.kind === kind && account.status === "active");
-  return { ...query, account: active };
 }
 
 export function useAccountDetail(accountId: string | undefined) {

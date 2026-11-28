@@ -25,7 +25,7 @@ export interface TradingApi {
   getTradingInfo(symbol: string): Promise<TradingInfo>;
 }
 
-export function createTradingApi(client: ApiClient): TradingApi {
+function createTradingApi(client: ApiClient): TradingApi {
   return {
     listAccounts: async () =>
       accountsResponseSchema.parse(await client.send("GET", "/accounts")).accounts,

@@ -53,6 +53,11 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm build` | Production build |
 | `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
 | `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out; `e2e/realtime.spec.ts` verifies two-tab `/board?group=VN30` price convergence within 3 s, live 1m candle updates on `/symbol/FPT?tf=1m`, and two-tab watchlist sync within 2 s (BR-11) |
+| `pnpm --filter @gemtrade/web test:e2e:trading` | Playwright trading E2E (`playwright.trading.config.ts`): starts isolated API (3006), Worker `matcher,eod` (8096), Vite (5176), Valkey db 13, replay `2030-01-07`; tests live order fill + T+2 sell block, cancel hold release, and account reset/period history |
+| `pnpm depcruise` | Check package dependency boundaries (e.g., no IO imports in `@gemtrade/trading-core`) |
+| `pnpm knip:check` | Fail on any new unused exports/files/dependencies beyond `knip-baseline.json` |
+| `pnpm licenses:check` | Check production dependency licenses against `license-exceptions.json` |
+| `pnpm --filter @gemtrade/trading-core mutation` | Run Stryker mutation testing on `packages/trading-core` (`break: 73`) |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
