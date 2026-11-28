@@ -1,0 +1,378 @@
+import { randomUUID } from "node:crypto";
+
+import { closeDb, createDb } from "@gemtrade/db";
+import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import {
+  closeOrder,
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  ensureBaseAccount,
+  loadRuleSet,
+  lockAccount,
+  lockOrder,
+  postJournal,
+  reconcileAccount,
+} from "@gemtrade/trading-store";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { applyBarFill } from "./apply-bar-fill.js";
+import { runMatcher } from "./matcher.js";
+import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./test-support.js";
+
+const DOMAIN = "wk-matcher.example";
+const PREFIX = "WKM_";
+const SYMBOL = `${PREFIX}S5B`;
+const TRADE_DATE = "2026-11-23";
+const PLACED_AT = new Date("2026-11-23T03:03:30.000Z"); // 10:03:30 VN → eligible 10:04 VN
+const DEFAULT_HIGH = 45_000;
+const DEFAULT_LOW = 44_500;
+const DEFAULT_CLOSE = 44_700;
+const DEFAULT_VOLUME = 5_000;
+const DRAIN_WAIT_MS = 250;
+
+const db = createDb(TEST_DATABASE_URL);
+const redis = new Redis(TEST_VALKEY_URL);
+const sub = new Redis(TEST_VALKEY_URL);
+
+function vnTime(hhmm: string, date = TRADE_DATE): number {
+  return Date.parse(`${date}T${hhmm}:00+07:00`);
+}
+
+function makeBar(hhmm: string, overrides: { low?: number; high?: number; close?: number; volume?: number }, date = TRADE_DATE) {
+  const startMs = vnTime(hhmm, date);
+  return {
+    startMs,
+    open: 44_900,
+    high: overrides.high ?? DEFAULT_HIGH,
+    low: overrides.low ?? DEFAULT_LOW,
+    close: overrides.close ?? DEFAULT_CLOSE,
+    volume: overrides.volume ?? DEFAULT_VOLUME,
+  };
+}
+
+async function xaddBars(stream: string, bars: readonly ReturnType<typeof makeBar>[]): Promise<void> {
+  for (const b of bars) {
+    await redis.xadd(
+      stream,
+      "*",
+      "v",
+      "1",
+      "sym",
+      SYMBOL,
+      "b",
+      JSON.stringify([b.startMs, b.open, b.high, b.low, b.close, b.volume]),
+      "closed",
+      "true",
+    );
+  }
+}
+
+async function runUntilDrained(options: {
+  stream: string;
+  group: string;
+  tradeOrdersChannel: string;
+  sysSessionChannel: string;
+  acknowledge?: (ids: readonly string[]) => Promise<void>;
+}): Promise<void> {
+  try {
+    await redis.xgroup("CREATE", options.stream, options.group, "0", "MKSTREAM");
+  } catch (error) {
+    if (!(error instanceof Error && error.message.includes("BUSYGROUP"))) throw error;
+  }
+  const controller = new AbortController();
+  const promise = runMatcher(
+    {
+      db,
+      redis,
+      subscriber: sub,
+      rules: (date) => loadRuleSet(db, date),
+      now: () => PLACED_AT,
+      marketClockMode: "live",
+      log: silentLog,
+      stream: options.stream,
+      group: options.group,
+      consumer: "test-consumer",
+      blockMs: 50,
+      graceMs: 0,
+      channels: { tradeOrders: options.tradeOrdersChannel, sysSession: options.sysSessionChannel },
+      ...(options.acknowledge === undefined ? {} : { acknowledge: options.acknowledge }),
+    },
+    controller.signal,
+  );
+  await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+  controller.abort();
+  await promise;
+}
+
+async function fills(orderId: string) {
+  const rows = await db
+    .selectFrom("fills")
+    .select(["bar_ts", "qty", "price", "fee", "tax"])
+    .where("order_id", "=", orderId)
+    .orderBy("bar_ts", "asc")
+    .execute();
+  return rows.map((r) => ({ barTs: r.bar_ts.toISOString(), quantity: r.qty, price: r.price, fee: r.fee, tax: r.tax }));
+}
+
+beforeAll(async () => {
+  await redis.select(TEST_VALKEY_DB);
+  await sub.select(TEST_VALKEY_DB);
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("reference_prices")
+    .values({ symbol: SYMBOL, trading_date: TRADE_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" })
+    .execute();
+});
+
+beforeEach(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await db.deleteFrom("ohlcv_1m").where("symbol", "=", SYMBOL).execute();
+});
+
+afterAll(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await sub.quit();
+  await redis.quit();
+  await closeDb(db);
+});
+
+describe("matcher", () => {
+  it("fills on the first eligible bar that touches the limit, capped at 10% of volume (BR-40, BR-43)", async () => {
+    const userId = await createVerifiedTestUser(db, `m1@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 1000, limitPrice: 44_500,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    const stream = `test:bars:${randomUUID()}`;
+    await xaddBars(stream, [
+      makeBar("10:03", { low: 44_000, volume: 50_000 }),
+      makeBar("10:04", { low: 44_550, volume: 50_000 }),
+      makeBar("10:05", { low: 44_500, volume: 5_000 }),
+    ]);
+    await runUntilDrained({
+      stream, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+
+    expect(await fills(orderId)).toEqual([
+      { barTs: new Date(vnTime("10:05")).toISOString(), quantity: 500, price: 44_500, fee: 33_375, tax: 0 },
+    ]);
+    const ord = await db.selectFrom("orders").select(["status", "filled_qty"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(ord).toEqual({ status: "partially_filled", filled_qty: 500 });
+    const pos = await db.selectFrom("positions").select(["qty_pending", "qty_available"]).where("account_id", "=", accountId).executeTakeFirstOrThrow();
+    expect(pos).toEqual({ qty_pending: 500, qty_available: 0 });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher redelivery", () => {
+
+  it("redelivered bar does not fill twice", async () => {
+    const userId = await createVerifiedTestUser(db, `m2@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    const stream = `test:bars:${randomUUID()}`;
+    const group = `g-${randomUUID()}`;
+    const tradeOrdersChannel = `test:to:${randomUUID()}`;
+    const sysSessionChannel = `test:sys:${randomUUID()}`;
+    await xaddBars(stream, [makeBar("10:05", { low: 44_500, volume: 5_000 })]);
+
+    let failOnce = true;
+    await runUntilDrained({
+      stream, group, tradeOrdersChannel, sysSessionChannel,
+      acknowledge: async (ids) => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("simulated crash before XACK");
+        }
+        await redis.xack(stream, group, ...ids);
+      },
+    });
+    await runUntilDrained({ stream, group, tradeOrdersChannel, sysSessionChannel });
+
+    expect(await fills(orderId)).toHaveLength(1);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher revised bar", () => {
+
+  it("revised bar is idempotent per order", async () => {
+    const userId = await createVerifiedTestUser(db, `m3@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderA = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const orderB = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_100,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    const stream = `test:bars:${randomUUID()}`;
+    await xaddBars(stream, [
+      makeBar("10:05", { low: 44_500, volume: 5_000 }),
+      makeBar("10:05", { low: 44_100, volume: 5_000 }),
+    ]);
+    await runUntilDrained({
+      stream, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+
+    expect(await fills(orderA)).toHaveLength(1);
+    expect(await fills(orderB)).toHaveLength(1);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher races", () => {
+
+  it("cancel racing a fill keeps the ledger balanced", async () => {
+    const userId = await createVerifiedTestUser(db, `m4@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    const touching = makeBar("10:05", { low: 44_500, volume: 5_000 });
+    await Promise.all([
+      db.transaction().execute(async (trx) => {
+        await lockAccount(trx, accountId);
+        const ord = await lockOrder(trx, orderId);
+        if (ord && (ord.status === "open" || ord.status === "partially_filled")) {
+          await closeOrder(trx, { order: ord, status: "cancelled", now: PLACED_AT });
+        }
+      }),
+      applyBarFill(
+        {
+          db, redis, rules: (d) => loadRuleSet(db, d), now: () => PLACED_AT, log: silentLog,
+          channels: { tradeOrders: `test:to:${randomUUID()}` },
+        },
+        { orderId, bar: touching },
+      ),
+    ]);
+
+    const final = await db.selectFrom("orders").select(["status", "held_cash_remaining"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(["cancelled", "filled", "partially_filled"]).toContain(final.status);
+    const cashRow = await db.selectFrom("cash_balances").select("held").where("account_id", "=", accountId).executeTakeFirstOrThrow();
+    expect(cashRow.held).toBe(final.held_cash_remaining);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+
+  it("a bar of another trading date never fills (Ruling 9)", async () => {
+    const userId = await createVerifiedTestUser(db, `m5@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    const stream = `test:bars:${randomUUID()}`;
+    await xaddBars(stream, [makeBar("10:05", { low: 44_000, volume: 50_000 }, "2026-11-24")]);
+    await runUntilDrained({
+      stream, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+    expect(await fills(orderId)).toEqual([]);
+  });
+});
+
+describe("matcher MKT & sell", () => {
+
+  it("MKT order fills immediately from quote and the latest ohlcv_1m bar (BR-41, Ruling 7)", async () => {
+    const userId = await createVerifiedTestUser(db, `m6@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const refTs = new Date(vnTime("10:02"));
+    await db
+      .insertInto("ohlcv_1m")
+      .values({ symbol: SYMBOL, ts: refTs, open: 44_900, high: 45_000, low: 44_850, close: 45_000, volume: 3_000 })
+      .execute();
+    await redis.hset(
+      `quote:${SYMBOL}`,
+      "json",
+      JSON.stringify({
+        v: 1,
+        sym: SYMBOL,
+        ts: refTs.getTime(),
+        px: 45_000,
+        ref: 44_900,
+        ceil: 48_000,
+        floor: 41_800,
+        open: 44_900,
+        high: 45_000,
+        low: 44_850,
+        chg: 100,
+        chgPct: 0.22,
+        vol: 3_000,
+        bid: [],
+        ask: [],
+        session: "CONT",
+      }),
+    );
+    const mktId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "MKT", quantity: 1000, limitPrice: null,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    await runUntilDrained({
+      stream: `test:bars:${randomUUID()}`, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+    expect(await fills(mktId)).toEqual([
+      { barTs: refTs.toISOString(), quantity: 300, price: 45_045, fee: 20_271, tax: 0 },
+    ]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher sell", () => {
+
+  it("sell fill credits cash net of fee and tax", async () => {
+    const userId = await createVerifiedTestUser(db, `m7@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId, kind: "account_open", refType: "account", refId: accountId,
+        tradingDate: TRADE_DATE, occurredAt: PLACED_AT, idempotencyKey: `seed-sell:${accountId}`,
+        postings: [
+          { accountId, bucket: "sec.available", unit: SYMBOL, amount: 100, availableOn: null },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: SYMBOL, amount: -100, availableOn: null },
+        ],
+      }),
+    );
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const sellId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "sell", type: "LO", quantity: 100, limitPrice: 46_000,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const stream = `test:bars:${randomUUID()}`;
+    await xaddBars(stream, [makeBar("10:05", { high: 46_000, volume: 5_000 })]);
+    await runUntilDrained({
+      stream, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+    expect(await fills(sellId)).toEqual([
+      { barTs: new Date(vnTime("10:05")).toISOString(), quantity: 100, price: 46_000, fee: 6_900, tax: 4_600 },
+    ]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});

@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "turbo --log-prefix=none dev --ui=tui",
     "build": "turbo build",
+    "worker:start": "node apps/worker/dist/main.js",
     "lint": "turbo lint && pnpm lint:scripts",
     "lint:scripts": "eslint --max-warnings 0 --no-warn-ignored --no-error-on-unmatched-pattern scripts",
     "type-check": "turbo type-check",

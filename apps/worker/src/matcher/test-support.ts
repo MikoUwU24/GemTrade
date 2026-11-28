@@ -1,0 +1,128 @@
+import { randomUUID } from "node:crypto";
+
+import type { OrderSide, OrderType } from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import { basePolicy, eligibleFromMs, orderRequestFingerprint, type RuleSet, type TradableInstrument } from "@gemtrade/trading-core";
+import { insertOrder, loadPriceLimits, loadTradableInstrument, lockAccount, postJournal, readBalances } from "@gemtrade/trading-store";
+import type { Kysely, Transaction } from "kysely";
+
+export const TEST_DATABASE_URL =
+  process.env["TEST_DATABASE_URL"] ??
+  "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable";
+export const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:6380/15";
+export const TEST_VALKEY_DB = 15;
+const CLIENT_ID_SLICE = 12;
+
+export const silentLog = {
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+  debug: () => undefined,
+};
+
+async function postTestHoldJournal(
+  trx: Transaction<DB>,
+  input: {
+    readonly accountId: string;
+    readonly orderId: string;
+    readonly symbol: string;
+    readonly side: OrderSide;
+    readonly quantity: number;
+    readonly holdCash: number;
+    readonly placedAt: Date;
+    readonly tradingDate: string;
+  },
+): Promise<void> {
+  const postings = basePolicy.holdPostings({
+    accountId: input.accountId,
+    symbol: input.symbol,
+    side: input.side,
+    quantity: input.quantity,
+    holdCash: input.holdCash,
+  });
+  if (postings.length === 0) return;
+  await postJournal(trx, {
+    accountId: input.accountId,
+    kind: "order_hold",
+    refType: "order",
+    refId: input.orderId,
+    tradingDate: input.tradingDate,
+    occurredAt: input.placedAt,
+    idempotencyKey: `hold:${input.orderId}`,
+    postings,
+  });
+}
+
+async function persistTestOrder(
+  db: Kysely<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly market: string;
+    readonly side: OrderSide;
+    readonly type: OrderType;
+    readonly quantity: number;
+    readonly limitPrice: number | null;
+    readonly holdPrice: number | null;
+    readonly holdCash: number;
+    readonly placedAt: Date;
+    readonly tradingDate: string;
+  },
+): Promise<string> {
+  const orderId = randomUUID();
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, input.accountId);
+    await insertOrder(trx, {
+      id: orderId,
+      account_id: input.accountId,
+      client_order_id: `w-${orderId.slice(0, CLIENT_ID_SLICE)}`,
+      symbol: input.symbol,
+      market: input.market,
+      side: input.side,
+      type: input.type,
+      qty: input.quantity,
+      limit_price: input.limitPrice,
+      hold_price: input.holdPrice,
+      held_cash_remaining: input.holdCash,
+      request_fingerprint: orderRequestFingerprint({
+        symbol: input.symbol, side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice,
+      }),
+      placed_at: input.placedAt,
+      eligible_from: new Date(eligibleFromMs({ placedAtMs: input.placedAt.getTime(), type: input.type })),
+      trading_date: input.tradingDate,
+    });
+    await postTestHoldJournal(trx, { ...input, orderId });
+  });
+  return orderId;
+}
+
+export async function placeTestOrder(
+  db: Kysely<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly side: OrderSide;
+    readonly type: OrderType;
+    readonly quantity: number;
+    readonly limitPrice: number | null;
+    readonly placedAt: Date;
+    readonly tradingDate: string;
+    readonly rules: RuleSet;
+  },
+): Promise<string> {
+  const instrument = (await loadTradableInstrument(db, input.symbol)) as TradableInstrument;
+  const limits = (await loadPriceLimits(db, { instrument, tradingDate: input.tradingDate, rules: input.rules }))!;
+  const draft = { side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice };
+  const balances = await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, input.accountId);
+    return readBalances(trx, { accountId: input.accountId, symbol: input.symbol });
+  });
+  const check = basePolicy.checkOrder({ draft, instrument, phase: "CONT", limits, rules: input.rules, balances });
+  if (!check.ok) throw new Error(`Test order rejected: ${check.code} ${check.detail}`);
+  return persistTestOrder(db, {
+    ...input,
+    market: instrument.exchange,
+    holdPrice: check.holdPrice,
+    holdCash: check.holdCash,
+  });
+}

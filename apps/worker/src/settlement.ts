@@ -1,0 +1,51 @@
+import type { DB } from "@gemtrade/db";
+import { tradingDateOf } from "@gemtrade/trading-core";
+import { settleDueSecurities } from "@gemtrade/trading-store";
+import type { Kysely } from "kysely";
+
+import type { WorkerLogger } from "./publish.js";
+
+export const SETTLEMENT_CHECK_INTERVAL_MS = 60_000;
+
+export class SettlementTrigger {
+  private readonly db: Kysely<DB>;
+  private readonly log: WorkerLogger;
+  private readonly run: typeof settleDueSecurities;
+  private lastTradingDate: string | null = null;
+  private inFlight: Promise<void> | null = null;
+
+  constructor(deps: {
+    readonly db: Kysely<DB>;
+    readonly log: WorkerLogger;
+    readonly run?: typeof settleDueSecurities;
+  }) {
+    this.db = deps.db;
+    this.log = deps.log;
+    this.run = deps.run ?? settleDueSecurities;
+  }
+
+  async onMarketTime(now: Date): Promise<void> {
+    if (this.inFlight !== null) {
+      await this.inFlight;
+      return;
+    }
+    const tradingDate = tradingDateOf(now);
+    if (tradingDate === this.lastTradingDate) {
+      return;
+    }
+    this.inFlight = this.execute(tradingDate, now);
+    try {
+      await this.inFlight;
+    } finally {
+      this.inFlight = null;
+    }
+  }
+
+  private async execute(tradingDate: string, now: Date): Promise<void> {
+    const result = await this.run(this.db, { tradingDate, now });
+    this.lastTradingDate = tradingDate;
+    if (result.journalsPosted > 0) {
+      this.log.info({ tradingDate, ...result }, "settled T+2 securities");
+    }
+  }
+}

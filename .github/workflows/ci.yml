@@ -139,8 +139,8 @@ jobs:
 
       - name: TS DB integration tests
         run: |
-          pnpm turbo run build --filter=@gemtrade/api^... --filter=@gemtrade/trading-store^...
-          pnpm --filter @gemtrade/db --filter @gemtrade/trading-store --filter @gemtrade/api test:db
+          pnpm turbo run build --filter=@gemtrade/api^... --filter=@gemtrade/trading-store^... --filter=@gemtrade/worker^...
+          pnpm --filter @gemtrade/db --filter @gemtrade/trading-store --filter @gemtrade/api --filter @gemtrade/worker test:db
 
       - name: DB integration tests
         working-directory: data
