@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   basePolicy,
   buildRuleSet,
+  FillAboveHoldPriceError,
   isBalanced,
   nextAverageCost,
   type OrderCheckInput,
@@ -194,5 +195,25 @@ describe("basePolicy settlement & average cost", () => {
         fee: 6_750,
       }),
     ).toBe(expectedAverage);
+  });
+});
+
+describe("basePolicy fill buy above the hold price (review I3)", () => {
+  it("throws FillAboveHoldPriceError instead of debiting more than the hold", () => {
+    const holdPrice = 48_000;
+    const fillPrice = 48_100;
+    const heldCash = 4_807_200;
+    expect(() =>
+      basePolicy.fillPostings({
+        accountId: USER_ACCOUNT,
+        symbol: "FPT",
+        side: "buy",
+        fill: { quantity: DEFAULT_SHARES, price: fillPrice },
+        order: { quantity: DEFAULT_SHARES, filledQuantity: 0, holdPrice, heldCashRemaining: heldCash },
+        fees: rules.fees,
+        lotSize: DEFAULT_SHARES,
+        availableOn: SETTLEMENT_DATE,
+      }),
+    ).toThrow(FillAboveHoldPriceError);
   });
 });

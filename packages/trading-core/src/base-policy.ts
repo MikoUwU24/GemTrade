@@ -17,6 +17,17 @@ import { instrumentRules, type TradableInstrument } from "./rule-set.js";
 import { phaseRejection } from "./session.js";
 import { isOnTick, tickSizeAt } from "./tick-size.js";
 
+/** A buy fill priced above the order's hold price would debit more cash than BR-37 reserved. */
+export class FillAboveHoldPriceError extends Error {
+  constructor(input: { readonly price: number; readonly holdPrice: number | null }) {
+    super(
+      `Buy fill price ${String(input.price)} exceeds the order hold price ${String(input.holdPrice)}; ` +
+        "the fill was not posted. Check the bar and the day's price limits.",
+    );
+    this.name = "FillAboveHoldPriceError";
+  }
+}
+
 const BASE_ALLOWED_KINDS = new Set<TradableInstrument["kind"]>(["stock", "etf", "cw"]);
 
 function reject(code: OrderRejectCode, detail: string): OrderCheckResult {
@@ -95,10 +106,13 @@ function holdPostings(input: HoldInput): readonly PostingDraft[] {
 
 function fillBuyPostings(input: FillInput): FillOutcome {
   const { accountId, symbol, fill, order, fees, lotSize, availableOn } = input;
+  if (order.holdPrice === null || fill.price > order.holdPrice) {
+    throw new FillAboveHoldPriceError({ price: fill.price, holdPrice: order.holdPrice });
+  }
   const cost = assertSafeInt(fill.quantity * fill.price, "fillBuyCost");
   const fee = tradeFee(cost, fees);
   const completesOrder = order.filledQuantity + fill.quantity === order.quantity;
-  const perFillBound = estimateBuyHold({ quantity: fill.quantity, price: order.holdPrice!, lotSize, fees });
+  const perFillBound = estimateBuyHold({ quantity: fill.quantity, price: order.holdPrice, lotSize, fees });
   const cashReleased = completesOrder ? order.heldCashRemaining : Math.min(order.heldCashRemaining, perFillBound);
   const refund = cashReleased - cost - fee;
   return {

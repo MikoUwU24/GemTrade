@@ -104,6 +104,27 @@
       "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 46850 }
     },
     {
+      "name": "ato-buy-open-above-ceil-clamped",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATO", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795400100000, "open": 49000, "high": 49000, "low": 49000, "close": 49000, "volume": 300 },
+      "expected": { "barStartMs": 1795400100000, "quantity": 1000, "price": 48000 }
+    },
+    {
+      "name": "atc-buy-close-above-ceil-clamped",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795419900000, "open": 49500, "high": 49500, "low": 49500, "close": 49500, "volume": 100 },
+      "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 48000 }
+    },
+    {
+      "name": "atc-sell-close-below-floor-clamped",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795419900000, "open": 0, "high": 0, "low": 0, "close": 0, "volume": 100 },
+      "expected": { "barStartMs": 1795419900000, "quantity": 300, "price": 41800 }
+    },
+    {
       "name": "ceiling-buy-fills",
       "fn": "onBar",
       "order": { "side": "buy", "type": "LO", "quantity": 100, "filledQuantity": 0, "limitPrice": 48000, "eligibleFromMs": 1795403040000, "tradingDate": "2026-11-23" },

@@ -49,6 +49,15 @@ function slippedPrice(price: number, side: OrderSide, context: MatchingContext):
   return Math.max(context.limits.floor, floorBps(price, BPS_DENOMINATOR - marketSlippageBps));
 }
 
+/**
+ * An auction print cannot lie outside the day's band; a bar that does comes from
+ * stale limits or bad data. Clamping keeps a buy at or below its hold price
+ * (ATO/ATC buys hold at the ceiling), so the fill never debits beyond the hold.
+ */
+function clampToLimits(price: number, limits: PriceLimits): number {
+  return Math.min(limits.ceil, Math.max(limits.floor, price));
+}
+
 function matchLimitOrder(order: MatchableOrder, bar: BarInput, context: MatchingContext): FillDraft | null {
   const limit = order.limitPrice;
   if (limit === null) return null;
@@ -73,10 +82,10 @@ export function matchOrderOnBar(input: {
 
   switch (order.type) {
     case "ATO": {
-      return { barStartMs: bar.startMs, quantity: remaining, price: bar.open };
+      return { barStartMs: bar.startMs, quantity: remaining, price: clampToLimits(bar.open, context.limits) };
     }
     case "ATC": {
-      return { barStartMs: bar.startMs, quantity: remaining, price: bar.close };
+      return { barStartMs: bar.startMs, quantity: remaining, price: clampToLimits(bar.close, context.limits) };
     }
     case "LO": {
       return matchLimitOrder(order, bar, context);

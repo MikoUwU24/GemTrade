@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { OrderSide, OrderType } from "@gemtrade/contracts";
+import type { OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { basePolicy, eligibleFromMs, orderRequestFingerprint, type RuleSet, type TradableInstrument } from "@gemtrade/trading-core";
 import { insertOrder, loadPriceLimits, loadTradableInstrument, lockAccount, postJournal, readBalances } from "@gemtrade/trading-store";
@@ -108,6 +108,7 @@ export async function placeTestOrder(
     readonly placedAt: Date;
     readonly tradingDate: string;
     readonly rules: RuleSet;
+    readonly phase?: SessionPhase;
   },
 ): Promise<string> {
   const instrument = (await loadTradableInstrument(db, input.symbol)) as TradableInstrument;
@@ -117,7 +118,7 @@ export async function placeTestOrder(
     await lockAccount(trx, input.accountId);
     return readBalances(trx, { accountId: input.accountId, symbol: input.symbol });
   });
-  const check = basePolicy.checkOrder({ draft, instrument, phase: "CONT", limits, rules: input.rules, balances });
+  const check = basePolicy.checkOrder({ draft, instrument, phase: input.phase ?? "CONT", limits, rules: input.rules, balances });
   if (!check.ok) throw new Error(`Test order rejected: ${check.code} ${check.detail}`);
   return persistTestOrder(db, {
     ...input,

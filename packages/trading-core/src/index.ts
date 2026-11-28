@@ -1,5 +1,5 @@
 export { nextAverageCost } from "./average-cost.js";
-export { basePolicy } from "./base-policy.js";
+export { basePolicy, FillAboveHoldPriceError } from "./base-policy.js";
 export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
 export {

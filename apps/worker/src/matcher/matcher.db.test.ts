@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { BASE_INITIAL_CASH } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
@@ -373,6 +374,34 @@ describe("matcher sell", () => {
     expect(await fills(sellId)).toEqual([
       { barTs: new Date(vnTime("10:05")).toISOString(), quantity: 100, price: 46_000, fee: 6_900, tax: 4_600 },
     ]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher auction price bound (review I3)", () => {
+  it("an ATC buy on a bar closing above the ceiling fills at the hold price and never over-debits cash", async () => {
+    const userId = await createVerifiedTestUser(db, `m8@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const atcPlacedAt = new Date(vnTime("14:31"));
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "ATC", quantity: 100, limitPrice: null,
+      placedAt: atcPlacedAt, tradingDate: TRADE_DATE, rules, phase: "ATC",
+    });
+    const ceilingHold = 4_807_200;
+
+    const stream = `test:bars:${randomUUID()}`;
+    await xaddBars(stream, [{ startMs: vnTime("14:45"), open: 49_500, high: 49_500, low: 49_500, close: 49_500, volume: 100 }]);
+    await runUntilDrained({
+      stream, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+
+    expect(await fills(orderId)).toEqual([
+      { barTs: new Date(vnTime("14:45")).toISOString(), quantity: 100, price: 48_000, fee: 7_200, tax: 0 },
+    ]);
+    const cash = await db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", accountId).executeTakeFirstOrThrow();
+    expect(cash).toEqual({ available: BASE_INITIAL_CASH - ceilingHold, held: 0 });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
