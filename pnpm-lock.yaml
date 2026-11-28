@@ -336,6 +336,40 @@ importers:
         specifier: ^3
         version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(yaml@2.9.1)
 
+  packages/trading-store:
+    dependencies:
+      '@gemtrade/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@gemtrade/db':
+        specifier: workspace:*
+        version: link:../db
+      '@gemtrade/trading-core':
+        specifier: workspace:*
+        version: link:../trading-core
+      kysely:
+        specifier: ^0.29.9
+        version: 0.29.9
+    devDependencies:
+      '@gemtrade/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@types/node':
+        specifier: ^24
+        version: 24.19.2
+      eslint:
+        specifier: ^9
+        version: 9.39.5(jiti@2.7.0)
+      fast-check:
+        specifier: ^4
+        version: 4.11.0
+      typescript:
+        specifier: ^5
+        version: 5.9.3
+      vitest:
+        specifier: ^3
+        version: 3.2.7(@types/node@24.19.2)(jiti@2.7.0)(jsdom@26.1.0)(lightningcss@1.33.0)(yaml@2.9.1)
+
 packages:
 
   '@asamuzakjp/css-color@3.2.0':

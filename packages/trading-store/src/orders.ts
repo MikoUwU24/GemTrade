@@ -1,0 +1,160 @@
+import type { DB } from "@gemtrade/db";
+import type { Insertable, Kysely, Selectable, Transaction } from "kysely";
+
+export type OrderRow = Selectable<DB["orders"]>;
+export type FillRow = Selectable<DB["fills"]>;
+export type NewOrder = Insertable<DB["orders"]>;
+export type NewFill = Insertable<DB["fills"]>;
+
+const OPEN_STATUSES = ["open", "partially_filled"] as const;
+
+export async function findOrderByClientId(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly clientOrderId: string },
+): Promise<OrderRow | undefined> {
+  return trx
+    .selectFrom("orders")
+    .selectAll()
+    .where("account_id", "=", input.accountId)
+    .where("client_order_id", "=", input.clientOrderId)
+    .executeTakeFirst();
+}
+
+export async function insertOrder(trx: Transaction<DB>, order: NewOrder): Promise<OrderRow> {
+  return trx.insertInto("orders").values(order).returningAll().executeTakeFirstOrThrow();
+}
+
+export async function lockOrder(trx: Transaction<DB>, orderId: string): Promise<OrderRow | undefined> {
+  return trx.selectFrom("orders").selectAll().where("id", "=", orderId).forUpdate().executeTakeFirst();
+}
+
+export async function listOpenOrderIds(
+  db: Kysely<DB>,
+  input: { readonly symbol: string; readonly tradingDate: string },
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("symbol", "=", input.symbol)
+    .where("trading_date", "=", input.tradingDate)
+    .where("status", "in", [...OPEN_STATUSES])
+    .orderBy("placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function listOpenOrderIdsByMarket(
+  db: Kysely<DB>,
+  input: { readonly market: string; readonly throughTradingDate: string },
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("market", "=", input.market)
+    .where("trading_date", "<=", input.throughTradingDate)
+    .where("status", "in", [...OPEN_STATUSES])
+    .orderBy("placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function listOpenOrderIdsBefore(db: Kysely<DB>, tradingDate: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("trading_date", "<", tradingDate)
+    .where("status", "in", [...OPEN_STATUSES])
+    .orderBy("placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function listUnfilledMarketOrderIds(
+  db: Kysely<DB>,
+  tradingDate: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("trading_date", "=", tradingDate)
+    .where("type", "=", "MKT")
+    .where("filled_qty", "=", 0)
+    .where("status", "=", "open")
+    .orderBy("placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function insertFill(trx: Transaction<DB>, fill: NewFill): Promise<boolean> {
+  const row = await trx
+    .insertInto("fills")
+    .values(fill)
+    .onConflict((oc) => oc.columns(["order_id", "bar_ts"]).doNothing())
+    .returning("id")
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
+export async function recordFillOnOrder(
+  trx: Transaction<DB>,
+  input: {
+    readonly order: OrderRow;
+    readonly quantity: number;
+    readonly cashReleased: number;
+    readonly now: Date;
+  },
+): Promise<OrderRow> {
+  const nextFilledQty = input.order.filled_qty + input.quantity;
+  const nextStatus = nextFilledQty === input.order.qty ? "filled" : "partially_filled";
+  const nextHeldCash = input.order.held_cash_remaining - input.cashReleased;
+
+  return trx
+    .updateTable("orders")
+    .set({
+      filled_qty: nextFilledQty,
+      status: nextStatus,
+      held_cash_remaining: nextHeldCash,
+      updated_at: input.now,
+    })
+    .where("id", "=", input.order.id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+}
+
+export async function listOrders(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly tradingDate: string },
+): Promise<OrderRow[]> {
+  return db
+    .selectFrom("orders")
+    .selectAll()
+    .where("account_id", "=", input.accountId)
+    .where("trading_date", "=", input.tradingDate)
+    .orderBy("placed_at", "desc")
+    .execute();
+}
+
+export async function findOrderWithFills(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly orderId: string },
+): Promise<{ readonly order: OrderRow; readonly fills: readonly FillRow[] } | undefined> {
+  const order = await db
+    .selectFrom("orders")
+    .selectAll()
+    .where("id", "=", input.orderId)
+    .where("account_id", "=", input.accountId)
+    .executeTakeFirst();
+
+  if (order === undefined) {
+    return undefined;
+  }
+
+  const fills = await db
+    .selectFrom("fills")
+    .selectAll()
+    .where("order_id", "=", order.id)
+    .orderBy("bar_ts", "asc")
+    .execute();
+
+  return { order, fills };
+}
