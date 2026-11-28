@@ -216,14 +216,35 @@ describe("matcher", () => {
   });
 });
 
-describe("matcher redelivery", () => {
+async function fillJournalCount(orderId: string): Promise<number> {
+  const row = await db
+    .selectFrom("ledger_journals")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("kind", "=", "order_fill")
+    .where("ref_id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
 
+async function accountSnapshot(accountId: string, orderId: string) {
+  const cash = await db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", accountId).executeTakeFirstOrThrow();
+  const order = await db.selectFrom("orders").select(["status", "filled_qty", "held_cash_remaining"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+  return { cash, order };
+}
+
+// Orders are 1,000 shares on 5,000-volume bars (10% cap = 500), so the first
+// delivery leaves them partially_filled and a re-delivery re-runs the match:
+// only the (order_id, bar_ts) key and the fill:{order}:{bar} journal key stop a second fill.
+const PARTIAL_ORDER_QTY = 1_000;
+const CAPPED_FILL_QTY = 500;
+
+describe("matcher redelivery", () => {
   it("redelivered bar does not fill twice", async () => {
     const userId = await createVerifiedTestUser(db, `m2@${DOMAIN}`);
     const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
     const rules = await loadRuleSet(db, TRADE_DATE);
     const orderId = await placeTestOrder(db, {
-      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: PARTIAL_ORDER_QTY, limitPrice: 44_500,
       placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
     });
 
@@ -233,12 +254,12 @@ describe("matcher redelivery", () => {
     const sysSessionChannel = `test:sys:${randomUUID()}`;
     await xaddBars(stream, [makeBar("10:05", { low: 44_500, volume: 5_000 })]);
 
-    let failOnce = true;
+    let snapshotAfterFirstDelivery: Awaited<ReturnType<typeof accountSnapshot>> | null = null;
     await runUntilDrained({
       stream, group, tradeOrdersChannel, sysSessionChannel,
       acknowledge: async (ids) => {
-        if (failOnce) {
-          failOnce = false;
+        if (snapshotAfterFirstDelivery === null) {
+          snapshotAfterFirstDelivery = await accountSnapshot(accountId, orderId);
           throw new Error("simulated crash before XACK");
         }
         await redis.xack(stream, group, ...ids);
@@ -247,22 +268,25 @@ describe("matcher redelivery", () => {
     await runUntilDrained({ stream, group, tradeOrdersChannel, sysSessionChannel });
 
     expect(await fills(orderId)).toHaveLength(1);
+    expect(await fillJournalCount(orderId)).toBe(1);
+    const final = await accountSnapshot(accountId, orderId);
+    expect(final).toEqual(snapshotAfterFirstDelivery);
+    expect(final.order).toMatchObject({ status: "partially_filled", filled_qty: CAPPED_FILL_QTY });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
 
 describe("matcher revised bar", () => {
-
   it("revised bar is idempotent per order", async () => {
     const userId = await createVerifiedTestUser(db, `m3@${DOMAIN}`);
     const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
     const rules = await loadRuleSet(db, TRADE_DATE);
     const orderA = await placeTestOrder(db, {
-      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: PARTIAL_ORDER_QTY, limitPrice: 44_500,
       placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
     });
     const orderB = await placeTestOrder(db, {
-      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: 100, limitPrice: 44_100,
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: PARTIAL_ORDER_QTY, limitPrice: 44_100,
       placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
     });
 
@@ -276,8 +300,13 @@ describe("matcher revised bar", () => {
       tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
     });
 
-    expect(await fills(orderA)).toHaveLength(1);
-    expect(await fills(orderB)).toHaveLength(1);
+    for (const orderId of [orderA, orderB]) {
+      expect(await fills(orderId)).toEqual([
+        { barTs: new Date(vnTime("10:05")).toISOString(), quantity: CAPPED_FILL_QTY, price: expect.any(Number), fee: expect.any(Number), tax: 0 },
+      ]);
+      expect(await fillJournalCount(orderId)).toBe(1);
+      expect((await accountSnapshot(accountId, orderId)).order).toMatchObject({ status: "partially_filled", filled_qty: CAPPED_FILL_QTY });
+    }
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
