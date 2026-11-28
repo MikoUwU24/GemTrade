@@ -90,10 +90,22 @@ def test_refresh_policy_materializes_late_bars_days_old(db_conn: psycopg.Connect
 
     late_bucket = now - datetime.timedelta(days=3)
     late_bucket -= datetime.timedelta(minutes=late_bucket.minute % 5)
-    upsert_bars_1m(db_conn, [Bar1mRow("FPT", late_bucket, 200, 205, 195, 204, 7)])
-    _run_refresh_policy(db_conn, "ohlcv_5m")
+    try:
+        upsert_bars_1m(db_conn, [Bar1mRow("FPT", late_bucket, 200, 205, 195, 204, 7)])
+        _run_refresh_policy(db_conn, "ohlcv_5m")
 
-    rows = db_conn.execute(
-        "SELECT open, high, low, close, volume FROM ohlcv_5m WHERE ts = %s", (late_bucket,)
-    ).fetchall()
-    assert rows == [(200, 205, 195, 204, 7)]
+        rows = db_conn.execute(
+            "SELECT open, high, low, close, volume FROM ohlcv_5m WHERE ts = %s", (late_bucket,)
+        ).fetchall()
+        assert rows == [(200, 205, 195, 204, 7)]
+    finally:
+        _drop_recent_bars(db_conn, since=late_bucket - datetime.timedelta(hours=1))
+
+
+def _drop_recent_bars(conn: psycopg.Connection, since: datetime.datetime) -> None:
+    """Un-materialize this test's bars: inside the 30-day window the background policy also
+    materializes them, and other suites (api test:db) read the aggregates without truncating."""
+    conn.execute("DELETE FROM ohlcv_1m WHERE ts >= %s", (since,))
+    until = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)
+    for view in ("ohlcv_5m", "ohlcv_15m", "ohlcv_1h"):
+        conn.execute(f"CALL refresh_continuous_aggregate('{view}', %s, %s)", (since, until))
