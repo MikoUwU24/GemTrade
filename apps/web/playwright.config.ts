@@ -13,6 +13,7 @@ const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtra
 
 export default defineConfig({
   testDir: "e2e",
+  testIgnore: /trading\.spec\.ts/,
   workers: 1,
   use: { baseURL: WEB_ORIGIN, browserName: "chromium" },
   webServer: [

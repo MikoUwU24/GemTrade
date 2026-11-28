@@ -9,7 +9,8 @@
     "lint": "eslint --max-warnings 0 .",
     "type-check": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:trading": "playwright test -c playwright.trading.config.ts"
   },
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",

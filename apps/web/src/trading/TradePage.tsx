@@ -1,0 +1,241 @@
+import type { AccountDetail, AccountKind, AccountSummary, TradingInfo } from "@gemtrade/contracts";
+import { useCallback, useMemo, useState, type ChangeEvent } from "react";
+import { useMe } from "../auth/use-me";
+import { OrderBook } from "./OrderBook";
+import { OrderForm } from "./OrderForm";
+import { PeriodSelect } from "./PeriodSelect";
+import { Portfolio } from "./PortfolioPanel";
+import { ResetAccountDialog } from "./ResetAccountDialog";
+import type { TicketContext } from "./order-ticket";
+import { useAccountDetail, useAccounts, useOrderEvents, useOrders, useTradingInfo } from "./use-trading";
+
+export interface TradePageProperties {
+  readonly initialSymbol?: string;
+}
+
+const DEFAULT_BASE_SYMBOL = "FPT";
+
+function buildTicketContext(detail: AccountDetail, info: TradingInfo, symbol: string): TicketContext {
+  if (detail.kind === "derivatives") {
+    return { info, cashAvailable: detail.margin.marginAvailable, position: undefined };
+  }
+  const position = detail.positions.find((item) => item.symbol === symbol);
+  return { info, cashAvailable: detail.cash.available, position };
+}
+
+function KindToggle({
+  kind,
+  onChange,
+}: {
+  readonly kind: AccountKind;
+  readonly onChange: (nextKind: AccountKind) => void;
+}) {
+  const selectBase = useCallback(() => onChange("base"), [onChange]);
+  const selectDerivatives = useCallback(() => onChange("derivatives"), [onChange]);
+  return (
+    <div className="flex gap-1 rounded-md border p-0.5 text-xs">
+      <button
+        type="button"
+        onClick={selectBase}
+        className={`rounded px-3 py-1 font-medium ${kind === "base" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+      >
+        Cơ sở
+      </button>
+      <button
+        type="button"
+        onClick={selectDerivatives}
+        className={`rounded px-3 py-1 font-medium ${kind === "derivatives" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+      >
+        Phái sinh
+      </button>
+    </div>
+  );
+}
+
+function AccountToolbar({
+  kind,
+  onKindChange,
+  kindAccounts,
+  selectedAccount,
+  onSelectPeriod,
+  onResetSuccess,
+}: {
+  readonly kind: AccountKind;
+  readonly onKindChange: (nextKind: AccountKind) => void;
+  readonly kindAccounts: readonly AccountSummary[];
+  readonly selectedAccount: AccountSummary;
+  readonly onSelectPeriod: (accountId: string) => void;
+  readonly onResetSuccess: (newAccountId: string) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <KindToggle kind={kind} onChange={onKindChange} />
+        <PeriodSelect accounts={kindAccounts} selectedId={selectedAccount.id} onSelect={onSelectPeriod} />
+      </div>
+      <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />
+    </div>
+  );
+}
+
+function SymbolPicker({
+  symbol,
+  onChange,
+}: {
+  readonly symbol: string;
+  readonly onChange: (nextSymbol: string) => void;
+}) {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      onChange(event.target.value.toUpperCase());
+    },
+    [onChange],
+  );
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="text-muted-foreground">Mã CK</span>
+      <input
+        type="text"
+        value={symbol}
+        onChange={handleChange}
+        className="w-28 rounded-md border bg-background px-2.5 py-1 text-sm uppercase"
+      />
+    </label>
+  );
+}
+
+function TicketColumn({
+  symbol,
+  onSymbolChange,
+  selectedAccount,
+  detail,
+  info,
+}: {
+  readonly symbol: string;
+  readonly onSymbolChange: (nextSymbol: string) => void;
+  readonly selectedAccount: AccountSummary;
+  readonly detail: AccountDetail | undefined;
+  readonly info: TradingInfo | undefined;
+}) {
+  const isActive = selectedAccount.status === "active";
+  const ticketContext = useMemo(
+    () => (detail && info ? buildTicketContext(detail, info, symbol) : null),
+    [detail, info, symbol],
+  );
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between rounded-lg border p-3">
+        <span className="text-sm font-medium">Phiếu lệnh</span>
+        <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
+      </div>
+      {isActive && ticketContext ? (
+        <OrderForm accountId={selectedAccount.id} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
+      ) : (
+        <div className="rounded-lg border p-4 text-sm text-muted-foreground">
+          {isActive ? "Đang tải thông tin giao dịch…" : "Giai đoạn đã đóng — chỉ xem."}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TradeWorkspace({
+  kind,
+  symbol,
+  onSymbolChange,
+  selectedAccount,
+  detail,
+  info,
+}: {
+  readonly kind: AccountKind;
+  readonly symbol: string;
+  readonly onSymbolChange: (nextSymbol: string) => void;
+  readonly selectedAccount: AccountSummary;
+  readonly detail: AccountDetail | undefined;
+  readonly info: TradingInfo | undefined;
+}) {
+  const ordersQuery = useOrders(selectedAccount.id);
+  const isActive = selectedAccount.status === "active";
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+      <TicketColumn
+        symbol={symbol}
+        onSymbolChange={onSymbolChange}
+        selectedAccount={selectedAccount}
+        detail={detail}
+        info={info}
+      />
+      <div className="flex flex-col gap-4">
+        {kind === "derivatives" ? (
+          <div className="rounded-lg border p-4 text-sm text-muted-foreground">
+            Danh mục phái sinh và ký quỹ: sắp có (S7)
+          </div>
+        ) : detail?.kind === "base" ? (
+          <Portfolio account={detail} />
+        ) : null}
+        <OrderBook accountId={selectedAccount.id} orders={ordersQuery.data ?? []} canCancel={isActive} />
+      </div>
+    </div>
+  );
+}
+
+function useAccountSelection(kind: AccountKind) {
+  const [selectedPeriodIds, setSelectedPeriodIds] = useState<Partial<Record<AccountKind, string>>>({});
+  const accountsQuery = useAccounts();
+  const kindAccounts = useMemo(
+    () => (accountsQuery.data ?? []).filter((account) => account.kind === kind),
+    [accountsQuery.data, kind],
+  );
+  const selectedAccount = useMemo(
+    () =>
+      kindAccounts.find((account) => account.id === selectedPeriodIds[kind]) ??
+      kindAccounts.find((account) => account.status === "active") ??
+      kindAccounts[0],
+    [kindAccounts, selectedPeriodIds, kind],
+  );
+  const selectPeriod = useCallback(
+    (accountId: string) => setSelectedPeriodIds((previous) => ({ ...previous, [kind]: accountId })),
+    [kind],
+  );
+  return { accountsQuery, kindAccounts, selectedAccount, selectPeriod };
+}
+
+export function TradePage({ initialSymbol }: TradePageProperties) {
+  const { me } = useMe();
+  useOrderEvents(me?.id);
+  const [kind, setKind] = useState<AccountKind>("base");
+  const [symbol, setSymbol] = useState(initialSymbol ?? DEFAULT_BASE_SYMBOL);
+  const { accountsQuery, kindAccounts, selectedAccount, selectPeriod } = useAccountSelection(kind);
+  const detailQuery = useAccountDetail(selectedAccount?.id);
+  const infoQuery = useTradingInfo(symbol);
+
+  if (!selectedAccount) {
+    return (
+      <main className="p-4 text-sm text-muted-foreground">
+        {accountsQuery.isLoading ? "Đang tải tài khoản…" : "Không có tài khoản giao dịch."}
+      </main>
+    );
+  }
+
+  return (
+    <main className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
+      <AccountToolbar
+        kind={kind}
+        onKindChange={setKind}
+        kindAccounts={kindAccounts}
+        selectedAccount={selectedAccount}
+        onSelectPeriod={selectPeriod}
+        onResetSuccess={selectPeriod}
+      />
+      <TradeWorkspace
+        kind={kind}
+        symbol={symbol}
+        onSymbolChange={setSymbol}
+        selectedAccount={selectedAccount}
+        detail={detailQuery.data}
+        info={infoQuery.data}
+      />
+    </main>
+  );
+}

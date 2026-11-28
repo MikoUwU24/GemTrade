@@ -14,6 +14,7 @@ import { timeframeSchema } from "@gemtrade/contracts";
 import { ToastProvider } from "./components/Toaster";
 import { UserMenu } from "./components/UserMenu";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
+import { RequireAuth } from "./auth/RequireAuth";
 import { AccountPage } from "./pages/account/AccountPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { LoginPage } from "./pages/auth/LoginPage";
@@ -23,6 +24,7 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { SymbolSearch } from "./search/SymbolSearch";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
+import { TradePage } from "./trading/TradePage";
 
 function AppLayout() {
   const isLanding = useRouterState({ select: (state) => state.location.pathname === "/" });
@@ -32,6 +34,9 @@ function AppLayout() {
         <div className="flex flex-1 items-center gap-4">
           <Link to="/board" className="text-sm font-medium hover:underline">
             Bảng giá
+          </Link>
+          <Link to="/trade" className="text-sm font-medium hover:underline">
+            Giao dịch
           </Link>
           {isLanding ? null : <SymbolSearch className="max-w-sm" />}
         </div>
@@ -137,10 +142,29 @@ const boardRoute = createRoute({
   },
 });
 
+const tradeSearchSchema = z.object({
+  symbol: z.string().optional(),
+});
+
+const tradeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/trade",
+  validateSearch: tradeSearchSchema,
+  component: function TradeRoute() {
+    const { symbol } = tradeRoute.useSearch();
+    return (
+      <RequireAuth>
+        <TradePage initialSymbol={symbol} />
+      </RequireAuth>
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   boardRoute,
   symbolRoute,
+  tradeRoute,
   loginRoute,
   registerRoute,
   verifyEmailRoute,

@@ -1,0 +1,173 @@
+// Users `e2e-trade+*@example.test` and their 2030 orders stay in the dev DB (same pattern as realtime.spec.ts).
+import { expect, test } from "@playwright/test";
+import pg from "pg";
+import { createVerifiedUser, signInPage } from "./support/users";
+import { valkeyCommands } from "./support/valkey";
+
+const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
+const API_ORIGIN = "http://127.0.0.1:3006";
+const WEB_ORIGIN = "http://localhost:5176";
+const VALKEY_DB = 13;
+const REPLAY_DATE = "2030-01-07";
+const CLOCK_TS = "2030-01-07T03:05:00.000Z";
+const BAR_TS_MS = Date.parse("2030-01-07T03:07:00.000Z"); // 10:07 ICT
+const FILL_TIMEOUT_MS = 10_000;
+const PUBSUB_POLL_MS = 100;
+const MIN_SESSION_SUBSCRIBERS = 2;
+const BAR_OPEN = 44_800;
+const BAR_HIGH = 44_900;
+const BAR_LOW = 44_400;
+const BAR_CLOSE = 44_500;
+const BAR_VOL = 50_000;
+
+let insertedReferencePrice = false;
+
+async function waitForSessionSubscribers(): Promise<void> {
+  const deadline = Date.now() + FILL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const raw = await valkeyCommands([["PUBSUB", "NUMSUB", "sys:session"]], { db: VALKEY_DB });
+    const match = /\r\n:(\d+)\r\n/.exec(raw);
+    if (match && Number(match[1]) >= MIN_SESSION_SUBSCRIBERS) return;
+    await new Promise((resolve) => setTimeout(resolve, PUBSUB_POLL_MS));
+  }
+  throw new Error("Timed out waiting for >= 2 subscribers on sys:session");
+}
+
+test.beforeAll(async () => {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    const result = await client.query(
+      `INSERT INTO reference_prices (symbol, trading_date, ref, ceil, floor, source)
+       VALUES ('FPT', $1, 44900, 48000, 41800, 'e2e')
+       ON CONFLICT (symbol, trading_date) DO NOTHING`,
+      [REPLAY_DATE],
+    );
+    insertedReferencePrice = (result.rowCount ?? 0) > 0;
+  } finally {
+    await client.end();
+  }
+
+  const phaseJson = JSON.stringify({ phase: "CONT", ts: Date.parse(CLOCK_TS) });
+  const quoteJson = JSON.stringify({
+    v: 1,
+    sym: "FPT",
+    ts: Date.parse(CLOCK_TS),
+    px: 44_900,
+    ref: 44_900,
+    ceil: 48_000,
+    floor: 41_800,
+    open: 44_900,
+    high: 45_000,
+    low: 44_500,
+    chg: 0,
+    chgPct: 0,
+    vol: 100_000,
+    bid: [],
+    ask: [],
+    session: "CONT",
+  });
+  await valkeyCommands(
+    [
+      ["HSET", "sys:state", "phase:HOSE", phaseJson],
+      ["HSET", "quote:FPT", "json", quoteJson],
+    ],
+    { db: VALKEY_DB },
+  );
+  await waitForSessionSubscribers();
+  await valkeyCommands(
+    [["PUBLISH", "sys:session", JSON.stringify({ v: 1, kind: "clock", ts: Date.parse(CLOCK_TS) })]],
+    { db: VALKEY_DB },
+  );
+});
+
+test.afterAll(async () => {
+  if (insertedReferencePrice) {
+    const client = new pg.Client({ connectionString: DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query(`DELETE FROM reference_prices WHERE symbol = 'FPT' AND trading_date = $1`, [REPLAY_DATE]);
+    } finally {
+      await client.end();
+    }
+  }
+  await valkeyCommands([["DEL", "quote:FPT"]], { db: VALKEY_DB });
+});
+
+test("buy fills live in the order book; selling at once shows the T+2 message", async ({ page }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  await signInPage(page, email);
+  await page.goto("/trade?symbol=FPT");
+
+  await page.getByRole("button", { name: "Mua" }).click();
+  await page.getByRole("button", { name: "LO" }).click();
+  await page.getByLabel("Khối lượng").fill("100");
+  await page.getByLabel("Giá").fill("44500");
+  await page.getByRole("button", { name: "Đặt lệnh" }).click();
+
+  await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
+
+  const barTuple = JSON.stringify([BAR_TS_MS, BAR_OPEN, BAR_HIGH, BAR_LOW, BAR_CLOSE, BAR_VOL]);
+  await valkeyCommands(
+    [["XADD", "md:bars:1m", "*", "sym", "FPT", "closed", "true", "b", barTuple]],
+    { db: VALKEY_DB },
+  );
+
+  await expect(page.getByRole("tab", { name: /Đã khớp \(1\)/ })).toBeVisible({ timeout: FILL_TIMEOUT_MS });
+  await page.getByRole("tab", { name: /Đã khớp \(1\)/ }).click();
+  await expect(page.getByRole("tabpanel", { name: /Đã khớp/ }).getByText("FPT")).toBeVisible();
+  await expect(page.getByText("100 về 09/01")).toBeVisible();
+
+  await page.getByRole("button", { name: "Bán" }).click();
+  await page.getByRole("button", { name: "LO" }).click();
+  await page.getByLabel("Khối lượng").fill("100");
+  await page.getByLabel("Giá").fill("45000");
+  await page.getByRole("button", { name: "Đặt lệnh" }).click();
+  await expect(page.getByText(/cổ phiếu mua chờ về \(T\+2\)/)).toBeVisible();
+});
+
+test("cancel releases the hold", async ({ page }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  await signInPage(page, email);
+  await page.goto("/trade?symbol=FPT");
+
+  await page.getByRole("button", { name: "Mua" }).click();
+  await page.getByRole("button", { name: "LO" }).click();
+  await page.getByLabel("Khối lượng").fill("100");
+  await page.getByLabel("Giá").fill("44000");
+  await page.getByRole("button", { name: "Đặt lệnh" }).click();
+
+  await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
+  await page.getByRole("button", { name: "Hủy" }).click();
+
+  await expect(page.getByRole("tab", { name: /Đã hủy \(1\)/ })).toBeVisible();
+  await expect(page.getByText("Tiền phong tỏa: 0 đ")).toBeVisible();
+});
+
+test("reset starts period 2 with 1.000.000.000 đ and keeps period 1 readable", async ({ page }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  await signInPage(page, email);
+  await page.goto("/trade?symbol=FPT");
+
+  await page.getByRole("button", { name: "Mua" }).click();
+  await page.getByRole("button", { name: "LO" }).click();
+  await page.getByLabel("Khối lượng").fill("100");
+  await page.getByLabel("Giá").fill("44000");
+  await page.getByRole("button", { name: "Đặt lệnh" }).click();
+  await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Đặt lại tài khoản" }).click();
+  await page.getByRole("button", { name: "Xác nhận" }).click();
+
+  await expect(page.getByLabel("Giai đoạn")).toContainText("Giai đoạn 2");
+  await expect(page.getByText("Tiền khả dụng: 1.000.000.000 đ")).toBeVisible();
+
+  const periodSelect = page.getByLabel("Giai đoạn");
+  const period1Option = await periodSelect.locator("option", { hasText: "Giai đoạn 1" }).getAttribute("value");
+  expect(period1Option).toBeTruthy();
+  await periodSelect.selectOption(period1Option!);
+
+  await expect(page.getByText("Giai đoạn đã đóng — chỉ xem.")).toBeVisible();
+  await page.getByRole("tab", { name: /Đã hủy \(1\)/ }).click();
+  await expect(page.locator("table").getByText("FPT")).toBeVisible();
+});
