@@ -22,7 +22,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { WorkerLogger } from "../publish.js";
 import { applyBarFill } from "./apply-bar-fill.js";
 import { runMatcher } from "./matcher.js";
-import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./test-support.js";
+import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitForSubscriber, waitUntil } from "./test-support.js";
 
 const DOMAIN = "wk-matcher.example";
 const PREFIX = "WKM_";
@@ -81,6 +81,7 @@ async function runUntilDrained(options: {
   acknowledge?: (ids: readonly string[]) => Promise<void>;
   log?: WorkerLogger;
   whileRunning?: () => Promise<void>;
+  until?: () => Promise<boolean>;
 }): Promise<void> {
   try {
     await redis.xgroup("CREATE", options.stream, options.group, "0", "MKSTREAM");
@@ -107,11 +108,13 @@ async function runUntilDrained(options: {
     },
     controller.signal,
   );
+  await waitForSubscriber(redis, options.tradeOrdersChannel);
   await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
   if (options.whileRunning !== undefined) {
     await options.whileRunning();
     await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
   }
+  if (options.until !== undefined) await waitUntil(options.until, "the matcher to reach the expected state");
   controller.abort();
   await promise;
 }
@@ -509,6 +512,7 @@ describe("matcher poison messages (review I5, m12)", () => {
         await redis.publish(sysSessionChannel, "{truncated");
         await redis.publish(tradeOrdersChannel, JSON.stringify({ v: 1, orderId: mktId }));
       },
+      until: async () => (await fills(mktId)).length > 0,
     });
 
     expect(await fills(mktId)).toEqual([

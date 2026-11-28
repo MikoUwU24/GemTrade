@@ -16,7 +16,7 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runMatcher } from "./matcher/matcher.js";
-import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./matcher/test-support.js";
+import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitForSubscriber, waitUntil } from "./matcher/test-support.js";
 import { SettlementTrigger } from "./settlement.js";
 
 const DOMAIN = "wk-settle.example";
@@ -25,8 +25,6 @@ const SYMBOL = `${PREFIX}FPT`;
 const SETTLE_DATE = "2026-11-25";
 const BUY_DATE = "2026-11-23";
 const WAIT_SHORT_MS = 50;
-const WAIT_MED_MS = 100;
-const WAIT_DRAIN_MS = 200;
 const EXPECTED_QTY = 100;
 const REPLAY_OPEN = 45_900;
 const REPLAY_HIGH = 46_100;
@@ -96,6 +94,20 @@ describe("worker settlement trigger", () => {
   });
 });
 
+async function waitForSettledQty(accountId: string, quantity: number): Promise<void> {
+  await waitUntil(async () => {
+    const position = await db.selectFrom("positions").select("qty_available").where("account_id", "=", accountId).executeTakeFirst();
+    return position?.qty_available === quantity;
+  }, "T+2 settlement on the replay date change");
+}
+
+async function waitForFill(orderId: string): Promise<void> {
+  await waitUntil(async () => {
+    const rows = await db.selectFrom("fills").select("id").where("order_id", "=", orderId).execute();
+    return rows.length > 0;
+  }, `a fill for order ${orderId}`);
+}
+
 describe("worker replay settlement", () => {
   it("replay clock date change triggers settlement and sell of settled shares fills", async () => {
     const userId = await createVerifiedTestUser(db, `s3@${DOMAIN}`);
@@ -121,14 +133,14 @@ describe("worker replay settlement", () => {
       channels: { tradeOrders: `test:to:${randomUUID()}`, sysSession: sysSessionChannel },
     }, controller.signal);
 
-    await new Promise((r) => setTimeout(r, WAIT_MED_MS));
+    await waitForSubscriber(redis, sysSessionChannel);
     await redis.publish(sysSessionChannel, JSON.stringify({ v: 1, kind: "clock", ts: Date.parse("2026-11-24T09:00:00+07:00") }));
     await new Promise((r) => setTimeout(r, WAIT_SHORT_MS));
     const d1Pos = await db.selectFrom("positions").select("qty_available").where("account_id", "=", accountId).executeTakeFirstOrThrow();
     expect(d1Pos.qty_available).toBe(0);
 
     await redis.publish(sysSessionChannel, JSON.stringify({ v: 1, kind: "clock", ts: Date.parse("2026-11-25T09:00:00+07:00") }));
-    await new Promise((r) => setTimeout(r, WAIT_MED_MS));
+    await waitForSettledQty(accountId, EXPECTED_QTY);
     const settledPos = await db.selectFrom("positions").select("qty_available").where("account_id", "=", accountId).executeTakeFirstOrThrow();
     expect(settledPos.qty_available).toBe(EXPECTED_QTY);
 
@@ -139,7 +151,7 @@ describe("worker replay settlement", () => {
     });
     const barTs = Date.parse("2026-11-25T10:05:00+07:00");
     await redis.xadd(stream, "*", "v", "1", "sym", SYMBOL, "b", JSON.stringify([barTs, ...REPLAY_BAR]), "closed", "true");
-    await new Promise((r) => setTimeout(r, WAIT_DRAIN_MS));
+    await waitForFill(sellId);
     controller.abort();
     await run;
 

@@ -15,7 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { expireOpenOrders, expireStaleOrders } from "./expiry.js";
 import { runMatcher } from "./matcher.js";
-import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./test-support.js";
+import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitForSubscriber, waitUntil } from "./test-support.js";
 
 const DOMAIN = "wk-expiry.example";
 const PREFIX = "WKE_";
@@ -23,7 +23,6 @@ const HOSE_SYM = `${PREFIX}HOSE`;
 const HNX_SYM = `${PREFIX}HNX`;
 const TRADE_DATE = "2026-11-23";
 const PLACED_AT = new Date("2026-11-23T03:00:00.000Z");
-const STARTUP_WAIT_MS = 100;
 const DRAIN_WAIT_MS = 200;
 
 const db = createDb(TEST_DATABASE_URL);
@@ -84,8 +83,13 @@ describe("expiry on session CLOSED", () => {
       controller.signal,
     );
 
-    await new Promise((r) => setTimeout(r, STARTUP_WAIT_MS));
+    await waitForSubscriber(redis, sysSessionChannel);
     await redis.publish(sysSessionChannel, JSON.stringify({ v: 1, kind: "session", market: "HOSE", phase: "CLOSED", ts: Date.parse("2026-11-23T15:00:00+07:00") }));
+    await waitUntil(async () => {
+      const order = await db.selectFrom("orders").select("status").where("id", "=", hoseId).executeTakeFirstOrThrow();
+      return order.status === "expired";
+    }, "the HOSE order to expire on CLOSED");
+    // The HNX order must stay open: give the worker a moment to (wrongly) expire it too.
     await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
     controller.abort();
     await run;
@@ -159,7 +163,7 @@ describe("ATO lifetime (review I8)", () => {
     const firstContinuousBar = "[1795400160000,44900,45000,44800,44950,50000]";
     await redis.xadd(stream, "*", "v", "1", "sym", HOSE_SYM, "b", firstContinuousBar, "closed", "true");
     const matcher = await startMatcher({ stream, sysSessionChannel: `test:sys:${randomUUID()}` });
-    await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+    await waitUntil(async () => (await orderState(atoId)).status === "expired", "the ATO order to expire");
     await matcher.stop();
 
     expect(await orderState(atoId)).toEqual({ status: "expired", filled_qty: 0, held_cash_remaining: 0, fills: 0 });
@@ -183,9 +187,9 @@ describe("ATO lifetime (review I8)", () => {
 
     const sysSessionChannel = `test:sys:${randomUUID()}`;
     const matcher = await startMatcher({ stream: `test:bars:${randomUUID()}`, sysSessionChannel });
-    await new Promise((r) => setTimeout(r, STARTUP_WAIT_MS));
+    await waitForSubscriber(redis, sysSessionChannel);
     await redis.publish(sysSessionChannel, JSON.stringify({ v: 1, kind: "session", market: "HOSE", phase: "CONT", ts: Date.parse("2026-11-23T09:15:00+07:00") }));
-    await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+    await waitUntil(async () => (await orderState(atoId)).status === "expired", "the ATO order to expire on CONT");
     await matcher.stop();
 
     expect((await orderState(atoId)).status).toBe("expired");

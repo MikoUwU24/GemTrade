@@ -127,3 +127,26 @@ export async function placeTestOrder(
     holdCash: check.holdCash,
   });
 }
+
+const POLL_INTERVAL_MS = 25;
+const POLL_TIMEOUT_MS = 10_000;
+
+/** Polls `check` until it returns true; fixed sleeps race the worker on slower CI runners. */
+export async function waitUntil(check: () => Promise<boolean>, what: string): Promise<void> {
+  const deadline = Date.now() + POLL_TIMEOUT_MS;
+  while (!(await check())) {
+    if (Date.now() > deadline) throw new Error(`timed out after ${POLL_TIMEOUT_MS} ms waiting for ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+}
+
+/** Pub/sub drops messages published before SUBSCRIBE completes, so wait for the worker's subscription. */
+export async function waitForSubscriber(
+  redis: { pubsub: (subcommand: "NUMSUB", channel: string) => Promise<unknown> },
+  channel: string,
+): Promise<void> {
+  await waitUntil(async () => {
+    const reply = (await redis.pubsub("NUMSUB", channel)) as [string, number];
+    return Number(reply[1]) > 0;
+  }, `a subscriber on ${channel}`);
+}
