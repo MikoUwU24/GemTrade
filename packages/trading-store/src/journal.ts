@@ -7,12 +7,14 @@ export type JournalKind =
   | "order_hold"
   | "order_fill"
   | "order_release"
-  | "settlement";
+  | "settlement"
+  | "corporate_action"
+  | "instrument_expiry";
 
 export interface JournalDraft {
   readonly accountId: string;
   readonly kind: JournalKind;
-  readonly refType: "account" | "order";
+  readonly refType: "account" | "order" | "corporate_action" | "instrument";
   readonly refId: string;
   readonly tradingDate: string;
   readonly occurredAt: Date;
@@ -84,6 +86,73 @@ async function applyPositionProjection(
   }
 }
 
+async function applyFuturesCashProjection(
+  trx: Transaction<DB>,
+  posting: PostingDraft,
+): Promise<void> {
+  const updated = await trx
+    .updateTable("futures_balances")
+    .set({
+      cash: sql`futures_balances.cash + ${posting.amount}`,
+      updated_at: sql`now()`,
+    })
+    .where("account_id", "=", posting.accountId)
+    .executeTakeFirst();
+
+  if (updated.numUpdatedRows === ZERO_ROWS) {
+    await trx
+      .insertInto("futures_balances")
+      .values({ account_id: posting.accountId, cash: posting.amount })
+      .execute();
+  }
+}
+
+async function applyFuturesPositionProjection(
+  trx: Transaction<DB>,
+  posting: PostingDraft,
+): Promise<void> {
+  const updated = await trx
+    .updateTable("futures_positions")
+    .set({
+      net_qty: sql`futures_positions.net_qty + ${posting.amount}`,
+      updated_at: sql`now()`,
+    })
+    .where("account_id", "=", posting.accountId)
+    .where("symbol", "=", posting.unit)
+    .executeTakeFirst();
+
+  if (updated.numUpdatedRows === ZERO_ROWS) {
+    await trx
+      .insertInto("futures_positions")
+      .values({
+        account_id: posting.accountId,
+        symbol: posting.unit,
+        net_qty: posting.amount,
+        avg_price: 0,
+      })
+      .execute();
+  }
+}
+
+async function applyPostingProjection(
+  trx: Transaction<DB>,
+  posting: PostingDraft,
+): Promise<void> {
+  if (posting.bucket === "cash.available" || posting.bucket === "cash.held") {
+    await applyCashProjection(trx, posting);
+  } else if (
+    posting.bucket === "sec.available" ||
+    posting.bucket === "sec.held" ||
+    posting.bucket === "sec.pending"
+  ) {
+    await applyPositionProjection(trx, posting);
+  } else if (posting.bucket === "fut.cash") {
+    await applyFuturesCashProjection(trx, posting);
+  } else if (posting.bucket === "fut.position") {
+    await applyFuturesPositionProjection(trx, posting);
+  }
+}
+
 export async function postJournal(trx: Transaction<DB>, journal: JournalDraft): Promise<boolean> {
   if (!isBalanced(journal.postings)) {
     throw new UnbalancedJournalError(journal.idempotencyKey);
@@ -123,15 +192,7 @@ export async function postJournal(trx: Transaction<DB>, journal: JournalDraft): 
 
   for (const posting of journal.postings) {
     if (posting.accountId === SYSTEM_ACCOUNT_ID) continue;
-    if (posting.bucket === "cash.available" || posting.bucket === "cash.held") {
-      await applyCashProjection(trx, posting);
-    } else if (
-      posting.bucket === "sec.available" ||
-      posting.bucket === "sec.held" ||
-      posting.bucket === "sec.pending"
-    ) {
-      await applyPositionProjection(trx, posting);
-    }
+    await applyPostingProjection(trx, posting);
   }
   return true;
 }

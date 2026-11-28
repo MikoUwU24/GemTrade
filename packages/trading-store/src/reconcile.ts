@@ -1,5 +1,5 @@
 import type { DB } from "@gemtrade/db";
-import { CASH_UNIT } from "@gemtrade/trading-core";
+import { CASH_UNIT, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import { type Kysely, sql } from "kysely";
 
 export interface ProjectionMismatch {
@@ -7,6 +7,10 @@ export interface ProjectionMismatch {
   readonly unit: string;
   readonly ledger: number;
   readonly projection: number;
+}
+
+export interface AccountMismatch extends ProjectionMismatch {
+  readonly accountId: string;
 }
 
 const OPEN_STATUSES = ["open", "partially_filled"] as const;
@@ -34,6 +38,7 @@ async function openOrderMismatches(
     .selectFrom("orders")
     .select(["side", "symbol", "held_cash_remaining", "qty", "filled_qty"])
     .where("account_id", "=", input.accountId)
+    .where("market", "<>", "DERIVATIVES")
     .where("status", "in", [...OPEN_STATUSES])
     .execute();
   const reserved = new Map<string, number>();
@@ -59,28 +64,27 @@ function diffMaps(ledgerMap: ReadonlyMap<string, number>, projectionMap: Readonl
   return mismatches;
 }
 
-export async function reconcileAccount(
-  db: Kysely<DB>,
-  accountId: string,
-): Promise<ProjectionMismatch[]> {
-  const [ledgerRows, cashRow, positionRows] = await Promise.all([
+function loadAccountProjectionData(db: Kysely<DB>, accountId: string) {
+  return Promise.all([
     db
       .selectFrom("ledger_postings")
       .select(["bucket", "unit", sql<number>`sum(amount)::bigint`.as("total")])
       .where("account_id", "=", accountId)
       .groupBy(["bucket", "unit"])
       .execute(),
-    db
-      .selectFrom("cash_balances")
-      .select(["available", "held"])
-      .where("account_id", "=", accountId)
-      .executeTakeFirst(),
-    db
-      .selectFrom("positions")
-      .select(["symbol", "qty_available", "qty_held", "qty_pending"])
-      .where("account_id", "=", accountId)
-      .execute(),
+    db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", accountId).executeTakeFirst(),
+    db.selectFrom("positions").select(["symbol", "qty_available", "qty_held", "qty_pending"]).where("account_id", "=", accountId).execute(),
+    db.selectFrom("futures_balances").select("cash").where("account_id", "=", accountId).executeTakeFirst(),
+    db.selectFrom("futures_positions").select(["symbol", "net_qty"]).where("account_id", "=", accountId).execute(),
   ]);
+}
+
+export async function reconcileAccount(
+  db: Kysely<DB>,
+  accountId: string,
+): Promise<ProjectionMismatch[]> {
+  const [ledgerRows, cashRow, positionRows, futCashRow, futPositionRows] =
+    await loadAccountProjectionData(db, accountId);
 
   const ledgerMap = new Map<string, number>();
   for (const row of ledgerRows) {
@@ -97,7 +101,32 @@ export async function reconcileAccount(
     projectionMap.set(`sec.held|${pos.symbol}`, pos.qty_held);
     projectionMap.set(`sec.pending|${pos.symbol}`, pos.qty_pending);
   }
+  if (futCashRow !== undefined) {
+    projectionMap.set(`fut.cash|${CASH_UNIT}`, futCashRow.cash);
+  }
+  for (const futPos of futPositionRows) {
+    projectionMap.set(`fut.position|${futPos.symbol}`, futPos.net_qty);
+  }
 
   const rows = ledgerRows.map((row) => ({ bucket: row.bucket, unit: row.unit, total: Number(row.total) }));
   return [...diffMaps(ledgerMap, projectionMap), ...(await openOrderMismatches(db, { accountId, ledgerRows: rows }))];
+}
+
+export async function reconcileAllAccounts(
+  db: Kysely<DB>,
+): Promise<{ readonly accountsChecked: number; readonly mismatches: readonly AccountMismatch[] }> {
+  const accounts = await db
+    .selectFrom("paper_accounts")
+    .select("id")
+    .where("id", "<>", SYSTEM_ACCOUNT_ID)
+    .execute();
+
+  const mismatches: AccountMismatch[] = [];
+  for (const account of accounts) {
+    const found = await reconcileAccount(db, account.id);
+    for (const item of found) {
+      mismatches.push({ accountId: account.id, ...item });
+    }
+  }
+  return { accountsChecked: accounts.length, mismatches };
 }

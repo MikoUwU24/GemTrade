@@ -15,25 +15,27 @@ export async function closeOrder(
   },
 ): Promise<OrderRow> {
   const { order, status, now } = input;
-  const postings = basePolicy.releasePostings({
-    accountId: order.account_id,
-    symbol: order.symbol,
-    side: order.side as OrderSide,
-    unfilledQuantity: order.qty - order.filled_qty,
-    heldCashRemaining: order.held_cash_remaining,
-  });
-
-  if (postings.length > 0) {
-    await postJournal(trx, {
+  if (order.market !== "DERIVATIVES") {
+    const postings = basePolicy.releasePostings({
       accountId: order.account_id,
-      kind: "order_release",
-      refType: "order",
-      refId: order.id,
-      tradingDate: tradingDateOf(now),
-      occurredAt: now,
-      idempotencyKey: `release:${order.id}`,
-      postings,
+      symbol: order.symbol,
+      side: order.side as OrderSide,
+      unfilledQuantity: order.qty - order.filled_qty,
+      heldCashRemaining: order.held_cash_remaining,
     });
+
+    if (postings.length > 0) {
+      await postJournal(trx, {
+        accountId: order.account_id,
+        kind: "order_release",
+        refType: "order",
+        refId: order.id,
+        tradingDate: tradingDateOf(now),
+        occurredAt: now,
+        idempotencyKey: `release:${order.id}`,
+        postings,
+      });
+    }
   }
 
   return trx

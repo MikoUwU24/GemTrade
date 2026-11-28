@@ -1,0 +1,178 @@
+import { isContinuousFuturesAlias } from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import {
+  type FuturesAccountState,
+  type FuturesContract,
+  type FuturesExposure,
+  type FuturesOpenOrder,
+  type FuturesPositionState,
+  vndPerPriceUnit,
+} from "@gemtrade/trading-core";
+import { type Kysely, sql, type Transaction } from "kysely";
+
+const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
+const INSTRUMENTS_SYMBOL_COL = "instruments.symbol" as const;
+
+export async function loadFuturesContract(
+  db: Kysely<DB>,
+  symbol: string,
+): Promise<FuturesContract | undefined> {
+  const row = await db
+    .selectFrom("instruments")
+    .innerJoin("future_details", "future_details.symbol", INSTRUMENTS_SYMBOL_COL)
+    .select([
+      INSTRUMENTS_SYMBOL_COL,
+      "instruments.price_scale",
+      "future_details.multiplier",
+      "future_details.last_trading_date",
+    ])
+    .where(INSTRUMENTS_SYMBOL_COL, "=", symbol)
+    .executeTakeFirst();
+
+  if (row === undefined) {
+    return undefined;
+  }
+  return {
+    symbol: row.symbol,
+    vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
+    lastTradingDate: row.last_trading_date,
+  };
+}
+
+function queryOpenFuturesPositions(db: Kysely<DB>, accountId: string) {
+  return db
+    .selectFrom("futures_positions")
+    .innerJoin("instruments", INSTRUMENTS_SYMBOL_COL, "futures_positions.symbol")
+    .innerJoin("future_details", "future_details.symbol", "futures_positions.symbol")
+    .select([
+      "futures_positions.symbol",
+      "futures_positions.net_qty",
+      "futures_positions.avg_price",
+      "futures_positions.last_settle_price",
+      "instruments.price_scale",
+      "future_details.multiplier",
+    ])
+    .where("futures_positions.account_id", "=", accountId)
+    .where("futures_positions.net_qty", "<>", 0)
+    .execute();
+}
+
+function queryOpenFuturesOrders(db: Kysely<DB>, accountId: string) {
+  return db
+    .selectFrom("orders")
+    .innerJoin("instruments", INSTRUMENTS_SYMBOL_COL, "orders.symbol")
+    .innerJoin("future_details", "future_details.symbol", "orders.symbol")
+    .select([
+      "orders.qty",
+      "orders.filled_qty",
+      "orders.margin_price",
+      "instruments.price_scale",
+      "future_details.multiplier",
+    ])
+    .where("orders.account_id", "=", accountId)
+    .where("orders.market", "=", "DERIVATIVES")
+    .where("orders.status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+}
+
+export async function readFuturesAccountState(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly marks: ReadonlyMap<string, number> },
+): Promise<FuturesAccountState> {
+  const [balanceRow, positionRows, orderRows] = await Promise.all([
+    db
+      .selectFrom("futures_balances")
+      .select("cash")
+      .where("account_id", "=", input.accountId)
+      .executeTakeFirst(),
+    queryOpenFuturesPositions(db, input.accountId),
+    queryOpenFuturesOrders(db, input.accountId),
+  ]);
+
+  const positions: FuturesExposure[] = positionRows.map((row) => ({
+    symbol: row.symbol,
+    netQuantity: row.net_qty,
+    avgPrice: row.avg_price,
+    lastSettlePrice: row.last_settle_price,
+    markPrice: input.marks.get(row.symbol) ?? null,
+    vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
+  }));
+
+  const openOrders: FuturesOpenOrder[] = orderRows.map((row) => ({
+    remainingQuantity: row.qty - row.filled_qty,
+    marginPrice: row.margin_price ?? 0,
+    vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
+  }));
+
+  return {
+    cash: balanceRow?.cash ?? 0,
+    positions,
+    openOrders,
+  };
+}
+
+export async function lockFuturesPosition(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly symbol: string },
+): Promise<FuturesPositionState> {
+  const row = await trx
+    .selectFrom("futures_positions")
+    .select(["net_qty", "avg_price", "last_settle_price"])
+    .where("account_id", "=", input.accountId)
+    .where("symbol", "=", input.symbol)
+    .forUpdate()
+    .executeTakeFirst();
+
+  if (row === undefined) {
+    return { netQuantity: 0, avgPrice: 0, lastSettlePrice: null };
+  }
+  return {
+    netQuantity: row.net_qty,
+    avgPrice: row.avg_price,
+    lastSettlePrice: row.last_settle_price,
+  };
+}
+
+export async function saveFuturesPositionPrices(
+  trx: Transaction<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly position: FuturesPositionState;
+  },
+): Promise<void> {
+  const row = await trx
+    .updateTable("futures_positions")
+    .set({
+      avg_price: input.position.avgPrice,
+      last_settle_price: input.position.lastSettlePrice,
+      updated_at: sql`now()`,
+    })
+    .where("account_id", "=", input.accountId)
+    .where("symbol", "=", input.symbol)
+    .returning("net_qty")
+    .executeTakeFirstOrThrow();
+
+  if (row.net_qty !== input.position.netQuantity) {
+    throw new Error(
+      `futures_positions.net_qty (${String(row.net_qty)}) does not match expected ${String(input.position.netQuantity)}`,
+    );
+  }
+}
+
+export async function resolveFuturesAlias(
+  db: Kysely<DB>,
+  input: { readonly symbol: string; readonly tradingDate: string },
+): Promise<{ readonly contract: string; readonly alias: string | null } | null> {
+  if (!isContinuousFuturesAlias(input.symbol)) {
+    return { contract: input.symbol, alias: null };
+  }
+  const result = await sql<{ symbol: string }>`
+    SELECT symbol FROM continuous_futures_on(${input.tradingDate}::date) WHERE alias = ${input.symbol}
+  `.execute(db);
+  const row = result.rows[0];
+  if (row === undefined) {
+    return null;
+  }
+  return { contract: row.symbol, alias: input.symbol };
+}

@@ -1,25 +1,69 @@
-import { BASE_INITIAL_CASH } from "@gemtrade/contracts";
+import {
+  BASE_INITIAL_CASH,
+  DERIVATIVES_INITIAL_CASH,
+  INITIAL_CASH_BY_KIND,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { openingPostings, tradingDateOf } from "@gemtrade/trading-core";
+import {
+  derivativesPolicy,
+  openingPostings,
+  tradingDateOf,
+} from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import { postJournal } from "./journal.js";
+import { closeOrder } from "./lifecycle.js";
+import { lockAccountOrder } from "./orders.js";
 
 const DEFAULT_LOCK_TIMEOUT_MS = 5000;
 const LOCK_NOT_AVAILABLE_SQLSTATE = "55P03";
+const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
+const ACCOUNT_COLUMNS = [
+  "id",
+  "user_id",
+  "kind",
+  "purpose",
+  "period_no",
+  "status",
+  "initial_cash",
+  "created_at",
+  "closed_at",
+] as const;
+
+export const RESET_COOLDOWN_MS = 604_800_000;
 
 export interface LockedAccount {
   readonly id: string;
   readonly userId: string | null;
   readonly kind: "system" | "base" | "derivatives";
+  readonly purpose: "system" | "personal" | "competition";
+  readonly periodNo: number;
   readonly status: "active" | "frozen" | "closed";
   readonly initialCash: number;
+  readonly createdAt: Date;
+  readonly closedAt: Date | null;
 }
 
 export class AccountLockTimeout extends Error {
   constructor(accountId: string) {
     super(`Timed out waiting for lock on account ${accountId}`);
     this.name = "AccountLockTimeout";
+  }
+}
+
+export class AccountResetTooSoon extends Error {
+  readonly nextResetAt: Date;
+  constructor(nextResetAt: Date) {
+    super(`Account reset is on cooldown until ${nextResetAt.toISOString()}`);
+    this.name = "AccountResetTooSoon";
+    this.nextResetAt = nextResetAt;
+  }
+}
+
+export class AccountNotResettable extends Error {
+  constructor(accountId: string) {
+    super(`Account ${accountId} is not an active personal account`);
+    this.name = "AccountNotResettable";
   }
 }
 
@@ -36,15 +80,23 @@ function toLockedAccount(row: {
   id: string;
   user_id: string | null;
   kind: string;
+  purpose: string;
+  period_no: number;
   status: string;
   initial_cash: number;
+  created_at: Date;
+  closed_at: Date | null;
 }): LockedAccount {
   return {
     id: row.id,
     userId: row.user_id,
     kind: row.kind as LockedAccount["kind"],
+    purpose: row.purpose as LockedAccount["purpose"],
+    periodNo: row.period_no,
     status: row.status as LockedAccount["status"],
     initialCash: row.initial_cash,
+    createdAt: row.created_at,
+    closedAt: row.closed_at,
   };
 }
 
@@ -58,7 +110,7 @@ export async function lockAccount(
   try {
     const row = await trx
       .selectFrom("paper_accounts")
-      .select(["id", "user_id", "kind", "status", "initial_cash"])
+      .select(ACCOUNT_COLUMNS)
       .where("id", "=", accountId)
       .forUpdate()
       .executeTakeFirstOrThrow();
@@ -71,54 +123,193 @@ export async function lockAccount(
   }
 }
 
+function openingPostingsForKind(
+  accountId: string,
+  kind: "base" | "derivatives",
+  initialCash: number,
+) {
+  return kind === "base"
+    ? openingPostings({ accountId, initialCash })
+    : derivativesPolicy.openingPostings({ accountId, initialCash });
+}
+
+async function ensurePersonalAccountKind(
+  trx: Transaction<DB>,
+  input: { readonly userId: string; readonly kind: "base" | "derivatives"; readonly now: Date },
+): Promise<LockedAccount> {
+  const initialCash = input.kind === "base" ? BASE_INITIAL_CASH : DERIVATIVES_INITIAL_CASH;
+  const inserted = await trx
+    .insertInto("paper_accounts")
+    .values({
+      user_id: input.userId,
+      kind: input.kind,
+      purpose: "personal",
+      period_no: 1,
+      initial_cash: initialCash,
+      status: "active",
+    })
+    .onConflict((oc) =>
+      oc
+        .columns(["user_id", "kind"])
+        .where("status", "=", "active")
+        .where("purpose", "=", "personal")
+        .doNothing(),
+    )
+    .returning(ACCOUNT_COLUMNS)
+    .executeTakeFirst();
+
+  if (inserted !== undefined) {
+    await postJournal(trx, {
+      accountId: inserted.id,
+      kind: "account_open",
+      refType: "account",
+      refId: inserted.id,
+      tradingDate: tradingDateOf(input.now),
+      occurredAt: input.now,
+      idempotencyKey: `open:${inserted.id}`,
+      postings: openingPostingsForKind(inserted.id, input.kind, initialCash),
+    });
+    return toLockedAccount(inserted);
+  }
+
+  const existing = await trx
+    .selectFrom("paper_accounts")
+    .select(ACCOUNT_COLUMNS)
+    .where("user_id", "=", input.userId)
+    .where("kind", "=", input.kind)
+    .where("status", "=", "active")
+    .where("purpose", "=", "personal")
+    .executeTakeFirstOrThrow();
+  return toLockedAccount(existing);
+}
+
+export async function ensurePersonalAccounts(
+  db: Kysely<DB>,
+  input: { readonly userId: string; readonly now: Date },
+): Promise<{ readonly base: LockedAccount; readonly derivatives: LockedAccount }> {
+  return db.transaction().execute(async (trx) => {
+    const base = await ensurePersonalAccountKind(trx, {
+      userId: input.userId,
+      kind: "base",
+      now: input.now,
+    });
+    const derivatives = await ensurePersonalAccountKind(trx, {
+      userId: input.userId,
+      kind: "derivatives",
+      now: input.now,
+    });
+    return { base, derivatives };
+  });
+}
+
 export async function ensureBaseAccount(
   db: Kysely<DB>,
   input: { readonly userId: string; readonly now: Date },
 ): Promise<LockedAccount> {
-  return db.transaction().execute(async (trx) => {
-    const inserted = await trx
-      .insertInto("paper_accounts")
-      .values({
-        user_id: input.userId,
-        kind: "base",
-        purpose: "personal",
-        period_no: 1,
-        initial_cash: BASE_INITIAL_CASH,
-        status: "active",
-      })
-      .onConflict((oc) =>
-        oc
-          .columns(["user_id", "kind"])
-          .where("status", "=", "active")
-          .where("purpose", "=", "personal")
-          .doNothing(),
-      )
-      .returning(["id", "user_id", "kind", "status", "initial_cash"])
-      .executeTakeFirst();
+  return db.transaction().execute((trx) =>
+    ensurePersonalAccountKind(trx, { userId: input.userId, kind: "base", now: input.now }),
+  );
+}
 
-    if (inserted !== undefined) {
-      await postJournal(trx, {
-        accountId: inserted.id,
-        kind: "account_open",
-        refType: "account",
-        refId: inserted.id,
-        tradingDate: tradingDateOf(input.now),
-        occurredAt: input.now,
-        idempotencyKey: `open:${inserted.id}`,
-        postings: openingPostings({ accountId: inserted.id, initialCash: BASE_INITIAL_CASH }),
-      });
-      return toLockedAccount(inserted);
+export async function listUserAccounts(
+  db: Kysely<DB>,
+  userId: string,
+): Promise<readonly LockedAccount[]> {
+  const rows = await db
+    .selectFrom("paper_accounts")
+    .select(ACCOUNT_COLUMNS)
+    .where("user_id", "=", userId)
+    .orderBy("kind", "asc")
+    .orderBy("period_no", "desc")
+    .execute();
+  return rows.map((row) => toLockedAccount(row));
+}
+
+export function resetAvailableAt(
+  account: Pick<LockedAccount, "status" | "purpose" | "periodNo" | "createdAt">,
+): Date | null {
+  if (account.status !== "active" || account.purpose !== "personal") {
+    return null;
+  }
+  if (account.periodNo === 1) {
+    return account.createdAt;
+  }
+  return new Date(account.createdAt.getTime() + RESET_COOLDOWN_MS);
+}
+
+async function cancelAccountOpenOrders(
+  trx: Transaction<DB>,
+  accountId: string,
+  now: Date,
+): Promise<string[]> {
+  const openOrders = await trx
+    .selectFrom("orders")
+    .select("id")
+    .where("account_id", "=", accountId)
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+
+  const cancelledOrderIds: string[] = [];
+  for (const openRow of openOrders) {
+    const lockedOrder = await lockAccountOrder(trx, { accountId, orderId: openRow.id });
+    if (
+      lockedOrder !== undefined &&
+      (lockedOrder.status === "open" || lockedOrder.status === "partially_filled")
+    ) {
+      await closeOrder(trx, { order: lockedOrder, status: "cancelled", now });
+      cancelledOrderIds.push(lockedOrder.id);
+    }
+  }
+  return cancelledOrderIds;
+}
+
+export async function resetAccount(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly now: Date; readonly wallNow: Date },
+): Promise<{ readonly account: LockedAccount; readonly cancelledOrderIds: readonly string[] }> {
+  return db.transaction().execute(async (trx) => {
+    const current = await lockAccount(trx, input.accountId);
+    const availableAt = resetAvailableAt(current);
+    if (availableAt === null || current.kind === "system" || current.userId === null) {
+      throw new AccountNotResettable(input.accountId);
+    }
+    if (availableAt.getTime() > input.wallNow.getTime()) {
+      throw new AccountResetTooSoon(availableAt);
     }
 
-    const existing = await trx
-      .selectFrom("paper_accounts")
-      .select(["id", "user_id", "kind", "status", "initial_cash"])
-      .where("user_id", "=", input.userId)
-      .where("kind", "=", "base")
-      .where("status", "=", "active")
-      .where("purpose", "=", "personal")
+    const cancelledOrderIds = await cancelAccountOpenOrders(trx, current.id, input.now);
+    await trx
+      .updateTable("paper_accounts")
+      .set({ status: "closed", closed_at: input.wallNow })
+      .where("id", "=", current.id)
+      .execute();
+
+    const initialCash = INITIAL_CASH_BY_KIND[current.kind];
+    const nextPeriod = await trx
+      .insertInto("paper_accounts")
+      .values({
+        user_id: current.userId,
+        kind: current.kind,
+        purpose: current.purpose,
+        period_no: current.periodNo + 1,
+        initial_cash: initialCash,
+        status: "active",
+      })
+      .returning(ACCOUNT_COLUMNS)
       .executeTakeFirstOrThrow();
-    return toLockedAccount(existing);
+
+    await postJournal(trx, {
+      accountId: nextPeriod.id,
+      kind: "account_open",
+      refType: "account",
+      refId: nextPeriod.id,
+      tradingDate: tradingDateOf(input.now),
+      occurredAt: input.now,
+      idempotencyKey: `open:${nextPeriod.id}`,
+      postings: openingPostingsForKind(nextPeriod.id, current.kind, initialCash),
+    });
+
+    return { account: toLockedAccount(nextPeriod), cancelledOrderIds };
   });
 }
 
@@ -128,7 +319,7 @@ export async function findOwnedAccount(
 ): Promise<LockedAccount | undefined> {
   const row = await db
     .selectFrom("paper_accounts")
-    .select(["id", "user_id", "kind", "status", "initial_cash"])
+    .select(ACCOUNT_COLUMNS)
     .where("id", "=", input.accountId)
     .where("user_id", "=", input.userId)
     .executeTakeFirst();

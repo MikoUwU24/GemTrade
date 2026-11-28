@@ -1,0 +1,201 @@
+import { BASE_INITIAL_CASH } from "@gemtrade/contracts";
+import { closeDb, createDb } from "@gemtrade/db";
+import { basePolicy, orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  AccountNotResettable,
+  AccountResetTooSoon,
+  ensurePersonalAccounts,
+  insertOrder,
+  loadPriceLimits,
+  loadRuleSet,
+  loadTradableInstrument,
+  lockAccount,
+  postJournal,
+  readBalances,
+  reconcileAccount,
+  RESET_COOLDOWN_MS,
+  resetAccount,
+} from "./index.js";
+import {
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  TEST_DATABASE_URL,
+} from "./test-support.js";
+
+const DOMAIN = "ts-reset.example";
+const PREFIX = "S6R";
+const SYMBOL = `${PREFIX}1`;
+const TRADE_DATE = "2030-01-07";
+const NOW = new Date("2030-01-07T03:00:00.000Z");
+const T0 = new Date("2030-01-08T03:00:00.000Z");
+const BUY_PRICE = 44_500;
+const BUY_QTY = 100;
+const REF_PRICE = 45_000;
+const CEIL_PRICE = 48_150;
+const FLOOR_PRICE = 41_850;
+const PERIOD_2 = 2;
+const PERIOD_3 = 3;
+
+const db = createDb(TEST_DATABASE_URL);
+
+function addMs(date: Date, deltaMs: number): Date {
+  return new Date(date.getTime() + deltaMs);
+}
+
+async function cash(accountId: string): Promise<{ available: number; held: number }> {
+  return db
+    .selectFrom("cash_balances")
+    .select(["available", "held"])
+    .where("account_id", "=", accountId)
+    .executeTakeFirstOrThrow();
+}
+
+async function accountRow(accountId: string) {
+  return db
+    .selectFrom("paper_accounts")
+    .select(["status", "closed_at", "period_no"])
+    .where("id", "=", accountId)
+    .executeTakeFirstOrThrow();
+}
+
+async function placeBuyOrder(accountId: string, clientOrderId: string): Promise<string> {
+  const instrument = (await loadTradableInstrument(db, SYMBOL))!;
+  const rules = await loadRuleSet(db, TRADE_DATE);
+  const limits = (await loadPriceLimits(db, { tradingDate: TRADE_DATE, instrument, rules }))!;
+  const draft = { side: "buy" as const, type: "LO" as const, quantity: BUY_QTY, limitPrice: BUY_PRICE };
+  return db.transaction().execute(async (trx) => {
+    await lockAccount(trx, accountId);
+    const balances = await readBalances(trx, { accountId, symbol: SYMBOL });
+    const check = basePolicy.checkOrder({ draft, instrument, phase: "CONT", limits, rules, balances });
+    if (!check.ok) throw new Error(check.detail);
+    const order = await insertOrder(trx, {
+      account_id: accountId,
+      client_order_id: clientOrderId,
+      symbol: SYMBOL,
+      market: "HOSE",
+      side: "buy",
+      type: "LO",
+      qty: BUY_QTY,
+      limit_price: BUY_PRICE,
+      hold_price: check.holdPrice,
+      held_cash_remaining: check.holdCash,
+      request_fingerprint: orderRequestFingerprint({ symbol: SYMBOL, ...draft }),
+      placed_at: NOW,
+      eligible_from: NOW,
+      trading_date: TRADE_DATE,
+    });
+    await postJournal(trx, {
+      accountId,
+      kind: "order_hold",
+      refType: "order",
+      refId: order.id,
+      tradingDate: tradingDateOf(NOW),
+      occurredAt: NOW,
+      idempotencyKey: `hold:${order.id}`,
+      postings: basePolicy.holdPostings({
+        accountId,
+        symbol: SYMBOL,
+        side: "buy",
+        quantity: BUY_QTY,
+        holdCash: check.holdCash,
+      }),
+    });
+    return order.id;
+  });
+}
+
+beforeAll(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("reference_prices")
+    .values({
+      symbol: SYMBOL,
+      trading_date: TRADE_DATE,
+      ref: REF_PRICE,
+      ceil: CEIL_PRICE,
+      floor: FLOOR_PRICE,
+      source: "dnse",
+    })
+    .execute();
+});
+
+afterAll(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await closeDb(db);
+});
+
+describe("resetAccount", () => {
+  it("reset cancels open orders, closes period 1 and opens period 2 with initial cash (BR-31)", async () => {
+    const userId = await createVerifiedTestUser(db, `r1@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    const orderId = await placeBuyOrder(base.id, "reset-buy-1");
+
+    const { account, cancelledOrderIds } = await resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 });
+    expect(account).toMatchObject({
+      periodNo: PERIOD_2,
+      status: "active",
+      kind: "base",
+      initialCash: BASE_INITIAL_CASH,
+    });
+    expect(cancelledOrderIds).toEqual([orderId]);
+    expect(await accountRow(base.id)).toMatchObject({ status: "closed", closed_at: T0 });
+    expect(await cash(base.id)).toEqual({ available: BASE_INITIAL_CASH, held: 0 });
+    expect(await cash(account.id)).toEqual({ available: BASE_INITIAL_CASH, held: 0 });
+    expect(await reconcileAccount(db, base.id)).toEqual([]);
+  });
+
+  it("a second reset before 7 days throws AccountResetTooSoon and 7 days later opens period 3", async () => {
+    const userId = await createVerifiedTestUser(db, `r2@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    const { account: p2 } = await resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 });
+
+    await expect(
+      resetAccount(db, { accountId: p2.id, now: NOW, wallNow: addMs(p2.createdAt, RESET_COOLDOWN_MS - 1) }),
+    ).rejects.toMatchObject({
+      name: AccountResetTooSoon.name,
+      nextResetAt: addMs(p2.createdAt, RESET_COOLDOWN_MS),
+    });
+
+    const { account: p3 } = await resetAccount(db, {
+      accountId: p2.id,
+      now: NOW,
+      wallNow: addMs(p2.createdAt, RESET_COOLDOWN_MS),
+    });
+    expect(p3.periodNo).toBe(PERIOD_3);
+  });
+});
+
+describe("resetAccount edge cases", () => {
+  it("resetting a closed account throws AccountNotResettable", async () => {
+    const userId = await createVerifiedTestUser(db, `r3@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    await resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 });
+    await expect(resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 })).rejects.toBeInstanceOf(
+      AccountNotResettable,
+    );
+  });
+
+  it("reset racing ensurePersonalAccounts leaves exactly one active base account", async () => {
+    const userId = await createVerifiedTestUser(db, `r4@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    await Promise.all([
+      resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 }),
+      ensurePersonalAccounts(db, { userId, now: NOW }),
+    ]);
+    const active = await db
+      .selectFrom("paper_accounts")
+      .select("id")
+      .where("user_id", "=", userId)
+      .where("kind", "=", "base")
+      .where("status", "=", "active")
+      .execute();
+    expect(active).toHaveLength(1);
+  });
+});

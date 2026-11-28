@@ -21,3 +21,20 @@ export async function loadTradableInstrument(
     status: row.status as TradableInstrument["status"],
   };
 }
+
+export async function loadLastTradingDate(db: Kysely<DB>, symbol: string): Promise<string | null> {
+  const cw = await db
+    .selectFrom("cw_details")
+    .select("last_trading_date")
+    .where("symbol", "=", symbol)
+    .executeTakeFirst();
+  if (cw !== undefined) {
+    return cw.last_trading_date;
+  }
+  const fut = await db
+    .selectFrom("future_details")
+    .select("last_trading_date")
+    .where("symbol", "=", symbol)
+    .executeTakeFirst();
+  return fut?.last_trading_date ?? null;
+}

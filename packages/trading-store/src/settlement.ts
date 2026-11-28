@@ -5,8 +5,11 @@ import { type Kysely, sql, type Transaction } from "kysely";
 import { lockAccount } from "./accounts.js";
 import { postJournal } from "./journal.js";
 
-export async function listPendingLots(trx: Transaction<DB>, accountId: string): Promise<PendingLot[]> {
-  const rows = await trx
+export async function listPendingLots(
+  db: Kysely<DB> | Transaction<DB>,
+  accountId: string,
+): Promise<PendingLot[]> {
+  const rows = await db
     .selectFrom("ledger_postings")
     .select(["unit", "available_on", sql<number>`sum(amount)::bigint`.as("quantity")])
     .where("account_id", "=", accountId)
