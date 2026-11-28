@@ -1,0 +1,111 @@
+# OSV-Scanner configuration.
+# Entries in [[IgnoredVulns]] must include id, reason, and ignoreUntil (<= 90 days).
+
+# vitest / @vitest/mocker / tinypool (dev-only test runner; v4 requires upgrading @stryker-mutator/vitest-runner)
+[[IgnoredVulns]]
+id = "GHSA-82fw-gwwq-j7x9"
+reason = "Dev-only vitest/mocker 3.x; v4 breaks @stryker-mutator/vitest-runner."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-qxg6-89mg-rqv8"
+reason = "Dev-only @vitest/mocker 3.x; v4 breaks @stryker-mutator/vitest-runner."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-5gmw-xhrv-c9v3"
+reason = "Dev-only tinypool 1.x transitive under vitest 3.x."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-85c8-ppgw-ccpr"
+reason = "Dev-only tinypool 1.x transitive under vitest 3.x."
+ignoreUntil = 2027-02-20
+
+# minimatch 10.x (dev-only transitive under eslint / typescript-eslint)
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+reason = "Dev-only minimatch 10.x transitive under eslint; v11 is a major bump."
+ignoreUntil = 2027-02-20
+
+# nodemailer 7.x (major-pinned ^7 in apps/api; fixed in 8.x/9.x/10.x, scheduled for major upgrade)
+[[IgnoredVulns]]
+id = "GHSA-268h-hp4c-crq3"
+reason = "nodemailer 7.x in apps/api (major bump to 8/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-2x7j-588g-ccc2"
+reason = "nodemailer 7.x in apps/api (major bump to 9/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-39m8-27wv-hr27"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-4ffr-jq9g-5ffx"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-4g23-2xm8-66gc"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-6vj9-mwq6-2f5v"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-85x2-q946-cp5h"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-8c8m-p3m8-cjg8"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-8m3c-c648-2xjj"
+reason = "nodemailer 7.x in apps/api (major bump to 9/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-8vvx-rff5-p5rq"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-c7w3-x93f-qmm8"
+reason = "nodemailer 7.x in apps/api (major bump to 8/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-cc9r-2j5m-2m83"
+reason = "nodemailer 7.x in apps/api (major bump to 9/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-g73g-hqqh-jr95"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-m943-m63m-w62w"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-p6gq-j5cr-w38f"
+reason = "nodemailer 7.x in apps/api (major bump to 9/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-r7g4-qg5f-qqm2"
+reason = "nodemailer 7.x in apps/api (major bump to 8/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-v53p-9fqp-m79j"
+reason = "nodemailer 7.x in apps/api (major bump to 10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-vvjj-xcjg-gr5g"
+reason = "nodemailer 7.x in apps/api (major bump to 8/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-wmmp-3585-3rmp"
+reason = "nodemailer 7.x in apps/api (major bump to 9/10 deferred)."
+ignoreUntil = 2027-02-20
+[[IgnoredVulns]]
+id = "GHSA-wqvq-jvpq-h66f"
+reason = "nodemailer 7.x in apps/api (major bump to 8/10 deferred)."
+ignoreUntil = 2027-02-20

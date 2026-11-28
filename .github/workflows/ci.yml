@@ -148,3 +148,59 @@ jobs:
         run: |
           uv sync --frozen
           uv run pytest -m "db or redis"
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: data/uv.lock
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: "0"
+
+      - name: Architecture boundaries & unused code
+        run: |
+          pnpm build
+          pnpm depcruise
+          pnpm knip:check
+
+      - name: Production licenses
+        run: pnpm licenses:check
+
+      - name: Gitleaks secret scan
+        run: |
+          curl -sSfL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz -o /tmp/gitleaks.tar.gz
+          echo "d21349014c0056c23b7a625828d18a974c25e1e48d2380b6496f32463a2a12c3  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+          /tmp/gitleaks git --redact --no-banner .
+
+      - name: OSV-Scanner
+        run: |
+          curl -sSfL https://github.com/google/osv-scanner/releases/download/v2.0.0/osv-scanner_linux_amd64 -o /tmp/osv-scanner
+          chmod +x /tmp/osv-scanner
+          /tmp/osv-scanner scan source -L pnpm-lock.yaml -L data/uv.lock
+
+      - name: Semgrep SAST
+        run: uvx semgrep@1.187.0 scan --config p/typescript --config p/javascript --config p/python --metrics=off --error

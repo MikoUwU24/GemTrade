@@ -1,0 +1,50 @@
+name: Mutation (trading-core)
+
+on:
+  pull_request:
+    paths:
+      - "packages/trading-core/**"
+      - "packages/contracts/fixtures/rules/**"
+      - "packages/contracts/src/market-rules.ts"
+  push:
+    branches: [main]
+    paths:
+      - "packages/trading-core/**"
+      - "packages/contracts/fixtures/rules/**"
+      - "packages/contracts/src/market-rules.ts"
+
+jobs:
+  mutation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.1
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          HUSKY: "0"
+
+      - name: Build dependencies
+        run: pnpm turbo run build --filter=@gemtrade/trading-core^...
+
+      - name: Run Stryker
+        run: pnpm --filter @gemtrade/trading-core mutation
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryker-report
+          path: packages/trading-core/reports/mutation

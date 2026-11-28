@@ -99,7 +99,9 @@ describe("trading ws & problem codes", () => {
       ),
     ).toEqual([true, true, false, false]);
   });
+});
 
+describe("S6 account detail & position DTOs", () => {
   it("account detail is a union on kind; derivatives cash may be negative", () => {
     const baseDetail = {
       kind: "base" as const,

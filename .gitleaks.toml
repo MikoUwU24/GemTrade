@@ -1,0 +1,16 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures, env examples, deterministic test hashes, and historical test-only false positives"
+paths = [
+  '''infra/\.env\.example$''',
+  '''(^|/)fixtures/''',
+  # Test-only constants (TickBus batch size arg & WRONG_PASSWORD test fixture)
+  '''data/tests/test_ingestor_batching\.py$''',
+  '''apps/api/src/auth/routes\.db\.test\.ts$''',
+]
+regexes = [
+  '''test-hash''',
+  '''e2e-internal-jobs-token-0000000000000000''',
+]

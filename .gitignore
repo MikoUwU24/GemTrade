@@ -49,3 +49,7 @@ docs/superpowers/plans/*
 infra/.env
 data/.venv/
 data/.bronze/
+
+# Quality tooling artifacts
+reports/
+.stryker-tmp/

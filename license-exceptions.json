@@ -1,0 +1,86 @@
+[
+  {
+    "ecosystem": "npm",
+    "package": "isbot",
+    "license": "Unlicense",
+    "reason": "Public-domain equivalent transitive dependency of fastify/user-agent detection; permissive, no copyleft."
+  },
+  {
+    "ecosystem": "npm",
+    "package": "nodemailer",
+    "license": "MIT-0",
+    "reason": "MIT No Attribution (permissive) used by apps/api for dev/SMTP mail."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "aiohappyeyeballs",
+    "license": "PSF-2.0",
+    "reason": "Python Software Foundation License (permissive) transitive dependency of aiohttp/dagster."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "antlr4-python3-runtime",
+    "license": "BSD",
+    "reason": "3-Clause BSD license (permissive) transitive dependency of dagster."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "certifi",
+    "license": "MPL-2.0",
+    "reason": "Mozilla Public License 2.0 (weak file-level copyleft, unmodified CA bundle) transitive dependency of requests/httpx."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "numpy",
+    "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    "reason": "Permissive compound license (BSD-3-Clause/0BSD/MIT/Zlib/CC0) required by data/vnstock."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "pathlib_abc",
+    "license": "PSF-2.0",
+    "reason": "Python Software Foundation License (permissive) transitive dependency of universal-pathlib/dagster."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "psycopg",
+    "license": "LGPL-3.0-only",
+    "reason": "LGPL-3.0 dynamically linked Postgres driver used by data/."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "psycopg-binary",
+    "license": "LGPL-3.0-only",
+    "reason": "LGPL-3.0 Postgres C-extension wheel used by data/."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "psycopg2-binary",
+    "license": "LGPL-3.0-only",
+    "reason": "LGPL-3.0 Postgres driver required by dagster-postgres."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "tqdm",
+    "license": "MPL-2.0 AND MIT",
+    "reason": "Dual-licensed MPL-2.0/MIT progress bar transitive dependency of dagster/vnstock."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "typing_extensions",
+    "license": "PSF-2.0",
+    "reason": "Python Software Foundation License (permissive) standard typing backports."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "vnstock",
+    "license": "Other/Proprietary License",
+    "reason": "Non-commercial/research license accepted for the GR1 graduation project; a commercial launch must replace this source (Ruling 1)."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "vnstock-oapi",
+    "license": "Other/Proprietary License",
+    "reason": "Non-commercial/research license (companion package to vnstock) accepted for the GR1 graduation project; a commercial launch must replace this source (Ruling 1)."
+  }
+]

@@ -81,6 +81,8 @@ def store_symbol(sinks: SymbolSinks, request: StoreRequest) -> StoredBars:
     """Write bronze, quality-check and upsert one symbol's records; the caller commits."""
     symbol = request.instrument.symbol
     # One bronze file per (run, symbol, fetch): the writer refuses a second write for a key.
+    # request is a local BronzeWriteRequest dataclass, not an HTTP request.
+    # nosemgrep: python.django.security.injection.request-data-write.request-data-write
     sinks.bronze.write(
         sinks.source.name, BRONZE_DATASET, request.run_date, request.records, request.bronze_key
     )

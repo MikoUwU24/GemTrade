@@ -16,17 +16,20 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint --max-warnings 0 .",
     "type-check": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "mutation": "stryker run"
   },
   "dependencies": {
     "@gemtrade/contracts": "workspace:*"
   },
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/node": "^24",
     "eslint": "^9",
     "fast-check": "^4",
     "typescript": "^5",
-    "vitest": "^3"
+    "vitest": "^3.2.7"
   }
 }
