@@ -9,8 +9,12 @@ import type { Kysely, Transaction } from "kysely";
 export const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
   "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable";
-export const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:6380/15";
-export const TEST_VALKEY_DB = 15;
+// api DB tests FLUSHDB db 15 and CI runs every package's test:db in parallel, so the
+// worker keeps its streams, groups and quotes in its own db.
+export const TEST_VALKEY_DB = 14;
+const sharedTestValkeyUrl = new URL(process.env["TEST_VALKEY_URL"] ?? "redis://localhost:6380/15");
+sharedTestValkeyUrl.pathname = `/${TEST_VALKEY_DB}`;
+export const TEST_VALKEY_URL = sharedTestValkeyUrl.toString();
 const CLIENT_ID_SLICE = 12;
 
 export const silentLog = {
