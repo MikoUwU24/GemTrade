@@ -14,6 +14,7 @@
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/indicators-ts": "workspace:*",
+    "@gemtrade/trading-core": "workspace:*",
     "@hookform/resolvers": "^7.0.8",
     "@tanstack/react-query": "^5",
     "@tanstack/react-router": "^1",
@@ -48,6 +49,6 @@
     "tailwindcss": "^4",
     "typescript": "^5",
     "vite": "^7",
-    "vitest": "^3"
+    "vitest": "^3.2.7"
   }
 }
