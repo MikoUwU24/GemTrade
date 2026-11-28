@@ -95,6 +95,21 @@ async function loadOrderContext(deps: TradingDeps, symbol: string, tradingDate: 
   return { instrument, rules, phase, limits };
 }
 
+type OrderContext = Awaited<ReturnType<typeof loadOrderContext>>;
+type SettledContext = { readonly ok: true; readonly value: OrderContext } | { readonly ok: false; readonly error: unknown };
+
+/**
+ * Loads the context outside the account lock (keeps the lock short) but holds
+ * a validation error back until the idempotency lookup has run (Ruling 5).
+ */
+async function prefetchOrderContext(deps: TradingDeps, symbol: string, tradingDate: string): Promise<SettledContext> {
+  try {
+    return { ok: true, value: await loadOrderContext(deps, symbol, tradingDate) };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
+
 async function postHoldJournal(
   trx: Transaction<DB>,
   input: {
@@ -186,7 +201,7 @@ export async function placeOrder(
     quantity: body.quantity,
     limitPrice: body.limitPrice ?? null,
   });
-  const context = await loadOrderContext(deps, body.symbol, tradingDate);
+  const prefetched = await prefetchOrderContext(deps, body.symbol, tradingDate);
 
   const outcome = await deps.db.transaction().execute(async (trx) => {
     const account = await lockAccountOrThrow(trx, accountId);
@@ -204,7 +219,8 @@ export async function placeOrder(
         `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
       );
     }
-    const order = await insertAndHoldOrder(trx, { accountId, body, ...context, fingerprint, now, tradingDate });
+    if (!prefetched.ok) throw prefetched.error;
+    const order = await insertAndHoldOrder(trx, { accountId, body, ...prefetched.value, fingerprint, now, tradingDate });
     return { order, created: true };
   });
 
