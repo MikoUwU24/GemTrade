@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { bar1mSchema, sessionPhaseSchema } from "./market-data.js";
+import { orderStatusSchema } from "./trading.js";
 
 export const MAX_CHANNELS_PER_CONNECTION = 200;
 export const WS_ERROR_CODES = ["bad_channel", "too_many_channels", "rate_limited"] as const;
@@ -51,6 +52,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
 /** Published on `user:{id}`; later phases add members. */
 export const userEventSchema = z.discriminatedUnion("evt", [
   z.object({ evt: z.literal("watchlist_changed"), id: z.uuid(), version: z.int().positive() }),
+  z.object({ evt: z.literal("order_changed"), id: z.uuid(), status: orderStatusSchema }),
 ]);
 
 export type UserEvent = z.infer<typeof userEventSchema>;

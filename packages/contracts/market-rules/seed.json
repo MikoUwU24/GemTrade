@@ -1,0 +1,70 @@
+[
+  {
+    "scope": "HOSE",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 100,
+      "bandBps": 700,
+      "settlementDays": 2,
+      "tickSizes": {
+        "stock": [
+          { "minPrice": 0, "tick": 10 },
+          { "minPrice": 10000, "tick": 50 },
+          { "minPrice": 50000, "tick": 100 }
+        ],
+        "etf": [{ "minPrice": 0, "tick": 10 }]
+      }
+    }
+  },
+  {
+    "scope": "HNX",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 100,
+      "bandBps": 1000,
+      "settlementDays": 2,
+      "tickSizes": {
+        "stock": [{ "minPrice": 0, "tick": 100 }],
+        "etf": [{ "minPrice": 0, "tick": 100 }]
+      }
+    }
+  },
+  {
+    "scope": "UPCOM",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 100,
+      "bandBps": 1500,
+      "settlementDays": 2,
+      "tickSizes": {
+        "stock": [{ "minPrice": 0, "tick": 100 }],
+        "etf": [{ "minPrice": 0, "tick": 100 }]
+      }
+    }
+  },
+  {
+    "scope": "CW",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 100,
+      "settlementDays": 2,
+      "tickSizes": [{ "minPrice": 0, "tick": 10 }]
+    }
+  },
+  {
+    "scope": "FEES",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "tradeFeeBps": 15,
+      "sellTaxBps": 10
+    }
+  },
+  {
+    "scope": "MATCHING",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "volumeParticipationBps": 1000,
+      "marketSlippageBps": 10
+    }
+  }
+]
