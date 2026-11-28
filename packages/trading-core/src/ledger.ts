@@ -7,6 +7,8 @@ export const USER_BUCKETS = [
   "sec.available",
   "sec.held",
   "sec.pending",
+  "fut.cash",
+  "fut.position",
 ] as const;
 
 export const SYSTEM_BUCKETS = [
@@ -14,6 +16,8 @@ export const SYSTEM_BUCKETS = [
   "sys.market",
   "sys.fees",
   "sys.tax",
+  "sys.mtm",
+  "sys.corporate",
 ] as const;
 
 export type UserBucket = (typeof USER_BUCKETS)[number];

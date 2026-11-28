@@ -13,6 +13,8 @@ const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf
 
 const INITIAL_FEE_BPS = 15;
 const UPDATED_FEE_BPS = 20;
+const VN30F_INITIAL_MARGIN_BPS = 1700;
+const CASH_PAYMENT_FALLBACK_DAYS = 15;
 
 describe("buildRuleSet", () => {
   it("picks the latest record effective on or before the date", () => {
@@ -32,5 +34,17 @@ describe("buildRuleSet", () => {
         "2027-01-18",
       ),
     ).toThrow(/MATCHING/);
+  });
+
+  it("resolves VN30F and requires CORPORATE", () => {
+    const resolved = buildRuleSet(seed, "2030-01-07");
+    expect(resolved.futures.initialMarginBps).toBe(VN30F_INITIAL_MARGIN_BPS);
+    expect(resolved.corporate.cashPaymentFallbackDays).toBe(CASH_PAYMENT_FALLBACK_DAYS);
+    expect(() =>
+      buildRuleSet(
+        seed.filter((record) => record.scope !== "CORPORATE"),
+        "2030-01-07",
+      ),
+    ).toThrow(/CORPORATE/);
   });
 });

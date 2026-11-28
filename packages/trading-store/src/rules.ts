@@ -7,7 +7,6 @@ export async function loadRuleSet(db: Kysely<DB>, tradingDate: string): Promise<
   const rows = await db
     .selectFrom("market_rule_sets")
     .select(["scope", "effective_from", "params"])
-    .where("scope", "<>", "VN30F")
     .execute();
 
   const records: RuleSetRecord[] = rows.map((row) =>

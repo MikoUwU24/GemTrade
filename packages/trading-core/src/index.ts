@@ -1,6 +1,13 @@
 export { atoAuctionBarStartMs, isAtoLapsedAt } from "./auction.js";
 export { nextAverageCost } from "./average-cost.js";
 export { basePolicy, FillAboveHoldPriceError } from "./base-policy.js";
+export {
+  averageCostAfterStockDividend,
+  cashDividendAmount,
+  cashDividendPostings,
+  stockDividendPostings,
+  stockDividendShares,
+} from "./corporate-actions.js";
 export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
 export {
@@ -58,3 +65,12 @@ export {
   type MatchingContext,
 } from "./matching.js";
 export { isOnTick, tickSizeAt } from "./tick-size.js";
+export {
+  CONVERSION_RATIO_SCALE,
+  parseConversionRatio,
+  WARRANT_SETTLEMENT_SESSIONS,
+  warrantExpiryPostings,
+  warrantPayout,
+  warrantSettlementPrice,
+  type WarrantHoldings,
+} from "./warrant-expiry.js";

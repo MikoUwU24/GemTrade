@@ -1,0 +1,58 @@
+{
+  "cases": [
+    {
+      "name": "parseConversionRatio 4.0000",
+      "fn": "parseConversionRatio",
+      "input": { "raw": "4.0000" },
+      "expected": 40000
+    },
+    {
+      "name": "parseConversionRatio 2.5",
+      "fn": "parseConversionRatio",
+      "input": { "raw": "2.5" },
+      "expected": 25000
+    },
+    {
+      "name": "parseConversionRatio 3.3333",
+      "fn": "parseConversionRatio",
+      "input": { "raw": "3.3333" },
+      "expected": 33333
+    },
+    {
+      "name": "warrantSettlementPrice exact mean",
+      "fn": "warrantSettlementPrice",
+      "input": { "closes": [44000, 44500, 45000, 45500, 46000] },
+      "expected": 45000
+    },
+    {
+      "name": "warrantSettlementPrice half-up mean",
+      "fn": "warrantSettlementPrice",
+      "input": { "closes": [45010, 45020, 45030, 45040, 45053] },
+      "expected": 45031
+    },
+    {
+      "name": "warrantPayout ITM ratio 4.0",
+      "fn": "warrantPayout",
+      "input": { "settlementPrice": 45000, "exercisePrice": 40000, "quantity": 1000, "conversionRatioScaled": 40000 },
+      "expected": 1250000
+    },
+    {
+      "name": "warrantPayout ITM ratio 2.5",
+      "fn": "warrantPayout",
+      "input": { "settlementPrice": 45000, "exercisePrice": 40000, "quantity": 1000, "conversionRatioScaled": 25000 },
+      "expected": 2000000
+    },
+    {
+      "name": "warrantPayout ITM ratio 3.3333",
+      "fn": "warrantPayout",
+      "input": { "settlementPrice": 45000, "exercisePrice": 40000, "quantity": 1000, "conversionRatioScaled": 33333 },
+      "expected": 1500015
+    },
+    {
+      "name": "warrantPayout OTM",
+      "fn": "warrantPayout",
+      "input": { "settlementPrice": 45000, "exercisePrice": 46000, "quantity": 1000, "conversionRatioScaled": 40000 },
+      "expected": 0
+    }
+  ]
+}
