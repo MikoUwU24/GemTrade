@@ -43,6 +43,13 @@ export interface AuthTokens {
   user_id: string;
 }
 
+export interface CashBalances {
+  account_id: string;
+  available: Generated<number>;
+  held: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface ContinuousFutures {
   alias: string | null;
   symbol: string | null;
@@ -56,6 +63,17 @@ export interface CwDetails {
   maturity_date: string;
   symbol: string;
   underlying: string;
+}
+
+export interface Fills {
+  bar_ts: Timestamp;
+  created_at: Generated<Timestamp>;
+  fee: number;
+  id: Generated<number>;
+  order_id: string;
+  price: number;
+  qty: number;
+  tax: number;
 }
 
 export interface FutureDetails {
@@ -113,6 +131,27 @@ export interface JobRuns {
   rows: number | null;
   started_at: Generated<Timestamp>;
   status: string;
+}
+
+export interface LedgerJournals {
+  account_id: string;
+  id: Generated<number>;
+  idempotency_key: string;
+  kind: string;
+  occurred_at: Timestamp;
+  ref_id: string;
+  ref_type: string;
+  trading_date: string;
+}
+
+export interface LedgerPostings {
+  account_id: string;
+  amount: number;
+  available_on: string | null;
+  bucket: string;
+  id: Generated<number>;
+  journal_id: number;
+  unit: string;
 }
 
 export interface MarketRuleSets {
@@ -188,6 +227,49 @@ export interface Ohlcv5m {
   volume: number | null;
 }
 
+export interface Orders {
+  account_id: string;
+  client_order_id: string;
+  eligible_from: Timestamp;
+  filled_qty: Generated<number>;
+  held_cash_remaining: Generated<number>;
+  hold_price: number | null;
+  id: Generated<string>;
+  limit_price: number | null;
+  market: string;
+  origin: Generated<string>;
+  placed_at: Timestamp;
+  qty: number;
+  request_fingerprint: string;
+  side: string;
+  status: Generated<string>;
+  symbol: string;
+  trading_date: string;
+  type: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface PaperAccounts {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  initial_cash: number;
+  kind: string;
+  period_no: Generated<number>;
+  purpose: Generated<string>;
+  status: Generated<string>;
+  user_id: string | null;
+}
+
+export interface Positions {
+  account_id: string;
+  avg_cost: Generated<number>;
+  qty_available: Generated<number>;
+  qty_held: Generated<number>;
+  qty_pending: Generated<number>;
+  symbol: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface ReferencePrices {
   ceil: number;
   floor: number;
@@ -249,13 +331,17 @@ export interface Watchlists {
 export interface DB {
   adjustment_events: AdjustmentEvents;
   auth_tokens: AuthTokens;
+  cash_balances: CashBalances;
   continuous_futures: ContinuousFutures;
   cw_details: CwDetails;
+  fills: Fills;
   future_details: FutureDetails;
   indicators_daily: IndicatorsDaily;
   instrument_groups: InstrumentGroups;
   instruments: Instruments;
   job_runs: JobRuns;
+  ledger_journals: LedgerJournals;
+  ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
   ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
@@ -263,6 +349,9 @@ export interface DB {
   ohlcv_1h: Ohlcv1h;
   ohlcv_1m: Ohlcv1m;
   ohlcv_5m: Ohlcv5m;
+  orders: Orders;
+  paper_accounts: PaperAccounts;
+  positions: Positions;
   reference_prices: ReferencePrices;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
