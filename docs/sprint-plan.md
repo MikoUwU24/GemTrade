@@ -126,6 +126,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P3.3 Migration giao dịch + sổ cái kép + trigger cân | technical-design §4.4 |
 | P3.4 API đặt/hủy lệnh, khóa tài khoản | BR-33…39, TD-06 |
 | P3.5 `apps/worker` matcher | BR-40…45, ADR-16 |
+| P2.0b (mang sang từ S4) Kiểm chứng DNSE live trong một ngày giao dịch: `seed-reference` trước 9h, ingestor live đến sau ATC, đối chiếu field giá/khối lượng/bên mua-bán/pha phiên; đo lại FPS `/board` với toàn thị trường | F-02, BR-23, `realtime-pipeline.md` |
 
 **Demo:** replay một ngày: LO mua FPT khớp đúng nến chạm giá, phí đúng; property test sổ cái xanh.
 
