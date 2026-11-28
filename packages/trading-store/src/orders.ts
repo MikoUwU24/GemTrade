@@ -1,3 +1,4 @@
+import type { OrderType } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Insertable, Kysely, Selectable, Transaction } from "kysely";
 
@@ -45,11 +46,11 @@ export async function listOpenOrderIds(
 
 export async function listOpenOrderIdsByMarket(
   db: Kysely<DB>,
-  input: { readonly market: string; readonly throughTradingDate: string },
+  input: { readonly market: string; readonly throughTradingDate: string; readonly type?: OrderType },
 ): Promise<string[]> {
-  const rows = await db
-    .selectFrom("orders")
-    .select("id")
+  let query = db.selectFrom("orders").select("id");
+  if (input.type !== undefined) query = query.where("type", "=", input.type);
+  const rows = await query
     .where("market", "=", input.market)
     .where("trading_date", "<=", input.throughTradingDate)
     .where("status", "in", [...OPEN_STATUSES])

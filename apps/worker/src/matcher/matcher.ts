@@ -2,6 +2,7 @@ import {
   sysMessageSchema,
   TRADE_ORDERS_CHANNEL,
   tradeOrderEventSchema,
+  type SessionEvent,
 } from "@gemtrade/contracts";
 import { type BarInput, ReplayMarketClock, tradingDateOf } from "@gemtrade/trading-core";
 import { listOpenOrderIds, listUnfilledMarketOrderIds } from "@gemtrade/trading-store";
@@ -28,6 +29,9 @@ const SYS_SESSION_CHANNEL = "sys:session";
 const DEFAULT_BLOCK_MS = 1000;
 const DEFAULT_COUNT = 200;
 const ERROR_BACKOFF_MS = 1000;
+const ONE_MINUTE_MS = 60_000;
+/** The 09:15 auction bar closes one minute after the CONT event; then the processor's flush grace. */
+const AUCTION_SETTLE_MS = ONE_MINUTE_MS + EXPIRY_GRACE_MS;
 
 export interface MatcherRuntime extends MatcherDeps {
   readonly subscriber: Redis;
@@ -37,6 +41,7 @@ export interface MatcherRuntime extends MatcherDeps {
   readonly consumer?: string;
   readonly blockMs?: number;
   readonly graceMs?: number;
+  readonly auctionSettleMs?: number;
   readonly acknowledge?: (ids: readonly string[]) => Promise<void>;
   readonly channels: {
     readonly tradeOrders: string;
@@ -103,14 +108,44 @@ async function drainStream(context: LoopContext): Promise<void> {
   }
 }
 
+type Enqueue = (task: () => Promise<void>) => void;
+type EnqueueAfter = (delayMs: number, task: () => Promise<void>) => void;
+
+/**
+ * Session-end and auction-end expiry wait on a timer, not inside the serialized
+ * queue, so MKT fills and settlement ticks are not held up behind the wait.
+ * CLOSED: expire every open order of the market (Ruling 20). CONT: expire the
+ * market's unfilled ATO orders once the 09:15 auction bar has closed and been
+ * drained (ruling I8); the bar path also expires them on the first later bar.
+ */
+function handleSessionEvent(
+  context: LoopContext,
+  input: { readonly event: SessionEvent; readonly enqueueAfter: EnqueueAfter },
+): void {
+  const { runtime } = context;
+  const { event, enqueueAfter } = input;
+  const throughTradingDate = tradingDateOf(new Date(event.ts));
+  if (event.phase === "CLOSED") {
+    enqueueAfter(runtime.graceMs ?? EXPIRY_GRACE_MS, async () => {
+      await drainStream(context);
+      await expireOpenOrders(runtime, { market: event.market, throughTradingDate });
+    });
+  }
+  if (event.phase === "CONT") {
+    enqueueAfter(runtime.auctionSettleMs ?? AUCTION_SETTLE_MS, async () => {
+      await drainStream(context);
+      await expireOpenOrders(runtime, { market: event.market, throughTradingDate, type: "ATO" });
+    });
+  }
+}
+
 function attachSubscriptions(
   context: LoopContext,
-  replayClock: ReplayMarketClock | null,
-  enqueue: (task: () => Promise<void>) => void,
+  input: { readonly replayClock: ReplayMarketClock | null; readonly enqueue: Enqueue; readonly enqueueAfter: EnqueueAfter },
 ): void {
   const { runtime, settlement } = context;
+  const { replayClock, enqueue, enqueueAfter } = input;
   const sysSessionChannel = runtime.channels.sysSession ?? SYS_SESSION_CHANNEL;
-  const graceMs = runtime.graceMs ?? EXPIRY_GRACE_MS;
 
   runtime.subscriber.on("message", (channel: string, raw: string) => {
     if (channel === runtime.channels.tradeOrders) {
@@ -132,16 +167,7 @@ function attachSubscriptions(
       replayClock.advanceTo(message.ts);
       enqueue(() => settlement.onMarketTime(replayClock.now()));
     }
-    if (message.kind === "session" && message.phase === "CLOSED") {
-      enqueue(async () => {
-        if (graceMs > 0) await sleep(graceMs);
-        await drainStream(context);
-        await expireOpenOrders(runtime, {
-          market: message.market,
-          throughTradingDate: tradingDateOf(new Date(message.ts)),
-        });
-      });
-    }
+    if (message.kind === "session") handleSessionEvent(context, { event: message, enqueueAfter });
   });
 }
 
@@ -179,6 +205,32 @@ async function runStreamLoop(context: LoopContext, signal: AbortSignal): Promise
   }
 }
 
+/** Subscriber work runs one task at a time; a failed task is logged and the queue continues. */
+function createTaskQueue(log: MatcherRuntime["log"]) {
+  let tail = Promise.resolve();
+  const delayed = new Set<ReturnType<typeof setTimeout>>();
+  const enqueue: Enqueue = (task) => {
+    tail = tail.then(task).catch((error: unknown) => {
+      log.error({ err: error }, "matcher subscriber task failed");
+    });
+  };
+  const enqueueAfter: EnqueueAfter = (delayMs, task) => {
+    const timer = setTimeout(() => {
+      delayed.delete(timer);
+      enqueue(task);
+    }, delayMs);
+    delayed.add(timer);
+  };
+  return {
+    enqueue,
+    enqueueAfter,
+    idle: () => tail,
+    cancelDelayed: () => {
+      for (const timer of delayed) clearTimeout(timer);
+    },
+  };
+}
+
 export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): Promise<void> {
   const streamOptions: BarStreamOptions = {
     stream: runtime.stream ?? BARS_STREAM,
@@ -205,13 +257,8 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
   };
 
   await ensureBarGroup(runtime.redis, streamOptions);
-  let tail = Promise.resolve();
-  const enqueue = (task: () => Promise<void>) => {
-    tail = tail.then(task).catch((error: unknown) => {
-      runtime.log.error({ err: error }, "matcher subscriber task failed");
-    });
-  };
-  attachSubscriptions(context, replayClock, enqueue);
+  const queue = createTaskQueue(runtime.log);
+  attachSubscriptions(context, { replayClock, enqueue: queue.enqueue, enqueueAfter: queue.enqueueAfter });
   await runtime.subscriber.subscribe(
     runtime.channels.tradeOrders,
     runtime.channels.sysSession ?? SYS_SESSION_CHANNEL,
@@ -227,9 +274,10 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
 
   try {
     await runStreamLoop(context, signal);
-    await tail;
+    await queue.idle();
   } finally {
     if (settleTimer !== null) clearInterval(settleTimer);
+    queue.cancelDelayed();
   }
 }
 

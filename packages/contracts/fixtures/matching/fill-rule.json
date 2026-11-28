@@ -97,6 +97,20 @@
       "expected": { "barStartMs": 1795400100000, "quantity": 1000, "price": 44900 }
     },
     {
+      "name": "ato-no-fill-after-auction-bar",
+      "fn": "onBar",
+      "order": { "side": "buy", "type": "ATO", "quantity": 1000, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795400160000, "open": 44900, "high": 45000, "low": 44850, "close": 44950, "volume": 50000 },
+      "expected": null
+    },
+    {
+      "name": "ato-sell-no-fill-on-continuous-bar",
+      "fn": "onBar",
+      "order": { "side": "sell", "type": "ATO", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795399800000, "tradingDate": "2026-11-23" },
+      "bar": { "startMs": 1795403100000, "open": 45100, "high": 45100, "low": 44900, "close": 45000, "volume": 5000 },
+      "expected": null
+    },
+    {
       "name": "atc-full-close",
       "fn": "onBar",
       "order": { "side": "sell", "type": "ATC", "quantity": 300, "filledQuantity": 0, "limitPrice": null, "eligibleFromMs": 1795419300000, "tradingDate": "2026-11-23" },

@@ -1,5 +1,6 @@
 import type { MatchingRuleParams, OrderSide, OrderType } from "@gemtrade/contracts";
 
+import { isAtoLapsedAt } from "./auction.js";
 import { tradingDateOf } from "./market-clock.js";
 import { BPS_DENOMINATOR, ceilBps, floorBps } from "./money.js";
 import type { PriceLimits } from "./price-limits.js";
@@ -82,6 +83,7 @@ export function matchOrderOnBar(input: {
 
   switch (order.type) {
     case "ATO": {
+      if (isAtoLapsedAt({ tradingDate: order.tradingDate, atMs: bar.startMs })) return null;
       return { barStartMs: bar.startMs, quantity: remaining, price: clampToLimits(bar.open, context.limits) };
     }
     case "ATC": {

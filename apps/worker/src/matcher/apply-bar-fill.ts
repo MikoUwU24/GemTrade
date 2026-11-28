@@ -7,6 +7,7 @@ import {
   type FillDraft,
   type FillOutcome,
   instrumentRules,
+  isAtoLapsedAt,
   matchOrderOnBar,
   nextAverageCost,
   type PriceLimits,
@@ -27,8 +28,9 @@ import type { Redis } from "ioredis";
 import type { Kysely, Transaction } from "kysely";
 
 import { publishOrderChanged, type WorkerLogger } from "../publish.js";
+import { expireOrder } from "./expiry.js";
 
-export type FillResult = "filled" | "no_match" | "duplicate" | "closed";
+export type FillResult = "filled" | "no_match" | "duplicate" | "closed" | "expired";
 
 export interface MatcherDeps {
   readonly db: Kysely<DB>;
@@ -175,11 +177,14 @@ export async function applyBarFill(
 ): Promise<FillResult> {
   const orderHead = await deps.db
     .selectFrom("orders")
-    .select(["account_id", "symbol", "trading_date", "status"])
+    .select(["account_id", "symbol", "trading_date", "status", "type"])
     .where("id", "=", input.orderId)
     .executeTakeFirst();
   if (orderHead === undefined || (orderHead.status !== "open" && orderHead.status !== "partially_filled")) {
     return "closed";
+  }
+  if (orderHead.type === "ATO" && isAtoLapsedAt({ tradingDate: orderHead.trading_date, atMs: input.bar.startMs })) {
+    return (await expireOrder(deps, input.orderId)) ? "expired" : "closed";
   }
   const instrument = await loadTradableInstrument(deps.db, orderHead.symbol);
   if (instrument === undefined) return "closed";

@@ -120,4 +120,78 @@ describe("expiry on start-up", () => {
   });
 });
 
+const ATO_PLACED_AT = new Date(Date.parse("2026-11-23T09:10:00+07:00"));
+
+async function startMatcher(input: { readonly stream: string; readonly sysSessionChannel: string }) {
+  const group = `g-${randomUUID()}`;
+  await redis.xgroup("CREATE", input.stream, group, "0", "MKSTREAM");
+  const controller = new AbortController();
+  const run = runMatcher(
+    {
+      db, redis, subscriber: sub, rules: (d) => loadRuleSet(db, d),
+      now: () => ATO_PLACED_AT, marketClockMode: "live", log: silentLog,
+      stream: input.stream, group, consumer: "c1", blockMs: 50, graceMs: 0, auctionSettleMs: 0,
+      channels: { tradeOrders: `test:to:${randomUUID()}`, sysSession: input.sysSessionChannel },
+    },
+    controller.signal,
+  );
+  return { stop: async () => { controller.abort(); await run; } };
+}
+
+async function orderState(orderId: string) {
+  const order = await db.selectFrom("orders").select(["status", "filled_qty", "held_cash_remaining"]).where("id", "=", orderId).executeTakeFirstOrThrow();
+  const fillCount = await db.selectFrom("fills").select("id").where("order_id", "=", orderId).execute();
+  return { ...order, fills: fillCount.length };
+}
+
+describe("ATO lifetime (review I8)", () => {
+  it("an unfilled ATO order expires on the first bar after the 09:15 auction bar and never fills on it", async () => {
+    const userId = await createVerifiedTestUser(db, `e3@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: ATO_PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const atoId = await placeTestOrder(db, {
+      accountId, symbol: HOSE_SYM, side: "buy", type: "ATO", quantity: 100, limitPrice: null,
+      placedAt: ATO_PLACED_AT, tradingDate: TRADE_DATE, rules, phase: "ATO",
+    });
+
+    const stream = `test:bars:${randomUUID()}`;
+    // 09:16 VN bar, volume 50,000: an LO or MKT would fill on it.
+    const firstContinuousBar = "[1795400160000,44900,45000,44800,44950,50000]";
+    await redis.xadd(stream, "*", "v", "1", "sym", HOSE_SYM, "b", firstContinuousBar, "closed", "true");
+    const matcher = await startMatcher({ stream, sysSessionChannel: `test:sys:${randomUUID()}` });
+    await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+    await matcher.stop();
+
+    expect(await orderState(atoId)).toEqual({ status: "expired", filled_qty: 0, held_cash_remaining: 0, fills: 0 });
+    const cash = await db.selectFrom("cash_balances").select("held").where("account_id", "=", accountId).executeTakeFirstOrThrow();
+    expect(cash.held).toBe(0);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+
+  it("session CONT for HOSE expires unfilled HOSE ATO orders once the auction bar has settled; LO orders stay open", async () => {
+    const userId = await createVerifiedTestUser(db, `e4@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: ATO_PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const atoId = await placeTestOrder(db, {
+      accountId, symbol: HOSE_SYM, side: "buy", type: "ATO", quantity: 100, limitPrice: null,
+      placedAt: ATO_PLACED_AT, tradingDate: TRADE_DATE, rules, phase: "ATO",
+    });
+    const loId = await placeTestOrder(db, {
+      accountId, symbol: HOSE_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+      placedAt: ATO_PLACED_AT, tradingDate: TRADE_DATE, rules, phase: "ATO",
+    });
+
+    const sysSessionChannel = `test:sys:${randomUUID()}`;
+    const matcher = await startMatcher({ stream: `test:bars:${randomUUID()}`, sysSessionChannel });
+    await new Promise((r) => setTimeout(r, STARTUP_WAIT_MS));
+    await redis.publish(sysSessionChannel, JSON.stringify({ v: 1, kind: "session", market: "HOSE", phase: "CONT", ts: Date.parse("2026-11-23T09:15:00+07:00") }));
+    await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+    await matcher.stop();
+
+    expect((await orderState(atoId)).status).toBe("expired");
+    expect((await orderState(loId)).status).toBe("open");
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
 void expireOpenOrders;

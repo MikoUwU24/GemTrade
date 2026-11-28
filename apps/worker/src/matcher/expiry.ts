@@ -11,7 +11,7 @@ import type { MatcherDeps } from "./apply-bar-fill.js";
 
 export const EXPIRY_GRACE_MS = 15_000;
 
-async function expireSingleOrder(deps: MatcherDeps, orderId: string): Promise<boolean> {
+export async function expireOrder(deps: MatcherDeps, orderId: string): Promise<boolean> {
   const head = await deps.db
     .selectFrom("orders")
     .select(["account_id", "status"])
@@ -45,12 +45,12 @@ async function expireSingleOrder(deps: MatcherDeps, orderId: string): Promise<bo
 
 export async function expireOpenOrders(
   deps: MatcherDeps,
-  input: { readonly market: string; readonly throughTradingDate: string },
+  input: { readonly market: string; readonly throughTradingDate: string; readonly type?: "ATO" },
 ): Promise<number> {
   const ids = await listOpenOrderIdsByMarket(deps.db, input);
   let count = 0;
   for (const orderId of ids) {
-    if (await expireSingleOrder(deps, orderId)) {
+    if (await expireOrder(deps, orderId)) {
       count += 1;
     }
   }
@@ -61,7 +61,7 @@ export async function expireStaleOrders(deps: MatcherDeps, today: string): Promi
   const ids = await listOpenOrderIdsBefore(deps.db, today);
   let count = 0;
   for (const orderId of ids) {
-    if (await expireSingleOrder(deps, orderId)) {
+    if (await expireOrder(deps, orderId)) {
       count += 1;
     }
   }
