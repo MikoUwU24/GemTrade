@@ -62,3 +62,38 @@ def test_high_below_low_rejected(db_conn: psycopg.Connection) -> None:
     bad = Bar1mRow("FPT", T0, 100, 90, 95, 100, 1)
     with pytest.raises(psycopg.errors.CheckViolation):
         upsert_bars_1m(db_conn, [bad])
+
+
+def _run_refresh_policy(conn: psycopg.Connection, view: str) -> None:
+    row = conn.execute(
+        "SELECT j.job_id FROM timescaledb_information.jobs j"
+        " JOIN timescaledb_information.continuous_aggregates c"
+        " ON c.materialization_hypertable_name = j.hypertable_name"
+        " WHERE j.proc_name = 'policy_refresh_continuous_aggregate' AND c.view_name = %s",
+        (view,),
+    ).fetchone()
+    assert row is not None, f"no refresh policy on {view}"
+    conn.execute("CALL run_job(%s)", (row[0],))
+
+
+def test_refresh_policy_materializes_late_bars_days_old(db_conn: psycopg.Connection) -> None:
+    """A replayed or backfilled bar written days after its bucket still reaches ohlcv_5m."""
+    _seed(db_conn)
+    now = datetime.datetime.now(datetime.UTC).replace(second=0, microsecond=0)
+    recent = now - datetime.timedelta(minutes=10)
+    upsert_bars_1m(db_conn, [Bar1mRow("FPT", recent, 100, 102, 98, 101, 10)])
+    db_conn.commit()
+    db_conn.autocommit = True
+    # Materializing a recent bucket moves the watermark past the late bar, so real-time
+    # aggregation no longer covers it: only a refresh can make it visible.
+    _run_refresh_policy(db_conn, "ohlcv_5m")
+
+    late_bucket = now - datetime.timedelta(days=3)
+    late_bucket -= datetime.timedelta(minutes=late_bucket.minute % 5)
+    upsert_bars_1m(db_conn, [Bar1mRow("FPT", late_bucket, 200, 205, 195, 204, 7)])
+    _run_refresh_policy(db_conn, "ohlcv_5m")
+
+    rows = db_conn.execute(
+        "SELECT open, high, low, close, volume FROM ohlcv_5m WHERE ts = %s", (late_bucket,)
+    ).fetchall()
+    assert rows == [(200, 205, 195, 204, 7)]
