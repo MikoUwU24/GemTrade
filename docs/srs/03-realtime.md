@@ -79,6 +79,8 @@ Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECOND
 | Crypto | `BINANCE:*` chỉ ở Valkey, không ghi `ohlcv_1m` |
 | Mã lạ | Log một lần, ack, bỏ qua |
 
+**Độ trễ đo được** (AT-S4-10, `docs/superpowers/notes/p2-latency.md`): từ `XADD md:ticks` tới trình duyệt nhận dòng `q` đầu tiên chứa tick, replay ×1, 20 tab: p50 0,93 s, p95 1,84 s, p99 2,20 s (SLO kiến trúc p95 ≤ 1,5 s **chưa đạt**). Riêng tới `PUBLISH q:{sym}` của processor: p50 0,67 s, p95 1,43 s; gateway → trình duyệt vài ms. Hai tầng giới hạn 1 lần/s nối tiếp: `Coalescer` của processor (với `--clock replay` "bây giờ" là đồng hồ replay, chỉ tiến khi có tick) và `FrameBatcher` của gateway (kiểm mỗi 250 ms, gửi khi đã ≥ 1 s từ khung `q` trước). Đo lại bằng `apps/web/e2e/latency-probe.mjs`.
+
 ## 3. Archiver (`archiver.py`)
 
 `gemtrade-data archive [--consumer archiver-1]`. Group `archiver`.
