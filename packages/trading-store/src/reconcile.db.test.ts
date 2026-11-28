@@ -3,22 +3,32 @@ import { basePolicy, CASH_UNIT, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ensureBaseAccount, lockAccount, postJournal, reconcileAccount } from "./index.js";
-import { createVerifiedTestUser, deleteTestUsers, TEST_DATABASE_URL } from "./test-support.js";
+import {
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  TEST_DATABASE_URL,
+} from "./test-support.js";
 
 const DOMAIN = "ts-reconcile.example";
 const NOW = new Date("2026-11-23T03:00:00.000Z");
 const TRADE_DATE = "2026-11-23";
-const SYMBOL = "FPT";
+const PREFIX = "TSR_";
+const SYMBOL = `${PREFIX}FPT`;
 const ORPHAN_HOLD_CASH = 4_456_675;
 const ORPHAN_HOLD_SHARES = 100;
 const db = createDb(TEST_DATABASE_URL);
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
 });
 
 afterAll(async () => {
   await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
   await closeDb(db);
 });
 
