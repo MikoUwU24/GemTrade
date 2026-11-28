@@ -48,4 +48,12 @@ export {
 } from "./rule-set.js";
 export { phaseRejection, type OrderPhaseRejection } from "./session.js";
 export { dueSettlementLots, settlementDate, type PendingLot } from "./settlement.js";
+export {
+  matchMarketOrderNow,
+  matchOrderOnBar,
+  type BarInput,
+  type FillDraft,
+  type MatchableOrder,
+  type MatchingContext,
+} from "./matching.js";
 export { isOnTick, tickSizeAt } from "./tick-size.js";
