@@ -2,6 +2,7 @@ import datetime
 import itertools
 import json
 import logging
+import time
 from collections import Counter
 from collections.abc import Iterator
 
@@ -17,6 +18,7 @@ from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.processor import (
     BARS_STREAM,
     GROUP,
+    SESSIONS_KEY,
     PgProcessorStore,
     Processor,
     ProcessorDeps,
@@ -33,6 +35,7 @@ TRADING_DATE = datetime.date(2026, 11, 24)
 FPT_REF = 124100
 VNINDEX_REF = 125000
 CONSUMER = "processor-test"
+SESSION_APPLY_TIMEOUT_S = 5.0
 
 
 def _seed(conn: psycopg.Connection) -> None:
@@ -112,6 +115,23 @@ def _publish(valkey: redis.Redis, ticks: list[Tick]) -> None:
     bus = TickBus(valkey, approximate=False)
     for tick in ticks:
         bus.publish_tick(tick)
+
+
+def _apply_session(processor: Processor, valkey: redis.Redis, market: str, phase: str) -> None:
+    """Publish a sys:session event and step until the processor has applied it.
+
+    The processor drains pub/sub with a zero timeout, so a single step() can run before the
+    message reaches its socket (seen on CI); stepping until proc:sessions holds the phase
+    makes the hand-off deterministic.
+    """
+    event = SessionEvent.model_validate(
+        {"v": 1, "kind": "session", "market": market, "phase": phase, "ts": T0 + 1}
+    )
+    valkey.publish("sys:session", event.model_dump_json())
+    deadline = time.monotonic() + SESSION_APPLY_TIMEOUT_S
+    while valkey.hget(SESSIONS_KEY, market) != phase:
+        assert time.monotonic() < deadline, f"processor never applied {market} {phase}"
+        processor.step()
 
 
 def _drain(pubsub: redis.client.PubSub) -> Iterator[tuple[str, str]]:
@@ -267,10 +287,7 @@ def test_session_phase_and_crypto_continuous(valkey: redis.Redis, store: PgProce
     _run_until_idle(processor)
     assert _quote(valkey, "FPT").session.value == "CLOSED"
 
-    event = SessionEvent.model_validate(
-        {"v": 1, "kind": "session", "market": "HOSE", "phase": "CONT", "ts": T0}
-    )
-    valkey.publish("sys:session", event.model_dump_json())
+    _apply_session(processor, valkey, "HOSE", "CONT")
     _publish(valkey, [_tick("FPT", T0 + 1_000, 124100), _tick("BINANCE:BTCUSDT", T0, 10**12)])
     _run_until_idle(processor)
     processor.close()
@@ -380,11 +397,7 @@ def test_session_change_rewrites_quotes_of_that_market_without_publishing(
     _run_until_idle(processor)
     listener = valkey.pubsub()
     listener.subscribe("q:FPT")
-    event = SessionEvent.model_validate(
-        {"v": 1, "kind": "session", "market": "HOSE", "phase": "ATC", "ts": T0 + 1}
-    )
-    valkey.publish("sys:session", event.model_dump_json())
-    processor.step()
+    _apply_session(processor, valkey, "HOSE", "ATC")
     processor.close()
 
     assert _quote(valkey, "FPT").session.value == "ATC"
@@ -404,11 +417,7 @@ def test_futures_follow_the_derivatives_session_not_hnx_stocks(
     _publish(valkey, [_tick("41I1GC000", T0, 17_750)])
     _run_until_idle(processor)
     for market, phase in (("HNX", "CONT"), ("DERIVATIVES", "ATC")):
-        event = SessionEvent.model_validate(
-            {"v": 1, "kind": "session", "market": market, "phase": phase, "ts": T0 + 1}
-        )
-        valkey.publish("sys:session", event.model_dump_json())
-    processor.step()
+        _apply_session(processor, valkey, market, phase)
     processor.close()
     assert _quote(valkey, "41I1GC000").session.value == "ATC"
 
