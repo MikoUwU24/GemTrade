@@ -115,6 +115,15 @@ export interface JobRuns {
   status: string;
 }
 
+export interface MarketRuleSets {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  effective_from: string;
+  id: Generated<number>;
+  params: Json;
+  scope: string;
+}
+
 export interface Ohlcv15m {
   close: number | null;
   high: number | null;
@@ -247,6 +256,7 @@ export interface DB {
   instrument_groups: InstrumentGroups;
   instruments: Instruments;
   job_runs: JobRuns;
+  market_rule_sets: MarketRuleSets;
   ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
