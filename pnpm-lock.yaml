@@ -47,6 +47,12 @@ importers:
       '@gemtrade/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@gemtrade/trading-core':
+        specifier: workspace:*
+        version: link:../../packages/trading-core
+      '@gemtrade/trading-store':
+        specifier: workspace:*
+        version: link:../../packages/trading-store
       '@node-rs/argon2':
         specifier: ^2.2.2
         version: 2.2.2

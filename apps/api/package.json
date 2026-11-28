@@ -18,6 +18,8 @@
     "@fastify/websocket": "^11.3.7",
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/db": "workspace:*",
+    "@gemtrade/trading-core": "workspace:*",
+    "@gemtrade/trading-store": "workspace:*",
     "@node-rs/argon2": "^2.2.2",
     "fastify": "^5",
     "fastify-type-provider-zod": "^7",

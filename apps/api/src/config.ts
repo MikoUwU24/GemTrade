@@ -48,6 +48,9 @@ const envSchema = z.object({
   TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),
   // Default refuses WS upgrades without Origin; "true" admits cookie-less non-browser clients.
   WS_ALLOW_MISSING_ORIGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
+  MARKET_CLOCK: z.enum(["live", "replay"], {
+    error: "MARKET_CLOCK must be one of: live, replay",
+  }).default("live"),
 });
 
 export interface ApiConfig {
@@ -60,6 +63,7 @@ export interface ApiConfig {
   readonly mailFrom: string;
   readonly trustProxy: TrustProxySetting;
   readonly wsAllowMissingOrigin: boolean;
+  readonly marketClock: "live" | "replay";
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -80,5 +84,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     mailFrom: values.MAIL_FROM,
     trustProxy: values.TRUST_PROXY,
     wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
+    marketClock: values.MARKET_CLOCK,
   };
 }
