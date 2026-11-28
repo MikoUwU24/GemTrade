@@ -29,6 +29,20 @@ export async function lockOrder(trx: Transaction<DB>, orderId: string): Promise<
   return trx.selectFrom("orders").selectAll().where("id", "=", orderId).forUpdate().executeTakeFirst();
 }
 
+/** Locks the order only if it belongs to the account already locked by the caller (Ruling 22 lock order). */
+export async function lockAccountOrder(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly orderId: string },
+): Promise<OrderRow | undefined> {
+  return trx
+    .selectFrom("orders")
+    .selectAll()
+    .where("id", "=", input.orderId)
+    .where("account_id", "=", input.accountId)
+    .forUpdate()
+    .executeTakeFirst();
+}
+
 export async function listOpenOrderIds(
   db: Kysely<DB>,
   input: { readonly symbol: string; readonly tradingDate: string },

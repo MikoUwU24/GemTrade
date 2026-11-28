@@ -21,6 +21,7 @@ export {
   listOpenOrderIdsByMarket,
   listOrders,
   listUnfilledMarketOrderIds,
+  lockAccountOrder,
   lockOrder,
   recordFillOnOrder,
   type FillRow,

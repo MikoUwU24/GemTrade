@@ -1,5 +1,5 @@
 import type { Order } from "@gemtrade/contracts";
-import { AccountLockTimeout, closeOrder, lockAccount, lockOrder } from "@gemtrade/trading-store";
+import { AccountLockTimeout, closeOrder, lockAccount, lockAccountOrder } from "@gemtrade/trading-store";
 
 import { ProblemError } from "../problem.js";
 import type { TradingDeps } from "./place-order.js";
@@ -29,8 +29,8 @@ export async function cancelOrder(
       throw error;
     }
 
-    const order = await lockOrder(trx, request.orderId);
-    if (order?.account_id !== request.accountId) {
+    const order = await lockAccountOrder(trx, { accountId: request.accountId, orderId: request.orderId });
+    if (order === undefined) {
       throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Order ${request.orderId} not found.`);
     }
     if (order.status === "cancelled") {

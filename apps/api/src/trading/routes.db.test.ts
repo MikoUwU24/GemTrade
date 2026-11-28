@@ -432,6 +432,44 @@ describe("trading API symbols, cancel, T+2 & auth", () => {
   });
 });
 
+describe("trading API cancel ownership (review m2)", () => {
+  it("cancelling another account's order is 404 without touching that order's row lock", async () => {
+    const owner = await createUserCookie("cancel-owner");
+    const ownerAccountId = await getAccountId(owner.cookie);
+    const created = await call("POST", `/accounts/${ownerAccountId}/orders`, {
+      cookie: owner.cookie,
+      body: { clientOrderId: "c1", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 },
+    });
+    const orderId = created.json().id as string;
+    const intruder = await createUserCookie("cancel-intruder");
+    const intruderAccountId = await getAccountId(intruder.cookie);
+
+    let releaseRowLock: () => void = () => undefined;
+    const rowLockReleased = new Promise<void>((resolve) => {
+      releaseRowLock = resolve;
+    });
+    let rowLocked: () => void = () => undefined;
+    const rowLockTaken = new Promise<void>((resolve) => {
+      rowLocked = resolve;
+    });
+    const holder = db.transaction().execute(async (trx) => {
+      await trx.selectFrom("orders").select("id").where("id", "=", orderId).forUpdate().execute();
+      rowLocked();
+      await rowLockReleased;
+    });
+    await rowLockTaken;
+    try {
+      const attempt = await call("POST", `/accounts/${intruderAccountId}/orders/${orderId}/cancel`, { cookie: intruder.cookie });
+      expect(attempt.statusCode).toBe(HTTP.notFound);
+    } finally {
+      releaseRowLock();
+      await holder;
+    }
+    const order = await db.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(order.status).toBe("open");
+  });
+});
+
 describe("trading API T+2 & auth", () => {
 
   it("sell of settled shares is accepted; selling more than available or unsettled shares → 422 ORDER_POSITION_INSUFFICIENT (BR-46, Ruling 13)", async () => {
