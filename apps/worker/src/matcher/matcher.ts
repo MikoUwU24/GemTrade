@@ -3,7 +3,7 @@ import {
   TRADE_ORDERS_CHANNEL,
   tradeOrderEventSchema,
 } from "@gemtrade/contracts";
-import { ReplayMarketClock, tradingDateOf } from "@gemtrade/trading-core";
+import { type BarInput, ReplayMarketClock, tradingDateOf } from "@gemtrade/trading-core";
 import { listOpenOrderIds, listUnfilledMarketOrderIds } from "@gemtrade/trading-store";
 import type { Redis } from "ioredis";
 
@@ -19,6 +19,8 @@ import {
 } from "./bar-stream.js";
 import { EXPIRY_GRACE_MS, expireOpenOrders, expireStaleOrders } from "./expiry.js";
 import { fillMarketOrderNow } from "./market-order.js";
+import { OrderFailureTracker } from "./order-failures.js";
+import { isRetryableMatcherError } from "./retryable.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
 const DEFAULT_BLOCK_MS = 1000;
@@ -45,27 +47,44 @@ interface LoopContext {
   readonly settlement: SettlementTrigger;
   readonly streamOptions: BarStreamOptions;
   readonly ack: (ids: readonly string[]) => Promise<void>;
+  readonly orderFailures: OrderFailureTracker;
 }
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function processBarEntries(context: LoopContext, entries: readonly BarEntry[]): Promise<void> {
-  const { runtime, settlement, ack } = context;
-  const ackIds: string[] = [];
-  for (const entry of entries) {
-    if (entry.bar !== null) {
-      await settlement.onMarketTime(new Date(entry.bar.startMs));
-      const tradingDate = tradingDateOf(new Date(entry.bar.startMs));
-      const orderIds = await listOpenOrderIds(runtime.db, { symbol: entry.symbol, tradingDate });
-      for (const orderId of orderIds) {
-        await applyBarFill(runtime, { orderId, bar: entry.bar });
-      }
-    }
-    ackIds.push(entry.id);
+async function fillOrderOnBar(context: LoopContext, input: { readonly orderId: string; readonly bar: BarInput }): Promise<void> {
+  if (context.orderFailures.isQuarantined(input.orderId)) return;
+  try {
+    await applyBarFill(context.runtime, input);
+  } catch (error) {
+    if (isRetryableMatcherError(error)) throw error;
+    context.orderFailures.recordFailure({ orderId: input.orderId, barStartMs: input.bar.startMs, error });
   }
-  if (ackIds.length > 0) await ack(ackIds);
+}
+
+async function processBarEntry(context: LoopContext, entry: BarEntry): Promise<void> {
+  const { bar } = entry;
+  if (bar === null) return;
+  await context.settlement.onMarketTime(new Date(bar.startMs));
+  const tradingDate = tradingDateOf(new Date(bar.startMs));
+  const orderIds = await listOpenOrderIds(context.runtime.db, { symbol: entry.symbol, tradingDate });
+  for (const orderId of orderIds) {
+    await fillOrderOnBar(context, { orderId, bar });
+  }
+}
+
+/**
+ * Acks each entry as soon as it is processed, so a retryable error (lock
+ * timeout, lost connection) re-reads only the entries not yet done; fills are
+ * idempotent per (order, bar), so a re-read entry never fills twice.
+ */
+async function processBarEntries(context: LoopContext, entries: readonly BarEntry[]): Promise<void> {
+  for (const entry of entries) {
+    await processBarEntry(context, entry);
+    await context.ack([entry.id]);
+  }
 }
 
 async function drainStream(context: LoopContext): Promise<void> {
@@ -169,7 +188,13 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
   const effectiveDeps: MatcherRuntime =
     replayClock === null ? runtime : { ...runtime, now: () => replayClock.now() };
   const settlement = new SettlementTrigger({ db: runtime.db, log: runtime.log });
-  const context: LoopContext = { runtime: effectiveDeps, settlement, streamOptions, ack };
+  const context: LoopContext = {
+    runtime: effectiveDeps,
+    settlement,
+    streamOptions,
+    ack,
+    orderFailures: new OrderFailureTracker(runtime.log),
+  };
 
   await ensureBarGroup(runtime.redis, streamOptions);
   let tail = Promise.resolve();

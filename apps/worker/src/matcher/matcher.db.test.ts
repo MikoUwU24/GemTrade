@@ -19,6 +19,7 @@ import {
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import type { WorkerLogger } from "../publish.js";
 import { applyBarFill } from "./apply-bar-fill.js";
 import { runMatcher } from "./matcher.js";
 import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./test-support.js";
@@ -26,6 +27,7 @@ import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALK
 const DOMAIN = "wk-matcher.example";
 const PREFIX = "WKM_";
 const SYMBOL = `${PREFIX}S5B`;
+const OTHER_SYMBOL = `${PREFIX}S5C`;
 const TRADE_DATE = "2026-11-23";
 const PLACED_AT = new Date("2026-11-23T03:03:30.000Z"); // 10:03:30 VN → eligible 10:04 VN
 const DEFAULT_HIGH = 45_000;
@@ -54,7 +56,7 @@ function makeBar(hhmm: string, overrides: { low?: number; high?: number; close?:
   };
 }
 
-async function xaddBars(stream: string, bars: readonly ReturnType<typeof makeBar>[]): Promise<void> {
+async function xaddBars(stream: string, bars: readonly ReturnType<typeof makeBar>[], symbol = SYMBOL): Promise<void> {
   for (const b of bars) {
     await redis.xadd(
       stream,
@@ -62,7 +64,7 @@ async function xaddBars(stream: string, bars: readonly ReturnType<typeof makeBar
       "v",
       "1",
       "sym",
-      SYMBOL,
+      symbol,
       "b",
       JSON.stringify([b.startMs, b.open, b.high, b.low, b.close, b.volume]),
       "closed",
@@ -77,6 +79,7 @@ async function runUntilDrained(options: {
   tradeOrdersChannel: string;
   sysSessionChannel: string;
   acknowledge?: (ids: readonly string[]) => Promise<void>;
+  log?: WorkerLogger;
 }): Promise<void> {
   try {
     await redis.xgroup("CREATE", options.stream, options.group, "0", "MKSTREAM");
@@ -92,7 +95,7 @@ async function runUntilDrained(options: {
       rules: (date) => loadRuleSet(db, date),
       now: () => PLACED_AT,
       marketClockMode: "live",
-      log: silentLog,
+      log: options.log ?? silentLog,
       stream: options.stream,
       group: options.group,
       consumer: "test-consumer",
@@ -123,11 +126,13 @@ beforeAll(async () => {
   await sub.select(TEST_VALKEY_DB);
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
-  await db
-    .insertInto("reference_prices")
-    .values({ symbol: SYMBOL, trading_date: TRADE_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" })
-    .execute();
+  for (const symbol of [SYMBOL, OTHER_SYMBOL]) {
+    await createTestInstrument(db, { symbol, exchange: "HOSE", kind: "stock" });
+    await db
+      .insertInto("reference_prices")
+      .values({ symbol, trading_date: TRADE_DATE, ref: 44_900, ceil: 48_000, floor: 41_800, source: "test" })
+      .execute();
+  }
 });
 
 beforeEach(async () => {
@@ -403,5 +408,41 @@ describe("matcher auction price bound (review I3)", () => {
     const cash = await db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", accountId).executeTakeFirstOrThrow();
     expect(cash).toEqual({ available: BASE_INITIAL_CASH - ceilingHold, held: 0 });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("matcher failure isolation (review I4)", () => {
+  it("one order that fails deterministically does not block other orders or symbols, and every entry is acked", async () => {
+    const userId = await createVerifiedTestUser(db, `m9@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const place = (symbol: string) =>
+      placeTestOrder(db, {
+        accountId, symbol, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500,
+        placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+      });
+    const poisoned = await place(SYMBOL);
+    const sameBar = await place(SYMBOL);
+    const otherSymbol = await place(OTHER_SYMBOL);
+    // A hold price below the limit makes every fill of this order throw FillAboveHoldPriceError.
+    await db.updateTable("orders").set({ hold_price: 44_000 }).where("id", "=", poisoned).execute();
+
+    const stream = `test:bars:${randomUUID()}`;
+    const group = `g-${randomUUID()}`;
+    await xaddBars(stream, [makeBar("10:05", { low: 44_500, volume: 5_000 })]);
+    await xaddBars(stream, [makeBar("10:05", { low: 44_500, volume: 5_000 })], OTHER_SYMBOL);
+    const errors: unknown[] = [];
+    await runUntilDrained({
+      stream, group,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+      log: { ...silentLog, error: (data: unknown) => { errors.push(data); } },
+    });
+
+    expect(await fills(poisoned)).toEqual([]);
+    expect(await fills(sameBar)).toHaveLength(1);
+    expect(await fills(otherSymbol)).toHaveLength(1);
+    const pending = (await redis.xpending(stream, group)) as [number, ...unknown[]];
+    expect(pending[0]).toBe(0);
+    expect(errors).toContainEqual(expect.objectContaining({ orderId: poisoned }));
   });
 });
