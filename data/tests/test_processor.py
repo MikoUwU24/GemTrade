@@ -26,6 +26,7 @@ from gemtrade_data.realtime.processor import (
 pytestmark = [pytest.mark.redis, pytest.mark.db]
 
 MINUTE = 60_000
+PUBLISH_INTERVAL_MS = 250  # processor default (AT-S4-10: p95 ≤ 1.5 s behind the gateway's 1 Hz)
 # 2026-11-24 09:15:00 VN (02:15 UTC)
 T0 = int(datetime.datetime(2026, 11, 24, 2, 15, tzinfo=datetime.UTC).timestamp() * 1000)
 TRADING_DATE = datetime.date(2026, 11, 24)
@@ -77,8 +78,12 @@ def _two_minutes() -> list[Tick]:
     return ticks
 
 
+def _max_per_window(quotes: list[Quote], window_ms: int) -> int:
+    return max(Counter(quote.ts // window_ms for quote in quotes).values())
+
+
 def _max_per_second(quotes: list[Quote]) -> int:
-    return max(Counter(quote.ts // 1000 for quote in quotes).values())
+    return _max_per_window(quotes, 1000)
 
 
 @pytest.fixture
@@ -167,10 +172,12 @@ def test_replay_builds_quotes_bars_and_coalesced_publishes(
     assert "q:VNINDEX" not in channels
     fpt_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "q:FPT"]
     index_quotes = [Quote.model_validate_json(d) for ch, d in during_replay if ch == "idx:VNINDEX"]
-    # Coalesced: at most one message per replay second per channel, out of 480 FPT ticks.
-    assert _max_per_second(fpt_quotes) == 1
+    # Coalesced to one message per 250 ms per channel: FPT ticks every 250 ms, so it publishes
+    # 4 times per replay second (not 1), never twice in one 250 ms window; VNINDEX ticks 1/s.
+    assert _max_per_window(fpt_quotes, PUBLISH_INTERVAL_MS) == 1
+    assert _max_per_second(fpt_quotes) == 1000 // PUBLISH_INTERVAL_MS
     assert _max_per_second(index_quotes) == 1
-    assert len(fpt_quotes) >= 2 * MINUTE // 1000 - 1
+    assert len(fpt_quotes) >= 2 * MINUTE // PUBLISH_INTERVAL_MS - 2
     closed_bars = [json.loads(d) for ch, d in messages if ch == "bar:FPT:1m"]
     assert sum(1 for event in closed_bars if event["closed"]) == 2
     assert _pending(valkey) == 0

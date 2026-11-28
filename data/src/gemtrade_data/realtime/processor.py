@@ -139,12 +139,17 @@ class ProcessorDeps:
     monotonic: Callable[[], float] = time.monotonic
 
 
+# Per channel (q:, idx:, forming bar:). The gateway adds its own 1 Hz batching per socket; two
+# stacked 1 s limits measured p95 1.84 s against the 1.5 s SLO (architecture §5.7.5, AT-S4-10).
+PUBLISH_INTERVAL_MS = 250
+
+
 @dataclass(frozen=True)
 class ProcessorOptions:
     consumer: str = "processor-1"
     batch_size: int = 500
     block_ms: int | None = 200
-    publish_interval_ms: int = 1000
+    publish_interval_ms: int = PUBLISH_INTERVAL_MS
     flush_interval_s: float = 1.0
     late_ms: int = DEFAULT_LATE_MS
     # seed-reference may finish after the day was seeded (it runs 06:00-08:05 VN), so the
