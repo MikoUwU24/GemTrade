@@ -563,6 +563,69 @@
       ],
       "additionalProperties": false,
       "title": "BarEvent"
+    },
+    "InternalJobRequest": {
+      "type": "object",
+      "properties": {
+        "tradingDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        }
+      },
+      "required": [
+        "tradingDate"
+      ],
+      "additionalProperties": false,
+      "title": "InternalJobRequest"
+    },
+    "InternalJobResult": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "type": "string",
+          "enum": [
+            "settle-t2",
+            "apply-corporate-actions",
+            "expire-instruments",
+            "reconcile-ledger"
+          ]
+        },
+        "tradingDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "success",
+            "partial",
+            "failed"
+          ]
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "detail": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "job",
+        "tradingDate",
+        "status",
+        "rows",
+        "detail"
+      ],
+      "additionalProperties": false,
+      "title": "InternalJobResult"
     }
   }
 }

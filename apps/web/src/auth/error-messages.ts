@@ -41,8 +41,13 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   ORDER_PRICE_LIMITS_UNAVAILABLE: "Chưa có giá tham chiếu/biên độ cho mã này.",
   ORDER_STATUS_NOT_CANCELLABLE: "Lệnh ở trạng thái không thể hủy.",
   ORDER_IDEMPOTENCY_KEY_REUSED: "Mã lệnh trùng lặp với nội dung khác.",
+  ORDER_MARGIN_INSUFFICIENT: "Tài sản ký quỹ không đủ cho lệnh mở vị thế này.",
+  ORDER_TYPE_NOT_SUPPORTED: "Loại lệnh này không áp dụng cho mã đã chọn.",
+  ORDER_CONTRACT_UNRESOLVED: "Chưa có hợp đồng tương lai đang giao dịch cho mã này.",
   ACCOUNT_STATUS_INACTIVE: "Tài khoản giao dịch không ở trạng thái hoạt động.",
+  ACCOUNT_RESET_TOO_SOON: "Tài khoản chỉ được đặt lại 1 lần trong 7 ngày.",
   ACCOUNT_LOCK_TIMEOUT: "Hệ thống đang bận, vui lòng thử lại sau vài giây.",
+  JOB_ALREADY_RUNNING: GENERIC_ERROR_MESSAGE,
 };
 
 export function messageForError(error: unknown): string {

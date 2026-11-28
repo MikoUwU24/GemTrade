@@ -4,7 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { marketRulesSeedSchema, tickTableSchema } from "./market-rules.js";
+import {
+  corporateRuleParamsSchema,
+  marketRulesSeedSchema,
+  ruleSetRecordSchema,
+  tickTableSchema,
+} from "./market-rules.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SEED_PATH = resolve(HERE, "../market-rules/seed.json");
@@ -48,6 +53,50 @@ describe("marketRulesSeedSchema", () => {
         { minPrice: 0, tick: 10 },
         { minPrice: 0, tick: 50 },
       ]).success,
+    ).toBe(false);
+  });
+});
+
+describe("S6 ruleSetRecordSchema", () => {
+  it("accepts VN30F and CORPORATE records", () => {
+    expect(
+      ruleSetRecordSchema.parse({
+        scope: "VN30F",
+        effectiveFrom: "2000-01-01",
+        params: {
+          lotSize: 1,
+          tickSizes: [{ minPrice: 0, tick: 1 }],
+          bandBps: 700,
+          initialMarginBps: 1700,
+          feePerContract: 20000,
+          taxBps: 5,
+        },
+      }).scope,
+    ).toBe("VN30F");
+    expect(
+      ruleSetRecordSchema.parse({
+        scope: "CORPORATE",
+        effectiveFrom: "2000-01-01",
+        params: {
+          cashPaymentFallbackDays: 15,
+          stockDividendLockDays: 20,
+          primarySource: "vnstock",
+        },
+      }).scope,
+    ).toBe("CORPORATE");
+    expect(
+      corporateRuleParamsSchema.safeParse({
+        cashPaymentFallbackDays: 0,
+        stockDividendLockDays: 20,
+        primarySource: "dnse",
+      }).success,
+    ).toBe(false);
+    expect(
+      corporateRuleParamsSchema.safeParse({
+        cashPaymentFallbackDays: 15,
+        stockDividendLockDays: 20,
+        primarySource: "manual",
+      }).success,
     ).toBe(false);
   });
 });

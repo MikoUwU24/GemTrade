@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import { problemCodeSchema } from "./market.js";
-import { orderPlaceBodySchema } from "./trading.js";
+import {
+  INITIAL_CASH_BY_KIND,
+  isContinuousFuturesAlias,
+  orderPlaceBodySchema,
+} from "./trading.js";
 import { userEventSchema } from "./ws.js";
 
 const SAMPLE_UUID = "3f6c1c52-8a58-4a42-9c1e-2f4f0c1d9a11";
@@ -65,5 +69,32 @@ describe("trading ws & problem codes", () => {
         "ACCOUNT_LOCK_TIMEOUT",
       ]),
     );
+  });
+
+  it("initial cash per kind follows BR-30", () => {
+    expect(INITIAL_CASH_BY_KIND).toEqual({
+      base: 1_000_000_000,
+      derivatives: 500_000_000,
+    });
+  });
+
+  it("problem codes include the 5 S6 codes", () => {
+    expect(problemCodeSchema.options).toEqual(
+      expect.arrayContaining([
+        "ORDER_MARGIN_INSUFFICIENT",
+        "ORDER_TYPE_NOT_SUPPORTED",
+        "ORDER_CONTRACT_UNRESOLVED",
+        "ACCOUNT_RESET_TOO_SOON",
+        "JOB_ALREADY_RUNNING",
+      ]),
+    );
+  });
+
+  it("isContinuousFuturesAlias knows VN30F1M and VN30F2M only", () => {
+    expect(
+      ["VN30F1M", "VN30F2M", "41I1GC000", "VN30F1Q"].map((symbol) =>
+        isContinuousFuturesAlias(symbol),
+      ),
+    ).toEqual([true, true, false, false]);
   });
 });

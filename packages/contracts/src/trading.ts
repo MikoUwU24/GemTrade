@@ -19,6 +19,15 @@ export const accountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const accountKindSchema = z.enum(ACCOUNT_KINDS);
 
 export const BASE_INITIAL_CASH = 1_000_000_000;
+export const DERIVATIVES_INITIAL_CASH = 500_000_000;
+export const INITIAL_CASH_BY_KIND: Readonly<Record<AccountKind, number>> = {
+  base: BASE_INITIAL_CASH,
+  derivatives: DERIVATIVES_INITIAL_CASH,
+};
+export const CONTINUOUS_FUTURES_ALIASES = ["VN30F1M", "VN30F2M"] as const;
+export function isContinuousFuturesAlias(symbol: string): boolean {
+  return (CONTINUOUS_FUTURES_ALIASES as readonly string[]).includes(symbol);
+}
 export const CLIENT_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
