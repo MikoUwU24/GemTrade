@@ -1,12 +1,12 @@
 import { TRADE_ORDERS_CHANNEL } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
-import type { RuleSet } from "@gemtrade/trading-core";
 import { loadRuleSet } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
 
 import { loadWorkerConfig } from "./config.js";
 import { runMatcher } from "./matcher/matcher.js";
 import type { WorkerLogger } from "./publish.js";
+import { createRulesMemo } from "./rules-memo.js";
 
 const log: WorkerLogger = {
   info: (data, message) => console.log(JSON.stringify({ level: "info", message, data })),
@@ -19,16 +19,7 @@ const config = loadWorkerConfig();
 const db = createDb(config.databaseUrl);
 const redis = new Redis(config.valkeyUrl);
 const subscriber = new Redis(config.valkeyUrl);
-const rulesCache = new Map<string, Promise<RuleSet>>();
-
-function getRules(tradingDate: string): Promise<RuleSet> {
-  let cached = rulesCache.get(tradingDate);
-  if (cached === undefined) {
-    cached = loadRuleSet(db, tradingDate);
-    rulesCache.set(tradingDate, cached);
-  }
-  return cached;
-}
+const getRules = createRulesMemo({ load: (tradingDate) => loadRuleSet(db, tradingDate), log });
 
 redis.on("error", (error: unknown) => log.error({ err: error }, "valkey connection error"));
 subscriber.on("error", (error: unknown) => log.error({ err: error }, "valkey subscriber error"));
