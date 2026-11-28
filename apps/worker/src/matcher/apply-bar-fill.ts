@@ -148,7 +148,7 @@ export async function commitFillTransaction(
 
     const availableOn =
       order.side === "buy"
-        ? await loadSettlementDate(deps.db, { tradeDate: order.trading_date, days: input.settlementDays })
+        ? await loadSettlementDate(trx, { tradeDate: order.trading_date, days: input.settlementDays })
         : order.trading_date;
     const outcome = basePolicy.fillPostings({
       accountId: order.account_id,

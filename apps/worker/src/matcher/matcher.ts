@@ -1,6 +1,5 @@
 import {
   sysMessageSchema,
-  TRADE_ORDERS_CHANNEL,
   tradeOrderEventSchema,
   type SessionEvent,
 } from "@gemtrade/contracts";
@@ -281,4 +280,3 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
   }
 }
 
-export { TRADE_ORDERS_CHANNEL };
