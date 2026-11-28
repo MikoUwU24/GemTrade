@@ -605,3 +605,22 @@ def test_replay_rewind_after_restart_still_publishes_quotes_and_updates_bars(
     assert quote.vol == 40
     bar = json.loads(str(valkey.hget("bar1m:FPT", "json")))
     assert bar["b"][0] == T0 - (T0 % MINUTE)
+
+
+def test_live_late_tick_does_not_reset_the_days_quote(
+    valkey: redis.Redis, store: PgProcessorStore
+) -> None:
+    """A tick > REPLAY_REWIND_MS behind the latest quote is only a rewind under replay."""
+    seconds = itertools.count()
+    deps = ProcessorDeps(
+        valkey, store, WallClock(T0 + 3_600_000), monotonic=lambda: float(next(seconds))
+    )
+    processor = Processor(deps, ProcessorOptions(consumer=CONSUMER, batch_size=10, block_ms=None))
+    processor.start()
+    _publish(valkey, [_tick("FPT", T0 + 3_600_000, 130000, vol=50)])
+    _run_until_idle(processor)
+    _publish(valkey, [_tick("FPT", T0, 124000, vol=10)])
+    _run_until_idle(processor)
+    processor.close()
+
+    assert _quote(valkey, "FPT").vol >= 50

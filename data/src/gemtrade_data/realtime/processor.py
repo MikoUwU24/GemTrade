@@ -276,6 +276,7 @@ class Processor:
         except (ValueError, pydantic.ValidationError):
             logger.exception("malformed md:ticks entry %s skipped: %s", entry_id, dict(fields))
             return
+        is_replay = isinstance(self._clock, EventTimeClock)
         if isinstance(self._clock, EventTimeClock):
             if self._now_ms() - tick.ts > REPLAY_REWIND_MS:
                 self._clock.reset_to(tick.ts)
@@ -288,7 +289,9 @@ class Processor:
         key = stream_id_key(entry_id)
         if key <= self._last_ids.get(tick.sym, (-1, -1)):
             return
-        self._reset_if_rewound(tick.sym, tick.ts)
+        # Only a looped/restarted replay rewinds; a late live tick must not wipe the day's state.
+        if is_replay:
+            self._reset_if_rewound(tick.sym, tick.ts)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
         batch.bar_updates.extend(self._bars.add(tick))
         self._last_ids[tick.sym] = key
