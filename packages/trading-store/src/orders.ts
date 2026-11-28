@@ -84,6 +84,18 @@ export async function listOpenOrderIdsBefore(db: Kysely<DB>, tradingDate: string
   return rows.map((row) => row.id);
 }
 
+export async function listOpenOrderIdsOnInactiveInstruments(db: Kysely<DB>): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+    .select("orders.id")
+    .where("orders.status", "in", [...OPEN_STATUSES])
+    .where("instruments.status", "<>", "listed")
+    .orderBy("orders.placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
 export async function listUnfilledMarketOrderIds(
   db: Kysely<DB>,
   tradingDate: string,

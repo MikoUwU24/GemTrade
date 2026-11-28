@@ -15,6 +15,11 @@ export {
 } from "./accounts.js";
 export { loadSettlementDate } from "./calendar.js";
 export {
+  applyCorporateActions,
+  entitledHoldings,
+  type CorporateActionRun,
+} from "./corporate-actions.js";
+export {
   loadFuturesContract,
   lockFuturesPosition,
   readFuturesAccountState,
@@ -33,6 +38,7 @@ export {
   listOpenOrderIds,
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
+  listOpenOrderIdsOnInactiveInstruments,
   listOrders,
   listUnfilledMarketOrderIds,
   lockAccountOrder,
@@ -60,3 +66,8 @@ export {
   deleteTestUsers,
   TEST_DATABASE_URL,
 } from "./test-support.js";
+export {
+  loadUnderlyingCloses,
+  settleMaturedWarrants,
+  type WarrantExpiryRun,
+} from "./warrant-expiry.js";
