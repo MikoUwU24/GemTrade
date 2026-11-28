@@ -1,5 +1,6 @@
 import {
   INTRADAY_TIMEFRAMES,
+  isContinuousFuturesAlias,
   type Bar,
   type Instrument,
   type InstrumentDetail,
@@ -26,7 +27,6 @@ type DailyTimeframe = Exclude<Timeframe, IntradayTimeframe>;
 type AggregatedDailyTimeframe = Exclude<DailyTimeframe, "1D">;
 
 const INTRADAY_SET = new Set<string>(INTRADAY_TIMEFRAMES);
-const CONTINUOUS_FUTURES_ALIASES = new Set(["VN30F1M", "VN30F2M"]);
 
 // time_bucket('1 week') is Monday-aligned (default origin 2000-01-03); '1 month' starts on the 1st.
 const BUCKET_INTERVALS: Record<AggregatedDailyTimeframe, string> = {
@@ -47,7 +47,7 @@ export function isIntradayTimeframe(tf: Timeframe): tf is IntradayTimeframe {
 
 /** Resolves continuous futures aliases (`VN30F1M`, `VN30F2M`) via `continuous_futures` view. */
 export async function resolveActualSymbol(db: Kysely<DB>, symbol: string): Promise<string> {
-  if (!CONTINUOUS_FUTURES_ALIASES.has(symbol)) return symbol;
+  if (!isContinuousFuturesAlias(symbol)) return symbol;
   const row = await db
     .selectFrom("continuous_futures")
     .select("symbol")

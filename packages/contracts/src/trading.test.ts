@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { problemCodeSchema } from "./market.js";
 import {
+  accountDetailSchema,
   INITIAL_CASH_BY_KIND,
   isContinuousFuturesAlias,
   orderPlaceBodySchema,
+  positionSchema,
 } from "./trading.js";
 import { userEventSchema } from "./ws.js";
 
@@ -96,5 +98,46 @@ describe("trading ws & problem codes", () => {
         isContinuousFuturesAlias(symbol),
       ),
     ).toEqual([true, true, false, false]);
+  });
+
+  it("account detail is a union on kind; derivatives cash may be negative", () => {
+    const baseDetail = {
+      kind: "base" as const,
+      id: SAMPLE_UUID,
+      status: "active" as const,
+      periodNo: 1,
+      initialCash: 1_000_000_000,
+      cash: { available: 1_000_000_000, held: 0 },
+      positions: [],
+    };
+    const derivativesDetail = {
+      kind: "derivatives" as const,
+      id: SAMPLE_UUID,
+      status: "active" as const,
+      periodNo: 1,
+      initialCash: 500_000_000,
+      cash: { balance: -1 },
+      margin: { netAsset: -1, unrealizedPnl: 0, marginInUse: 0, marginAvailable: -1 },
+      positions: [],
+    };
+    expect(accountDetailSchema.parse(baseDetail).kind).toBe("base");
+    expect(accountDetailSchema.parse(derivativesDetail).kind).toBe("derivatives");
+    expect(accountDetailSchema.safeParse({ ...derivativesDetail, kind: "base" }).success).toBe(false);
+  });
+
+  it("a position carries its pending lots with T+2 dates", () => {
+    const parsed = positionSchema.parse({
+      symbol: "FPT",
+      kind: "stock",
+      instrumentStatus: "listed",
+      available: 100,
+      held: 0,
+      pending: 100,
+      pendingLots: [{ quantity: 100, availableOn: "2030-01-09" }],
+      avgCost: 45_000,
+      lastClose: 45_500,
+      lastTradingDate: null,
+    });
+    expect(parsed.pendingLots).toEqual([{ quantity: 100, availableOn: "2030-01-09" }]);
   });
 });

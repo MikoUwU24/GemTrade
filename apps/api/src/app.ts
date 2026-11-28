@@ -112,6 +112,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     db: deps.db,
     redis: deps.redis,
     marketClock: deps.marketClock ?? deps.clock,
+    clock: deps.clock,
   });
   app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
 
