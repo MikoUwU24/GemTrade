@@ -26,4 +26,8 @@ describe("parseBarEntry", () => {
     expect(parseBarEntry("1-1", ["v", "1", "sym", "FPT", "b", "not-json", "closed", "true"]).bar).toBeNull();
     expect(parseBarEntry("1-2", ["v", "1", "sym", "FPT", "b", "[1,2,3,4,5,6]", "closed", "false"]).bar).toBeNull();
   });
+
+  it("returns bar: null for a pending entry the stream already trimmed (review m1)", () => {
+    expect(parseBarEntry("1-3", null)).toEqual({ id: "1-3", symbol: "", bar: null });
+  });
 });

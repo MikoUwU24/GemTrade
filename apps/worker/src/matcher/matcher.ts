@@ -7,7 +7,9 @@ import { type BarInput, ReplayMarketClock, tradingDateOf } from "@gemtrade/tradi
 import { listOpenOrderIds, listUnfilledMarketOrderIds } from "@gemtrade/trading-store";
 import type { Redis } from "ioredis";
 
+import { parseJsonMessage } from "../safe-json.js";
 import { SETTLEMENT_CHECK_INTERVAL_MS, SettlementTrigger } from "../settlement.js";
+import { startSettlementTimer } from "../settlement-timer.js";
 import { applyBarFill, type MatcherDeps } from "./apply-bar-fill.js";
 import {
   type BarEntry,
@@ -112,14 +114,20 @@ function attachSubscriptions(
 
   runtime.subscriber.on("message", (channel: string, raw: string) => {
     if (channel === runtime.channels.tradeOrders) {
-      const parsed = tradeOrderEventSchema.safeParse(JSON.parse(raw));
-      if (parsed.success) enqueue(async () => { await fillMarketOrderNow(runtime, parsed.data.orderId); });
+      const event = parseJsonMessage(tradeOrderEventSchema, raw);
+      if (event === null) {
+        runtime.log.warn({ channel }, "malformed trade:orders message skipped");
+        return;
+      }
+      enqueue(async () => { await fillMarketOrderNow(runtime, event.orderId); });
       return;
     }
     if (channel !== sysSessionChannel) return;
-    const parsed = sysMessageSchema.safeParse(JSON.parse(raw));
-    if (!parsed.success) return;
-    const message = parsed.data;
+    const message = parseJsonMessage(sysMessageSchema, raw);
+    if (message === null) {
+      runtime.log.warn({ channel }, "malformed sys:session message skipped");
+      return;
+    }
     if (replayClock !== null) {
       replayClock.advanceTo(message.ts);
       enqueue(() => settlement.onMarketTime(replayClock.now()));
@@ -212,9 +220,9 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
 
   const settleTimer =
     runtime.marketClockMode === "live"
-      ? setInterval(() => {
-          void settlement.onMarketTime(effectiveDeps.now());
-        }, SETTLEMENT_CHECK_INTERVAL_MS)
+      ? startSettlementTimer({
+          settlement, now: effectiveDeps.now, log: runtime.log, intervalMs: SETTLEMENT_CHECK_INTERVAL_MS,
+        })
       : null;
 
   try {

@@ -4,6 +4,7 @@ import { type BarInput, instrumentRules, matchMarketOrderNow, tradingDateOf } fr
 import { loadPriceLimits, loadTradableInstrument } from "@gemtrade/trading-store";
 
 import { publishOrderChanged } from "../publish.js";
+import { parseJsonMessage } from "../safe-json.js";
 import { commitFillTransaction, type FillResult, type MatcherDeps } from "./apply-bar-fill.js";
 
 async function loadMarketInputs(
@@ -13,8 +14,11 @@ async function loadMarketInputs(
 ): Promise<{ readonly lastPrice: number; readonly referenceBar: BarInput } | null> {
   const rawQuote = await deps.redis.hget(`quote:${symbol}`, "json");
   if (rawQuote === null) return null;
-  const parsedQuote = quoteSchema.safeParse(JSON.parse(rawQuote));
-  if (!parsedQuote.success) return null;
+  const quote = parseJsonMessage(quoteSchema, rawQuote);
+  if (quote === null) {
+    deps.log.warn({ symbol }, "malformed quote in Valkey; MKT order waits for bars");
+    return null;
+  }
 
   const latestBar = await deps.db
     .selectFrom("ohlcv_1m")
@@ -26,7 +30,7 @@ async function loadMarketInputs(
   if (latestBar === undefined || tradingDateOf(latestBar.ts) !== tradingDate) return null;
 
   return {
-    lastPrice: parsedQuote.data.px,
+    lastPrice: quote.px,
     referenceBar: {
       startMs: latestBar.ts.getTime(),
       open: latestBar.open,

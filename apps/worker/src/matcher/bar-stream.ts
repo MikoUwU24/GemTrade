@@ -45,11 +45,19 @@ export async function ensureBarGroup(redis: Redis, options: BarStreamOptions): P
   }
 }
 
+/**
+ * `fields` is null when XREADGROUP re-reads a pending id that MAXLEN trimming
+ * already deleted; such an entry carries no bar and is acked like a skipped one.
+ */
 export function parseBarEntry(
   id: string,
-  fields: readonly string[],
+  fields: readonly string[] | null,
   log?: WorkerLogger,
 ): BarEntry {
+  if (fields === null) {
+    log?.warn({ id }, "pending md:bars:1m entry was trimmed from the stream; acking it");
+    return { id, symbol: "", bar: null };
+  }
   const map = new Map<string, string>();
   for (let index = 0; index + 1 < fields.length; index += FIELD_PAIR_STEP) {
     map.set(fields[index]!, fields[index + 1]!);
@@ -74,7 +82,7 @@ export function parseBarEntry(
   }
 }
 
-type RawStreamReply = [string, [string, string[]][]][] | null;
+type RawStreamReply = [string, [string, string[] | null][]][] | null;
 
 export async function readBarBatch(
   redis: Redis,

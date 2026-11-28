@@ -80,6 +80,7 @@ async function runUntilDrained(options: {
   sysSessionChannel: string;
   acknowledge?: (ids: readonly string[]) => Promise<void>;
   log?: WorkerLogger;
+  whileRunning?: () => Promise<void>;
 }): Promise<void> {
   try {
     await redis.xgroup("CREATE", options.stream, options.group, "0", "MKSTREAM");
@@ -107,6 +108,10 @@ async function runUntilDrained(options: {
     controller.signal,
   );
   await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+  if (options.whileRunning !== undefined) {
+    await options.whileRunning();
+    await new Promise((r) => setTimeout(r, DRAIN_WAIT_MS));
+  }
   controller.abort();
   await promise;
 }
@@ -119,6 +124,37 @@ async function fills(orderId: string) {
     .orderBy("bar_ts", "asc")
     .execute();
   return rows.map((r) => ({ barTs: r.bar_ts.toISOString(), quantity: r.qty, price: r.price, fee: r.fee, tax: r.tax }));
+}
+
+async function seedMarketReference(): Promise<Date> {
+  const refTs = new Date(vnTime("10:02"));
+  await db
+    .insertInto("ohlcv_1m")
+    .values({ symbol: SYMBOL, ts: refTs, open: 44_900, high: 45_000, low: 44_850, close: 45_000, volume: 3_000 })
+    .execute();
+  await redis.hset(
+    `quote:${SYMBOL}`,
+    "json",
+    JSON.stringify({
+      v: 1,
+      sym: SYMBOL,
+      ts: refTs.getTime(),
+      px: 45_000,
+      ref: 44_900,
+      ceil: 48_000,
+      floor: 41_800,
+      open: 44_900,
+      high: 45_000,
+      low: 44_850,
+      chg: 100,
+      chgPct: 0.22,
+      vol: 3_000,
+      bid: [],
+      ask: [],
+      session: "CONT",
+    }),
+  );
+  return refTs;
 }
 
 beforeAll(async () => {
@@ -307,33 +343,7 @@ describe("matcher MKT & sell", () => {
     const userId = await createVerifiedTestUser(db, `m6@${DOMAIN}`);
     const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
     const rules = await loadRuleSet(db, TRADE_DATE);
-    const refTs = new Date(vnTime("10:02"));
-    await db
-      .insertInto("ohlcv_1m")
-      .values({ symbol: SYMBOL, ts: refTs, open: 44_900, high: 45_000, low: 44_850, close: 45_000, volume: 3_000 })
-      .execute();
-    await redis.hset(
-      `quote:${SYMBOL}`,
-      "json",
-      JSON.stringify({
-        v: 1,
-        sym: SYMBOL,
-        ts: refTs.getTime(),
-        px: 45_000,
-        ref: 44_900,
-        ceil: 48_000,
-        floor: 41_800,
-        open: 44_900,
-        high: 45_000,
-        low: 44_850,
-        chg: 100,
-        chgPct: 0.22,
-        vol: 3_000,
-        bid: [],
-        ask: [],
-        session: "CONT",
-      }),
-    );
+    const refTs = await seedMarketReference();
     const mktId = await placeTestOrder(db, {
       accountId, symbol: SYMBOL, side: "buy", type: "MKT", quantity: 1000, limitPrice: null,
       placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
@@ -444,5 +454,56 @@ describe("matcher failure isolation (review I4)", () => {
     const pending = (await redis.xpending(stream, group)) as [number, ...unknown[]];
     expect(pending[0]).toBe(0);
     expect(errors).toContainEqual(expect.objectContaining({ orderId: poisoned }));
+  });
+});
+
+describe("matcher poison messages (review I5, m12)", () => {
+  it("malformed trade:orders and sys:session payloads are skipped; a valid trade:orders event still fills the MKT order", async () => {
+    const userId = await createVerifiedTestUser(db, `m10@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const refTs = await seedMarketReference();
+    const tradeOrdersChannel = `test:to:${randomUUID()}`;
+    const sysSessionChannel = `test:sys:${randomUUID()}`;
+    const warnings: unknown[] = [];
+    let mktId = "";
+
+    await runUntilDrained({
+      stream: `test:bars:${randomUUID()}`, group: `g-${randomUUID()}`, tradeOrdersChannel, sysSessionChannel,
+      log: { ...silentLog, warn: (data: unknown) => { warnings.push(data); } },
+      whileRunning: async () => {
+        mktId = await placeTestOrder(db, {
+          accountId, symbol: SYMBOL, side: "buy", type: "MKT", quantity: 1000, limitPrice: null,
+          placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+        });
+        await redis.publish(tradeOrdersChannel, "not-json");
+        await redis.publish(sysSessionChannel, "{truncated");
+        await redis.publish(tradeOrdersChannel, JSON.stringify({ v: 1, orderId: mktId }));
+      },
+    });
+
+    expect(await fills(mktId)).toEqual([
+      { barTs: refTs.toISOString(), quantity: 300, price: 45_045, fee: 20_271, tax: 0 },
+    ]);
+    const malformedMessages = 2;
+    expect(warnings).toHaveLength(malformedMessages);
+  });
+
+  it("a malformed quote does not crash start-up; the MKT order waits for bars", async () => {
+    const userId = await createVerifiedTestUser(db, `m11@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    await seedMarketReference();
+    await redis.hset(`quote:${SYMBOL}`, "json", "{not json");
+    const mktId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "MKT", quantity: 1000, limitPrice: null,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+
+    await runUntilDrained({
+      stream: `test:bars:${randomUUID()}`, group: `g-${randomUUID()}`,
+      tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
+    });
+    expect(await fills(mktId)).toEqual([]);
   });
 });
