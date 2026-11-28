@@ -8,10 +8,36 @@ export {
   stockDividendPostings,
   stockDividendShares,
 } from "./corporate-actions.js";
+export {
+  derivativesPolicy,
+  type DerivativesPolicy,
+  type FuturesFillInput,
+  type FuturesFillOutcome,
+  type FuturesOrderCheckInput,
+  type FuturesOrderCheckResult,
+  type FuturesOrderRejectCode,
+} from "./derivatives-policy.js";
 export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
 export {
+  applyFuturesFill,
+  futuresFee,
+  futuresNotional,
+  futuresTax,
+  initialMargin,
+  marginSnapshot,
+  openingQuantity,
+  vndPerPriceUnit,
+  type FuturesAccountState,
+  type FuturesContract,
+  type FuturesExposure,
+  type FuturesOpenOrder,
+  type FuturesPositionState,
+  type MarginSnapshot,
+} from "./futures.js";
+export {
   CASH_UNIT,
+  derivativesOpeningPostings,
   isBalanced,
   nonZeroPostings,
   openingPostings,

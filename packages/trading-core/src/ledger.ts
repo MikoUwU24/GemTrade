@@ -78,3 +78,25 @@ export function openingPostings(input: {
     },
   ]);
 }
+
+export function derivativesOpeningPostings(input: {
+  readonly accountId: string;
+  readonly initialCash: number;
+}): readonly PostingDraft[] {
+  return nonZeroPostings([
+    {
+      accountId: SYSTEM_ACCOUNT_ID,
+      bucket: "sys.capital",
+      unit: CASH_UNIT,
+      amount: -input.initialCash,
+      availableOn: null,
+    },
+    {
+      accountId: input.accountId,
+      bucket: "fut.cash",
+      unit: CASH_UNIT,
+      amount: input.initialCash,
+      availableOn: null,
+    },
+  ]);
+}
