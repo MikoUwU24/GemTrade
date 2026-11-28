@@ -1,11 +1,12 @@
 import { quoteSchema } from "@gemtrade/contracts";
-import type { OrderSide, OrderType } from "@gemtrade/contracts";
+import type { OrderSide, OrderStatus, OrderType } from "@gemtrade/contracts";
 import { type BarInput, instrumentRules, matchMarketOrderNow, tradingDateOf } from "@gemtrade/trading-core";
-import { loadPriceLimits, loadTradableInstrument } from "@gemtrade/trading-store";
+import { loadFuturesContract, loadPriceLimits, loadTradableInstrument, type OrderRow } from "@gemtrade/trading-store";
 
 import { publishOrderChanged } from "../publish.js";
 import { parseJsonMessage } from "../safe-json.js";
 import { commitFillTransaction, type FillResult, type MatcherDeps } from "./apply-bar-fill.js";
+import { commitFuturesFillTransaction } from "./apply-futures-fill.js";
 
 async function loadMarketInputs(
   deps: MatcherDeps,
@@ -42,6 +43,57 @@ async function loadMarketInputs(
   };
 }
 
+async function dispatchMarketFill(
+  deps: MatcherDeps,
+  input: {
+    readonly accountId: string;
+    readonly orderId: string;
+    readonly instrument: Awaited<ReturnType<typeof loadTradableInstrument>> & {};
+    readonly rules: Awaited<ReturnType<MatcherDeps["rules"]>>;
+    readonly limits: NonNullable<Awaited<ReturnType<typeof loadPriceLimits>>>;
+    readonly marketInputs: { readonly lastPrice: number; readonly referenceBar: BarInput };
+  },
+): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+  const { accountId, orderId, instrument, rules, limits, marketInputs } = input;
+  const makeDraft = (lotSize: number) => (order: OrderRow) =>
+    matchMarketOrderNow({
+      order: {
+        side: order.side as OrderSide,
+        type: order.type as OrderType,
+        quantity: order.qty,
+        filledQuantity: order.filled_qty,
+        limitPrice: order.limit_price,
+        eligibleFromMs: order.eligible_from.getTime(),
+        tradingDate: order.trading_date,
+      },
+      lastPrice: marketInputs.lastPrice,
+      referenceBar: marketInputs.referenceBar,
+      context: { lotSize, matching: rules.matching, limits },
+    });
+
+  if (instrument.kind === "future") {
+    const contract = await loadFuturesContract(deps.db, instrument.symbol);
+    if (contract === undefined) return { result: "closed", userId: null, status: null };
+    return commitFuturesFillTransaction(deps, {
+      accountId,
+      orderId,
+      rules,
+      contract,
+      computeDraft: makeDraft(rules.futures.lotSize),
+    });
+  }
+  const { lotSize, settlementDays } = instrumentRules(instrument, rules);
+  return commitFillTransaction(deps, {
+    accountId,
+    orderId,
+    rules,
+    limits,
+    lotSize,
+    settlementDays,
+    computeDraft: makeDraft(lotSize),
+  });
+}
+
 export async function fillMarketOrderNow(deps: MatcherDeps, orderId: string): Promise<FillResult> {
   const orderHead = await deps.db
     .selectFrom("orders")
@@ -62,30 +114,14 @@ export async function fillMarketOrderNow(deps: MatcherDeps, orderId: string): Pr
   const rules = await deps.rules(orderHead.trading_date);
   const limits = await loadPriceLimits(deps.db, { instrument, tradingDate: orderHead.trading_date, rules });
   if (limits === null) return "no_match";
-  const { lotSize, settlementDays } = instrumentRules(instrument, rules);
 
-  const txOutcome = await commitFillTransaction(deps, {
+  const txOutcome = await dispatchMarketFill(deps, {
     accountId: orderHead.account_id,
     orderId,
+    instrument,
     rules,
     limits,
-    lotSize,
-    settlementDays,
-    computeDraft: (order) =>
-      matchMarketOrderNow({
-        order: {
-          side: order.side as OrderSide,
-          type: order.type as OrderType,
-          quantity: order.qty,
-          filledQuantity: order.filled_qty,
-          limitPrice: order.limit_price,
-          eligibleFromMs: order.eligible_from.getTime(),
-          tradingDate: order.trading_date,
-        },
-        lastPrice: marketInputs.lastPrice,
-        referenceBar: marketInputs.referenceBar,
-        context: { lotSize, matching: rules.matching, limits },
-      }),
+    marketInputs,
   });
   if (txOutcome.result === "filled" && txOutcome.status !== null) {
     await publishOrderChanged({
