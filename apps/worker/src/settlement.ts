@@ -24,10 +24,14 @@ export class SettlementTrigger {
     this.run = deps.run ?? settleDueSecurities;
   }
 
+  /**
+   * Runs never overlap. A caller that arrives during a run waits for it and
+   * then re-checks its own date, so a date change is never dropped: the bar
+   * path relies on settlement for a new date finishing before its bars fill.
+   */
   async onMarketTime(now: Date): Promise<void> {
-    if (this.inFlight !== null) {
+    while (this.inFlight !== null) {
       await this.inFlight;
-      return;
     }
     const tradingDate = tradingDateOf(now);
     if (tradingDate === this.lastTradingDate) {
