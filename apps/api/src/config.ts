@@ -1,7 +1,39 @@
 import { z } from "zod";
 
+import { compileTrustList } from "./client-ip.js";
+
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
+
+/** `false`, or a comma-separated list of trusted proxy IPs/CIDRs (Fastify `trustProxy`). */
+export type TrustProxySetting = false | string;
+
+/** Throws with an operator-facing message on `true` or a malformed address. */
+export function parseTrustProxy(raw: string): TrustProxySetting {
+  const value = raw.trim();
+  const lowered = value.toLowerCase();
+  if (lowered === "" || lowered === "false" || lowered === "0") return false;
+  if (lowered === "true") {
+    throw new Error(
+      "TRUST_PROXY=true would let any client set its IP via X-Forwarded-For; list the proxy addresses instead, e.g. TRUST_PROXY=127.0.0.1,10.0.0.0/8",
+    );
+  }
+  try {
+    compileTrustList(value);
+  } catch (error) {
+    throw new Error(`TRUST_PROXY must be false or comma-separated IPs/CIDRs, got "${value}"`, { cause: error });
+  }
+  return value;
+}
+
+function trustProxyFromEnvironment(raw: string, context: z.RefinementCtx): TrustProxySetting {
+  try {
+    return parseTrustProxy(raw);
+  } catch (error) {
+    context.addIssue({ code: "custom", message: error instanceof Error ? error.message : String(error) });
+    return z.NEVER;
+  }
+}
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
@@ -12,6 +44,10 @@ const envSchema = z.object({
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
   SMTP_URL: z.url().default("smtp://localhost:1025"),
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
+  // Off by default. A list of proxy peers whose forwarding headers are believed; `true` is refused.
+  TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),
+  // Default refuses WS upgrades without Origin; "true" admits cookie-less non-browser clients.
+  WS_ALLOW_MISSING_ORIGIN: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
 });
 
 export interface ApiConfig {
@@ -22,6 +58,8 @@ export interface ApiConfig {
   readonly appOrigin: string;
   readonly smtpUrl: string;
   readonly mailFrom: string;
+  readonly trustProxy: TrustProxySetting;
+  readonly wsAllowMissingOrigin: boolean;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -40,5 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     appOrigin: values.APP_ORIGIN,
     smtpUrl: values.SMTP_URL,
     mailFrom: values.MAIL_FROM,
+    trustProxy: values.TRUST_PROXY,
+    wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
   };
 }

@@ -52,7 +52,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm test` | Unit tests per workspace |
 | `pnpm build` | Production build |
 | `pnpm --filter @gemtrade/web dev` | Web app on http://localhost:5173 (Vite proxies `/api` to `localhost:3001`; start the API with `pnpm --filter @gemtrade/api start` after `pnpm --filter @gemtrade/api build`) |
-| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out |
+| `pnpm --filter @gemtrade/web test:e2e` | Playwright demo (not run in CI): starts API + Vite itself, needs `pnpm --filter @gemtrade/api build` first, the dev DB up with indicators computed, and `pnpm --filter @gemtrade/web exec playwright install chromium` once. Reads `DATABASE_URL` (default dev DB on 5433). Checks the legend RSI 14 of FPT's last bar equals `indicators_daily.rsi14`; `e2e/account.spec.ts` also needs Valkey + Mailpit up (`pnpm db:up`) and covers sign-up, email verification, sign-in, watchlist and sign-out; `e2e/realtime.spec.ts` verifies two-tab `/board?group=VN30` price convergence within 3 s, live 1m candle updates on `/symbol/FPT?tf=1m`, and two-tab watchlist sync within 2 s (BR-11) |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
 | `pnpm db:migrate` | Apply dbmate migrations to the dev database |
 | `pnpm db:test:prepare` | Create and migrate the `gemtrade_test` database used by db tests |
@@ -68,7 +68,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://localhost:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie.
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://localhost:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
 
 ### Accounts (dev)
 
@@ -82,7 +82,10 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 pnpm --filter @gemtrade/api... build
 DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js
 
-curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1D | 1W | 1M, optional to=YYYY-MM-DD, limit 1-5000
+curl -s 'localhost:3001/api/v1/bars?symbol=FPT&tf=1D&limit=3'   # tf: 1m | 5m | 15m | 1h | 1D | 1W | 1M, optional from/to, limit 1-5000
+curl -s 'localhost:3001/api/v1/quotes?group=VN30'                # group: VN30 | HOSE | HNX | UPCOM | CW | FUT | watchlist:{id}, or symbols=FPT,VNM
+curl -s 'localhost:3001/api/v1/session'                          # { phase, tradingDate, source, delayMs }
+curl -s 'localhost:3001/api/v1/instruments/FPT'                  # instrument detail (+ cw or future block)
 curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix or name substring, limit 1-50
 curl -s 'localhost:3001/api/v1/openapi.json'
 ```
@@ -164,7 +167,7 @@ pnpm realtime:up
 - `rest_poll` polls the same REST trade history and emits only new trades, only inside the session (HOSE policy), and refreshes phases from `/market/trading-session` at start and every 60 s in session. Both sources share one client-side quota per key: trades 10,000/h and 100,000/day, of which `rest_poll` may use 70% (the rest stays for the stream's backfill); trading-session 1,000/h. Interval `max(5 s, 0.514 s x symbols)` keeps one request per symbol per round inside that share (about 13 s for 25 symbols), so it suits a watchlist, not the whole market; `--poll-interval` may not go below it. Index symbols are ignored (no trades); a symbol DNSE rejects is dropped.
 - The ingestor forwards session events from the active source and from live-market sources (`dnse`, `rest_poll`) even while they are standby, once per phase change per market, and drops an event older than the last one published for its market (a REST snapshot taken just before a pushed transition). A replay or Binance standby's phases are ignored. Ticks still come only from the active source.
 - `--session auto` picks the HOSE session policy for `dnse`/`rest_poll`, so silence outside 09:00-11:30 / 13:00-14:45 on trading days is not a failover. `trading_calendar` is rebuilt after the close, so today's row is normally missing: a missing row means "weekday = trading day" (re-checked every 5 minutes, a holiday row still wins), and a live HOSE phase ATO/CONT/ATC counts as in session regardless.
-- Liveness for failover is any frame from the source: trades, index snapshots, session events and the stream's ping/pong heartbeats, so a primary in ATO/ATC (no trades for minutes) does not hand over. `--standby replay` behind `--primary dnse` is refused unless `--allow-replay-standby` (dev demos only): on failover it would publish an old recording into the live market.
+- Liveness for failover is any data frame from the source: trades, index snapshots and session events reset the 30 s silence clock; the stream's ping/pong heartbeats do not (they only clear the disconnected flag, `FailoverController.on_heartbeat`). The always-subscribed `VNINDEX` snapshot keeps a primary in ATO/ATC (no trades for minutes) from handing over. `--standby replay` behind `--primary dnse` is refused unless `--allow-replay-standby` (dev demos only): on failover it would publish an old recording into the live market.
 - Boundary dedupe for the DNSE-backed sources is a per-(symbol, trading date) high-water mark of the published `seq` (= `totalVolumeTraded`): a trade at or below it is dropped, so `rest_poll`'s 13-20 s lag cannot double count. The standby's last 120 s of ticks are held; on a switch the ones above the mark are published, so trades after `rest_poll`'s last round are not lost when control returns to `dnse`. `binance`/`replay` keep the `(sym, ts, px, vol)` 10 s window. The marks are written to Valkey `ingest:seq:{YYYY-MM-DD}` with the ticks; after a restart the ingestor loads them and the stream backfills its first connection from them (from 08:45 for symbols without one), so a mid-session restart leaves no gap.
 - `sys:state` (hash) holds the current phase per market (`phase:{market}` = `{"phase","ts"}`) and the active source (`source`, `source_ts`), written in the same MULTI as each `sys:session` publish; the processor restores phases from it on start.
 - `DNSE_STREAM_URL` overrides the stream endpoint (sandbox: `wss://ws-sb-openapi.dnse.com.vn/v1/stream?encoding=msgpack`).
@@ -197,6 +200,22 @@ pnpm realtime:up
 ```
 
 The ingestor's egress was cut with `docker run --rm --net container:gemtrade-ingestor-1 --cap-add NET_ADMIN alpine:3.20 sh -c 'apk add iptables && iptables -I OUTPUT 1 ! -o lo ! -d 172.16.0.0/12 -j DROP'` (Valkey and Postgres stay reachable inside the Compose network). The last Binance tick landed at 21:38:35.591 UTC and the controller logged `source switch binance -> replay (silence)` 30.4 s later (silence threshold 30 s, limit 45 s). `sys:session` is a Pub/Sub channel, not a stream, so use `SUBSCRIBE sys:session` to watch the `source_switch` event; the switch was confirmed from the ingestor log. Restart the ingestor to clear the iptables rules.
+
+### Price board (dev)
+
+Start the realtime replay at ×10, the API server (which also serves the `/ws?v=1` WebSocket gateway), and the Vite web app, then open `/board`:
+
+```bash
+pnpm db:up && pnpm db:migrate
+REALTIME_INGEST_ARGS="--primary replay --replay-file /replay/dnse-2026-11-25.parquet --replay-speed 10 --replay-market HOSE --session always" \
+REALTIME_PROCESSOR_CLOCK=replay pnpm realtime:up
+
+pnpm --filter @gemtrade/api... build
+DATABASE_URL='postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable' node apps/api/dist/server.js &
+pnpm --filter @gemtrade/web dev
+```
+
+Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `CW`, or a signed-in user's watchlist tab) to watch the virtualized price board flash live updates, or http://localhost:5173/symbol/FPT?tf=1m to watch the forming 1-minute candle update in place. RAM and 400-row FPS measurements: `docs/superpowers/notes/p2-ram-remeasure.md`; the 20-tab load probe is `node apps/web/e2e/board-load-probe.mjs` (needs the API started with `TRUST_PROXY=127.0.0.1` behind `vite preview`).
 
 ## Dagster (nightly EOD)
 

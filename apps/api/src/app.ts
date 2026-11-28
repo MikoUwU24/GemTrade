@@ -1,5 +1,6 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifySwagger from "@fastify/swagger";
+import fastifyWebsocket from "@fastify/websocket";
 import type { DB } from "@gemtrade/db";
 import Fastify, { type FastifyInstance } from "fastify";
 import {
@@ -13,32 +14,66 @@ import type { Kysely } from "kysely";
 import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
+import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
+import type { TrustProxySetting } from "./config.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
+import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
+import type { SubscriberConnection } from "./ws/market-subscriber.js";
 
 export const API_PREFIX = "/api/v1";
 
 const SERVER_ERROR_STATUS = 500;
+// 200 channels × ~40 chars ≈ 9 KiB is the largest legitimate command; ws closes larger frames with 1009.
+const WS_MAX_PAYLOAD_BYTES = 16_384;
 
 export interface AppDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
+  /** Dedicated connection in subscriber mode for the WS gateway; the caller owns its lifecycle. */
+  readonly subscriber: SubscriberConnection;
   readonly mailer: Mailer;
   readonly clock: () => Date;
   /** The web app's origin: CSRF guard reference and base of mailed links. */
   readonly appOrigin: string;
+  readonly wsOptions?: GatewayOptions;
 }
 
 export interface AppOptions {
   readonly logger?: boolean;
   /** Adds `Secure` to the session cookie; true in production. */
   readonly secureCookies?: boolean;
+  /** Fastify `trustProxy` (env TRUST_PROXY): proxy peers whose CF-Connecting-IP / X-Forwarded-For are believed. */
+  readonly trustProxy?: TrustProxySetting;
+  /** WS_ALLOW_MISSING_ORIGIN; default false (every upgrade must send APP_ORIGIN). */
+  readonly wsAllowMissingOrigin?: boolean;
+}
+
+interface RealtimeSettings {
+  readonly clientIp: ClientIpResolver;
+  readonly allowMissingOrigin: boolean;
+}
+
+function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: RealtimeSettings): void {
+  app.register(async (wsApp) => {
+    await registerGateway(wsApp, {
+      db: deps.db,
+      redis: deps.redis,
+      subscriber: deps.subscriber,
+      clock: deps.clock,
+      appOrigin: deps.appOrigin,
+      clientIp: settings.clientIp,
+      allowMissingOrigin: settings.allowMissingOrigin,
+      options: deps.wsOptions,
+    });
+  });
 }
 
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
-  const app = Fastify({ logger: options.logger ?? false });
+  const trustProxy = options.trustProxy ?? false;
+  const app = Fastify({ logger: options.logger ?? false, trustProxy });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
 
@@ -55,8 +90,11 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   const secure = options.secureCookies ?? false;
   app.register(fastifyCookie);
+  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
+  const clientIp = createClientIpResolver(trustProxy);
+  registerRealtime(app, deps, { clientIp, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
 
   app.register(fastifySwagger, {
     openapi: {
@@ -65,9 +103,9 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     transform: jsonSchemaTransform,
   });
 
-  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure });
+  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
 
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
 

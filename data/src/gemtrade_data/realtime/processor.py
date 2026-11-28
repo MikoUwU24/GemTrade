@@ -57,6 +57,7 @@ CRYPTO_PRICE_SCALE = 8
 DEFAULT_VN_MARKET = "HOSE"
 LISTED = "listed"
 MS_PER_SECOND = 1000
+REPLAY_REWIND_MS = 60_000
 _READ_PENDING = "0"
 _READ_NEW = ">"
 
@@ -66,6 +67,8 @@ class EventTimeClock(MarketClock, Protocol):
     """A clock driven by the feed itself (replay): the processor advances it per tick."""
 
     def advance_to(self, ts_ms: int) -> None: ...
+
+    def reset_to(self, ts_ms: int) -> None: ...
 
 
 def _session_market(meta: InstrumentMeta | None) -> str:
@@ -273,8 +276,12 @@ class Processor:
         except (ValueError, pydantic.ValidationError):
             logger.exception("malformed md:ticks entry %s skipped: %s", entry_id, dict(fields))
             return
+        is_replay = isinstance(self._clock, EventTimeClock)
         if isinstance(self._clock, EventTimeClock):
-            self._clock.advance_to(tick.ts)
+            if self._now_ms() - tick.ts > REPLAY_REWIND_MS:
+                self._clock.reset_to(tick.ts)
+            else:
+                self._clock.advance_to(tick.ts)
         self._ensure_trading_date()
         if self._meta(tick.sym) is None:
             self._log_unknown(tick.sym)
@@ -282,9 +289,19 @@ class Processor:
         key = stream_id_key(entry_id)
         if key <= self._last_ids.get(tick.sym, (-1, -1)):
             return
+        # Only a looped/restarted replay rewinds; a late live tick must not wipe the day's state.
+        if is_replay:
+            self._reset_if_rewound(tick.sym, tick.ts)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
         batch.bar_updates.extend(self._bars.add(tick))
         self._last_ids[tick.sym] = key
+
+    def _reset_if_rewound(self, sym: str, tick_ts: int) -> None:
+        latest_ts = max(self._quotes.latest_ts(sym) or -1, self._latest_bar_start.get(sym, -1))
+        if latest_ts - tick_ts > REPLAY_REWIND_MS:
+            self._quotes.reset(sym)
+            self._bars.reset(sym)
+            self._latest_bar_start.pop(sym, None)
 
     def _meta(self, sym: str) -> InstrumentMeta | None:
         if sym in self._instruments:
@@ -510,17 +527,27 @@ class Processor:
             stored = self._read_hash(key)
             if JSON_FIELD not in stored:
                 continue
-            quote = Quote.model_validate_json(stored[JSON_FIELD])
+            try:
+                quote = Quote.model_validate_json(stored[JSON_FIELD])
+                raw_last_id = stored.get(LAST_ID_FIELD)
+                last_id = stream_id_key(raw_last_id) if raw_last_id else None
+            except (ValueError, pydantic.ValidationError):
+                logger.warning("corrupt %s entry ignored: %s", _text(key), stored[JSON_FIELD])
+                continue
             self._restored_quotes.append(quote)
-            if stored.get(LAST_ID_FIELD):
-                self._last_ids[quote.sym] = stream_id_key(stored[LAST_ID_FIELD])
+            if last_id is not None:
+                self._last_ids[quote.sym] = last_id
 
     def _restore_bars(self) -> None:
         for key in self._valkey.scan_iter(match="bar1m:*"):
             raw = self._read_hash(key).get(JSON_FIELD)
             if raw is None:
                 continue
-            event = BarEvent.model_validate_json(raw)
+            try:
+                event = BarEvent.model_validate_json(raw)
+            except (ValueError, pydantic.ValidationError):
+                logger.warning("corrupt %s entry ignored: %s", _text(key), raw)
+                continue
             bar = _bar_from_event(event)
             self._bars.restore(event.sym, bar, closed=event.closed)
             self._latest_bar_start[event.sym] = bar.start_ms

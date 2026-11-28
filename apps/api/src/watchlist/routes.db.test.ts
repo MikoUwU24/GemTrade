@@ -4,7 +4,7 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { API_PREFIX, buildApp } from "../app.js";
-import { FakeClock, FakeMailer } from "../auth/test-support.js";
+import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
 import { userChannel } from "./publish.js";
 
@@ -134,7 +134,7 @@ beforeEach(async () => {
     .execute();
   await redis.flushdb();
   clock = new FakeClock(new Date("2026-11-24T03:00:00Z"));
-  app = buildApp({ db, redis, mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
+  app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
   await app.ready();
 });
 
@@ -327,7 +327,7 @@ describe("a Valkey publish that never settles", () => {
 
   it("still answers 201 within the publish timeout", async () => {
     const hanging = { publish: () => new Promise<number>(() => undefined) } as unknown as Redis;
-    const slowApp = buildApp({ db, redis: hanging, mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
+    const slowApp = buildApp({ db, redis: hanging, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
     await slowApp.ready();
     const cookie = await createUserCookie("hang", true);
     const started = Date.now();
@@ -375,7 +375,7 @@ describe("user events", () => {
   it("still succeeds when the publish fails", async () => {
     const cookie = await createUserCookie("outage", true);
     const failingRedis = { publish: async () => { throw new Error("simulated Valkey outage"); } };
-    const brokenApp = buildApp({ db, redis: failingRedis as unknown as Redis, mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
+    const brokenApp = buildApp({ db, redis: failingRedis as unknown as Redis, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: clock.now, appOrigin: APP_ORIGIN });
     await brokenApp.ready();
     const response = await brokenApp.inject({
       method: "POST",

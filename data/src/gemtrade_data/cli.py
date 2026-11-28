@@ -170,7 +170,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--poll-interval",
         type=float,
         default=None,
-        help="rest_poll seconds between rounds; default max(5, 0.4 x symbols)",
+        help=(
+            "rest_poll seconds between rounds; "
+            "default max(5, ~0.514 x symbols) to share the DNSE REST quota"
+        ),
     )
 
     process = commands.add_parser(

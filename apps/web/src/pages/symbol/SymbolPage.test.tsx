@@ -20,7 +20,15 @@ const SERVER_ERROR_STATUS = 500;
 const BASE_PRICE = 100_000;
 const DATE_WIDTH = 2;
 const DAYS_PER_MONTH = 28;
-const BAR_COUNTS = { "1D": DAILY_BARS, "1W": WEEKLY_BARS, "1M": MONTHLY_BARS } as const;
+const BAR_COUNTS: Record<Timeframe, number> = {
+  "1m": DAILY_BARS,
+  "5m": DAILY_BARS,
+  "15m": DAILY_BARS,
+  "1h": DAILY_BARS,
+  "1D": DAILY_BARS,
+  "1W": WEEKLY_BARS,
+  "1M": MONTHLY_BARS,
+};
 const GENERIC_ERROR = /Không tải được dữ liệu/;
 const NOT_FOUND_TEXT = /Không tìm thấy/;
 
@@ -123,6 +131,18 @@ it("switching to 1W refetches with tf=1W", async () => {
   await waitFor(() => expect(lastCandles(recorder)).toHaveLength(WEEKLY_BARS));
   expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ symbol: SYMBOL, tf: "1W" }));
   expect(router.state.location.search).toMatchObject({ tf: "1W" });
+});
+
+it("TimeframeToggle exposes all 7 timeframes (1m, 5m, 15m, 1h, 1D, 1W, 1M) and switches tf search param", async () => {
+  const { client, getBars } = createFakeClient();
+  const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+  for (const label of ["1m", "5m", "15m", "1h", "1D", "1W", "1M"]) {
+    expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("radio", { name: "1m" }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ tf: "1m" }));
+  expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ symbol: SYMBOL, tf: "1m" }));
 });
 
 it("adding RSI 14 updates url and surface", async () => {

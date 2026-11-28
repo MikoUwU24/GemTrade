@@ -90,16 +90,16 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P2.3 `ingestor` DNSE + SSI, failover; `archiver` — **xong 2026-11-24** (standby `rest_poll`, SSI để P8; failover 30,4 s; ingestor ~40k tick/s; mapping DNSE chưa kiểm chứng live) | ADR-11 |
 | P2.4 `processor`: tick → bar 1m, `quote:*`, `latest_prices`, `md:bars:1m` — **xong 2026-11-24** (thêm `sys:state`, `reference_prices` + `seed-reference`) | |
 | P2.5 `ohlcv_1m` + continuous aggregates; chuỗi `VN30F1M` — **xong 2026-11-24** (`ohlcv_5m/15m/1h`, view `continuous_futures`) | BR-22 |
-| P2.6 WS gateway — **chưa làm** (P2d) | ADR-12, ADR-13 |
+| P2.6 WS gateway — **xong 2026-11-27** (`/ws?v=1`, gộp 1 frame/s, shared Valkey subscriber + ref-count, cap 200 kênh / 5 kết nối, backpressure `4008`, 60 s idle, kiểm `Origin`) | ADR-12, ADR-13 |
 | P2.7 Auth (đăng ký, xác thực email, đăng nhập, khóa, xóa) — **xong 2026-11-24** (Argon2id, cookie `gt_session`, Mailpit cho dev; purge chưa lên lịch, để P8) | F-01, BR-01…07 |
-| P2.8 Watchlist có `version` — **xong 2026-11-24** (`If-Match`/412, chuông `user:{id}`; refetch qua WS ở P2d) | F-07, BR-10…12 |
-| P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL — **chưa làm** (P2d) | F-02 |
+| P2.8 Watchlist có `version` — **xong 2026-11-27** (`If-Match`/412, chuông `user:{id}` + refetch đa tab ≤ 2 s qua `/ws`) | F-07, BR-10…12 |
+| P2.9 Bảng giá ảo hóa, nến 1m live, trang CW/HĐTL — **xong 2026-11-27** (`/board` ảo hóa + subscribe cửa sổ ±20, nến 1m live + gap-fill, `InstrumentInfo` CW/HĐTL) | F-02 |
 | P2.10 Danh mục CW/HĐTL — **xong 2026-11-24** (477 CW, 4 HĐTL VN30, nhóm VN30; `cw_details` nhập tay qua CSV) | business-spec §15 |
-| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) — **chưa làm** (P2d) | `docs/superpowers/notes/p1-ram-spike.md` |
+| P2.11 Đo lại RAM với replay ×10 + processor/worker/ingestor/archiver (technical-design §9 #3) — **xong 2026-11-27** (~2,4 GiB trong phiên, ~3,4 GiB đỉnh trùng EOD, 58,7–60,0 FPS bảng giá 400 dòng) | `docs/superpowers/notes/p2-ram-remeasure.md` |
 
 **Demo:** replay ×10, hai tab cùng giá; tắt nguồn chính → failover < 45 s; đăng ký → watchlist đồng bộ hai tab.
 
-**Tiêu chí nghiệm thu (AT-S4-xx)** — trạng thái cập nhật 2026-11-24 (nhánh `feat/p2-s4`, PR #6). ✅ đạt · 🟡 một phần · ⬜ chưa (cần P2d).
+**Tiêu chí nghiệm thu (AT-S4-xx)** — trạng thái cập nhật 2026-11-28 (nhánh `feat/p2-s4`). Các ✅ của P2d (AT-S4-05, 06, 08, 09) dựa trên test đã viết lại sau review P2d; toàn bộ bộ test chạy xanh tại `8b569a5`. ✅ đạt · 🟡 một phần · ⬜ chưa.
 
 | ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
 |---|---|---|---|---|
@@ -107,13 +107,13 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | AT-S4-02 | F-01, BR-03 | **Given** tài khoản có mật khẩu đúng. **When** đăng nhập sai 5 lần/15 phút từ cùng email + IP. **Then** lần kế tiếp (kể cả mật khẩu đúng) trả 429 `LOGIN_LOCKED`; IP khác không bị khóa; hết 15 phút tự mở. | ✅ | `apps/api/src/auth/routes.db.test.ts` (10 lần đoán đồng thời chỉ 5 lần chạm kiểm mật khẩu) |
 | AT-S4-03 | F-07, BR-10 | **Given** người dùng đã xác thực có 10 watchlist. **When** tạo watchlist thứ 11, hoặc thêm mã thứ 101. **Then** 422 `WATCHLIST_LIMIT` / 400; giới hạn 10 vẫn đúng khi gửi đồng thời. | ✅ | `apps/api/src/watchlist/routes.db.test.ts` |
 | AT-S4-04 | F-07, BR-11 | **Given** hai tab cùng mở một watchlist ở version N. **When** tab A lưu (N→N+1), rồi tab B lưu với `If-Match: N`. **Then** tab B nhận 412 `WATCHLIST_VERSION_CONFLICT` kèm `currentVersion`, UI tải lại và báo "Danh sách đã được thay đổi ở nơi khác". | ✅ | `apps/api/src/watchlist/routes.db.test.ts`, `apps/web/src/watchlist/WatchlistPanel.test.tsx` |
-| AT-S4-05 | F-07, BR-11 | **Given** hai tab đang mở, cùng người dùng. **When** tab A đổi watchlist. **Then** tab B hiển thị thay đổi trong ≤ 2 giây (nhận `watchlist_changed` qua WS rồi refetch). | ⬜ | Chờ WS gateway (P2.6, P2d). Đã có: `PUBLISH user:{id}` sau commit (`routes.db.test.ts`), `invalidateWatchlists` |
-| AT-S4-06 | F-02, ADR-10 | **Given** replay một ngày thật ×10 vào `md:ticks`. **When** mở hai tab bảng giá. **Then** hai tab hiển thị cùng giá cho cùng mã tại mọi thời điểm (sai khác ≤ 1 frame). | ⬜ | Chờ gateway + bảng giá (P2.6, P2.9). Đã có: replay ×10 và processor chạy được (`data/tests/test_replay.py`, `data/tests/test_processor.py`) |
+| AT-S4-05 | F-07, BR-11 | **Given** hai tab đang mở, cùng người dùng. **When** tab A đổi watchlist. **Then** tab B hiển thị thay đổi trong ≤ 2 giây (nhận `watchlist_changed` qua WS rồi refetch). | ✅ | `apps/api/src/ws/gateway.db.test.ts`, `apps/web/src/realtime/ws-client.test.tsx`, `apps/web/e2e/realtime.spec.ts` |
+| AT-S4-06 | F-02, ADR-10 | **Given** replay một ngày thật ×10 vào `md:ticks`. **When** mở hai tab bảng giá. **Then** hai tab hiển thị cùng giá cho cùng mã tại mọi thời điểm (sai khác ≤ 1 frame). | ✅ | `apps/api/src/ws/gateway.db.test.ts`, `apps/web/e2e/realtime.spec.ts` |
 | AT-S4-07 | F-02, ADR-11 | **Given** ingestor chạy với nguồn chính + standby trong phiên. **When** nguồn chính im lặng (hoặc cắt mạng). **Then** chuyển sang standby và phát `source_switch` trong < 45 giây; về lại nguồn chính sau ≥ 120 giây khỏe. | ✅ | `data/tests/test_failover.py` (ngưỡng 30 s); đo tay: 30,4 s (`RP`, mục Numbers). Chưa đo với DNSE live |
-| AT-S4-08 | F-02 | **Given** bảng giá ở phiên có dữ liệu. **When** xem một mã tăng, giảm, trần, sàn, tham chiếu và bấm bộ lọc HOSE/HNX/UPCoM/VN30/phái sinh/CW/watchlist. **Then** màu tím = trần, xanh lam = sàn, vàng = tham chiếu, xanh lá = tăng, đỏ = giảm; danh sách đúng bộ lọc; hiện trạng thái phiên. | ⬜ | Chờ P2.9. Dữ liệu nền đã có: `reference_prices`, nhóm `VN30` (`data/tests/test_reference_prices.py`, `test_derivatives_catalog.py`) |
-| AT-S4-09 | F-02, F-03, BR-23 | **Given** đang trong phiên, mở trang mã. **When** có tick mới. **Then** nến 1m cuối trên biểu đồ cập nhật trực tiếp; nến đóng được ghi `ohlcv_1m`. | 🟡 | Backend: `data/tests/test_bar_builder.py`, `data/tests/test_processor.py`. Biểu đồ live chưa có (P2.9) |
-| AT-S4-10 | F-02 | **Given** replay hoặc phiên thật. **When** đo `ts` gốc so với thời điểm trình duyệt nhận. **Then** độ trễ p95 ≤ 1,5 giây (gồm ≤ 1 giây gộp). | ⬜ | Cần gateway + telemetry (architecture §5.7.5) |
-| AT-S4-11 | technical-design §9 #3 | **Given** Compose chạy Postgres, Valkey, Dagster, api + ingestor, processor, archiver, replay ×10. **When** đo RAM sau 30 phút. **Then** tổng nằm trong ngân sách architecture §8–§9 (laptop ≥ 16 GB; VPS 8 GB) và ghi vào `docs/superpowers/notes/p1-ram-spike.md`. | ⬜ | P2.11 (P2d). Số đo một phần của S3 đã có trong notes |
+| AT-S4-08 | F-02 | **Given** bảng giá ở phiên có dữ liệu. **When** xem một mã tăng, giảm, trần, sàn, tham chiếu và bấm bộ lọc HOSE/HNX/UPCoM/VN30/phái sinh/CW/watchlist. **Then** màu tím = trần, xanh lam = sàn, vàng = tham chiếu, xanh lá = tăng, đỏ = giảm; danh sách đúng bộ lọc; hiện trạng thái phiên. | ✅ | `apps/web/src/pages/board/price-color.test.ts`, `apps/web/src/pages/board/board-filters.test.ts`, `apps/web/src/pages/board/BoardTable.test.tsx`, `apps/api/src/market/routes.db.test.ts` |
+| AT-S4-09 | F-02, F-03, BR-23 | **Given** đang trong phiên, mở trang mã. **When** có tick mới. **Then** nến 1m cuối trên biểu đồ cập nhật trực tiếp; nến đóng được ghi `ohlcv_1m`. | ✅ | `data/tests/test_bar_builder.py`, `data/tests/test_processor.py`, `apps/web/src/pages/symbol/use-live-candles.test.ts`, `apps/web/e2e/realtime.spec.ts` |
+| AT-S4-10 | F-02 | **Given** replay hoặc phiên thật. **When** đo `ts` gốc so với thời điểm trình duyệt nhận. **Then** độ trễ p95 ≤ 1,5 giây (gồm ≤ 1 giây gộp). | 🟡 | Gateway gộp 1 Hz (`FrameBatcher`), `/api/v1/session` báo `delayMs`, E2E hội tụ < 3 s (`apps/web/e2e/realtime.spec.ts`); telemetry histogram production để P8 |
+| AT-S4-11 | technical-design §9 #3, #4 | **Given** Compose chạy Postgres, Valkey, Dagster, api + ingestor, processor, archiver, replay ×10. **When** đo RAM sau 30 phút. **Then** tổng nằm trong ngân sách architecture §8–§9 (laptop ≥ 16 GB; VPS 8 GB) và ghi vào `docs/superpowers/notes/p1-ram-spike.md`. | ✅ | Đo lại 2026-11-28 (`docs/superpowers/notes/p2-ram-remeasure.md`): replay ngày VN thật 2026-11-23 (bản ghi DNSE REST, 10 cổ phiếu + 2 CW HOSE) ×10 trong 32 phút, 20 tab khách `/board?group=HOSE` với `TRUST_PROXY=127.0.0.1` + `CF-Connecting-IP` riêng → 20/20 socket mở, không đóng 1008. Tổng đỉnh server 2.482 MiB (~2,4 GiB), trong ngân sách VPS 8 GB; riêng `ingestor + archiver` 536 MiB vượt dòng 300 MiB (ingestor replay nạp cả file). Gateway ≤ 1 frame/s/socket; bảng 434 dòng giữ 60 FPS (p95 16,7 ms) cả khi đứng yên lẫn khi cuộn. Mật độ nháy toàn thị trường chưa đo |
 
 ## S5 — Giao dịch cơ sở phần lõi (P3 phần 1)
 
@@ -126,6 +126,7 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 | P3.3 Migration giao dịch + sổ cái kép + trigger cân | technical-design §4.4 |
 | P3.4 API đặt/hủy lệnh, khóa tài khoản | BR-33…39, TD-06 |
 | P3.5 `apps/worker` matcher | BR-40…45, ADR-16 |
+| P2.0b (mang sang từ S4) Kiểm chứng DNSE live trong một ngày giao dịch: `seed-reference` trước 9h, ingestor live đến sau ATC, đối chiếu field giá/khối lượng/bên mua-bán/pha phiên; đo lại FPS `/board` với toàn thị trường | F-02, BR-23, `realtime-pipeline.md` |
 
 **Demo:** replay một ngày: LO mua FPT khớp đúng nến chạm giá, phí đúng; property test sổ cái xanh.
 

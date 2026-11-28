@@ -1,0 +1,67 @@
+# 06. Web (`apps/web`)
+
+React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src/components/ui/`, vendored), Lightweight Charts 5, Zod 4. SPA cùng origin với API qua proxy Vite (`vite.config.ts`: `/api`, `/ws`). Giao diện tiếng Việt, định danh tiếng Anh.
+
+## 1. Khởi tạo và provider (`src/main.tsx`)
+
+`StrictMode` > `ApiProvider` (`createApiClient`) > `QueryClientProvider` (`retry: shouldRetryRequest`) > `RealtimeProvider` > `ChartSurfaceProvider` (`createLightweightSurface`) > `RouterProvider`. Không có provider khác; client và store được tiêm qua context để test thay thế.
+
+## 2. Route (`src/router.tsx`)
+
+| Đường dẫn | Trang | Tham số tìm kiếm |
+|---|---|---|
+| `/` | `LandingPage` (ô `SymbolSearch`) | |
+| `/board` | `BoardPage` | `group` (mặc định `VN30`, bị bỏ khỏi URL khi bằng mặc định) |
+| `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
+| `/login` | `LoginPage` | `next` |
+| `/register` | `RegisterPage` | |
+| `/verify-email` | `VerifyEmailPage` | `token` |
+| `/forgot-password` | `ForgotPasswordPage` | |
+| `/reset-password` | `ResetPasswordPage` | `token` |
+| `/account` | `AccountPage` (trong `RequireAuth`) | |
+
+`AppLayout`: thanh đầu có liên kết "Bảng giá" tới `/board`, ô tìm mã (ẩn ở `/`), `UserMenu`; `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+
+## 3. Lấy dữ liệu
+
+- `ApiClient` (`src/api/client.ts`): tiền tố `/api/v1`, `credentials: "same-origin"`, thân JSON; `send(method, path, {body, headers})` trả `undefined` cho 204; `getBars`, `searchInstruments` parse bằng schema contracts. Phản hồi lỗi parse bằng `problemSchema` thành `ApiError {status, code, detail}`, không phải problem thì `INTERNAL`.
+- Chính sách retry (`retry-policy.ts`): lỗi 4xx là cuối cùng; lỗi mạng/5xx thử thêm tối đa `MAX_RETRIES = 2`.
+- Khoá truy vấn: `["me"]` (60 s), `["watchlists"]`, `["sessions"]`, `["quotes", group]`, `["session"]`, `["bars", symbol, tf, limit]`, `["instrument-detail", symbol]`, `["instrument", symbol]`, `["instruments", query]`.
+- `useBars`: khi chỉ `limit` đổi (cùng mã và `tf`) giữ dữ liệu cũ (`keepPreviousData`), đổi mã hoặc `tf` thì không.
+- `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng; chọn thì sang `/symbol/{mã}`.
+
+## 4. Kho realtime (`src/realtime/`)
+
+| Thành phần | Hành vi |
+|---|---|
+| `RealtimeProvider` | Tự tạo `WsClient` trong `useEffect` (tránh nhân đôi dưới StrictMode) tới `ws(s)://{host}/ws?v=1` khi không truyền `client`/`store` |
+| `ws-client.ts` (`createWsClient`) | Đếm tham chiếu theo kênh; gộp thành **diff** `sub`/`unsub` trong `FLUSH_INTERVAL_MS = 200` (chỉ gửi kênh thay đổi so với trạng thái đã gửi), cắt khúc ≤ 200 kênh, ngân sách **10 lệnh/s** (token bucket burst 10; hết token thì hoãn sang lần flush sau). Tập kênh client nghĩ server đang giữ luôn là **tập cha** của tập server giữ thật. `err rate_limited`: mọi kênh trong các lệnh gửi 2 s gần nhất được giữ lại và đánh dấu "chưa chắc"; lần flush sau (backoff 250 ms nhân đôi tới 5 s) gửi lại `sub` nếu còn cần, `unsub` nếu không (cả hai idempotent). `err too_many_channels`: như trên, rồi gửi `unsub` thật cho 20 kênh `q:` đăng ký sớm nhất (theo lần chuyển 0→1 gần nhất; cửa sổ bảng giá đăng ký lại mỗi lần cuộn nên thường là mới nhất) để giải phóng slot trên server; kênh bị bỏ được bỏ đánh dấu khi component nhả nó hoặc khi nối lại, ngân sách kênh vẫn là `hello.limits.max_ch`; `user:`, `idx:`, `bar:` không bị bỏ; `ping` mỗi `PING_INTERVAL_MS = 25_000`; mở lại thì `sub` lại mọi kênh đang giữ và gọi `onReconnect` (từ lần nối thứ hai); `reconnect()` chủ động; `onEvent(kind, cb)` cho khung `evt` |
+| `reconnect-delay.ts` | `min(30.000, 1.000·2^lần)` ms, jitter ±30%. `ws-client.ts` chỉ đặt lại `lần = 0` khi đã nhận `hello` **và** socket mở liên tục `STABLE_CONNECTION_MS = 5000`; server đóng ngay sau nâng cấp (`1011`, `1008`) thì độ trễ tiếp tục tăng |
+| `market-store.ts` (`createMarketStore`) | Kho ngoài React: `seedQuotes`, `applySnap`, `applyQ` (gộp hàng `[sym,px,chg,chgPct,vol]` vào quote cũ, cập nhật `high/low/open`), `applyBar`, `applySession`; phiên mặc định `CLOSED`. Giữ tối đa `MAX_CLOSED_BARS = 400` nến 1m đã đóng mỗi mã; nến coi là đã đóng khi `closed: true` hoặc khi khung của bucket mới hơn tới (`use-live-bar.ts`). Người nghe tách theo mã nên cập nhật một mã chỉ render lại ô của mã đó; `applyQ` chỉ ghi `lastFrameTs`, không kích người nghe phiên |
+| Hook | `useQuote(symbol, {subscribe})` (kênh `idx:` cho `VNINDEX, VN30, HNXINDEX, UPCOMINDEX`, còn lại `q:`), `useLiveBar(symbol, enabled)` (`bar:{sym}:1m`), `useSession()` — đều `useSyncExternalStore` |
+
+## 5. Bảng giá `/board` (`src/pages/board/`)
+
+- `BoardPage`: các tab lọc `VN30, HOSE, HNX, UPCOM, FUT ("Phái sinh"), CW ("Chứng quyền")` (`STATIC_FILTER_OPTIONS`), thêm `watchlist:{id}` cho mỗi watchlist khi đã xác thực; `LiveSessionBadge` hiển thị pha (`SessionBadge`: ATO, Liên tục, Nghỉ trưa, ATC, Đóng cửa) và "trễ x s" khi `delayMs > 0`.
+- `use-watchlists.ts`: sự kiện `watchlist_changed` cũng làm mới các hàng `/board` của nhóm `watchlist:`. `useBoardRows(group)`: `GET /quotes?group=` và `GET /session`, rồi `store.seedQuotes` và `applySession`; `priceScales` cho từng mã (mặc định 0).
+- `BoardTable`: ảo hoá bằng `@tanstack/react-virtual` (`ROW_HEIGHT = 36`, `OVERSCAN = 10`) với hàng đệm trên/dưới; chỉ đăng ký kênh cho cửa sổ nhìn thấy ± `DEFAULT_BUFFER = 20` dòng (`visibleWindow`); cột: Mã, Trần, Sàn, TC, Khớp, +/−, %, Tổng KL, Mua 3..1, Bán 1..3, Cao, Thấp.
+- Màu (`price-color.ts`, `priceColor`): `ceil` tím, `floor` xanh lơ, `ref` vàng, `up` xanh lá, `down` đỏ; `QuoteCell` nháy `flash-up`/`flash-down` một khung hình khi giá đổi (bỏ qua khi giá trước hoặc sau bằng 0).
+- Định dạng số vi-VN: `formatNumber` (tối đa 2 số lẻ), `createPriceFormatter(priceScale)` (đúng `priceScale` số lẻ) ở `src/lib/format-number.ts`.
+
+## 6. Trang mã và biểu đồ (`src/pages/symbol/`, `src/chart/`, `src/chart-data/`)
+
+- URL là nguồn sự thật cho mã, khung giờ và chỉ báo (`useSymbolRoute`). `ind` là danh sách phân cách dấu phẩy, mỗi mục `id:giá_trị:...` theo thứ tự tham số của catalog (`parseInd`/`formatInd`); mục sai bị bỏ riêng lẻ; tối đa 5 đường SMA (`MAX_SMA_LINES`), các chỉ báo khác tối đa 1.
+- `barsLimit`: `1000 + warm-up lớn nhất`, trần 5000. Chỉ báo tính phía client bằng `@gemtrade/indicators-ts` (`computeOverlay`), cho 8 chỉ báo; ô trong warm-up ẩn (BR-25). Khung `pane`: giá, khối lượng, hoặc ngăn riêng.
+- `TimeframeToggle`: `1m, 5m, 15m, 1h, 1D, 1W, 1M`. `chart-time.ts` đổi `time` chuỗi chữ số (epoch ms) thành `UTCTimestamp` giây cộng `VN_OFFSET_SECONDS = 25_200` (UTC+7) để trục hiển thị giờ VN, và ngược lại ở crosshair; `lightweight-surface.ts` bật `timeVisible` (không `secondsVisible`) khi dữ liệu là intraday (`isIntradayTime`).
+- **Nến 1m trực tiếp** (`use-live-candles.ts`, BR-23): chỉ khi `tf = 1m`; `mergeLiveBar` ghép khung `bar:{sym}:1m` vào nến cuối (cùng `start` thì thay, mới hơn thì thêm, cũ hơn bỏ); nến đóng không bị mất giữa lúc tải REST và khung live (`closedBarsToCandles`, `mergeGapFillCandles`): store giữ ≤ 400 nến đóng, `closed` suy ra khi gặp bucket mới hơn, và khung tới trước REST vẫn được giữ; khi `onReconnect` (và một lần cho mỗi cặp mã + nến REST cuối ở lần tải đầu) lấp khoảng trống bằng `GET /bars?tf=1m&from=<start nến cuối>&limit=500` (`GAP_FILL_LIMIT`, `gapFillFrom`, `mergeGapFillCandles`).
+- `InstrumentInfo` (BR-22): với CW hiện nhà phát hành, mã cơ sở (liên kết), tỷ lệ chuyển đổi, giá thực hiện, ngày đáo hạn/giao dịch cuối và nhãn `ITM`/`ATM`/`OTM` theo giá mã cơ sở trực tiếp (`cwMoneyness`: so sánh `px` với `exercisePrice`); với hợp đồng tương lai hiện chỉ số cơ sở, tháng hợp đồng, ngày cuối, hệ số nhân và basis = giá HĐ − `idx:VN30`, làm tròn 1 số lẻ (`futuresBasis`, chỉ số scale 2).
+- `useInstrument`: `GET /instruments/{symbol}`; dự phòng `GET /instruments?q=` khi chi tiết chưa có (đặt `liveSymbol = symbol`). Đăng ký `q:`/`bar:` dùng `liveSymbol` (nên `VN30F1M` nhận quote và nến của hợp đồng thật) và chờ tải xong chi tiết mới đăng ký.
+- Lỗi: `INSTRUMENT_NOT_FOUND` hiện "Không tìm thấy mã"; lỗi tải nền giữ nến đang hiện kèm thông báo "đang hiển thị dữ liệu cũ".
+
+## 7. Kiểm thử
+
+| Loại | Nơi | Ghi chú |
+|---|---|---|
+| Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả |
+| E2E | `apps/web/e2e/{chart,account,realtime}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; không chạy trong CI |
+| Nội dung e2e | `chart`: RSI 14 trên legend bằng `indicators_daily.rsi14`; `account`: đăng ký, xác thực qua Mailpit, đăng nhập, watchlist, đăng xuất; `realtime`: hai tab `/board?group=VN30` hội tụ giá trong 3 s kèm nến 1m cập nhật trực tiếp, và watchlist đồng bộ hai tab trong 2 s (BR-11) |

@@ -1,0 +1,131 @@
+# 03. Realtime (ingestor, processor, archiver)
+
+Mã nguồn: `data/src/gemtrade_data/realtime/` và `marketdata/`. Ba dịch vụ Compose profile `realtime` ([01](01-overview.md)). Bus là Valkey; consumer group tạo với `id="$"` (chỉ đọc tick mới, `ensure_group` trong `realtime/stream_entries.py`).
+
+## 1. Ingestor (`ingestor.py`, `cli.py`)
+
+`gemtrade-data ingest --primary {binance,replay,dnse} [--standby {replay,rest_poll,none}] [--session {auto,hose,always}] [--replay-file F] [--standby-file F] [--replay-speed {1,10,60}] [--replay-market M] [--symbols A,B] [--poll-interval S] [--allow-replay-standby]`.
+
+| Nguồn (`TickSource`) | File | Mô tả |
+|---|---|---|
+| `binance` | `marketdata/binance.py` | WebSocket `wss://stream.binance.com:9443/stream`; `sym = BINANCE:<cặp>`, scale 8 |
+| `replay` | `realtime/sources.py`, `marketdata/replay.py` | Phát lại Parquet; ở chế độ `ingest` lặp lại khi hết file thay vì phát `CLOSED` |
+| `dnse` | `realtime/dnse_stream.py` | WebSocket msgpack, kênh bảng `G1` |
+| `rest_poll` | `realtime/rest_poll.py` | Standby: poll `/price/{symbol}/trades` |
+
+Ràng buộc tham số (`_ingest_specs` trong `cli.py`): replay cần `--replay-file`; `--primary dnse|rest_poll --standby replay` bị từ chối trừ khi `--allow-replay-standby`; standby cùng loại cần `--standby-file` riêng. Mọi nguồn dùng chung `QUEUE_LIMIT = 100_000` (`sources.py`).
+
+### Failover (`failover.py`, `ingestor.py`)
+
+| Tham số | Giá trị |
+|---|---|
+| Im lặng để chuyển (`DEFAULT_SILENCE_MS`) | 30.000 ms không có **khung dữ liệu** (tick kể cả snapshot chỉ số, session event) |
+| Khoẻ liên tục để quay lại primary (`DEFAULT_RECOVER_MS`) | 120.000 ms |
+| Chu kỳ kiểm tra (`CHECK_INTERVAL_S`) | 1,0 s |
+| Heartbeat | chỉ xoá cờ `disconnected`, **không** reset đồng hồ im lặng (`on_heartbeat`) |
+| Ngoài phiên | không chuyển; im lặng trước giờ mở không tính |
+
+Chuyển nguồn phát `SourceSwitchEvent` (`kind: "source_switch"`) qua `sys:session` và cập nhật `sys:state`; chỉ nguồn active được publish tick. `dnse` luôn subscribe thêm `VNINDEX` (`LIVENESS_INDEX`) để ATO/ATC không trade vẫn có khung.
+
+**Dedupe tại ranh giới**: nguồn dùng seq (`dnse`, `rest_poll`: `seq = totalVolumeTraded`) chia sẻ dấu cao nhất theo (mã, ngày VN), lưu ở `ingest:seq:{YYYY-MM-DD}` (giá trị `"{seq}:{ts}"`, TTL `SEQ_TTL_S` = 4 ngày) trong cùng MULTI với XADD (`marketdata/bus.py`, `seq_marks.py`). Tick `vol = 0` (snapshot chỉ số) bỏ qua dấu. Tick của standby seq được giữ `HOLD_WINDOW_MS = 120_000` (tối đa `HOLD_LIMIT = 200_000`) và publish phần trên dấu khi quay lại. `binance`/`replay` dùng cửa sổ `(sym, ts, px, vol)` `DEFAULT_WINDOW_MS = 10_000` (`dedupe.py`).
+
+**Ghi hàng loạt**: `FLUSH_BATCH_SIZE = 500` tick hoặc `FLUSH_INTERVAL_S = 0.005`, một pipeline XADD cho cả batch.
+
+**Chính sách phiên** (`session_hours.py`): `SESSIONS` HOSE 09:00–11:30 và 13:00–14:45; `EARLIEST_OPEN = 08:45` (hợp đồng tương lai; mốc backfill "từ đầu phiên"). `--session auto` chọn `always` nếu mọi nguồn là crypto (`CONTINUOUS_MARKETS = {BINANCE}`), ngược lại `hose`. Trong chế độ `hose`, `session_with_live_phases`: pha ATO/CONT/ATC trực tiếp coi là trong phiên đến `LIVE_PHASE_CUTOFF = 15:00`. Thiếu dòng `trading_calendar` của hôm nay nghĩa là "ngày thường là ngày giao dịch" (`CachedTradingCalendar`, đọc lại mỗi `CALENDAR_RECHECK_S = 300`).
+
+**Session event**: ingestor chuyển tiếp từ nguồn active và nguồn thị trường thật (`dnse`, `rest_poll`) kể cả khi standby, chỉ khi pha đổi; sự kiện cũ hơn pha đã publish bị bỏ (`LivePhases.record`).
+
+### DNSE stream (`dnse_stream.py`, `dnse_messages.py`)
+
+| Mục | Giá trị |
+|---|---|
+| Kênh | `tick_extra` (`TRADE_CHANNEL`, board `G1`), `market_index.{VNINDEX,VN30,HNX,UPCOM}`, `session.{STO,STX,UPX,FIO}.G1` (`SESSION_CHANNEL_PREFIX = "session."`); futures theo mã KRX |
+| Giới hạn | `MAX_PAIRS_PER_CONNECTION = 200` cặp (kênh, mã) mỗi kết nối; `MAX_CONNECTIONS = 10` |
+| Ping | `PING_INTERVAL_S = 25`; không có khung nào (kể cả pong) trong `LIVENESS_TIMEOUT_S = 60` thì coi là chết |
+| Bắt tay | `HANDSHAKE_TIMEOUT_S = 30` |
+| Lùi khi nối lại | `backoff_delays` (`marketdata/backoff.py`: gốc 1 s nhân đôi, jitter ±0,3; trần mặc định 30 s, riêng stream dùng `BACKOFF_CAP_S = 60`) |
+| Chuyển kết nối chủ động | `MAX_CONNECTION_AGE_S = 7.5 * 3600` (server đóng ở 8 h); chờ `ROLLOVER_DELAY_S = 1`, nếu lặp trong `ROLLOVER_REPEAT_WINDOW_S = 60` thì dùng backoff |
+| Backfill | REST `/price/{symbol}/trades` (`PAGE_LIMIT = 1000`, `MAX_PAGES = 50`, `dnse_trades.py`) sau mỗi lần nối lại và ở kết nối đầu, từ dấu đã lưu, nếu không có thì từ 08:45 |
+| Pha phiên | REST `/market/trading-session` khi nối và mỗi `SESSION_SEED_INTERVAL_S = 60` trong phiên (`rest_poll.py`); `SESSION_MARKETS`: STO→HOSE, STX→HNX, UPX→UPCOM, FIO→`DERIVATIVES` |
+| Ánh xạ pha | `AA1`→ATO; `AB1`,`BB1`,`AW9`→CONT; `AW8`→BREAK; `BC1`→ATC; `AC2`,`AB2`→CLOSED; `tradingSessionId` 10/40/30/99 → ATO/CONT/ATC/CLOSED (`SESSION_PHASES`, `TRADING_SESSION_PHASES`). Chưa kiểm với phiên live |
+| Side | `BUY/SELL/UNSPECIFIED` hoặc 1/2/0 → `B/S/U` (số nguyên giả định, chưa kiểm live) |
+
+Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve **một lần lúc khởi động** qua `continuous_futures`; khởi động lại ingestor sau kỳ đáo hạn.
+
+### `rest_poll` và hạn mức (`rest_poll.py`, `dnse_budget.py`)
+
+| Hạn mức DNSE (mỗi khoá) | Giá trị |
+|---|---|
+| trades | 10.000/giờ, 100.000/ngày (`TRADES_*_LIMIT`) |
+| trading-session | 1.000/giờ (`SESSION_HOURLY_LIMIT`) |
+| secdef | 1.000/giờ, 10.000/ngày (`SECDEF_*_LIMIT`) |
+| `rest_poll` được dùng | `POLL_SHARE = 0.7` của trades; phần còn lại cho backfill |
+
+Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECONDS/(100000·0,7))` giây với N mã; `SESSION_SECONDS` = 15.300 (4,25 giờ phiên HOSE), nên thực tế `max(5 s, ≈0,514 s × N)` (25 mã ≈ 12,9 s). `--poll-interval` nhỏ hơn mức sàn bị từ chối. Chỉ poll trong phiên; ngoài phiên kiểm lại đồng hồ mỗi `IDLE_CHECK_S = 30`. Cửa sổ giờ/ngày theo giờ VN (`RequestBudget`, an toàn đa luồng).
+
+## 2. Processor (`processor.py`)
+
+`gemtrade-data process [--clock {live,replay}] [--consumer processor-1]`. Group `processor` đọc `md:ticks`: `batch_size = 500`, `block_ms = 200`.
+
+| Hành vi | Chi tiết |
+|---|---|
+| Nến 1m (`bar_builder.py`) | Bucket theo `ts` sự kiện (`MINUTE_MS = 60_000`, giờ VN); tick trễ ≤ `DEFAULT_LATE_MS = 5_000` (theo từng mã) còn sửa nến và upsert lại; muộn hơn thì log rồi bỏ |
+| Ghi `ohlcv_1m` | Nến đóng đưa vào `proc:ohlcv_1m:pending`; flush mỗi `flush_interval_s = 1,0` qua `upsert_bars_1m` (`bars_repo.py`), lỗi thì giữ đệm và thử lại |
+| Quote | Ghi hash `quote:{sym}`; publish ≤ 1 lần/giây/kênh (`Coalescer`, `publish_interval_ms = 1000`) và một lần khi nến đóng; XACK trong cùng MULTI với hash và publish; khởi động lại bỏ qua entry ≤ `last_id` của mã; bản ghi hỏng trong `quote:*`/`bar1m:*` khi khôi phục bị bỏ qua và ghi cảnh báo; khi đồng hồ hoặc tick replay lùi > `REPLAY_REWIND_MS = 60_000` thì đặt lại đồng hồ replay và trạng thái nến/quote của mã |
+| Quote đầu ngày | Seed `px = ref`, `vol = 0`, chuyển ngày theo **đồng hồ**, không theo tick đầu tiên; giới hạn đọc lại mỗi `reference_reload_s = 300` |
+| Giới hạn giá | Ưu tiên `reference_prices` của ngày; không có thì `ohlcv_1d.close` gần nhất + biên phẳng (`price_band.py`): CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%, index và crypto không biên (ceil = floor = 0; `ref = 0` cũng (0,0)); `chgPct` làm tròn 2 số, `ref = 0` cho 0,0 |
+| Pha phiên | Từ `sys:session` và `sys:state` (mặc định `CLOSED`); crypto luôn `CONT`; mã future dùng market `DERIVATIVES`, mã khác dùng `exchange` của instrument, mặc định `HOSE` |
+| Kênh quote | `idx:{sym}` nếu `kind = index`, ngược lại `q:{sym}` (`quote_channel`) |
+| Crypto | `BINANCE:*` chỉ ở Valkey, không ghi `ohlcv_1m` |
+| Mã lạ | Log một lần, ack, bỏ qua |
+
+## 3. Archiver (`archiver.py`)
+
+`gemtrade-data archive [--consumer archiver-1]`. Group `archiver`.
+
+| Ngưỡng | Giá trị |
+|---|---|
+| Flush khi đệm đạt | `DEFAULT_MAX_ROWS = 50_000` dòng hoặc `DEFAULT_MAX_AGE_MS = 300_000` (5 phút, đếm từ lần đầu đệm khác rỗng) |
+| Đọc | `batch_size = 1000`, `block_ms = 1000`; đệm đầy thì ngừng đọc |
+| Ngân sách lỗi | `max_flush_failures = 3` lần liên tiếp rồi ném lỗi (supervisor khởi động lại, đọc lại entry pending); chờ `retry_delay_s = 1,0` giữa các lần |
+| XACK | theo khối `ACK_CHUNK_SIZE = 1000`, **sau** khi file bền |
+
+Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (id stream đổi `-` thành `_`); ghi `*.tmp`, `fsync`, `os.replace`, rồi fsync chuỗi thư mục. Khởi động xoá `*.tmp` mồ côi. SIGTERM flush đệm rồi thoát. Không cần `DATABASE_URL`; `BRONZE_URI` phải là `file://` (`_bronze_ticks_dir` thêm hậu tố `/bronze`). Entry hỏng hoặc đã bị trim thì log và ack.
+
+## 4. Khoá Valkey
+
+| Khoá / kênh | Kiểu | Ghi bởi | Đọc bởi | Ghi chú |
+|---|---|---|---|---|
+| `md:ticks` | stream | ingestor (`TickBus`), `md live` | processor, archiver | `MAXLEN ~ 2.000.000` (`DEFAULT_MAXLEN`); trường mọi giá trị là chuỗi |
+| `sys:session` | pub/sub | ingestor, `md replay` | processor, api `/ws` | `SessionEvent`, `ClockEvent`, `SourceSwitchEvent`; gateway `/ws` chỉ chuyển tiếp `session` của market `HOSE` (`BOARD_SESSION_MARKET`, khớp `hello`) và `source_switch`, bỏ pha của market khác |
+| `sys:state` | hash | `TickBus.publish_sys`, `set_active_source` | processor, api | `phase:{market}` = JSON `{"phase","ts"}`; `source`; `source_ts`; ghi cùng MULTI với mỗi publish |
+| `ingest:seq:{YYYY-MM-DD}` | hash | ingestor | ingestor | mã → `"{seq}:{ts}"`, TTL 4 ngày |
+| `quote:{sym}` | hash | processor | api (`/quotes`, snapshot WS) | trường `json` (Quote), `last_id` |
+| `bar1m:{sym}` | hash | processor | api (snapshot WS) | trường `json` (BarEvent) |
+| `q:{sym}` | pub/sub | processor | api `/ws` | Quote, ≤ 1/s |
+| `idx:{code}` | pub/sub | processor | api `/ws` | Quote của chỉ số (`VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`, khớp `INDEX_SYMBOLS` của `dnse_source.py`; web đăng ký đúng các mã này) |
+| `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/s, nến đóng publish ngay |
+| `md:bars:1m` | stream | processor | (chưa có consumer) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
+| `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
+| `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
+| `user:{userId}` | pub/sub | api (watchlist) | api `/ws` | `watchlist_changed` |
+| `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
+| `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |
+| `resend_verify:{userId}` | string | api auth | api auth | `SET NX EX 60` |
+
+Valkey chạy `noeviction` với 256 MB: đầy thì ghi lỗi `OOM` thành `BusFullError` (gợi ý `XTRIM md:ticks MAXLEN 0`).
+
+## 5. CLI `md` (dev, `cli.py`, `marketdata/`)
+
+| Lệnh | Việc |
+|---|---|
+| `md live --symbols A,B [--source binance] [--seconds N]` | Binance → `md:ticks` |
+| `md record --symbols A --minutes M --out F` | Ghi Binance ra Parquet |
+| `md replay --file F [--speed {1,10,60}] [--market M]` | Phát lại vào `md:ticks`; chờ `(ts_sau − ts_trước)/speed`, trần `MAX_WAIT_SECONDS = 5`; phát `session` (`CONT` rồi `CLOSED`) và `clock` mỗi khi giây đổi trên `sys:session`; `--market` mặc định `HOSE` cho mã VN trần, ngược lại tiền tố mã |
+| `md build-replay --src dnse --date D --out F [--bronze-dir DIR]` | Gộp tick bronze một ngày thành file replay sắp theo `(ts, seq)`, `(sym, seq)` lặp chỉ giữ một, snapshot `vol 0` được giữ |
+
+File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). Replay VN cần `ingest --replay-market HOSE` và `process --clock replay` (đồng hồ theo tick).
+
+## 6. Bảng DB do realtime sở hữu
+
+`ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 2 giờ); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).

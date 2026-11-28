@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { Candle, IndicatorSeries } from "../../chart-data";
+import { formatLegendTime } from "../../chart/chart-time";
 import { createPriceFormatter } from "../../lib/format-number";
 import { indicatorLabel } from "./indicator-label";
 import { candleAt, formatOptional, MISSING_VALUE, outputValuesAt } from "./legend-values";
@@ -24,7 +25,7 @@ export function Legend({ candles, series, time, priceScale }: LegendProperties) 
   return (
     <div aria-label="Chú giải" className="flex flex-col gap-0.5 text-xs tabular-nums">
       <p className="flex gap-3">
-        <span className="text-muted-foreground">{candle?.time ?? MISSING_VALUE}</span>
+        <span className="text-muted-foreground">{candle === undefined ? MISSING_VALUE : formatLegendTime(candle.time)}</span>
         {ohlc.map(([name, value]) => (
           <span key={name}>
             {name} {formatOptional(value, formatPrice)}

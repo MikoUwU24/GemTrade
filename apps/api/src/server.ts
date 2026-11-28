@@ -8,13 +8,21 @@ import { createSmtpMailer } from "./mail/smtp-mailer.js";
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
 const redis = new Redis(config.valkeyUrl);
+const subscriber = new Redis(config.valkeyUrl);
 const mailer = createSmtpMailer({ smtpUrl: config.smtpUrl, from: config.mailFrom });
 const app = buildApp(
-  { db, redis, mailer, clock: () => new Date(), appOrigin: config.appOrigin },
-  { logger: true, secureCookies: config.production },
+  { db, redis, subscriber, mailer, clock: () => new Date(), appOrigin: config.appOrigin },
+  {
+    logger: true,
+    secureCookies: config.production,
+    trustProxy: config.trustProxy,
+    wsAllowMissingOrigin: config.wsAllowMissingOrigin,
+  },
 );
 redis.on("error", (error: unknown) => app.log.error({ err: error }, "valkey connection error"));
+subscriber.on("error", (error: unknown) => app.log.error({ err: error }, "valkey subscriber error"));
 app.addHook("onClose", async () => {
+  subscriber.disconnect();
   await redis.quit();
   await closeDb(db);
 });

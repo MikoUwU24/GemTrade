@@ -3,6 +3,7 @@ import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
+import { InstrumentInfo } from "./InstrumentInfo";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { TimeframeToggle } from "./TimeframeToggle";
@@ -54,7 +55,12 @@ function ChartPanel({ candles, series, priceScale }: ChartPanelProperties) {
 export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, setIndicators } = useSymbolRoute();
   const instrument = useInstrument(symbol);
-  const { priced, series, error } = useChartData({ symbol, tf, indicators });
+  const { priced, series, error } = useChartData({
+    symbol,
+    liveSymbol: instrument?.liveSymbol ?? "",
+    tf,
+    indicators,
+  });
 
   // A failed background refetch keeps the bars already on screen; only a load with nothing to show is fatal.
   if (error && !priced) {
@@ -73,6 +79,7 @@ export function SymbolPage() {
         <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
         <TimeframeToggle value={tf} onChange={setTimeframe} />
       </header>
+      <InstrumentInfo detail={instrument} />
       {error && (
         <p role="status" className="text-xs text-destructive">
           {STALE_DATA_NOTICE}

@@ -17,7 +17,8 @@ Before you run `git push`, open a PR, or merge to `dev` for feature work, this m
 2. `docs/superpowers/archive/README.md` has an inventory row and a cross-reference bullet for it (updated, if the doc already existed).
 3. `docs/traceability.md` is updated for every `F-xx` / `BR-xx` this work touched: status (✅/🟡/⬜), archive doc, enforcing file, tests (grep-verified paths), notes for partial ones, and its "Cập nhật lần cuối" header.
 4. The archive doc cites the `F-xx` / `BR-xx` / `Px.y` ids it implements (see `docs/README.md` for ID conventions).
-5. The archive and traceability changes are committed together (their own `docs:` commit — see chunked-commits if installed).
+5. The `docs/srs/` file of **every module touched** (see `docs/srs/README.md`: data plane, realtime, API and contracts, accounts and watchlists, web, overview) matches the code at HEAD: routes, keys, thresholds, env vars, tables. The SRS is current state only; the archive keeps the why and the history.
+6. The archive, srs and traceability changes are committed together (their own `docs:` commit — see chunked-commits if installed).
 
 If any is false, do the archive update **first**, then push.
 
@@ -69,7 +70,7 @@ If the work revises an existing doc's domain, update that doc's Status/Drift and
 
 ## Red flags — STOP and update the archive
 
-- About to `git push` / `gh pr create` / merge, and you have not touched `docs/superpowers/archive/` or `docs/traceability.md`.
+- About to `git push` / `gh pr create` / merge, and you have not touched `docs/superpowers/archive/`, the matching `docs/srs/` file or `docs/traceability.md`.
 - Calling a feature "done" while a matching `docs/superpowers/plans/*.md` or `specs/*.md` is still uncommitted and unmerged into an archive doc.
 - Listing pre-push steps and the archive is not one of them.
 - Thinking of the plan/spec files as "cruft" or "out of scope."
@@ -81,7 +82,8 @@ If the work revises an existing doc's domain, update that doc's Status/Drift and
 1. Feature done → identify the archive doc (new `docs/superpowers/archive/<domain>.md`, or the existing one to amend).
 2. Merge spec + plan into it, reflecting what shipped. Set Status + verify-pointer + Drift.
 3. Update `README.md`: inventory row + cross-ref bullet.
+3a. Update the `docs/srs/` file of every module touched (current state only, grep-verified against code; add the SRS link to the touched rows of `docs/traceability.md`).
 3b. Update `docs/traceability.md` (status, archive doc, tests of the F/BR ids touched; header date); make sure the archive doc cites those F/BR/P ids.
 4. Delete/leave the dated spec + plan (consolidated, not committed).
-5. Commit archive + README + traceability as their own `docs:` commit.
+5. Commit archive + README + srs + traceability as their own `docs:` commit.
 6. **Then** push / open PR / merge.

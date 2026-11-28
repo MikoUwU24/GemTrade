@@ -19,6 +19,7 @@ import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
+import type { ClientIpResolver } from "../client-ip.js";
 import type { Mailer, MailMessage } from "../mail/mailer.js";
 import { passwordResetMail, verificationMail } from "../mail/templates.js";
 import { ProblemError } from "../problem.js";
@@ -52,6 +53,8 @@ export interface AuthRoutesOptions {
   readonly clock: () => Date;
   readonly appOrigin: string;
   readonly secure: boolean;
+  /** Same resolver as the WS guest cap, so TRUST_PROXY cannot be used to rotate the BR-03 lockout key. */
+  readonly clientIp: ClientIpResolver;
 }
 
 type AuthApp = Parameters<FastifyPluginAsyncZod<AuthRoutesOptions>>[0];
@@ -199,7 +202,8 @@ function registerLoginRoutes(app: AuthApp, options: AuthRoutesOptions): void {
       },
     },
     async (request, reply) => {
-      const failureKey = loginFailureKey({ email: request.body.email, ip: request.ip });
+      const clientIp = options.clientIp(request);
+      const failureKey = loginFailureKey({ email: request.body.email, ip: clientIp });
       if (!(await reserveAttempt(redis, failureKey))) {
         throw new ProblemError(HTTP.tooMany, "LOGIN_LOCKED", "Too many failed logins; try again in 15 minutes.");
       }
@@ -211,7 +215,7 @@ function registerLoginRoutes(app: AuthApp, options: AuthRoutesOptions): void {
       if (request.auth !== null) await deleteSession(db, request.auth.sessionId);
       const { token, hash } = newOpaqueToken();
       const userAgent = request.headers["user-agent"]?.slice(0, SESSION_USER_AGENT_MAX_LENGTH) ?? null;
-      await insertSession(db, { userId: user.id, tokenHash: hash, now: clock(), userAgent, ip: request.ip });
+      await insertSession(db, { userId: user.id, tokenHash: hash, now: clock(), userAgent, ip: clientIp });
       setSessionCookie(reply, token, options);
       return reply.code(HTTP.noContent).send(undefined);
     },

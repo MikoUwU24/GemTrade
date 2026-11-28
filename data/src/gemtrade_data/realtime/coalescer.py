@@ -19,6 +19,7 @@ class Coalescer:
             key
             for key in self._pending
             if key not in self._last_sent_ms
+            or now_ms < self._last_sent_ms[key]
             or now_ms - self._last_sent_ms[key] >= self._min_interval_ms
         ]
         released = [(key, self._pending.pop(key)) for key in ready]

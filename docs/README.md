@@ -1,6 +1,6 @@
 # Tài liệu GemTrade — chỉ mục
 
-`docs/` chia theo lớp để không lẫn giữa **đích đến** (cái cần xây), **kế hoạch**, và **hiện trạng** (cái đang chạy). Mỗi chức năng đi một đường truy vết: `F-xx` → `BR-xx` → `Px.y` → archive → test, ghi ở [`traceability.md`](traceability.md).
+`docs/` chia theo lớp để không lẫn giữa **đích đến** (cái cần xây), **kế hoạch**, và **hiện trạng** (cái đang chạy). Mỗi chức năng đi một đường truy vết: `F-xx` → `BR-xx` → `Px.y` → srs/archive → test, ghi ở [`traceability.md`](traceability.md).
 
 ## 1. Bản đồ lớp
 
@@ -10,24 +10,25 @@
 | Đích đến (spec) | [`architecture.md`](architecture.md) | Thiết kế hệ thống, luồng dữ liệu, SLO; **§16 bảng ADR** | Dev, reviewer |
 | Đích đến (spec) | [`technical-design.md`](technical-design.md) | Lựa chọn kỹ thuật đã khoá `TD-xx`, thiết kế từng chức năng, §8 definition of done | Dev |
 | Kế hoạch | [`sprint-plan.md`](sprint-plan.md) | Sprint, backlog `Px.y`, demo, tiêu chí nghiệm thu `AT-Sx-xx` | Người điều phối, QA |
-| Hiện trạng (as-built) | [`superpowers/archive/`](superpowers/archive/README.md) | **Cái đang chạy**: quyết định đã chốt, lệch so với kế hoạch, bẫy. **Code là nguồn sự thật**, grep kiểm tên trước khi tin | Mọi agent, đầu mỗi task |
+| Hiện trạng theo module | [`srs/`](srs/README.md) | **Cái đang chạy**, chia theo module (dữ liệu, realtime, API, tài khoản, web), chỉ trạng thái hiện tại, luôn khớp code; đổi module nào thì sửa file srs đó trong cùng PR | Mọi agent, đầu mỗi task |
+| Nhật ký theo đợt giao | [`superpowers/archive/`](superpowers/archive/README.md) | Nhật ký từng đợt: quyết định đã chốt, lệch so với kế hoạch, bẫy, số đo. **Code là nguồn sự thật**, grep kiểm tên trước khi tin | Mọi agent khi cần hiểu *vì sao* |
 | Nghiên cứu | [`superpowers/notes/`](superpowers/notes/) | Spike, số đo, bằng chứng nguồn dữ liệu (DNSE, SSI, RAM) | Dev data |
 | Làm việc cục bộ | `superpowers/specs/`, `superpowers/plans/` | Spec và plan có ngày, **gitignore**, gộp vào archive trước khi push | Chỉ người đang làm |
 | Truy vết | [`traceability.md`](traceability.md) | Ma trận F/BR → trạng thái → archive → test → nơi thi hành | QA, reviewer, điều phối |
 
 ## 2. Quy tắc xung đột
 
-- Tài liệu đích đến mô tả **điểm đến**; archive (và code) mô tả **cái đang chạy**. Khi hai bên khác nhau, archive + code là trạng thái hiện tại, spec là mục tiêu.
-- Sau khi ship: cập nhật **archive + `traceability.md`**. Chỉ sửa tài liệu đích đến khi **mục tiêu** thay đổi, và ghi một dòng ghi chú có ngày (ví dụ BR-21 đổi sang giá điều chỉnh).
+- Tài liệu đích đến mô tả **điểm đến**; `srs/` (và code) mô tả **cái đang chạy**; archive là nhật ký theo đợt. Khi srs/archive khác code, **code thắng**; khi đích đến khác srs, spec là mục tiêu.
+- Sau khi ship: cập nhật **file srs của mọi module đã đụng, archive và `traceability.md`**. Chỉ sửa tài liệu đích đến khi **mục tiêu** thay đổi, và ghi một dòng ghi chú có ngày (ví dụ BR-21 đổi sang giá điều chỉnh).
 - Trạng thái ✅/🟡/⬜ chỉ có một nơi sống: `traceability.md`; `sprint-plan.md` ghi tiến độ hạng mục, không lặp lại trạng thái BR.
 
 ## 3. Thứ tự đọc bắt buộc theo vai trò
 
-Luôn bắt đầu bằng [`CLAUDE.md`](../CLAUDE.md) và [`superpowers/archive/README.md`](superpowers/archive/README.md).
+Luôn bắt đầu bằng [`CLAUDE.md`](../CLAUDE.md) và [`srs/README.md`](srs/README.md); mở thêm [`superpowers/archive/README.md`](superpowers/archive/README.md) khi cần lịch sử quyết định.
 
 ### A. Mặt phẳng dữ liệu (Python, `data/`)
 1. [`CLAUDE.md`](../CLAUDE.md)
-2. [`superpowers/archive/README.md`](superpowers/archive/README.md), rồi `data-foundation.md`, `realtime-foundation.md`, `realtime-pipeline.md`
+2. [`srs/02-data-plane.md`](srs/02-data-plane.md), [`srs/03-realtime.md`](srs/03-realtime.md), [`srs/01-overview.md`](srs/01-overview.md); rồi archive `data-foundation.md`, `realtime-foundation.md`, `realtime-pipeline.md` nếu cần lịch sử
 3. [`business-spec.md`](business-spec.md) §5 (lịch sử, chỉ báo) và các `BR` ở [`traceability.md`](traceability.md)
 4. [`architecture.md`](architecture.md) §5 (luồng dữ liệu, §5.7 realtime) và §16 (ADR-10, 11, 14, 19)
 5. [`technical-design.md`](technical-design.md) §3 (TD-01…04), §9 (spike)
@@ -36,7 +37,7 @@ Luôn bắt đầu bằng [`CLAUDE.md`](../CLAUDE.md) và [`superpowers/archive/
 
 ### B. API (`apps/api`, `packages/contracts`, `packages/db`)
 1. [`CLAUDE.md`](../CLAUDE.md)
-2. [`superpowers/archive/README.md`](superpowers/archive/README.md), rồi `history-and-indicators.md`, `accounts-and-watchlists.md`
+2. [`srs/04-api-and-contracts.md`](srs/04-api-and-contracts.md), [`srs/05-accounts-watchlists.md`](srs/05-accounts-watchlists.md); rồi archive `history-and-indicators.md`, `accounts-and-watchlists.md` nếu cần lịch sử
 3. [`business-spec.md`](business-spec.md) §3 (F-01), §4 (F-07), §13 (hạn mức)
 4. [`technical-design.md`](technical-design.md) §3 (TD-01, 02, 07, 09), §4 (thiết kế chức năng), §8
 5. [`architecture.md`](architecture.md) §16 (ADR-12, 14) và mục API
@@ -45,7 +46,7 @@ Luôn bắt đầu bằng [`CLAUDE.md`](../CLAUDE.md) và [`superpowers/archive/
 
 ### C. Web (`apps/web`)
 1. [`CLAUDE.md`](../CLAUDE.md)
-2. [`superpowers/archive/README.md`](superpowers/archive/README.md), rồi `charts-and-orchestration.md`, `accounts-and-watchlists.md`
+2. [`srs/06-web.md`](srs/06-web.md), [`srs/04-api-and-contracts.md`](srs/04-api-and-contracts.md) (§5 WebSocket); rồi archive `charts-and-orchestration.md`, `accounts-and-watchlists.md` nếu cần lịch sử
 3. [`business-spec.md`](business-spec.md) §4 (F-02, F-03, F-07: màu, bộ lọc, trạng thái phiên)
 4. [`technical-design.md`](technical-design.md) §5 (Frontend), §8
 5. [`architecture.md`](architecture.md) §16 (ADR-08, 12, 13)
@@ -54,7 +55,7 @@ Luôn bắt đầu bằng [`CLAUDE.md`](../CLAUDE.md) và [`superpowers/archive/
 
 ### D. QA / review
 1. [`CLAUDE.md`](../CLAUDE.md)
-2. [`superpowers/archive/README.md`](superpowers/archive/README.md) (đã ship gì, còn treo gì)
+2. [`srs/README.md`](srs/README.md) rồi file srs của module cần kiểm; [`superpowers/archive/README.md`](superpowers/archive/README.md) (đã ship gì, còn treo gì)
 3. [`traceability.md`](traceability.md) (trạng thái, test, mục "Chưa có / còn treo")
 4. [`business-spec.md`](business-spec.md) (luật `BR-xx` cần kiểm)
 5. [`sprint-plan.md`](sprint-plan.md) (bảng `AT-Sx-xx` Given/When/Then)
@@ -84,4 +85,4 @@ Quyết định: chọn gì, phạm vi áp dụng.
 Hệ quả:    được gì, mất gì, việc phải làm tiếp; ngày và người chốt.
 ```
 
-**Quy tắc truy vết:** commit, PR và archive doc phải **trích mã `F/BR/P`** mà chúng thi hành (ví dụ `feat(api): watchlist If-Match (P2.8, F-07, BR-10…12)`). Trước khi push, skill `archive-before-push` cập nhật `traceability.md` cùng archive.
+**Quy tắc truy vết:** commit, PR và archive doc phải **trích mã `F/BR/P`** mà chúng thi hành (ví dụ `feat(api): watchlist If-Match (P2.8, F-07, BR-10…12)`). Trước khi push, skill `archive-before-push` cập nhật file srs của module đã đụng, `traceability.md` và archive.

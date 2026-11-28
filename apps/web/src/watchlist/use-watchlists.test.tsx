@@ -77,3 +77,16 @@ describe("useSaveWatchlist", () => {
     await waitFor(() => expect(queryClient.getQueryState(["watchlists"])?.isInvalidated).toBe(true));
   });
 });
+
+describe("invalidateWatchlists board rows (N-I3)", () => {
+  it("also invalidates /board rows of a watchlist group, leaving exchange groups cached", async () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(["quotes", "watchlist:11111111-1111-4111-8111-111111111111"], { quotes: [] });
+    queryClient.setQueryData(["quotes", "VN30"], { quotes: [] });
+
+    await invalidateWatchlists(queryClient);
+
+    expect(queryClient.getQueryState(["quotes", "watchlist:11111111-1111-4111-8111-111111111111"])?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(["quotes", "VN30"])?.isInvalidated).toBe(false);
+  });
+});

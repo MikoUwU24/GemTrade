@@ -5,8 +5,8 @@ import { AddToWatchlistButton } from "./AddToWatchlistButton";
 import { useWatchlists } from "./use-watchlists";
 import { WatchlistPanel } from "./WatchlistPanel";
 
-function VerifiedWatchlist({ symbol }: { readonly symbol: string }) {
-  const { data, error, isSuccess } = useWatchlists();
+function VerifiedWatchlist({ symbol, userId }: { readonly symbol: string; readonly userId: string }) {
+  const { data, error, isSuccess } = useWatchlists(userId);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const watchlists = data ?? [];
   const active = watchlists.find((list) => list.id === selectedId) ?? watchlists[0];
@@ -28,5 +28,5 @@ function VerifiedWatchlist({ symbol }: { readonly symbol: string }) {
 export function SymbolWatchlist({ symbol }: { readonly symbol: string }) {
   const { me } = useMe();
   if (!me?.emailVerified) return null;
-  return <VerifiedWatchlist symbol={symbol} />;
+  return <VerifiedWatchlist symbol={symbol} userId={me.id} />;
 }

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { API_PREFIX, buildApp } from "../app.js";
 import { purgeDeletedUsers } from "./purge.js";
 import { requireVerifiedUser } from "./session.js";
-import { FakeClock, FakeMailer } from "./test-support.js";
+import { FakeClock, FakeMailer, inertSubscriber } from "./test-support.js";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -128,7 +128,7 @@ beforeEach(async () => {
   await redis.flushdb();
   mailer = new FakeMailer();
   clock = new FakeClock(new Date("2026-11-24T03:00:00Z"));
-  app = buildApp({ db, redis, mailer, clock: clock.now, appOrigin: APP_ORIGIN });
+  app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer, clock: clock.now, appOrigin: APP_ORIGIN });
   app.get(PROBE_URL, { preHandler: requireVerifiedUser }, async () => ({ ok: true }));
   await app.ready();
 });
@@ -505,5 +505,49 @@ describe("CSRF origin guard", () => {
     expect(response.statusCode).toBe(HTTP.forbidden);
     expect(response.json()).toMatchObject({ code: "ORIGIN_MISMATCH" });
     expect(response.cookies).toHaveLength(0);
+  });
+});
+
+describe("login lockout behind TRUST_PROXY (R-1)", () => {
+  const PROXY_IP = "10.0.0.5";
+  const REAL_CLIENT_IP = "203.0.113.50";
+
+  async function loginWithHeaders(headers: Record<string, string>, remoteAddress: string) {
+    return app.inject({
+      method: "POST",
+      url: `${AUTH}/login`,
+      headers: { origin: APP_ORIGIN, ...headers },
+      remoteAddress,
+      payload: { email: EMAIL, password: WRONG_PASSWORD },
+    });
+  }
+
+  beforeEach(async () => {
+    await app.close();
+    app = buildApp(
+      { db, redis, subscriber: inertSubscriber(), mailer, clock: clock.now, appOrigin: APP_ORIGIN },
+      { trustProxy: PROXY_IP },
+    );
+    await app.ready();
+    await registerUser();
+  });
+
+  it("cannot be bypassed by rotating X-Forwarded-For or CF-Connecting-IP from an untrusted peer", async () => {
+    for (let attempt = 0; attempt < MAX_FAILED_LOGINS; attempt += 1) {
+      const spoofed = `192.0.2.${attempt}`;
+      await loginWithHeaders({ "x-forwarded-for": spoofed, "cf-connecting-ip": spoofed }, IP_A);
+    }
+    const next = await loginWithHeaders({ "x-forwarded-for": "192.0.2.200", "cf-connecting-ip": "192.0.2.200" }, IP_A);
+    expect(next.statusCode).toBe(HTTP.tooMany);
+    expect(await redis.get(`login_fail:${EMAIL}:${IP_A}`)).toBe(String(MAX_FAILED_LOGINS + 1));
+  });
+
+  it("behind the listed proxy keys on the client the proxy appended, not a rotated leftmost X-Forwarded-For", async () => {
+    for (let attempt = 0; attempt < MAX_FAILED_LOGINS; attempt += 1) {
+      await loginWithHeaders({ "x-forwarded-for": `192.0.2.${attempt}, ${REAL_CLIENT_IP}` }, PROXY_IP);
+    }
+    const next = await loginWithHeaders({ "x-forwarded-for": `192.0.2.201, ${REAL_CLIENT_IP}` }, PROXY_IP);
+    expect(next.statusCode).toBe(HTTP.tooMany);
+    expect(await redis.get(`login_fail:${EMAIL}:${REAL_CLIENT_IP}`)).toBe(String(MAX_FAILED_LOGINS + 1));
   });
 });

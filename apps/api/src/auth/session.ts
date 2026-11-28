@@ -31,7 +31,7 @@ declare module "fastify" {
 
 // Our token is base64url, so no percent-decoding is needed; the first gt_session pair wins,
 // matching how browsers order cookies (most specific path first).
-function readSessionToken(cookieHeader: string | undefined): string | undefined {
+export function readSessionToken(cookieHeader: string | undefined): string | undefined {
   if (cookieHeader === undefined) return undefined;
   for (const pair of cookieHeader.split(";")) {
     const separator = pair.indexOf("=");

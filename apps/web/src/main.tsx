@@ -7,6 +7,7 @@ import { createApiClient } from "./api/client";
 import { shouldRetryRequest } from "./api/retry-policy";
 import { createLightweightSurface } from "./chart/lightweight-surface";
 import { ChartSurfaceProvider } from "./chart/surface-context";
+import { RealtimeProvider } from "./realtime/RealtimeProvider";
 import { router } from "./router";
 import "./styles.css";
 
@@ -19,9 +20,11 @@ createRoot(rootElement).render(
   <StrictMode>
     <ApiProvider client={apiClient}>
       <QueryClientProvider client={queryClient}>
-        <ChartSurfaceProvider factory={createLightweightSurface}>
-          <RouterProvider router={router} />
-        </ChartSurfaceProvider>
+        <RealtimeProvider>
+          <ChartSurfaceProvider factory={createLightweightSurface}>
+            <RouterProvider router={router} />
+          </ChartSurfaceProvider>
+        </RealtimeProvider>
       </QueryClientProvider>
     </ApiProvider>
   </StrictMode>,

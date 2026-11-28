@@ -1,6 +1,7 @@
 import type { Me } from "@gemtrade/contracts";
 import { useCallback } from "react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useRealtime } from "../realtime/RealtimeProvider";
 import { useAuthApi } from "./auth-api";
 
 export const ME_QUERY_KEY = ["me"] as const;
@@ -34,5 +35,9 @@ export async function refreshIdentity(queryClient: QueryClient): Promise<void> {
 
 export function useRefreshIdentity(): () => Promise<void> {
   const queryClient = useQueryClient();
-  return () => refreshIdentity(queryClient);
+  const { client } = useRealtime();
+  return async () => {
+    await refreshIdentity(queryClient);
+    client?.reconnect();
+  };
 }
