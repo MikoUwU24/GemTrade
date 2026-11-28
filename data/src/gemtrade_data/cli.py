@@ -23,6 +23,11 @@ from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Setti
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.corporate_actions import (
+    read_corporate_actions,
+    reconcile_corporate_actions,
+    upsert_observations,
+)
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
@@ -191,6 +196,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "archive", help="tick archiver: md:ticks to bronze Parquet, acked after the file is on disk"
     )
     archive.add_argument("--consumer", default=ArchiverOptions.consumer)
+
+    corp_import = commands.add_parser(
+        "import-corporate-actions",
+        help="import manual corporate actions from CSV and reconcile into corporate_actions",
+    )
+    corp_import.add_argument("--file", type=Path, required=True)
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -687,6 +698,17 @@ def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> J
     )
 
 
+def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    observations = read_corporate_actions(args.file)
+
+    def _work() -> JobOutcome:
+        upsert_observations(conn, observations)
+        keys = [(o.symbol, o.kind, o.ex_date) for o in observations]
+        return reconcile_corporate_actions(conn, keys)
+
+    return run_job(conn, "import_corporate_actions", str(args.file), _work)
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -696,6 +718,8 @@ def _run(
 ) -> JobOutcome:
     conn = connect(settings)
     try:
+        if args.command == "import-corporate-actions":
+            return _import_corporate_actions(conn, args)
         if args.command == "seed-derivatives":
             return _seed_derivatives(conn, build_catalog(settings), args)
         if args.command == "seed-groups":

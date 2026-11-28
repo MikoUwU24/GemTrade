@@ -10,6 +10,7 @@ from dagster import AssetKey, ExecuteInProcessResult, materialize
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
 from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.config import Settings
+from gemtrade_data.contracts._generated import InternalJobResult
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
@@ -27,6 +28,7 @@ EOD_ASSETS = {
     "ohlcv_1d",
     "trading_calendar",
     "indicators_daily",
+    "trading_ledger_reconcile",
     *CATALOG_ASSETS,
 }
 
@@ -80,6 +82,9 @@ class FakeGemtrade:
 
     def secdefs(self) -> "FakeSecdefs":
         return FakeSecdefs()
+
+    def trading_jobs(self) -> "FakeTradingJobs":
+        return FakeTradingJobs()
 
 
 class FakeSecdefs:
@@ -150,9 +155,69 @@ def test_definitions_load() -> None:
     assert preopen.execution_timezone == "Asia/Ho_Chi_Minh"
     preopen_job = defs.resolve_job_def("preopen_reference")
     assert {key.to_user_string() for key in preopen_job.asset_layer.executable_asset_keys} == {
-        "reference_prices"
+        "reference_prices",
+        "trading_settle_t2",
+        "trading_corporate_actions",
+        "trading_instrument_expiry",
     }
     defs.get_repository_def()
+
+
+class FakeTradingJobs:
+    def __init__(self, *, fail_on: str | None = None) -> None:
+        self.calls: list[tuple[str, datetime.date]] = []
+        self._fail_on = fail_on
+
+    def run(self, name: str, trading_date: datetime.date) -> InternalJobResult:
+        self.calls.append((name, trading_date))
+        status = "failed" if name == self._fail_on else "success"
+        return InternalJobResult.model_validate(
+            {
+                "job": name,
+                "tradingDate": trading_date.isoformat(),
+                "status": status,
+                "rows": 1,
+                "detail": {"ok": status == "success"},
+            }
+        )
+
+
+@pytest.mark.db
+def test_preopen_trading_assets_run_in_order_and_stop_on_failure(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    db_conn.commit()
+    jobs = FakeTradingJobs()
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.trading_jobs = lambda: jobs  # type: ignore[attr-defined]
+    trading_assets = [a for a in PREOPEN_ASSETS if a.key.to_user_string().startswith("trading_")]
+    result = materialize(
+        trading_assets,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+    assert result.success
+    assert jobs.calls == [
+        ("settle-t2", RUN_TIME.date()),
+        ("apply-corporate-actions", RUN_TIME.date()),
+        ("expire-instruments", RUN_TIME.date()),
+    ]
+    recorded = {row[0] for row in db_conn.execute("SELECT job FROM job_runs").fetchall()}
+    assert {
+        "trading_settle_t2",
+        "trading_apply_corporate_actions",
+        "trading_expire_instruments",
+    } <= recorded
+
+    failing_jobs = FakeTradingJobs(fail_on="settle-t2")
+    gemtrade.trading_jobs = lambda: failing_jobs  # type: ignore[attr-defined]
+    failed = materialize(
+        trading_assets,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+    assert not failed.success
+    assert failing_jobs.calls == [("settle-t2", RUN_TIME.date())]
 
 
 @pytest.mark.db
@@ -190,6 +255,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "refresh_daily",
         "build_calendar",
         "compute_indicators",
+        "trading_reconcile_ledger",
     }
     assert all(
         _check_passed(result, name)
@@ -231,7 +297,7 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
     assert AssetKey("indicators_daily") not in {
         event.asset_key for event in result.get_asset_materialization_events()
     }
@@ -252,7 +318,7 @@ def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_p
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
     [failure] = result.get_step_failure_events()
     user_failure = failure.step_failure_data.user_failure_data
     assert user_failure is not None

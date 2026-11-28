@@ -23,6 +23,7 @@ from gemtrade_data.jobs.entrypoints import (
 )
 from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
+from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
 
 EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
@@ -147,6 +148,28 @@ def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
+def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_name: str) -> None:
+    trading_date = gemtrade.now().date()
+    recorded_name = f"trading_{job_name.replace('-', '_')}"
+    try:
+        jobs = gemtrade.trading_jobs()
+        with gemtrade.connect() as conn:
+            outcome = run_recorded(
+                conn,
+                recorded_name,
+                trading_date.isoformat(),
+                lambda: job_outcome(jobs.run(job_name, trading_date)),
+            )
+    except TradingJobsError as exc:
+        raise Failure(description=str(exc)) from exc
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+@asset(group_name=EOD_GROUP)
+def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "reconcile-ledger")
+
+
 EOD_ASSETS = [
     instruments,
     derivatives_catalog,
@@ -154,6 +177,7 @@ EOD_ASSETS = [
     ohlcv_1d,
     trading_calendar,
     indicators_daily,
+    trading_ledger_reconcile,
 ]
 
 
@@ -172,4 +196,24 @@ def reference_prices(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome, REFERENCE_METADATA_KEYS))
 
 
-PREOPEN_ASSETS = [reference_prices]
+@asset(group_name=PREOPEN_GROUP)
+def trading_settle_t2(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "settle-t2")
+
+
+@asset(group_name=PREOPEN_GROUP, deps=[trading_settle_t2])
+def trading_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "apply-corporate-actions")
+
+
+@asset(group_name=PREOPEN_GROUP, deps=[trading_corporate_actions])
+def trading_instrument_expiry(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "expire-instruments")
+
+
+PREOPEN_ASSETS = [
+    reference_prices,
+    trading_settle_t2,
+    trading_corporate_actions,
+    trading_instrument_expiry,
+]

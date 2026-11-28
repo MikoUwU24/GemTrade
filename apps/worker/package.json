@@ -16,6 +16,8 @@
     "@gemtrade/db": "workspace:*",
     "@gemtrade/trading-core": "workspace:*",
     "@gemtrade/trading-store": "workspace:*",
+    "fastify": "^5",
+    "fastify-type-provider-zod": "^7",
     "ioredis": "^5",
     "kysely": "^0.29.9",
     "zod": "^4"

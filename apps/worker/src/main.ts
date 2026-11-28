@@ -1,9 +1,12 @@
 import { TRADE_ORDERS_CHANNEL } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { loadRuleSet } from "@gemtrade/trading-store";
+import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 
 import { loadWorkerConfig } from "./config.js";
+import { createEodJobs } from "./eod/jobs.js";
+import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
 import type { WorkerLogger } from "./publish.js";
 import { createRulesMemo } from "./rules-memo.js";
@@ -15,11 +18,17 @@ const log: WorkerLogger = {
   debug: () => undefined,
 };
 
+function waitForAbort(signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+}
+
 const config = loadWorkerConfig();
 const db = createDb(config.databaseUrl);
 const redis = new Redis(config.valkeyUrl);
 const subscriber = new Redis(config.valkeyUrl);
 const getRules = createRulesMemo({ load: (tradingDate) => loadRuleSet(db, tradingDate), log });
+const now = () => new Date();
 
 redis.on("error", (error: unknown) => log.error({ err: error }, "valkey connection error"));
 subscriber.on("error", (error: unknown) => log.error({ err: error }, "valkey subscriber error"));
@@ -32,22 +41,25 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
+let jobsServer: FastifyInstance | null = null;
+
 try {
-  await runMatcher(
-    {
-      db,
-      redis,
-      subscriber,
-      rules: getRules,
-      now: () => new Date(),
-      marketClockMode: config.marketClock,
-      consumer: config.consumer,
-      log,
-      channels: { tradeOrders: TRADE_ORDERS_CHANNEL },
-    },
-    controller.signal,
-  );
+  if (config.jobs !== null) {
+    const jobs = createEodJobs({ db, redis, rules: getRules, now, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL } });
+    jobsServer = buildJobsServer({ jobs, token: config.jobs.token, log });
+    await jobsServer.listen({ host: config.jobs.host, port: config.jobs.port });
+    log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
+  }
+  if (config.roles.includes("matcher")) {
+    await runMatcher(
+      { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL } },
+      controller.signal,
+    );
+  } else {
+    await waitForAbort(controller.signal);
+  }
 } finally {
+  if (jobsServer !== null) await jobsServer.close();
   subscriber.disconnect();
   await redis.quit();
   await closeDb(db);

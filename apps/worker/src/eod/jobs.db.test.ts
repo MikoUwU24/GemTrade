@@ -1,0 +1,220 @@
+import { closeDb, createDb } from "@gemtrade/db";
+import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import {
+  createTestInstrument,
+  createTestWarrant,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  ensurePersonalAccounts,
+  loadRuleSet,
+  postJournal,
+} from "@gemtrade/trading-store";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "../matcher/test-support.js";
+import { createEodJobs } from "./jobs.js";
+
+const DOMAIN = "wk-eod-jobs.example";
+const PREFIX = "S6EOD_";
+const STOCK_SYM = `${PREFIX}S1`;
+const DELISTED_SYM = `${PREFIX}DEL`;
+const BUY_DATE = "2026-11-23";
+const SETTLE_DATE = "2026-11-25";
+const PAY_DATE = "2026-11-26";
+const NOW_AT = new Date("2026-11-25T01:00:00.000Z");
+
+const db = createDb(TEST_DATABASE_URL);
+const redis = new Redis(TEST_VALKEY_URL);
+
+beforeAll(async () => {
+  await redis.select(TEST_VALKEY_DB);
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await createTestInstrument(db, { symbol: STOCK_SYM, exchange: "HOSE", kind: "stock" });
+  await createTestInstrument(db, { symbol: DELISTED_SYM, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("reference_prices")
+    .values([
+      { symbol: STOCK_SYM, trading_date: BUY_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "dnse" },
+      { symbol: DELISTED_SYM, trading_date: BUY_DATE, ref: 20_000, ceil: 21_400, floor: 18_600, source: "dnse" },
+    ])
+    .execute();
+});
+
+beforeEach(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await db.deleteFrom("corporate_actions").where("symbol", "like", `${PREFIX}%`).execute();
+  await redis.flushdb();
+});
+
+afterAll(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await db.deleteFrom("corporate_actions").where("symbol", "like", `${PREFIX}%`).execute();
+  await redis.quit();
+  await closeDb(db);
+});
+
+function makeJobs() {
+  return createEodJobs({
+    db,
+    redis,
+    rules: (tradingDate) => loadRuleSet(db, tradingDate),
+    now: () => NOW_AT,
+    log: silentLog,
+    channels: { tradeOrders: "test:eod:orders" },
+  });
+}
+
+describe("eod jobs registry", () => {
+  it("settle-t2 settles a due lot and reports rows 1, then 0", async () => {
+    const userId = await createVerifiedTestUser(db, `eod1@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId: base.id,
+        kind: "order_fill",
+        refType: "order",
+        refId: base.id,
+        tradingDate: BUY_DATE,
+        occurredAt: NOW_AT,
+        idempotencyKey: `eod-pending:${base.id}`,
+        postings: [
+          { accountId: base.id, bucket: "sec.pending", unit: STOCK_SYM, amount: 100, availableOn: SETTLE_DATE },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: STOCK_SYM, amount: -100, availableOn: null },
+        ],
+      }),
+    );
+
+    const jobs = makeJobs();
+    const first = await jobs["settle-t2"](SETTLE_DATE);
+    expect(first).toMatchObject({ job: "settle-t2", status: "success", rows: 1 });
+    const second = await jobs["settle-t2"](SETTLE_DATE);
+    expect(second).toMatchObject({ job: "settle-t2", status: "success", rows: 0 });
+  });
+});
+
+describe("eod jobs corporate actions", () => {
+
+  it("apply-corporate-actions pays dividend on payment date", async () => {
+    const userId = await createVerifiedTestUser(db, `eod2@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId: base.id,
+        kind: "order_fill",
+        refType: "order",
+        refId: base.id,
+        tradingDate: BUY_DATE,
+        occurredAt: NOW_AT,
+        idempotencyKey: `eod-div:${base.id}`,
+        postings: [
+          { accountId: base.id, bucket: "sec.available", unit: STOCK_SYM, amount: 100, availableOn: null },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: STOCK_SYM, amount: -100, availableOn: null },
+        ],
+      }),
+    );
+    await db
+      .insertInto("corporate_actions")
+      .values({
+        symbol: STOCK_SYM,
+        kind: "cash_dividend",
+        ex_date: "2026-11-24",
+        record_date: "2026-11-24",
+        payment_date: PAY_DATE,
+        cash_per_share: 1000,
+        status: "confirmed",
+        source: "dnse",
+      })
+      .execute();
+
+    const result = await makeJobs()["apply-corporate-actions"](PAY_DATE);
+    expect(result).toMatchObject({ job: "apply-corporate-actions", status: "success", rows: 1 });
+  });
+});
+
+async function seedExpireFixtures(accountId: string, rules: Awaited<ReturnType<typeof loadRuleSet>>): Promise<string> {
+  await db.transaction().execute((trx) =>
+    postJournal(trx, {
+      accountId,
+      kind: "order_fill",
+      refType: "order",
+      refId: accountId,
+      tradingDate: BUY_DATE,
+      occurredAt: NOW_AT,
+      idempotencyKey: `eod-delist:${accountId}`,
+      postings: [
+        { accountId, bucket: "sec.available", unit: DELISTED_SYM, amount: 100, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: DELISTED_SYM, amount: -100, availableOn: null },
+      ],
+    }),
+  );
+  const orderId = await placeTestOrder(db, {
+    accountId, symbol: DELISTED_SYM, side: "sell", type: "LO",
+    quantity: 100, limitPrice: 20_000, placedAt: NOW_AT, tradingDate: BUY_DATE, rules,
+  });
+  await db.updateTable("instruments").set({ status: "delisted" }).where("symbol", "=", DELISTED_SYM).execute();
+  const cwSym = `${PREFIX}CW`;
+  await createTestWarrant(db, {
+    symbol: cwSym, underlying: STOCK_SYM, exercisePrice: 40_000,
+    conversionRatio: "4.0000", maturityDate: PAY_DATE, lastTradingDate: "2026-11-24",
+  });
+  await db.transaction().execute((trx) =>
+    postJournal(trx, {
+      accountId,
+      kind: "order_fill",
+      refType: "order",
+      refId: accountId,
+      tradingDate: BUY_DATE,
+      occurredAt: NOW_AT,
+      idempotencyKey: `eod-cw:${accountId}`,
+      postings: [
+        { accountId, bucket: "sec.available", unit: cwSym, amount: 100, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: cwSym, amount: -100, availableOn: null },
+      ],
+    }),
+  );
+  return orderId;
+}
+
+describe("eod jobs expiry & reconcile", () => {
+  it("expire-instruments expires open sell on delisted stock, releasing sec.held, and reports missingPrices -> partial", async () => {
+    const userId = await createVerifiedTestUser(db, `eod3@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+    const rules = await loadRuleSet(db, BUY_DATE);
+    const orderId = await seedExpireFixtures(base.id, rules);
+
+    const res = await makeJobs()["expire-instruments"](PAY_DATE);
+    expect(res.status).toBe("partial");
+    expect(res.detail).toMatchObject({ ordersExpired: 1 });
+    const ord = await db.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(ord.status).toBe("expired");
+    const pos = await db
+      .selectFrom("positions")
+      .select(["qty_available", "qty_held"])
+      .where("account_id", "=", base.id)
+      .where("symbol", "=", DELISTED_SYM)
+      .executeTakeFirstOrThrow();
+    expect(pos).toEqual({ qty_available: 100, qty_held: 0 });
+  });
+
+  it("reconcile-ledger -> success with mismatchCount 0, then failed after projection tampered", async () => {
+    const userId = await createVerifiedTestUser(db, `eod4@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+    const jobs = makeJobs();
+
+    const clean = await jobs["reconcile-ledger"](PAY_DATE);
+    expect(clean).toMatchObject({ job: "reconcile-ledger", status: "success", detail: { mismatchCount: 0 } });
+
+    await db.updateTable("cash_balances").set({ available: 999 }).where("account_id", "=", base.id).execute();
+    try {
+      const broken = await jobs["reconcile-ledger"](PAY_DATE);
+      expect(broken.status).toBe("failed");
+      expect((broken.detail as { mismatchCount: number }).mismatchCount).toBeGreaterThan(0);
+    } finally {
+      await db.updateTable("cash_balances").set({ available: 1_000_000_000 }).where("account_id", "=", base.id).execute();
+    }
+  });
+});

@@ -52,5 +52,10 @@ defs = Definitions(
     asset_checks=CHECKS,
     jobs=[nightly_eod, preopen_reference],
     schedules=[nightly_eod_schedule, preopen_reference_schedule],
-    resources={"gemtrade": GemtradeResource(database_url=EnvVar("DATABASE_URL"))},
+    resources={
+        "gemtrade": GemtradeResource(
+            database_url=EnvVar("DATABASE_URL"),
+            trading_jobs_url=EnvVar("TRADING_JOBS_URL"),
+        )
+    },
 )
