@@ -71,7 +71,7 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `VALKEY_URL` | data, api | Mặc định `redis://localhost:6380/0` (cả `cli.py` và `config.ts`) |
 | `TEST_VALKEY_URL` | test | Valkey db 15 |
 | `APP_ORIGIN` | api | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF (mutation) và kiểm `Origin` khi nâng cấp WS, và gốc link trong mail |
-| `SMTP_URL` | api | Mặc định `smtp://localhost:1025` |
+| `SMTP_URL` | api | Mặc định `smtp://127.0.0.1:1025` |
 | `MAIL_FROM` | api | Mặc định `GemTrade <no-reply@gemtrade.local>` |
 | `API_PORT` | api | Mặc định 3001 (`config.ts`); có trong `.env.example` |
 | `TRUST_PROXY` | api | `false` (mặc định) hoặc danh sách IP/CIDR của proxy phân cách dấu phẩy (Fastify `trustProxy`). `true` bị từ chối khi khởi động (sẽ tin `X-Forwarded-For` của mọi client). Chỉ khi peer socket trực tiếp nằm trong danh sách thì mới tin `CF-Connecting-IP` (ưu tiên) hoặc `X-Forwarded-For`; peer khác dùng địa chỉ socket bất kể header (`client-ip.ts`, `createClientIpResolver`). Cùng một resolver cho giới hạn kết nối WS theo IP và khoá đăng nhập `login_fail:{email}:{ip}`. Nếu Caddy nhận kết nối không qua Cloudflare, Caddy phải ghi đè `CF-Connecting-IP` |

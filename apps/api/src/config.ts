@@ -42,7 +42,7 @@ const envSchema = z.object({
   VALKEY_URL: z.url().default("redis://localhost:6380/0"),
   // Exact scheme://host[:port] the browser sends as Origin; normalised so a trailing slash still matches.
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
-  SMTP_URL: z.url().default("smtp://localhost:1025"),
+  SMTP_URL: z.url().default("smtp://127.0.0.1:1025"),
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
   // Off by default. A list of proxy peers whose forwarding headers are believed; `true` is refused.
   TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),

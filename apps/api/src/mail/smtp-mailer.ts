@@ -3,7 +3,7 @@ import { createTransport } from "nodemailer";
 import type { MailMessage, Mailer } from "./mailer.js";
 
 export interface SmtpMailerOptions {
-  /** e.g. smtp://localhost:1025 (Mailpit) */
+  /** e.g. smtp://127.0.0.1:1025 (Mailpit) */
   readonly smtpUrl: string;
   readonly from: string;
 }
