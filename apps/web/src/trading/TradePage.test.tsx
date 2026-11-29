@@ -137,18 +137,24 @@ function renderTradePage(
     route("GET", "/instruments/VN30F2M/trading-info", () => VN30F_INFO("VN30F2M", "41I1GD000")),
   ]);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const wrap = (symbol: string) => (
     <ApiProvider client={fake.client}>
       <QueryClientProvider client={queryClient}>
         <RealtimeProvider client={ws.client}>
           <ToastProvider>
-            <TradePage initialSymbol="FPT" />
+            <TradePage initialSymbol={symbol} />
           </ToastProvider>
         </RealtimeProvider>
       </QueryClientProvider>
-    </ApiProvider>,
+    </ApiProvider>
   );
-  return { ...fake, ws, queryClient };
+  const view = render(wrap("FPT"));
+  return {
+    ...fake,
+    ws,
+    queryClient,
+    rerenderSymbol: (symbol: string) => view.rerender(wrap(symbol)),
+  };
 }
 
 afterEach(() => {
@@ -247,6 +253,30 @@ describe("TradePage reset (BR-31)", () => {
     expect(await screen.findByText("Đã đặt lại tài khoản. Bắt đầu giai đoạn 3.")).toBeTruthy();
     expect(resets).toEqual([ACCOUNT_ID]);
   });
+});
+
+describe("TradePage review minors", () => {
+  it("toggle buttons expose aria-pressed (review M-8)", async () => {
+    renderTradePage([BASE_SUMMARY, DERIV_SUMMARY]);
+    const baseToggle = await screen.findByRole("button", { name: "Cơ sở" });
+    const derivToggle = screen.getByRole("button", { name: "Phái sinh" });
+    expect(baseToggle.getAttribute("aria-pressed")).toBe("true");
+    expect(derivToggle.getAttribute("aria-pressed")).toBe("false");
+    expect((await screen.findByRole("button", { name: "Mua" })).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Bán" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("unknown symbol shows an error message instead of loading forever (review M-12)", async () => {
+    renderTradePage([BASE_SUMMARY], [
+      route("GET", "/instruments/MISSING/trading-info", () => {
+        throw new Error("NOT_FOUND");
+      }),
+    ]);
+    const input = await screen.findByLabelText("Mã CK");
+    fireEvent.change(input, { target: { value: "MISSING" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
 
   it("a 429 from another tab shows the cooldown message and closes the dialog without an unhandled rejection", async () => {
     renderTradePage([BASE_SUMMARY], [
@@ -257,5 +287,15 @@ describe("TradePage reset (BR-31)", () => {
 
     expect(await screen.findByText("Tài khoản chỉ được đặt lại 1 lần trong 7 ngày.")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Đặt lại" })).toBeNull());
+  });
+
+  it("syncs base symbol when initialSymbol prop changes (review M-13)", async () => {
+    const { rerenderSymbol } = renderTradePage([BASE_SUMMARY], [
+      route("GET", "/instruments/VNM/trading-info", () => ({ ...FPT_INFO, symbol: "VNM" })),
+    ]);
+    const input = (await screen.findByLabelText("Mã CK")) as HTMLInputElement;
+    expect(input.value).toBe("FPT");
+    rerenderSymbol("VNM");
+    await waitFor(() => expect(input.value).toBe("VNM"));
   });
 });

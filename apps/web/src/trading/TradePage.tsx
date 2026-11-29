@@ -1,5 +1,5 @@
 import type { AccountDetail, AccountKind, AccountSummary, TradingInfo } from "@gemtrade/contracts";
-import { useCallback, useMemo, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMe } from "../auth/use-me";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
@@ -37,6 +37,7 @@ function KindToggle({
     <div className="flex gap-1 rounded-md border p-0.5 text-xs">
       <button
         type="button"
+        aria-pressed={kind === "base"}
         onClick={selectBase}
         className={`rounded px-3 py-1 font-medium ${kind === "base" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
       >
@@ -44,6 +45,7 @@ function KindToggle({
       </button>
       <button
         type="button"
+        aria-pressed={kind === "derivatives"}
         onClick={selectDerivatives}
         className={`rounded px-3 py-1 font-medium ${kind === "derivatives" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
       >
@@ -91,22 +93,38 @@ function SymbolPicker({
   readonly symbol: string;
   readonly onChange: (nextSymbol: string) => void;
 }) {
-  const handleChange = useCallback(
-    (event: ChangeEvent<HTMLInputElement>) => {
-      onChange(event.target.value.toUpperCase());
+  const [draft, setDraft] = useState(symbol);
+  useEffect(() => {
+    setDraft(symbol);
+  }, [symbol]);
+  const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setDraft(event.target.value.toUpperCase());
+  }, []);
+  const handleSubmit = useCallback(
+    (event: FormEvent<HTMLFormElement>) => {
+      event.preventDefault();
+      const nextSymbol = draft.trim().toUpperCase();
+      if (nextSymbol.length > 0 && nextSymbol !== symbol) {
+        onChange(nextSymbol);
+      }
     },
-    [onChange],
+    [draft, symbol, onChange],
   );
   return (
-    <label className="flex items-center gap-2 text-xs">
-      <span className="text-muted-foreground">Mã CK</span>
-      <input
-        type="text"
-        value={symbol}
-        onChange={handleChange}
-        className="w-28 rounded-md border bg-background px-2.5 py-1 text-sm uppercase"
-      />
-    </label>
+    <form onSubmit={handleSubmit} className="flex items-center gap-2 text-xs">
+      <label className="flex items-center gap-2">
+        <span className="text-muted-foreground">Mã CK</span>
+        <input
+          type="text"
+          value={draft}
+          onChange={handleChange}
+          className="w-28 rounded-md border bg-background px-2.5 py-1 text-sm uppercase"
+        />
+      </label>
+      <button type="submit" className="rounded-md border px-2 py-1 text-xs font-medium hover:bg-muted">
+        Tìm
+      </button>
+    </form>
   );
 }
 
@@ -117,6 +135,7 @@ function TicketColumn({
   selectedAccount,
   detail,
   info,
+  infoError,
 }: {
   readonly kind: AccountKind;
   readonly symbol: string;
@@ -124,6 +143,7 @@ function TicketColumn({
   readonly selectedAccount: AccountSummary;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
+  readonly infoError: boolean;
 }) {
   const isActive = selectedAccount.status === "active";
   const ticketContext = useMemo(
@@ -138,6 +158,10 @@ function TicketColumn({
       </div>
       {isActive && ticketContext ? (
         <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
+      ) : isActive && infoError ? (
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          Không tìm thấy thông tin giao dịch cho mã {symbol}.
+        </div>
       ) : (
         <div className="rounded-lg border p-4 text-sm text-muted-foreground">
           {isActive ? "Đang tải thông tin giao dịch…" : "Giai đoạn đã đóng — chỉ xem."}
@@ -154,6 +178,7 @@ function TradeWorkspace({
   selectedAccount,
   detail,
   info,
+  infoError,
 }: {
   readonly kind: AccountKind;
   readonly symbol: string;
@@ -161,6 +186,7 @@ function TradeWorkspace({
   readonly selectedAccount: AccountSummary;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
+  readonly infoError: boolean;
 }) {
   const ordersQuery = useOrders(selectedAccount.id);
   const isActive = selectedAccount.status === "active";
@@ -174,6 +200,7 @@ function TradeWorkspace({
         selectedAccount={selectedAccount}
         detail={detail}
         info={info}
+        infoError={infoError}
       />
       <div className="flex flex-col gap-4">
         {kind === "derivatives" ? (
@@ -218,6 +245,10 @@ export function TradePage({ initialSymbol }: TradePageProperties) {
     base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
     derivatives: DEFAULT_DERIVATIVES_SYMBOL,
   });
+  useEffect(() => {
+    if (!initialSymbol) return;
+    setSymbols((previous) => (previous.base === initialSymbol ? previous : { ...previous, base: initialSymbol }));
+  }, [initialSymbol]);
   const symbol = symbols[kind];
   const setSymbol = useCallback(
     (nextSymbol: string) => setSymbols((previous) => ({ ...previous, [kind]: nextSymbol })),
@@ -252,6 +283,7 @@ export function TradePage({ initialSymbol }: TradePageProperties) {
         selectedAccount={selectedAccount}
         detail={detailQuery.data}
         info={infoQuery.data}
+        infoError={infoQuery.isError}
       />
     </main>
   );

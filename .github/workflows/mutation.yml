@@ -3,13 +3,17 @@ name: Mutation (trading-core)
 on:
   pull_request:
     paths:
+      - "pnpm-lock.yaml"
       - "packages/trading-core/**"
+      - "packages/trading-core/vitest.config.*"
       - "packages/contracts/fixtures/rules/**"
       - "packages/contracts/src/market-rules.ts"
   push:
     branches: [main]
     paths:
+      - "pnpm-lock.yaml"
       - "packages/trading-core/**"
+      - "packages/trading-core/vitest.config.*"
       - "packages/contracts/fixtures/rules/**"
       - "packages/contracts/src/market-rules.ts"
 

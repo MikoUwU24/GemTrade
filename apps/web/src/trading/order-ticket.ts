@@ -7,6 +7,7 @@ import {
   initialMargin,
   isOnTick,
   isWithinLimits,
+  phaseRejection,
   sellTax,
   tickSizeAt,
   tradeFee,
@@ -82,11 +83,11 @@ export function estimateTicket(ticket: OrderTicket, context: TicketContext): Tic
   if (info.futures !== null) {
     const futuresRules = {
       lotSize: info.lotSize,
-      tickSizes: info.tickSizes,
-      bandBps: 700,
-      initialMarginBps: info.futures.initialMarginBps,
+      tickSizes: [],
+      bandBps: 0,
       feePerContract: info.futures.feePerContract,
       taxBps: info.futures.taxBps,
+      initialMarginBps: info.futures.initialMarginBps,
     };
     const value = futuresNotional({
       quantity: ticket.quantity,
@@ -150,9 +151,29 @@ function validatePriceAndBand(
   return errors;
 }
 
+function validateCashOrPosition(ticket: OrderTicket, context: TicketContext): string | null {
+  if (ticket.side === "buy") {
+    const estimate = estimateTicket(ticket, context);
+    return estimate && estimate.total > context.cashAvailable
+      ? `Không đủ tiền: cần ${formatNumber(estimate.total)} đ, khả dụng ${formatNumber(context.cashAvailable)} đ.`
+      : null;
+  }
+  if (ticket.quantity <= 0) return null;
+  const available = context.position?.available ?? 0;
+  if (ticket.quantity <= available) return null;
+  const t2 =
+    context.position && ticket.quantity <= available + context.position.pending
+      ? formatPendingT2Message(context.position)
+      : null;
+  return t2 ?? `Số lượng khả dụng chỉ còn ${formatNumber(available)}.`;
+}
+
 export function validateTicket(ticket: OrderTicket, context: TicketContext): readonly string[] {
-  const { info, cashAvailable, position } = context;
+  const { info } = context;
   if (!info.tradable) return ["Mã này hiện không giao dịch được."];
+  const phaseError = phaseRejection(info.phase, ticket.type);
+  if (phaseError === "ORDER_SESSION_CLOSED") return ["Thị trường hiện đang đóng cửa."];
+  if (phaseError === "ORDER_TYPE_PHASE_MISMATCH") return ["Loại lệnh không hợp lệ trong phiên hiện tại."];
 
   const errors: string[] = [];
   if (ticket.quantity <= 0 || ticket.quantity % info.lotSize !== 0) {
@@ -161,22 +182,9 @@ export function validateTicket(ticket: OrderTicket, context: TicketContext): rea
 
   const formatPrice = createScaledPriceFormatter(info.priceScale);
   errors.push(...validatePriceAndBand(ticket, info, formatPrice));
-
   if (info.futures !== null) return errors;
 
-  if (ticket.side === "buy") {
-    const estimate = estimateTicket(ticket, context);
-    if (estimate && estimate.total > cashAvailable) {
-      errors.push(
-        `Không đủ tiền: cần ${formatNumber(estimate.total)} đ, khả dụng ${formatNumber(cashAvailable)} đ.`,
-      );
-    }
-  } else if (ticket.quantity > 0) {
-    const available = position?.available ?? 0;
-    if (ticket.quantity > available) {
-      const t2 = position ? formatPendingT2Message(position) : null;
-      errors.push(t2 ?? `Số lượng khả dụng chỉ còn ${formatNumber(available)}.`);
-    }
-  }
+  const balanceError = validateCashOrPosition(ticket, context);
+  if (balanceError) errors.push(balanceError);
   return errors;
 }

@@ -1,4 +1,4 @@
-// Users `e2e-trade+*@example.test` and their 2030 orders stay in the dev DB (same pattern as realtime.spec.ts).
+// Users `e2e-trade+*@example.test`, their 2030 orders, and the published 2030 `sys:session` clock stay in dev DB/process state (same pattern as realtime.spec.ts).
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { createVerifiedUser, signInPage } from "./support/users";
@@ -93,7 +93,14 @@ test.afterAll(async () => {
       await client.end();
     }
   }
-  await valkeyCommands([["DEL", "quote:FPT"]], { db: VALKEY_DB });
+  await valkeyCommands(
+    [
+      ["DEL", "quote:FPT"],
+      ["HDEL", "sys:state", "phase:HOSE"],
+      ["DEL", "md:bars:1m"],
+    ],
+    { db: VALKEY_DB },
+  );
 });
 
 test("buy fills live in the order book; selling at once shows the T+2 message", async ({ page }) => {

@@ -148,6 +148,33 @@ describe("validateTicket & identity", () => {
     ]);
   });
 
+  it("selling more than available + pending does not blame T+2 (review M-3)", () => {
+    const sell300: OrderTicket = { side: "sell", type: "LO", quantity: 300, price: 46_000 };
+    const context: TicketContext = {
+      ...BASE_CONTEXT,
+      position: {
+        ...BASE_POSITION,
+        available: 0,
+        pending: 100,
+        pendingLots: [{ quantity: 100, availableOn: "2030-01-09" }],
+      },
+    };
+    expect(validateTicket(sell300, context)).toEqual(["Số lượng khả dụng chỉ còn 0."]);
+  });
+
+  it("blocks closed session and phase-mismatched order types client-side (review M-2)", () => {
+    const buyLo: OrderTicket = { side: "buy", type: "LO", quantity: 100, price: 44_500 };
+    expect(validateTicket(buyLo, { ...BASE_CONTEXT, info: { ...BASE_CONTEXT.info, phase: "CLOSED" } })).toEqual([
+      "Thị trường hiện đang đóng cửa.",
+    ]);
+    const buyAto: OrderTicket = { side: "buy", type: "ATO", quantity: 100, price: null };
+    expect(validateTicket(buyAto, { ...BASE_CONTEXT, info: { ...BASE_CONTEXT.info, phase: "CONT" } })).toEqual([
+      "Loại lệnh không hợp lệ trong phiên hiện tại.",
+    ]);
+  });
+});
+
+describe("ticket identity & labels", () => {
   it("resubmitting an unchanged ticket reuses its clientOrderId (Review Focus 5)", () => {
     const ticket: OrderTicket = { side: "buy", type: "LO", quantity: 100, price: 44_500 };
     const key = ticketKeyFor({ symbol: "FPT", ticket });

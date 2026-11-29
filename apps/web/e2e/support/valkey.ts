@@ -23,7 +23,15 @@ export async function valkeyCommands(
       socket.write(encodeCommand(["QUIT"]));
     });
     socket.on("data", (chunk: Buffer) => chunks.push(chunk));
-    socket.on("close", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    socket.on("close", () => {
+      const output = Buffer.concat(chunks).toString("utf8");
+      const errorMatch = /(?:^|\r\n)-([^\r\n]+)/.exec(output);
+      if (errorMatch) {
+        reject(new Error(`Valkey command failed: ${errorMatch[1]}`));
+        return;
+      }
+      resolve(output);
+    });
     socket.on("error", reject);
   });
 }

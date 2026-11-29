@@ -8,7 +8,7 @@ import {
 } from "@gemtrade/contracts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { useForm, type UseFormRegister } from "react-hook-form";
+import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
@@ -127,6 +127,7 @@ function FuturesQuickPick({
           key={alias}
           type="button"
           data-alias={alias}
+          aria-pressed={symbol === alias}
           onClick={handlePick}
           className={`rounded border px-2 py-0.5 text-xs ${symbol === alias ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground"}`}
         >
@@ -161,6 +162,7 @@ function SideSelector({
             key={side}
             type="button"
             data-side={side}
+            aria-pressed={active}
             onClick={handleClick}
             className={`rounded-md py-1.5 text-sm font-medium ${active ? color : "border text-muted-foreground"}`}
           >
@@ -195,6 +197,7 @@ function OrderTypeSelector({
           key={orderType}
           type="button"
           data-type={orderType}
+          aria-pressed={activeType === orderType}
           onClick={handleClick}
           className={`rounded-md border px-2.5 py-1 text-xs font-medium ${activeType === orderType ? "border-primary bg-primary/10" : "text-muted-foreground"}`}
         >
@@ -277,7 +280,10 @@ function useOrderSubmission(input: {
         identityReference.current = createTicketIdentity(ticketKey);
       }
       const t2 =
-        error instanceof ApiError && error.code === "ORDER_POSITION_INSUFFICIENT" && context.position
+        error instanceof ApiError &&
+        error.code === "ORDER_POSITION_INSUFFICIENT" &&
+        context.position &&
+        ticket.quantity <= context.position.available + context.position.pending
           ? formatPendingT2Message(context.position)
           : null;
       setServerError(t2 ?? messageForError(error));
@@ -325,20 +331,20 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
     resolver: zodResolver(formSchema),
     defaultValues: { side: "buy", type: "LO", quantity: String(info.lotSize), priceText: "" },
   });
-  const values = form.watch();
+  const values = useWatch({ control: form.control });
+  const side = values.side ?? "buy";
+  const orderType = values.type ?? "LO";
   const ticket: OrderTicket = useMemo(
     () => ({
-      side: values.side,
-      type: values.type,
-      quantity: parseQuantityInput(values.quantity) ?? 0,
-      price: values.type === "LO" ? parsePriceInput(values.priceText, info.priceScale) : null,
+      side,
+      type: orderType,
+      quantity: parseQuantityInput(values.quantity ?? "") ?? 0,
+      price: orderType === "LO" ? parsePriceInput(values.priceText ?? "", info.priceScale) : null,
     }),
-    [values.side, values.type, values.quantity, values.priceText, info.priceScale],
+    [side, orderType, values.quantity, values.priceText, info.priceScale],
   );
   const estimate = useMemo(() => estimateTicket(ticket, context), [ticket, context]);
-  const { submit, clientErrors, serverError, isPending } = useOrderSubmission({
-    accountId, symbol, ticket, context, onPlaced,
-  });
+  const { submit, clientErrors, serverError, isPending } = useOrderSubmission({ accountId, symbol, ticket, context, onPlaced });
   const handleSide = useCallback((side: OrderSide) => form.setValue("side", side), [form]);
   const handleType = useCallback((type: OrderType) => form.setValue("type", type), [form]);
   const handleFormSubmit = useMemo(() => form.handleSubmit(submit), [form, submit]);
@@ -348,14 +354,14 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
       <OrderFormHeader symbol={symbol} info={info} />
       {accountKind === "derivatives" && <FuturesQuickPick symbol={symbol} onSelectSymbol={onSelectSymbol} />}
       {mismatch && <p role="alert" className="text-xs text-rose-500">{mismatch}</p>}
-      <SideSelector activeSide={values.side} onSelect={handleSide} />
+      <SideSelector activeSide={side} onSelect={handleSide} />
       <OrderTypeSelector
         orderTypes={isFutures ? ORDER_TYPES_FUTURES : ORDER_TYPES_BASE}
-        activeType={values.type}
+        activeType={orderType}
         onSelect={handleType}
       />
-      <TicketInputs register={form.register} showPrice={values.type === "LO"} />
-      <EstimateSummary estimate={estimate} side={values.side} isFutures={isFutures} />
+      <TicketInputs register={form.register} showPrice={orderType === "LO"} />
+      <EstimateSummary estimate={estimate} side={side} isFutures={isFutures} />
       <TicketErrors clientErrors={clientErrors} serverError={serverError} />
       <button
         type="submit"

@@ -9,6 +9,8 @@ import { useTradingApi } from "./trading-api";
 const TRADING_QUERY_KEYS = {
   all: ["trading"],
   accounts: ["trading", "accounts"],
+  accountRoot: ["trading", "account"],
+  ordersRoot: ["trading", "orders"],
   account: (id: string) => ["trading", "account", id],
   orders: (id: string) => ["trading", "orders", id],
   info: (symbol: string) => ["trading", "info", symbol],
@@ -86,12 +88,13 @@ export function useOrderEvents(userId: string | undefined): void {
   useEffect(() => {
     if (!client || !userId) return;
     const unsubChannel = client.subscribe([`user:${userId}`]);
-    const unsubEvent = client.onEvent("order_changed", () => {
-      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all });
-    });
-    const unsubReconnect = client.onReconnect(() => {
-      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all });
-    });
+    const invalidateUserTrading = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accounts });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accountRoot });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.ordersRoot });
+    };
+    const unsubEvent = client.onEvent("order_changed", invalidateUserTrading);
+    const unsubReconnect = client.onReconnect(invalidateUserTrading);
     return () => {
       unsubChannel();
       unsubEvent();
