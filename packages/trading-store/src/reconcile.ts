@@ -79,7 +79,23 @@ function loadAccountProjectionData(db: Kysely<DB>, accountId: string) {
   ]);
 }
 
+/**
+ * Reads the ledger, the projections and the open orders in one REPEATABLE READ snapshot:
+ * a journal committing between separate reads (late fill, reset, lazy account open) would
+ * otherwise show up as a mismatch, and a mismatch fails the nightly job (Ruling 8).
+ */
 export async function reconcileAccount(
+  db: Kysely<DB>,
+  accountId: string,
+): Promise<ProjectionMismatch[]> {
+  return db
+    .transaction()
+    .setIsolationLevel("repeatable read")
+    .setAccessMode("read only")
+    .execute((trx) => reconcileAccountInSnapshot(trx, accountId));
+}
+
+async function reconcileAccountInSnapshot(
   db: Kysely<DB>,
   accountId: string,
 ): Promise<ProjectionMismatch[]> {
