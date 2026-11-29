@@ -110,16 +110,18 @@ export function buildJobsServer(input: {
   typed.post(
     "/internal/jobs/:name",
     {
+      onRequest: async (request, reply) => {
+        const provided = extractBearer(request.headers.authorization);
+        if (!tokensMatch(input.token, provided)) {
+          return sendProblem(reply, { status: HTTP_UNAUTHENTICATED, code: "UNAUTHENTICATED", detail: "Missing or invalid bearer token." });
+        }
+      },
       schema: {
         body: internalJobRequestSchema,
         response: { [HTTP_OK]: internalJobResultSchema, [HTTP_BAD_REQUEST]: problemSchema },
       },
     },
     async (request, reply) => {
-      const provided = extractBearer(request.headers.authorization);
-      if (!tokensMatch(input.token, provided)) {
-        return sendProblem(reply, { status: HTTP_UNAUTHENTICATED, code: "UNAUTHENTICATED", detail: "Missing or invalid bearer token." });
-      }
       const rawName = (request.params as { readonly name: string }).name;
       const parsedName = internalJobNameSchema.safeParse(rawName);
       if (!parsedName.success) {

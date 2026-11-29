@@ -58,6 +58,13 @@ describe("eod jobs HTTP health and auth", () => {
     expect(missing.statusCode).toBe(HTTP_UNAUTHENTICATED);
     expect(missing.json()).toMatchObject({ code: "UNAUTHENTICATED" });
 
+    const badBodyNoAuth = await app.inject({
+      method: "POST",
+      url: SETTLE_URL,
+      payload: {},
+    });
+    expect(badBodyNoAuth.statusCode).toBe(HTTP_UNAUTHENTICATED);
+
     const wrong = await app.inject({
       method: "POST",
       url: SETTLE_URL,

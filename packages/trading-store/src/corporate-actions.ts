@@ -79,9 +79,12 @@ async function applyCashActionToAccount(
   },
 ): Promise<boolean> {
   const { action, holding, tradingDate, now } = input;
+  if (action.cash_per_share === null) {
+    throw new Error(`Cash dividend action ${String(action.id)} is missing cash_per_share`);
+  }
   const amount = cashDividendAmount({
     quantity: holding.quantity,
-    cashPerShare: action.cash_per_share ?? 0,
+    cashPerShare: action.cash_per_share,
   });
   const postings = cashDividendPostings({ accountId: holding.accountId, amount });
   if (postings.length === 0) return false;
@@ -101,6 +104,13 @@ async function applyCashActionToAccount(
   });
 }
 
+function requireRatio(action: ActionRow): { readonly numerator: number; readonly denominator: number } {
+  if (action.ratio_numerator === null || action.ratio_denominator === null) {
+    throw new Error(`Stock action ${String(action.id)} is missing ratio_numerator/ratio_denominator`);
+  }
+  return { numerator: action.ratio_numerator, denominator: action.ratio_denominator };
+}
+
 async function applyStockActionToAccount(
   db: Kysely<DB>,
   input: {
@@ -112,10 +122,11 @@ async function applyStockActionToAccount(
   },
 ): Promise<boolean> {
   const { action, holding, tradingDate, now, availableOn } = input;
+  const ratio = requireRatio(action);
   const newShares = stockDividendShares({
     quantity: holding.quantity,
-    ratioNumerator: action.ratio_numerator ?? 0,
-    ratioDenominator: action.ratio_denominator ?? 1,
+    ratioNumerator: ratio.numerator,
+    ratioDenominator: ratio.denominator,
   });
   const postings = stockDividendPostings({ accountId: holding.accountId, symbol: action.symbol, shares: newShares, availableOn });
   if (postings.length === 0) return false;

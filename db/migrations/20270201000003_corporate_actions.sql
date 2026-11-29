@@ -58,6 +58,7 @@ CREATE TABLE instrument_settlements (
 );
 
 -- migrate:down
+-- Note: drops corporate_actions, corporate_action_observations, and instrument_settlements with all their data.
 DROP TABLE instrument_settlements;
 DROP INDEX corporate_actions_unapplied;
 DROP TABLE corporate_actions;

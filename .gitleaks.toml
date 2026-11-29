@@ -2,15 +2,14 @@
 useDefault = true
 
 [allowlist]
-description = "Test fixtures, env examples, deterministic test hashes, and historical test-only false positives"
+description = "Env examples, deterministic E2E token, and two historical test-only commits"
 paths = [
   '''infra/\.env\.example$''',
-  '''(^|/)fixtures/''',
-  # Test-only constants (TickBus batch size arg & WRONG_PASSWORD test fixture)
-  '''data/tests/test_ingestor_batching\.py$''',
-  '''apps/api/src/auth/routes\.db\.test\.ts$''',
+]
+commits = [
+  "e47240b6e966198583e9b743682d84d32ceb4be3",
+  "02cdf2460fc96d9baf1e68552c21738f72999b0f",
 ]
 regexes = [
-  '''test-hash''',
   '''e2e-internal-jobs-token-0000000000000000''',
 ]
