@@ -102,7 +102,7 @@ describe("S6 ruleSetRecordSchema", () => {
         params: {
           cashPaymentFallbackDays: 15,
           stockDividendLockDays: 20,
-          primarySource: "vnstock",
+          primarySource: "dnse",
         },
       }).scope,
     ).toBe("CORPORATE");
@@ -118,6 +118,14 @@ describe("S6 ruleSetRecordSchema", () => {
         cashPaymentFallbackDays: 15,
         stockDividendLockDays: 20,
         primarySource: "manual",
+      }).success,
+    ).toBe(false);
+    // DNSE is the only automatic source; Python raises LookupError on any other primary.
+    expect(
+      corporateRuleParamsSchema.safeParse({
+        cashPaymentFallbackDays: 15,
+        stockDividendLockDays: 20,
+        primarySource: "vnstock",
       }).success,
     ).toBe(false);
   });

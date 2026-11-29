@@ -81,7 +81,7 @@ export const futuresRuleParamsSchema = z.object({
 export const corporateRuleParamsSchema = z.object({
   cashPaymentFallbackDays: z.int().positive(),
   stockDividendLockDays: z.int().positive(),
-  primarySource: z.enum(["dnse", "vnstock"]),
+  primarySource: z.literal("dnse"),
 });
 
 const effectiveFromSchema = z.iso.date();

@@ -56,10 +56,6 @@ const SEC_AVAIL = "sec.available";
 const db = createDb(TEST_DATABASE_URL);
 
 const rules = async (tradingDate: string): Promise<RuleSet> => buildRuleSet(seed, tradingDate);
-const vnstockRules = async (tradingDate: string): Promise<RuleSet> => {
-  const base = buildRuleSet(seed, tradingDate);
-  return { ...base, corporate: { ...base.corporate, primarySource: "vnstock" } };
-};
 
 async function seedHoldings(
   accountId: string,
@@ -229,7 +225,7 @@ describe("corporate-actions status gating & stock dividend", () => {
         .values({ symbol: row.symbol, kind: CASH_DIVIDEND, ex_date: EX_DATE, payment_date: EX_DATE, cash_per_share: CASH_PER_SHARE, source: row.source, status: row.status })
         .execute();
     }
-    expect(await applyCorporateActions(db, { tradingDate: EX_DATE, now: NOW, rules: vnstockRules })).toMatchObject({
+    expect(await applyCorporateActions(db, { tradingDate: EX_DATE, now: NOW, rules })).toMatchObject({
       actionsApplied: 3,
       actionsWaiting: 2,
     });

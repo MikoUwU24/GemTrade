@@ -14,6 +14,8 @@ import psycopg
 from gemtrade_data.db.job_runs import JobOutcome
 
 CorporateSource = Literal["dnse", "manual"]
+# The DB CHECK still admits 'vnstock' (spike rows may linger in a dev DB); reconcile ignores them.
+RECONCILED_SOURCES = ("dnse", "manual")
 PrimarySource = Literal["dnse"]
 DecisionStatus = Literal["confirmed", "single_source", "conflict", "manual"]
 
@@ -298,9 +300,9 @@ def reconcile_corporate_actions(
             SELECT source, symbol, kind, ex_date, record_date, payment_date,
                    cash_per_share, ratio_numerator, ratio_denominator, raw
             FROM corporate_action_observations
-            WHERE symbol = %s AND ex_date = %s AND kind = ANY(%s)
+            WHERE symbol = %s AND ex_date = %s AND kind = ANY(%s) AND source = ANY(%s)
             """,
-            (symbol, ex_date, list(target_kinds)),
+            (symbol, ex_date, list(target_kinds), list(RECONCILED_SOURCES)),
         ).fetchall()
         if not obs_rows:
             continue

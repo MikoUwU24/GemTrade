@@ -150,3 +150,24 @@ def test_stock_dividend_and_bonus_shares_on_same_ex_date_collapse_to_one_row(
         (EX_DATE,),
     ).fetchall()
     assert rows == [("bonus_shares", "shares", "manual")]
+
+
+@pytest.mark.db
+def test_a_leftover_vnstock_observation_does_not_turn_dnse_into_a_conflict(
+    fpt: psycopg.Connection,
+) -> None:
+    """Spike rows with source='vnstock' may remain in a dev DB; reconcile reads dnse/manual only."""
+    fpt.execute(
+        """
+        INSERT INTO corporate_action_observations (
+            source, symbol, kind, ex_date, record_date, payment_date, cash_per_share, raw
+        )
+        VALUES ('vnstock', 'FPT', 'cash_dividend', %s, '2026-11-28', '2026-12-10', 1200, '{}')
+        """,
+        (EX_DATE,),
+    )
+    outcome = _reconcile(fpt, [_cash_obs("dnse", 1000)])
+    assert _alert_reasons(outcome) == []
+    row = _action_row(fpt)
+    assert row is not None
+    assert row[1:] == (1000, "single_source", "dnse")
