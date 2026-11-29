@@ -107,6 +107,8 @@ afterAll(async () => {
   await closeDb(db);
 });
 
+const DATE_JAN_02 = "2030-01-02";
+
 describe("corporate-actions entitlement & cash dividend", () => {
   it("entitlement is as of the session before the ex-date and pays on payment date once (Review Focus 1, BR-47)", async () => {
     const [uA, uB, uC] = await Promise.all([
@@ -121,11 +123,14 @@ describe("corporate-actions entitlement & cash dividend", () => {
     ]);
     await seedHoldings(a, SYM_A, { bucket: "sec.pending", qty: QTY_100, tradingDate: "2030-01-07", availableOn: EX_DATE });
     await seedHoldings(b, SYM_A, { bucket: "sec.pending", qty: QTY_100, tradingDate: EX_DATE, availableOn: PAY_DATE });
-    await seedHoldings(c, SYM_A, { bucket: SEC_AVAIL, qty: QTY_200, tradingDate: "2030-01-02", availableOn: null });
+    await seedHoldings(c, SYM_A, { bucket: SEC_AVAIL, qty: QTY_200, tradingDate: DATE_JAN_02, availableOn: null });
     await seedHoldings(c, SYM_A, { bucket: SEC_AVAIL, qty: -QTY_200, tradingDate: EX_DATE, availableOn: null });
 
-    expect(await entitledHoldings(db, { symbol: SYM_A, exDate: EX_DATE })).toEqual(
-      expect.arrayContaining([{ accountId: a, quantity: QTY_100 }, { accountId: c, quantity: QTY_200 }]),
+    const holdings = await entitledHoldings(db, { symbol: SYM_A, exDate: EX_DATE });
+    expect([...holdings].sort((first, second) => first.accountId.localeCompare(second.accountId))).toEqual(
+      [{ accountId: a, quantity: QTY_100 }, { accountId: c, quantity: QTY_200 }].sort((first, second) =>
+        first.accountId.localeCompare(second.accountId),
+      ),
     );
 
     await db
@@ -162,9 +167,16 @@ describe("corporate-actions entitlement & cash dividend", () => {
 describe("corporate-actions partial re-run", () => {
   it("a re-run after a partial run credits only missing accounts (Review Focus 2)", async () => {
     await db.deleteFrom("corporate_actions").where("symbol", "=", SYM_A).execute();
-    const uD = await createVerifiedTestUser(db, `partial@${DOMAIN}`);
-    const accountD = (await ensurePersonalAccounts(db, { userId: uD, now: NOW })).base.id;
-    await seedHoldings(accountD, SYM_A, { bucket: SEC_AVAIL, qty: QTY_100, tradingDate: "2030-01-02", availableOn: null });
+    const [uD, uE] = await Promise.all([
+      createVerifiedTestUser(db, `partial@${DOMAIN}`),
+      createVerifiedTestUser(db, `partial2@${DOMAIN}`),
+    ]);
+    const [accountD, accountE] = await Promise.all([
+      ensurePersonalAccounts(db, { userId: uD, now: NOW }).then((r) => r.base.id),
+      ensurePersonalAccounts(db, { userId: uE, now: NOW }).then((r) => r.base.id),
+    ]);
+    await seedHoldings(accountD, SYM_A, { bucket: SEC_AVAIL, qty: QTY_100, tradingDate: DATE_JAN_02, availableOn: null });
+    await seedHoldings(accountE, SYM_A, { bucket: SEC_AVAIL, qty: QTY_100, tradingDate: DATE_JAN_02, availableOn: null });
     const inserted = await db
       .insertInto("corporate_actions")
       .values({ symbol: SYM_A, kind: CASH_DIVIDEND, ex_date: "2030-01-03", payment_date: "2030-01-04", cash_per_share: CASH_PER_SHARE, source: MANUAL_SRC, status: MANUAL_SRC })
@@ -191,6 +203,13 @@ describe("corporate-actions partial re-run", () => {
     const res = await applyCorporateActions(db, { tradingDate: "2030-01-04", now: NOW, rules });
     expect(res.actionsApplied).toBe(1);
     expect(await cashDelta(accountD)).toBe(EXPECTED_PAY_A);
+    expect(await cashDelta(accountE)).toBe(EXPECTED_PAY_A);
+    const updated = await db
+      .selectFrom("corporate_actions")
+      .select("applied_at")
+      .where("id", "=", inserted.id)
+      .executeTakeFirstOrThrow();
+    expect(updated.applied_at).not.toBeNull();
   });
 });
 

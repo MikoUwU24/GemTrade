@@ -100,13 +100,18 @@ export async function readFuturesAccountState(
     vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
   }));
 
-  const openOrders: FuturesOpenOrder[] = orderRows.map((row) => ({
-    symbol: row.symbol,
-    side: orderSideSchema.parse(row.side),
-    remainingQuantity: row.qty - row.filled_qty,
-    marginPrice: row.margin_price ?? 0,
-    vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
-  }));
+  const openOrders: FuturesOpenOrder[] = orderRows.map((row) => {
+    if (row.margin_price === null) {
+      throw new Error(`Open derivatives order on ${row.symbol} is missing margin_price`);
+    }
+    return {
+      symbol: row.symbol,
+      side: orderSideSchema.parse(row.side),
+      remainingQuantity: row.qty - row.filled_qty,
+      marginPrice: row.margin_price,
+      vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),
+    };
+  });
 
   return {
     cash: balanceRow?.cash ?? 0,

@@ -8,7 +8,6 @@ import {
 import type { DB } from "@gemtrade/db";
 import {
   ensurePersonalAccounts,
-  findOwnedAccount,
   listUserAccounts,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
@@ -18,8 +17,8 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
-import { ProblemError } from "../problem.js";
 import { loadAccountDetail } from "./account-detail.js";
+import { requireOwnedAccount } from "./owned-account.js";
 import { resetPersonalAccount } from "./reset-account.js";
 import type { RulesCache } from "./rules-cache.js";
 import { loadTradingInfo } from "./trading-info.js";
@@ -42,14 +41,6 @@ export interface AccountRoutesDeps {
   readonly marketClock: () => Date;
   readonly clock: () => Date;
   readonly rulesCache: RulesCache;
-}
-
-async function requireOwnedAccount(db: Kysely<DB>, accountId: string, userId: string) {
-  const account = await findOwnedAccount(db, { accountId, userId });
-  if (account === undefined) {
-    throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Account ${accountId} not found.`);
-  }
-  return account;
 }
 
 function registerAccountReadRoutes(app: FastifyInstance, deps: AccountRoutesDeps): void {

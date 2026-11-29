@@ -214,4 +214,20 @@ describe("resetAccount edge cases", () => {
       .execute();
     expect(active).toHaveLength(1);
   });
+
+  it("resets a derivatives account to 500M and excludes competition accounts (review M9)", async () => {
+    const userId = await createVerifiedTestUser(db, `r6@${DOMAIN}`);
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    const { account: period2 } = await resetAccount(db, { accountId: derivatives.id, now: NOW, wallNow: T0 });
+    expect(period2).toMatchObject({ kind: "derivatives", periodNo: PERIOD_2, initialCash: 500_000_000 });
+
+    const comp = await db
+      .insertInto("paper_accounts")
+      .values({ user_id: userId, kind: "base", purpose: "competition", status: "active", period_no: 1, initial_cash: BASE_INITIAL_CASH, created_at: NOW })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await expect(resetAccount(db, { accountId: comp.id, now: NOW, wallNow: T0 })).rejects.toBeInstanceOf(
+      AccountNotResettable,
+    );
+  });
 });

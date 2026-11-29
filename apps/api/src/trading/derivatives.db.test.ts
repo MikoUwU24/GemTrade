@@ -294,6 +294,13 @@ describe("API derivatives order validation & cancel", () => {
     const cancelled = await call("POST", `/accounts/${derivatives.id}/orders/${orderId}/cancel`, { cookie });
     expect(cancelled.statusCode).toBe(HTTP.ok);
     expect(cancelled.json()).toMatchObject({ status: "cancelled" });
+    const orderJournals = await db
+      .selectFrom("ledger_journals")
+      .select("id")
+      .where("account_id", "=", derivatives.id)
+      .where("ref_id", "=", orderId)
+      .execute();
+    expect(orderJournals).toEqual([]);
     expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
   });
 });

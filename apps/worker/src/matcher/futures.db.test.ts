@@ -205,6 +205,14 @@ describe("worker futures position flip & expiry", () => {
       }),
     ).toBe("filled");
     expect(await futuresPosition(derivatives.id, FUT_SYM)).toMatchObject({ net_qty: -1, avg_price: 13_050 });
+    const flipFill = await db
+      .selectFrom("fills")
+      .select(["price", "fee"])
+      .where("order_id", "=", flipId)
+      .executeTakeFirstOrThrow();
+    expect(flipFill).toEqual({ price: 13_050, fee: 60_000 });
+    const INITIAL_FUT_CASH = 500_000_000;
+    expect(await futuresCash(derivatives.id)).toBeGreaterThan(INITIAL_FUT_CASH);
     expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
   });
 });

@@ -11,7 +11,6 @@ import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import {
   findOrderWithFills,
-  findOwnedAccount,
   listOrders,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
@@ -24,6 +23,7 @@ import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
+import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
 import { RulesCache } from "./rules-cache.js";
 import { toOrderDetail, toOrderDto } from "./views.js";
@@ -43,14 +43,6 @@ export interface TradingRoutesOptions {
   readonly redis: Redis;
   readonly marketClock: () => Date;
   readonly clock?: () => Date;
-}
-
-async function requireOwnedAccount(db: Kysely<DB>, accountId: string, userId: string) {
-  const account = await findOwnedAccount(db, { accountId, userId });
-  if (account === undefined) {
-    throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Account ${accountId} not found.`);
-  }
-  return account;
 }
 
 function withZod(app: FastifyInstance) {

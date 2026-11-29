@@ -1,3 +1,5 @@
+// Note (review M11): `continuous_futures_on` ranks all VN30 contracts globally; this suite uses
+// 2031-01-16/17 dates so its S6FA contracts stay isolated from dev/other test contracts.
 import { closeDb, createDb } from "@gemtrade/db";
 import {
   createTestFutureContract,
