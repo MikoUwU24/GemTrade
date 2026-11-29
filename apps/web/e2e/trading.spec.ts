@@ -19,6 +19,8 @@ const BAR_HIGH = 44_900;
 const BAR_LOW = 44_400;
 const BAR_CLOSE = 44_500;
 const BAR_VOL = 50_000;
+// 100 × 44.000 + 0,15% fee (6.600), held by the LO buy until it fills or is cancelled.
+const HOLD_100_AT_44000 = "4.406.600 đ";
 
 let insertedReferencePrice = false;
 
@@ -102,7 +104,7 @@ test("buy fills live in the order book; selling at once shows the T+2 message", 
   await page.getByRole("button", { name: "Mua" }).click();
   await page.getByRole("button", { name: "LO" }).click();
   await page.getByLabel("Khối lượng").fill("100");
-  await page.getByLabel("Giá").fill("44500");
+  await page.getByLabel("Giá").fill("44.500");
   await page.getByRole("button", { name: "Đặt lệnh" }).click();
 
   await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
@@ -118,10 +120,17 @@ test("buy fills live in the order book; selling at once shows the T+2 message", 
   await expect(page.getByRole("tabpanel", { name: /Đã khớp/ }).getByText("FPT")).toBeVisible();
   await expect(page.getByText("100 về 09/01")).toBeVisible();
 
+  // Live P&L (Ruling 16): quote:FPT px 44.900 is above the fee-inclusive average cost.
+  const positionRow = page.locator("section", { has: page.getByRole("heading", { name: "Danh mục" }) })
+    .locator("tbody tr", { hasText: "FPT" });
+  const pnlCell = positionRow.locator("td").last();
+  await expect(pnlCell).toHaveText(/^\+[\d.]+ \(\+\d+,\d{2}%\)$/);
+  await expect(pnlCell).toHaveClass(/text-emerald-600/);
+
   await page.getByRole("button", { name: "Bán" }).click();
   await page.getByRole("button", { name: "LO" }).click();
   await page.getByLabel("Khối lượng").fill("100");
-  await page.getByLabel("Giá").fill("45000");
+  await page.getByLabel("Giá").fill("45.000");
   await page.getByRole("button", { name: "Đặt lệnh" }).click();
   await expect(page.getByText(/cổ phiếu mua chờ về \(T\+2\)/)).toBeVisible();
 });
@@ -134,10 +143,11 @@ test("cancel releases the hold", async ({ page }) => {
   await page.getByRole("button", { name: "Mua" }).click();
   await page.getByRole("button", { name: "LO" }).click();
   await page.getByLabel("Khối lượng").fill("100");
-  await page.getByLabel("Giá").fill("44000");
+  await page.getByLabel("Giá").fill("44.000");
   await page.getByRole("button", { name: "Đặt lệnh" }).click();
 
   await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
+  await expect(page.getByText(`Tiền phong tỏa: ${HOLD_100_AT_44000}`)).toBeVisible();
   await page.getByRole("button", { name: "Hủy" }).click();
 
   await expect(page.getByRole("tab", { name: /Đã hủy \(1\)/ })).toBeVisible();
@@ -152,12 +162,13 @@ test("reset starts period 2 with 1.000.000.000 đ and keeps period 1 readable", 
   await page.getByRole("button", { name: "Mua" }).click();
   await page.getByRole("button", { name: "LO" }).click();
   await page.getByLabel("Khối lượng").fill("100");
-  await page.getByLabel("Giá").fill("44000");
+  await page.getByLabel("Giá").fill("44.000");
   await page.getByRole("button", { name: "Đặt lệnh" }).click();
   await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
 
   await page.getByRole("button", { name: "Đặt lại tài khoản" }).click();
-  await page.getByRole("button", { name: "Xác nhận" }).click();
+  await page.getByRole("button", { name: "Đặt lại", exact: true }).click();
+  await expect(page.getByText("Đã đặt lại tài khoản. Bắt đầu giai đoạn 2.")).toBeVisible();
 
   await expect(page.getByLabel("Giai đoạn")).toContainText("Giai đoạn 2");
   await expect(page.getByText("Tiền khả dụng: 1.000.000.000 đ")).toBeVisible();
