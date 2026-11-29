@@ -1,3 +1,11 @@
+// Workspace packages export their built dist and are not resolved from source, so a rule
+// on "^packages/db/" never matches an `@gemtrade/db` import (depcruise reports it with
+// resolved = "@gemtrade/db"). npm packages resolve into pnpm's store
+// (node_modules/.pnpm/<pkg>@<ver>/node_modules/<pkg>/...), so the npm pattern is left
+// unanchored. Rules match both the bare module name and every resolved form.
+const npmModule = (names) => `node_modules/(${names})/|^(${names})(/|$)`;
+const workspacePackage = (names) => `^@gemtrade/(${names})(/|$)|^packages/(${names})/`;
+
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -11,7 +19,7 @@ module.exports = {
         pathNot: "\\.test\\.ts$",
       },
       to: {
-        path: "(^node_modules/(kysely|pg|ioredis)/|^packages/db/|^(kysely|pg|ioredis)$)",
+        path: [npmModule("kysely|pg|ioredis"), workspacePackage("db|trading-store")],
       },
     },
     {
@@ -48,12 +56,13 @@ module.exports = {
         pathNot: "^apps/web/e2e/",
       },
       to: {
-        path: "(^packages/(db|trading-store)/|node_modules/(kysely|pg|ioredis|fastify)/)",
+        path: [workspacePackage("db|trading-store"), npmModule("kysely|pg|ioredis|fastify")],
       },
     },
     {
       name: "no-circular",
-      comment: "Disallow circular dependencies across packages and apps.",
+      comment:
+        "Disallow circular imports inside a package or app. Cycles between workspace packages are refused by turbo's package graph (pnpm build fails).",
       severity: "error",
       from: {},
       to: {
@@ -65,10 +74,13 @@ module.exports = {
     doNotFollow: {
       path: "node_modules",
     },
+    // Only our own build output: npm packages resolve into their dist/, and excluding that
+    // would silently drop the very edges the npm rules look for.
     exclude: {
-      path: "dist",
+      path: "^(apps|packages)/[^/]+/dist/",
     },
-    tsPreCompilationDeps: false,
+    // Type-only imports count: `import type { DB } from "@gemtrade/db"` still couples the web to the server.
+    tsPreCompilationDeps: true,
     tsConfig: {
       fileName: "tsconfig.base.json",
     },
