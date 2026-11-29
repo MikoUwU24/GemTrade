@@ -1,4 +1,5 @@
 import { closeDb, createDb } from "@gemtrade/db";
+import { derivativesPolicy } from "@gemtrade/trading-core";
 import {
   createTestFutureContract,
   createTestInstrument,
@@ -6,7 +7,13 @@ import {
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
+  loadFuturesContract,
+  loadRuleSet,
+  lockAccount,
+  lockFuturesPosition,
+  postJournal,
   reconcileAccount,
+  saveFuturesPositionPrices,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Redis } from "ioredis";
@@ -31,6 +38,7 @@ const PLACED_MS = Date.parse("2026-11-23T03:05:30.000Z");
 const HTTP = { ok: 200, created: 201, unprocessable: 422 } as const;
 const FUT_REF_PRICE = 13_000;
 const CONCURRENT_QTY = 12;
+const FULL_MARGIN_QTY = 22;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -66,6 +74,35 @@ async function createUserCookie(name: string): Promise<{ userId: string; cookie:
     })
     .execute();
   return { userId, cookie: `gt_session=${token}` };
+}
+
+async function seedLongPosition(input: { readonly accountId: string; readonly quantity: number }) {
+  const contract = await loadFuturesContract(db, FUT_SYM);
+  const rules = await loadRuleSet(db, TRADE_DATE);
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, input.accountId);
+    const position = await lockFuturesPosition(trx, { accountId: input.accountId, symbol: FUT_SYM });
+    const outcome = derivativesPolicy.fillPostings({
+      accountId: input.accountId,
+      symbol: FUT_SYM,
+      side: "buy",
+      fill: { quantity: input.quantity, price: FUT_REF_PRICE },
+      position,
+      contract: contract!,
+      rules: rules.futures,
+    });
+    await postJournal(trx, {
+      accountId: input.accountId,
+      kind: "order_fill",
+      refType: "account",
+      refId: input.accountId,
+      tradingDate: TRADE_DATE,
+      occurredAt: clock.now(),
+      idempotencyKey: `seed-long:${input.accountId}`,
+      postings: outcome.postings,
+    });
+    await saveFuturesPositionPrices(trx, { accountId: input.accountId, symbol: FUT_SYM, position: outcome.next });
+  });
 }
 
 beforeAll(async () => {
@@ -160,6 +197,31 @@ describe("API derivatives orders & margin", () => {
       placeLo(CONCURRENT_QTY, FUT_REF_PRICE, "x2"),
     ]);
     expect([first.statusCode, second.statusCode].sort()).toEqual([HTTP.created, HTTP.unprocessable]);
+  });
+});
+
+describe("API derivatives stacked closing orders", () => {
+  it("long 22: the first SELL 22 closes for free, stacked SELL 22s need margin -> 422 (BR-52)", async () => {
+    const { userId, cookie } = await createUserCookie("d5");
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: clock.now() });
+    await seedLongPosition({ accountId: derivatives.id, quantity: FULL_MARGIN_QTY });
+    const sell = (clientOrderId: string) =>
+      call("POST", `/accounts/${derivatives.id}/orders`, {
+        cookie,
+        body: { clientOrderId, symbol: FUT_SYM, side: "sell", type: "LO", quantity: FULL_MARGIN_QTY, limitPrice: FUT_REF_PRICE },
+      });
+
+    const first = await sell("close-1");
+    const second = await sell("close-2");
+    const third = await sell("close-3");
+
+    expect(first.statusCode).toBe(HTTP.created);
+    expect([second.statusCode, third.statusCode]).toEqual([HTTP.unprocessable, HTTP.unprocessable]);
+    expect([second.json(), third.json()]).toMatchObject([
+      { code: "ORDER_MARGIN_INSUFFICIENT" },
+      { code: "ORDER_MARGIN_INSUFFICIENT" },
+    ]);
+    expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
   });
 });
 

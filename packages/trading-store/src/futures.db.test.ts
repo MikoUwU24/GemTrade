@@ -132,7 +132,7 @@ describe("futures closeOrder & reconcileAllAccounts", () => {
 
     const state = await readFuturesAccountState(db, { accountId: derivatives.id, marks: new Map() });
     expect(state.openOrders).toEqual([
-      { remainingQuantity: 1, marginPrice: FILL_PRICE, vndPerPriceUnit: EXPECTED_VPU },
+      { symbol: CONTRACT_A, side: "buy", remainingQuantity: 1, marginPrice: FILL_PRICE, vndPerPriceUnit: EXPECTED_VPU },
     ]);
 
     const journalsBefore = await db

@@ -120,6 +120,15 @@ function checkLotAndPrice(input: FuturesOrderCheckInput): FuturesOrderCheckResul
   return null;
 }
 
+function pendingQuantityOn(
+  account: FuturesAccountState,
+  target: { readonly symbol: string; readonly side: OrderSide },
+): number {
+  return account.openOrders
+    .filter((order) => order.symbol === target.symbol && order.side === target.side)
+    .reduce((sum, order) => sum + Math.max(0, order.remainingQuantity), 0);
+}
+
 function checkOrder(input: FuturesOrderCheckInput): FuturesOrderCheckResult {
   const early = checkInstrumentAndType(input);
   if (early !== null) return early;
@@ -129,7 +138,12 @@ function checkOrder(input: FuturesOrderCheckInput): FuturesOrderCheckResult {
 
   const { draft, limits, rules, contract, account, netQuantity } = input;
   const marginPrice = draft.type === "LO" ? draft.limitPrice! : limits.ceil;
-  const opening = openingQuantity({ side: draft.side, quantity: draft.quantity, netQuantity });
+  const opening = openingQuantity({
+    side: draft.side,
+    quantity: draft.quantity,
+    netQuantity,
+    pendingSameSideQuantity: pendingQuantityOn(account, { symbol: contract.symbol, side: draft.side }),
+  });
   const requiredMargin =
     opening === 0
       ? 0
@@ -141,8 +155,10 @@ function checkOrder(input: FuturesOrderCheckInput): FuturesOrderCheckResult {
           }),
           rules,
         });
+  // opening === 0 means the order only closes exposure no other open order already closes,
+  // so it is accepted even while margin available is negative (it can only reduce risk).
   const snapshot = marginSnapshot({ account, rules });
-  if (requiredMargin > 0 && snapshot.marginAvailable < requiredMargin) {
+  if (opening > 0 && snapshot.marginAvailable < requiredMargin) {
     return reject(
       "ORDER_MARGIN_INSUFFICIENT",
       `Required margin ${String(requiredMargin)} VND exceeds available ${String(snapshot.marginAvailable)} VND.`,

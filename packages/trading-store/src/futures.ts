@@ -1,4 +1,4 @@
-import { isContinuousFuturesAlias } from "@gemtrade/contracts";
+import { isContinuousFuturesAlias, orderSideSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   type FuturesAccountState,
@@ -63,6 +63,8 @@ function queryOpenFuturesOrders(db: Kysely<DB>, accountId: string) {
     .innerJoin("instruments", INSTRUMENTS_SYMBOL_COL, "orders.symbol")
     .innerJoin("future_details", "future_details.symbol", "orders.symbol")
     .select([
+      "orders.symbol",
+      "orders.side",
       "orders.qty",
       "orders.filled_qty",
       "orders.margin_price",
@@ -99,6 +101,8 @@ export async function readFuturesAccountState(
   }));
 
   const openOrders: FuturesOpenOrder[] = orderRows.map((row) => ({
+    symbol: row.symbol,
+    side: orderSideSchema.parse(row.side),
     remainingQuantity: row.qty - row.filled_qty,
     marginPrice: row.margin_price ?? 0,
     vndPerPriceUnit: vndPerPriceUnit({ multiplier: row.multiplier, priceScale: row.price_scale }),

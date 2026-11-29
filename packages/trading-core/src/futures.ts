@@ -25,6 +25,8 @@ export interface FuturesExposure extends FuturesPositionState {
 }
 
 export interface FuturesOpenOrder {
+  readonly symbol: string;
+  readonly side: OrderSide;
   readonly remainingQuantity: number;
   readonly marginPrice: number;
   readonly vndPerPriceUnit: number;
@@ -93,10 +95,16 @@ export function futuresTax(input: {
   return Math.ceil(numerator / TAX_BPS_SQUARE);
 }
 
+/**
+ * Contracts of an order that open new exposure. `pendingSameSideQuantity` is the remaining
+ * quantity of the account's open orders on the same contract and side: those already claim
+ * the position's closing capacity, so stacked "closing" orders cannot each count as free.
+ */
 export function openingQuantity(input: {
   readonly side: OrderSide;
   readonly quantity: number;
   readonly netQuantity: number;
+  readonly pendingSameSideQuantity?: number;
 }): number {
   const signedDelta = input.side === "buy" ? input.quantity : -input.quantity;
   const sameDirection =
@@ -104,7 +112,8 @@ export function openingQuantity(input: {
   if (sameDirection) {
     return input.quantity;
   }
-  return Math.max(0, input.quantity - Math.abs(input.netQuantity));
+  const closeable = Math.max(0, Math.abs(input.netQuantity) - (input.pendingSameSideQuantity ?? 0));
+  return Math.max(0, input.quantity - closeable);
 }
 
 function nextPositionOnAdd(

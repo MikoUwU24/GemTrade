@@ -33,6 +33,7 @@ const ONE_CONTRACT_MARGIN = 22_100_000;
 const FITTING_CONTRACTS = 22;
 const OVER_CONTRACTS = 23;
 const TWELVE_CONTRACTS = 12;
+const SMALL_LONG = 2;
 const FILL_OPEN_PRICE = 13_000;
 const FILL_CLOSE_PRICE = 13_100;
 const EXPECTED_FINAL_CASH = 500_937_815;
@@ -110,6 +111,61 @@ describe("derivativesPolicy checkOrder", () => {
   });
 });
 
+function longAccount(input: {
+  readonly net: number;
+  readonly cash: number;
+  readonly openOrders: FuturesAccountState["openOrders"];
+}): FuturesAccountState {
+  return {
+    cash: input.cash,
+    positions: [
+      { symbol: "F1", netQuantity: input.net, avgPrice: 13_000, lastSettlePrice: null, markPrice: 13_000, vndPerPriceUnit: 10_000 },
+    ],
+    openOrders: input.openOrders,
+  };
+}
+
+function pendingOrder(symbol: string, side: OrderSide, remainingQuantity: number) {
+  return { symbol, side, remainingQuantity, marginPrice: 13_000, vndPerPriceUnit: 10_000 };
+}
+
+function sellAgainst(account: FuturesAccountState, input: { readonly net: number; readonly quantity: number }) {
+  return check({ side: "sell", type: "LO", quantity: input.quantity, limitPrice: 13_000 }, { account, netQuantity: input.net });
+}
+
+describe("derivativesPolicy checkOrder with pending closing orders (BR-52)", () => {
+  it.each([
+    [0, { ok: true, requiredMargin: 0 }],
+    [1, { ok: false, code: "ORDER_MARGIN_INSUFFICIENT" }],
+    [SMALL_LONG, { ok: false, code: "ORDER_MARGIN_INSUFFICIENT" }],
+  ] as const)("long 22 with %i pending SELL 22: another SELL 22 -> %o", (pendingCloses, expected) => {
+    const account = longAccount({
+      net: FITTING_CONTRACTS,
+      cash: INITIAL_CASH,
+      openOrders: Array.from({ length: pendingCloses }, () => pendingOrder("F1", "sell", FITTING_CONTRACTS)),
+    });
+    expect(sellAgainst(account, { net: FITTING_CONTRACTS, quantity: FITTING_CONTRACTS })).toMatchObject(expected);
+  });
+
+  it("a pending close only covers what it closes: the rest of a second sell needs margin", () => {
+    const account = longAccount({ net: SMALL_LONG, cash: 0, openOrders: [pendingOrder("F1", "sell", 1)] });
+    expect(sellAgainst(account, { net: SMALL_LONG, quantity: 1 })).toMatchObject({ ok: true, requiredMargin: 0 });
+    expect(sellAgainst(account, { net: SMALL_LONG, quantity: SMALL_LONG })).toMatchObject({
+      ok: false,
+      code: "ORDER_MARGIN_INSUFFICIENT",
+    });
+  });
+
+  it("pending orders on another contract or the other side do not consume closing capacity", () => {
+    const account = longAccount({
+      net: SMALL_LONG,
+      cash: 0,
+      openOrders: [pendingOrder("F2", "sell", SMALL_LONG), pendingOrder("F1", "buy", SMALL_LONG)],
+    });
+    expect(sellAgainst(account, { net: SMALL_LONG, quantity: SMALL_LONG })).toMatchObject({ ok: true, requiredMargin: 0 });
+  });
+});
+
 describe("derivativesPolicy checkOrder rejections", () => {
   it.each([["ATO"], ["ATC"]] as const)("%s → ORDER_TYPE_NOT_SUPPORTED", (type) => {
     expect(check({ side: "buy", type, quantity: 1, limitPrice: null })).toMatchObject({
@@ -132,7 +188,7 @@ describe("derivativesPolicy checkOrder rejections", () => {
       cash: INITIAL_CASH,
       positions: [],
       openOrders: [
-        { remainingQuantity: TWELVE_CONTRACTS, marginPrice: 13_000, vndPerPriceUnit: 10_000 },
+        { symbol: "F1", side: "buy", remainingQuantity: TWELVE_CONTRACTS, marginPrice: 13_000, vndPerPriceUnit: 10_000 },
       ],
     };
     expect(
