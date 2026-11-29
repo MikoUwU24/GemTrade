@@ -54,6 +54,11 @@ const BASE_RAW_CLOSE = 48_000;
 const CLOSES_ADJ = CLOSES_DATES.map((_, index) => BASE_ADJ_CLOSE + index * STEP_500);
 const CLOSES_RAW = CLOSES_DATES.map((_, index) => BASE_RAW_CLOSE + index * STEP_500);
 const EXPECTED_RAW_SETTLE = 49_000;
+const UNDERLYING_LATE = `${PREFIX}U3`;
+const CW_LATE = `${PREFIX}CW5`;
+const POST_MATURITY_CLOSE = 60_000;
+const POST_MATURITY_DATES = [MATURITY, "2030-01-15"] as const;
+const LATE_RUN_DATE = "2030-01-16";
 
 const db = createDb(TEST_DATABASE_URL);
 const rules = async (tradingDate: string): Promise<RuleSet> => buildRuleSet(seed, tradingDate);
@@ -132,6 +137,37 @@ describe("warrant-expiry settlement", () => {
     const inst = await db.selectFrom("instruments").select("status").where("symbol", "=", CW1).executeTakeFirstOrThrow();
     expect(inst.status).toBe("expired");
     expect(await settleMaturedWarrants(db, { tradingDate: "2030-01-15", now: NOW, rules })).toMatchObject({ journalsPosted: 0 });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+async function insertAdjustedClose(input: { readonly symbol: string; readonly date: string; readonly close: number }) {
+  const { symbol, date, close } = input;
+  await db
+    .insertInto("ohlcv_1d")
+    .values({ symbol, date, open: close, high: close, low: close, close, volume: 1000, source: "dnse" })
+    .execute();
+}
+
+describe("warrant-expiry run after maturity", () => {
+  it("a late run settles on the 5 closes before maturity, ignoring closes on and after it (BR-49, Ruling 4)", async () => {
+    await createTestInstrument(db, { symbol: UNDERLYING_LATE, exchange: "HOSE", kind: "stock" });
+    for (const [index, date] of CLOSES_DATES.entries()) {
+      await insertAdjustedClose({ symbol: UNDERLYING_LATE, date, close: CLOSES_ADJ[index]! });
+    }
+    for (const date of POST_MATURITY_DATES) {
+      await insertAdjustedClose({ symbol: UNDERLYING_LATE, date, close: POST_MATURITY_CLOSE });
+    }
+    await createTestWarrant(db, { symbol: CW_LATE, underlying: UNDERLYING_LATE, exercisePrice: EXERCISE_ITM, conversionRatio: "4.0000", maturityDate: MATURITY, lastTradingDate: LTD });
+    const userId = await createVerifiedTestUser(db, `w4@${DOMAIN}`);
+    const accountId = (await ensurePersonalAccounts(db, { userId, now: NOW })).base.id;
+    await seedWarrantHolding(accountId, CW_LATE);
+
+    await settleMaturedWarrants(db, { tradingDate: LATE_RUN_DATE, now: NOW, rules });
+
+    const settleRow = await db.selectFrom("instrument_settlements").select(["settlement_price", "settled_on"]).where("symbol", "=", CW_LATE).executeTakeFirstOrThrow();
+    expect(settleRow).toEqual({ settlement_price: EXPECTED_SETTLE_PX, settled_on: LATE_RUN_DATE });
+    expect(await cashDelta(accountId)).toBe(EXPECTED_NET_PAYOUT);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

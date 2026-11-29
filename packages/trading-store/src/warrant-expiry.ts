@@ -25,6 +25,7 @@ interface MaturedWarrantRow {
   readonly underlying: string;
   readonly exercisePrice: number;
   readonly conversionRatio: string;
+  readonly maturityDate: string;
 }
 
 export async function loadUnderlyingCloses(
@@ -78,6 +79,7 @@ async function listMaturedUnsettledWarrants(
       "cw_details.underlying",
       "cw_details.exercise_price",
       "cw_details.conversion_ratio",
+      "cw_details.maturity_date",
     ])
     .where("cw_details.maturity_date", "<=", tradingDate)
     .where("instrument_settlements.symbol", "is", null)
@@ -89,6 +91,7 @@ async function listMaturedUnsettledWarrants(
     underlying: row.underlying,
     exercisePrice: row.exercise_price,
     conversionRatio: String(row.conversion_ratio),
+    maturityDate: row.maturity_date,
   }));
 }
 
@@ -164,9 +167,10 @@ async function settleSingleWarrant(
   warrant: MaturedWarrantRow,
   input: { readonly tradingDate: string; readonly now: Date; readonly ruleSet: RuleSet },
 ): Promise<{ readonly settled: boolean; readonly journalsPosted: number }> {
+  // Anchored on maturity, not the run date: a late or retried run must pay the same price.
   const closesData = await loadUnderlyingCloses(db, {
     underlying: warrant.underlying,
-    beforeDate: input.tradingDate,
+    beforeDate: warrant.maturityDate,
   });
   if (closesData === null) {
     return { settled: false, journalsPosted: 0 };
