@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -19,8 +19,8 @@ import {
   warrantSettlementPrice,
 } from "./warrant-expiry.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURES_DIR = resolve(HERE, "../../contracts/fixtures/rules");
+const CONTRACTS_DIR = resolve(dirname(createRequire(import.meta.url).resolve("@gemtrade/contracts")), "..");
+const FIXTURES_DIR = resolve(CONTRACTS_DIR, "fixtures/rules");
 const USER = "11111111-1111-4111-8111-111111111111";
 const EXPECTED_PAIR_LEN = 2;
 const EXPECTED_EXPIRY_POSTINGS = 6;

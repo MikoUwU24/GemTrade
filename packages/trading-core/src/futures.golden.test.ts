@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { marketRulesSeedSchema, type OrderSide } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
@@ -19,9 +19,9 @@ import {
 } from "./futures.js";
 import { buildRuleSet } from "./rule-set.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SEED_PATH = resolve(HERE, "../../contracts/market-rules/seed.json");
-const FIXTURE_PATH = resolve(HERE, "../../contracts/fixtures/rules/futures.json");
+const CONTRACTS_DIR = resolve(dirname(createRequire(import.meta.url).resolve("@gemtrade/contracts")), "..");
+const SEED_PATH = resolve(CONTRACTS_DIR, "market-rules/seed.json");
+const FIXTURE_PATH = resolve(CONTRACTS_DIR, "fixtures/rules/futures.json");
 
 const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
 const vn30fRules = buildRuleSet(seed, "2030-01-07").futures;

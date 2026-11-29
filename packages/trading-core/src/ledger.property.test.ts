@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { BASE_INITIAL_CASH, marketRulesSeedSchema, type OrderSide, type OrderType } from "@gemtrade/contracts";
 import fc from "fast-check";
@@ -19,8 +19,8 @@ import {
   type TradableInstrument,
 } from "./index.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SEED_PATH = resolve(HERE, "../../contracts/market-rules/seed.json");
+const CONTRACTS_DIR = resolve(dirname(createRequire(import.meta.url).resolve("@gemtrade/contracts")), "..");
+const SEED_PATH = resolve(CONTRACTS_DIR, "market-rules/seed.json");
 const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
 const rules = buildRuleSet(seed, "2026-11-23");
 
