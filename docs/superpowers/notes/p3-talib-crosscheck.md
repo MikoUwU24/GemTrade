@@ -6,6 +6,8 @@ Library: `TA-Lib==0.8.3.post1` (dev dependency in `data/pyproject.toml`), tolera
 
 All 8 indicators (`sma`, `ema`, `rsi`, `macd`, `bollinger`, `stochastic`, `atr`, `volumeMa`) match TA-Lib within `1e-6` (measured tail max diff `<= 2.91e-11`). Five indicators (`sma`, `ema`, `rsi`, `bollinger`, `volumeMa`) match from index `0` with zero differences. The remaining three have documented warmup/convention differences:
 
+Each golden case is compared from its own first index (`MACD_COMPARE_FROM`, `ATR_COMPARE_FROM` in `data/tests/test_indicators_talib.py`; `%K` from `k + smooth + d - 3`), and every bound must be tight: the series still differ at `compare_from - 1`, so a stale bound fails the test. The `short-*` cases (3 bars) are compared from index `0`, and the `flat-*` and `tiny-hand` cases from their structural start, instead of being skipped by one global bound.
+
 ## macd.warmup
 
 - **Reason:** Our `macd` seeds the fast EMA at `fast - 1` and outputs `macd` from `slow - 1` (`signal`/`hist` from `slow + signal - 2`), whereas TA-Lib seeds both EMAs at `slow - 1` and withholds all three series (`macd`, `signal`, `hist`) until `slow + signal - 2`.
