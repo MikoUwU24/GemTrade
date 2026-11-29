@@ -1,5 +1,7 @@
 import { createConnection } from "node:net";
 
+import { firstRespError } from "./resp";
+
 const DEFAULT_VALKEY_HOST = "127.0.0.1";
 const DEFAULT_VALKEY_PORT = 6380;
 
@@ -24,13 +26,19 @@ export async function valkeyCommands(
     });
     socket.on("data", (chunk: Buffer) => chunks.push(chunk));
     socket.on("close", () => {
-      const output = Buffer.concat(chunks).toString("utf8");
-      const errorMatch = /(?:^|\r\n)-([^\r\n]+)/.exec(output);
-      if (errorMatch) {
-        reject(new Error(`Valkey command failed: ${errorMatch[1]}`));
+      const reply = Buffer.concat(chunks);
+      let error: string | null;
+      try {
+        error = firstRespError(reply);
+      } catch (parseError) {
+        reject(new Error("Valkey reply could not be parsed", { cause: parseError }));
         return;
       }
-      resolve(output);
+      if (error !== null) {
+        reject(new Error(`Valkey command failed: ${error}`));
+        return;
+      }
+      resolve(reply.toString("utf8"));
     });
     socket.on("error", reject);
   });
