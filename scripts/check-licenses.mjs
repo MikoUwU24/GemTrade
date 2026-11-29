@@ -36,7 +36,7 @@ function checkNpm(exceptions, errors) {
 function loadProductionPypiNames() {
   const exported = execFileSync(
     "uv",
-    ["export", "--project", "data", "--no-dev", "--extra", "events", "--frozen", "--no-hashes"],
+    ["export", "--project", "data", "--no-dev", "--frozen", "--no-hashes"],
     { encoding: "utf8", maxBuffer: MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"] },
   );
   const names = new Set();
@@ -53,7 +53,7 @@ function checkPypi(exceptions, errors) {
   const productionNames = loadProductionPypiNames();
   const raw = execFileSync(
     "uv",
-    ["run", "--project", "data", "--no-dev", "--extra", "events", "--with", "pip-licenses", "pip-licenses", "--format=json"],
+    ["run", "--project", "data", "--no-dev", "--with", "pip-licenses", "pip-licenses", "--format=json"],
     { encoding: "utf8", maxBuffer: MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"] },
   );
   const rows = JSON.parse(raw);

@@ -13,8 +13,8 @@ import psycopg
 
 from gemtrade_data.db.job_runs import JobOutcome
 
-CorporateSource = Literal["dnse", "vnstock", "manual"]
-PrimarySource = Literal["dnse", "vnstock"]
+CorporateSource = Literal["dnse", "manual"]
+PrimarySource = Literal["dnse"]
 DecisionStatus = Literal["confirmed", "single_source", "conflict", "manual"]
 
 EXPECTED_HEADERS = [
@@ -80,12 +80,12 @@ def _normalized_signature(obs: Observation) -> tuple[str, int | None, tuple[int,
     return (kind_group, obs.cash_per_share, ratio)
 
 
-def _pick_payment_date(dnse: Observation | None, vnstock: Observation | None) -> date | None:
-    if dnse is not None and dnse.payment_date is not None:
-        return dnse.payment_date
-    dates = [
-        o.payment_date for o in (dnse, vnstock) if o is not None and o.payment_date is not None
-    ]
+def _pick_payment_date(
+    items: Sequence[Observation], primary_obs: Observation | None
+) -> date | None:
+    if primary_obs is not None and primary_obs.payment_date is not None:
+        return primary_obs.payment_date
+    dates = [o.payment_date for o in items if o.payment_date is not None]
     return max(dates) if dates else None
 
 
@@ -94,36 +94,36 @@ def reconcile_key(observations: Sequence[Observation], primary: PrimarySource) -
     if manuals:
         return Decision(status="manual", source="manual", values=manuals[-1], reason=None)
 
-    by_source: dict[str, Observation] = {o.source: o for o in observations}
-    dnse = by_source.get("dnse")
-    vnstock = by_source.get("vnstock")
-
-    if dnse is not None and vnstock is not None:
-        if _normalized_signature(dnse) != _normalized_signature(vnstock):
-            chosen = dnse if primary == "dnse" else vnstock
-            return Decision(status="conflict", source=primary, values=chosen, reason="conflict")
-        base = dnse if primary == "dnse" else vnstock
-        payment_date = _pick_payment_date(dnse, vnstock)
-        other_record = vnstock.record_date if base is dnse else dnse.record_date
-        merged = Observation(
-            source=base.source,
-            symbol=base.symbol,
-            kind=base.kind,
-            ex_date=base.ex_date,
-            record_date=base.record_date or other_record,
-            payment_date=payment_date,
-            cash_per_share=base.cash_per_share,
-            ratio_numerator=base.ratio_numerator,
-            ratio_denominator=base.ratio_denominator,
-            raw=base.raw,
-        )
-        return Decision(status="confirmed", source=primary, values=merged, reason=None)
-
-    only = dnse or vnstock
-    if only is None:
+    non_manual = [o for o in observations if o.source != "manual"]
+    if not non_manual:
         raise ValueError("reconcile_key requires at least one observation")
-    reason = None if only.source == primary else "waiting_non_primary"
-    return Decision(status="single_source", source=only.source, values=only, reason=reason)
+    if len(non_manual) == 1:
+        only = non_manual[0]
+        reason = None if only.source == primary else "waiting_non_primary"
+        return Decision(status="single_source", source=only.source, values=only, reason=reason)
+
+    primary_obs = next((o for o in non_manual if o.source == primary), None)
+    base = primary_obs or non_manual[0]
+    first_sig = _normalized_signature(non_manual[0])
+    if any(_normalized_signature(o) != first_sig for o in non_manual[1:]):
+        return Decision(status="conflict", source=primary, values=base, reason="conflict")
+    payment_date = _pick_payment_date(non_manual, primary_obs)
+    record_date = base.record_date or next(
+        (o.record_date for o in non_manual if o.record_date is not None), None
+    )
+    merged = Observation(
+        source=base.source,
+        symbol=base.symbol,
+        kind=base.kind,
+        ex_date=base.ex_date,
+        record_date=record_date,
+        payment_date=payment_date,
+        cash_per_share=base.cash_per_share,
+        ratio_numerator=base.ratio_numerator,
+        ratio_denominator=base.ratio_denominator,
+        raw=base.raw,
+    )
+    return Decision(status="confirmed", source=primary, values=merged, reason=None)
 
 
 def _parse_date(raw: str, line_no: int, col: str, *, required: bool) -> date | None:
@@ -245,7 +245,7 @@ def _load_primary_source(conn: psycopg.Connection, ex_date: date) -> PrimarySour
         """,
         (ex_date,),
     ).fetchone()
-    if row is None or row[0] not in ("dnse", "vnstock"):
+    if row is None or row[0] != "dnse":
         raise LookupError(
             "no CORPORATE rule set with a valid primarySource is effective on"
             f" {ex_date.isoformat()}; seed market_rule_sets before reconciling corporate actions"

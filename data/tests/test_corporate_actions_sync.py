@@ -7,7 +7,11 @@ import pytest
 from gemtrade_data.adapters.base import SourceUnavailable
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
-from gemtrade_data.jobs.corporate_actions import CorporateSource, Observation
+from gemtrade_data.jobs.corporate_actions import (
+    CorporateSource,
+    Observation,
+    upsert_observations,
+)
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 
 
@@ -46,7 +50,9 @@ def _cash_obs(source: CorporateSource, symbol: str, cash: int) -> Observation:
 
 
 @pytest.mark.db
-def test_sync_confirms_matching_sources_and_flags_a_conflict(db_conn: psycopg.Connection) -> None:
+def test_sync_applies_dnse_single_source_and_preserves_manual_override(
+    db_conn: psycopg.Connection,
+) -> None:
     upsert_instruments(
         db_conn,
         [
@@ -54,23 +60,24 @@ def test_sync_confirms_matching_sources_and_flags_a_conflict(db_conn: psycopg.Co
             InstrumentInfo("VNM", "HOSE", "Vinamilk", "stock", 0),
         ],
     )
+    upsert_observations(db_conn, [_cash_obs("manual", "VNM", 1200)])
     dnse = FakeEventSource("dnse", [_cash_obs("dnse", "FPT", 1000), _cash_obs("dnse", "VNM", 1000)])
-    vnstock = FakeEventSource(
-        "vnstock", [_cash_obs("vnstock", "FPT", 1000), _cash_obs("vnstock", "VNM", 1200)]
-    )
-    outcome = sync_corporate_actions(db_conn, [dnse, vnstock], today=date(2026, 11, 24))
-    assert outcome.status == "partial"
-    assert outcome.detail["actions_confirmed"] == 1
-    assert outcome.detail["conflicts"] == 1
-    assert len(outcome.detail["alerts"]) == 1
+    outcome = sync_corporate_actions(db_conn, [dnse], today=date(2026, 11, 24))
+    assert outcome.status == "success"
+    assert outcome.detail["actions_single_source"] == 1
+    assert outcome.detail["alerts"] == []
+    vnm = db_conn.execute(
+        "SELECT status, cash_per_share FROM corporate_actions WHERE symbol = 'VNM'"
+    ).fetchone()
+    assert vnm == ("manual", 1200)
 
 
 @pytest.mark.db
-def test_one_failing_source_still_syncs_the_other(db_conn: psycopg.Connection) -> None:
+def test_failing_dnse_source_records_partial_without_crashing(
+    db_conn: psycopg.Connection,
+) -> None:
     upsert_instruments(db_conn, [InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0)])
-    dnse = FakeEventSource("dnse", [_cash_obs("dnse", "FPT", 1000)])
-    vnstock = FakeEventSource("vnstock", error=SourceUnavailable("vnstock down"))
-    outcome = sync_corporate_actions(db_conn, [dnse, vnstock], today=date(2026, 11, 24))
-    assert outcome.status == "partial"
-    assert outcome.detail["actions_single_source"] == 1
+    dnse = FakeEventSource("dnse", error=SourceUnavailable("dnse down"))
+    outcome = sync_corporate_actions(db_conn, [dnse], today=date(2026, 11, 24))
+    assert outcome.status == "failed"
     assert len(outcome.detail["source_errors"]) == 1

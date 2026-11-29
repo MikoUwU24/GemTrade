@@ -11,10 +11,10 @@ WORKDIR /app
 
 # Dependencies first so source edits do not invalidate the heavy layer.
 COPY data/pyproject.toml data/uv.lock ./
-RUN uv sync --frozen --no-dev --extra events --no-install-project
+RUN uv sync --frozen --no-dev --no-install-project
 
 COPY data/src ./src
-RUN uv sync --frozen --no-dev --extra events
+RUN uv sync --frozen --no-dev
 
 RUN mkdir -p /opt/dagster/home
 COPY infra/dagster/dagster.yaml infra/dagster/workspace.yaml /opt/dagster/home/

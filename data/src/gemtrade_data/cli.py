@@ -20,7 +20,6 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
-from gemtrade_data.adapters.vnstock_events import VnstockEvents
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
@@ -735,7 +734,6 @@ def _corporate_actions(
     lookback = (today - args.since).days if args.since is not None else 30
     sources: Sequence[CorporateEventSource] = [
         DnseEvents(build_dnse_client(settings)),
-        VnstockEvents(),
     ]
     return run_job(
         conn,

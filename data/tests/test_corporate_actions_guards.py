@@ -92,21 +92,19 @@ def test_partially_applied_action_is_not_rewritten_by_sync(fpt: psycopg.Connecti
 
 
 @pytest.mark.db
-def test_primary_source_is_read_from_the_corporate_rule_set_effective_on_the_ex_date(
+def test_unsupported_primary_source_in_corporate_rule_set_raises(
     fpt: psycopg.Connection,
 ) -> None:
     fpt.execute(
         "INSERT INTO market_rule_sets (scope, effective_from, params) VALUES ('CORPORATE', %s, %s)",
         (
             date(2026, 1, 1),
-            '{"cashPaymentFallbackDays":15,"stockDividendLockDays":20,"primarySource":"vnstock"}',
+            '{"cashPaymentFallbackDays":15,"stockDividendLockDays":20,"primarySource":"other"}',
         ),
     )
 
-    outcome = _reconcile(fpt, [_cash_obs("dnse", 1000)])
-
-    assert _alert_reasons(outcome) == ["waiting_non_primary"]
-    assert _action_row(fpt) is not None
+    with pytest.raises(LookupError, match="CORPORATE"):
+        _reconcile(fpt, [_cash_obs("dnse", 1000)])
 
 
 @pytest.mark.db

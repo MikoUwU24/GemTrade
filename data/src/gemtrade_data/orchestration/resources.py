@@ -12,7 +12,6 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
-from gemtrade_data.adapters.vnstock_events import VnstockEvents
 from gemtrade_data.config import Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
@@ -75,4 +74,4 @@ class GemtradeResource(ConfigurableResource["GemtradeResource"]):
         return HttpTradingJobs(base_url=self.trading_jobs_url, token=token)
 
     def corporate_sources(self) -> Sequence[CorporateEventSource]:
-        return [DnseEvents(build_dnse_client(self.settings())), VnstockEvents()]
+        return [DnseEvents(build_dnse_client(self.settings()))]

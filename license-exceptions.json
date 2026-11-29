@@ -31,12 +31,6 @@
   },
   {
     "ecosystem": "pypi",
-    "package": "numpy",
-    "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
-    "reason": "Permissive compound license (BSD-3-Clause/0BSD/MIT/Zlib/CC0) required by data/vnstock."
-  },
-  {
-    "ecosystem": "pypi",
     "package": "pathlib_abc",
     "license": "PSF-2.0",
     "reason": "Python Software Foundation License (permissive) transitive dependency of universal-pathlib/dagster."
@@ -63,24 +57,12 @@
     "ecosystem": "pypi",
     "package": "tqdm",
     "license": "MPL-2.0 AND MIT",
-    "reason": "Dual-licensed MPL-2.0/MIT progress bar transitive dependency of dagster/vnstock."
+    "reason": "Dual-licensed MPL-2.0/MIT progress bar transitive dependency of dagster."
   },
   {
     "ecosystem": "pypi",
     "package": "typing_extensions",
     "license": "PSF-2.0",
     "reason": "Python Software Foundation License (permissive) standard typing backports."
-  },
-  {
-    "ecosystem": "pypi",
-    "package": "vnstock",
-    "license": "Other/Proprietary License",
-    "reason": "Non-commercial/research license accepted for the GR1 graduation project; a commercial launch must replace this source (Ruling 1)."
-  },
-  {
-    "ecosystem": "pypi",
-    "package": "vnstock-oapi",
-    "license": "Other/Proprietary License",
-    "reason": "Non-commercial/research license (companion package to vnstock) accepted for the GR1 graduation project; a commercial launch must replace this source (Ruling 1)."
   }
 ]
