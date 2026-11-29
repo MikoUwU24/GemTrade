@@ -233,18 +233,25 @@ def upsert_observations(conn: psycopg.Connection, rows: Sequence[Observation]) -
     return len(rows)
 
 
-def _load_primary_source(conn: psycopg.Connection) -> PrimarySource:
+def _load_primary_source(conn: psycopg.Connection, ex_date: date) -> PrimarySource:
+    """CORPORATE.primarySource effective on the ex-date, the same lookup TS applies with."""
     row = conn.execute(
         """
-        SELECT params->'CORPORATE'->>'primarySource'
+        SELECT params->>'primarySource'
         FROM market_rule_sets
+        WHERE scope = 'CORPORATE' AND effective_from <= %s
         ORDER BY effective_from DESC
         LIMIT 1
-        """
+        """,
+        (ex_date,),
     ).fetchone()
-    if row is not None and row[0] == "vnstock":
-        return "vnstock"
-    return "dnse"
+    if row is None or row[0] not in ("dnse", "vnstock"):
+        raise LookupError(
+            "no CORPORATE rule set with a valid primarySource is effective on"
+            f" {ex_date.isoformat()}; seed market_rule_sets before reconciling corporate actions"
+        )
+    primary: PrimarySource = row[0]
+    return primary
 
 
 def _row_to_observation(row: tuple[Any, ...]) -> Observation:
@@ -263,9 +270,10 @@ def _row_to_observation(row: tuple[Any, ...]) -> Observation:
 
 
 def _values_differ(existing: tuple[Any, ...], values: Observation) -> bool:
+    payment_date = values.payment_date if values.kind == "cash_dividend" else None
     return bool(
         existing[0] != values.record_date
-        or existing[1] != values.payment_date
+        or existing[1] != payment_date
         or existing[2] != values.cash_per_share
         or existing[3] != values.ratio_numerator
         or existing[4] != values.ratio_denominator
@@ -275,7 +283,6 @@ def _values_differ(existing: tuple[Any, ...], values: Observation) -> bool:
 def reconcile_corporate_actions(
     conn: psycopg.Connection, keys: Sequence[tuple[str, str, date]]
 ) -> JobOutcome:
-    primary = _load_primary_source(conn)
     grouped: dict[tuple[str, date, str], set[str]] = defaultdict(set)
     for symbol, kind, ex_date in keys:
         group_kind = "equity_issue" if kind in EQUITY_ISSUE_KINDS else kind
@@ -299,6 +306,7 @@ def reconcile_corporate_actions(
         ).fetchall()
         if not obs_rows:
             continue
+        primary = _load_primary_source(conn, ex_date)
         decision = reconcile_key([_row_to_observation(r) for r in obs_rows], primary)
         if decision.reason in ("conflict", "waiting_non_primary"):
             alerts.append(
@@ -310,16 +318,22 @@ def reconcile_corporate_actions(
         val = decision.values
         kind_class = "cash" if val.kind == "cash_dividend" else "shares"
         payment_date = val.payment_date if val.kind == "cash_dividend" else None
+        # An action counts as applied once any account was credited: a crash mid-apply leaves
+        # ca: journals with applied_at still NULL, and rewriting it would pay accounts differently.
         existing = conn.execute(
             """
-            SELECT record_date, payment_date, cash_per_share,
-                   ratio_numerator, ratio_denominator, applied_at
-            FROM corporate_actions
-            WHERE symbol = %s AND kind_class = %s AND ex_date = %s
+            SELECT ca.record_date, ca.payment_date, ca.cash_per_share,
+                   ca.ratio_numerator, ca.ratio_denominator,
+                   ca.applied_at IS NOT NULL OR EXISTS (
+                       SELECT 1 FROM ledger_journals lj
+                       WHERE lj.ref_type = 'corporate_action' AND lj.ref_id = ca.id::text
+                   ) AS has_applied
+            FROM corporate_actions ca
+            WHERE ca.symbol = %s AND ca.kind_class = %s AND ca.ex_date = %s
             """,
             (val.symbol, kind_class, val.ex_date),
         ).fetchone()
-        if existing is not None and existing[5] is not None:
+        if existing is not None and existing[5]:
             if _values_differ(existing, val):
                 alerts.append(
                     {
