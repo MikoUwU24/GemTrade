@@ -1,12 +1,12 @@
 import { quoteSchema } from "@gemtrade/contracts";
 import type { OrderSide, OrderStatus, OrderType } from "@gemtrade/contracts";
 import { type BarInput, instrumentRules, matchMarketOrderNow, tradingDateOf } from "@gemtrade/trading-core";
-import { loadFuturesContract, loadPriceLimits, loadTradableInstrument, type OrderRow } from "@gemtrade/trading-store";
+import { loadPriceLimits, loadTradableInstrument, type OrderRow } from "@gemtrade/trading-store";
 
 import { publishOrderChanged } from "../publish.js";
 import { parseJsonMessage } from "../safe-json.js";
 import { commitFillTransaction, type FillResult, type MatcherDeps } from "./apply-bar-fill.js";
-import { commitFuturesFillTransaction } from "./apply-futures-fill.js";
+import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 
 async function loadMarketInputs(
   deps: MatcherDeps,
@@ -72,7 +72,7 @@ async function dispatchMarketFill(
     });
 
   if (instrument.kind === "future") {
-    const contract = await loadFuturesContract(deps.db, instrument.symbol);
+    const contract = await loadFuturesContractOrWarn(deps, { orderId, symbol: instrument.symbol });
     if (contract === undefined) return { result: "closed", userId: null, status: null };
     return commitFuturesFillTransaction(deps, {
       accountId,

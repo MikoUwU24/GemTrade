@@ -31,6 +31,7 @@ const DOMAIN = "wk-futures-s6.example";
 const PREFIX = "S6WF_";
 const FUT_SYM = `${PREFIX}F1`;
 const STOCK_SYM = `${PREFIX}S1`;
+const ORPHAN_FUT_SYM = `${PREFIX}F9`;
 const TRADE_DATE = "2026-11-23";
 const PLACED_AT = new Date("2026-11-23T03:03:30.000Z"); // 10:03:30 VN -> eligible 10:04
 const BAR_1005_MS = Date.parse("2026-11-23T10:05:00+07:00");
@@ -79,10 +80,12 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestFutureContract(db, { symbol: FUT_SYM, lastTradingDate: "2026-12-17" });
+  await createTestFutureContract(db, { symbol: ORPHAN_FUT_SYM, lastTradingDate: "2026-12-17" });
   await createTestInstrument(db, { symbol: STOCK_SYM, exchange: "HOSE", kind: "stock" });
   await db
     .insertInto("reference_prices")
     .values([
+      { symbol: ORPHAN_FUT_SYM, trading_date: TRADE_DATE, ref: 13_000, ceil: 13_910, floor: 12_090, source: "dnse" },
       { symbol: FUT_SYM, trading_date: TRADE_DATE, ref: 13_000, ceil: 13_910, floor: 12_090, source: "dnse" },
       { symbol: STOCK_SYM, trading_date: TRADE_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "dnse" },
     ])
@@ -363,5 +366,34 @@ describe("worker futures MKT & base parity", () => {
     ).toBe("filled");
     expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
     expect(await reconcileAccount(db, base.id)).toEqual([]);
+  });
+});
+
+describe("worker futures fill without contract details", () => {
+  it("logs a warning naming the order and symbol instead of silently closing (review M3)", async () => {
+    const userId = await createVerifiedTestUser(db, `f9@${DOMAIN}`);
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: PLACED_AT });
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestFuturesOrder(db, {
+      accountId: derivatives.id,
+      symbol: ORPHAN_FUT_SYM,
+      side: "buy",
+      type: "LO",
+      quantity: 1,
+      limitPrice: 13_000,
+      placedAt: PLACED_AT,
+      tradingDate: TRADE_DATE,
+      rules,
+    });
+    await db.deleteFrom("future_details").where("symbol", "=", ORPHAN_FUT_SYM).execute();
+    const warnings: unknown[] = [];
+    const deps = { ...makeDeps(`test:orders:${randomUUID()}`), log: { ...silentLog, warn: (data: unknown) => { warnings.push(data); } } };
+
+    await applyBarFill(deps, {
+      orderId,
+      bar: { startMs: BAR_1005_MS, open: 13_010, high: 13_020, low: 12_990, close: 13_000, volume: 100 },
+    });
+
+    expect(warnings).toEqual([expect.objectContaining({ orderId, symbol: ORPHAN_FUT_SYM })]);
   });
 });

@@ -3,6 +3,7 @@ import type { DB } from "@gemtrade/db";
 import { derivativesPolicy, type FillDraft, type FuturesContract, type RuleSet } from "@gemtrade/trading-core";
 import {
   insertFill,
+  loadFuturesContract,
   lockAccount,
   lockFuturesPosition,
   lockOrder,
@@ -14,6 +15,24 @@ import {
 import type { Transaction } from "kysely";
 
 import type { FillResult, MatcherDeps } from "./apply-bar-fill.js";
+
+/**
+ * A listed future without `future_details` cannot be valued; the order stays open and the
+ * gap is logged so an operator can repair the reference data instead of it waiting silently.
+ */
+export async function loadFuturesContractOrWarn(
+  deps: Pick<MatcherDeps, "db" | "log">,
+  input: { readonly orderId: string; readonly symbol: string },
+): Promise<FuturesContract | undefined> {
+  const contract = await loadFuturesContract(deps.db, input.symbol);
+  if (contract === undefined) {
+    deps.log.warn(
+      { orderId: input.orderId, symbol: input.symbol },
+      "futures fill skipped: future_details row missing; order stays open until the contract is repaired",
+    );
+  }
+  return contract;
+}
 
 async function persistFuturesFill(
   trx: Transaction<DB>,

@@ -15,7 +15,6 @@ import {
 } from "@gemtrade/trading-core";
 import {
   insertFill,
-  loadFuturesContract,
   loadPriceLimits,
   loadSettlementDate,
   loadTradableInstrument,
@@ -29,7 +28,7 @@ import type { Redis } from "ioredis";
 import type { Kysely, Transaction } from "kysely";
 
 import { publishOrderChanged, type WorkerLogger } from "../publish.js";
-import { commitFuturesFillTransaction } from "./apply-futures-fill.js";
+import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 import { expireOrder } from "./expiry.js";
 
 export type FillResult = "filled" | "no_match" | "duplicate" | "closed" | "expired";
@@ -201,7 +200,7 @@ async function dispatchBarFill(
     });
 
   if (instrument.kind === "future") {
-    const contract = await loadFuturesContract(deps.db, instrument.symbol);
+    const contract = await loadFuturesContractOrWarn(deps, { orderId, symbol: instrument.symbol });
     if (contract === undefined) return { result: "closed", userId: null, status: null };
     return commitFuturesFillTransaction(deps, {
       accountId,
