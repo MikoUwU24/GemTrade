@@ -103,8 +103,8 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `UNKNOWN_SYMBOL` | 422 | ghi watchlist |
 | `PRECONDITION_REQUIRED` | 428 | thiếu `If-Match` |
 | `WATCHLIST_VERSION_CONFLICT` | 412 | `VersionConflictError`, kèm `currentVersion` |
-| `ORDER_SESSION_CLOSED`, `ORDER_TYPE_PHASE_MISMATCH`, `ORDER_PRICE_TICK_INVALID`, `ORDER_PRICE_OUT_OF_BAND`, `ORDER_QUANTITY_LOT_INVALID`, `ORDER_CASH_INSUFFICIENT`, `ORDER_POSITION_INSUFFICIENT`, `ORDER_MARGIN_INSUFFICIENT`, `ORDER_CONTRACT_UNRESOLVED`, `ORDER_INSTRUMENT_NOT_TRADABLE`, `ORDER_PRICE_LIMITS_UNAVAILABLE` | 422 | kiểm tra đặt lệnh (`placeOrder`) |
-| `ACCOUNT_RESET_TOO_SOON`, `ACCOUNT_RESET_LIMIT` | 429 | đặt lại tài khoản trong vòng 7 ngày |
+| `ORDER_SESSION_CLOSED`, `ORDER_TYPE_PHASE_MISMATCH`, `ORDER_PRICE_TICK_INVALID`, `ORDER_PRICE_OUT_OF_BAND`, `ORDER_QUANTITY_LOT_INVALID`, `ORDER_CASH_INSUFFICIENT`, `ORDER_POSITION_INSUFFICIENT`, `ORDER_MARGIN_INSUFFICIENT`, `ORDER_TYPE_NOT_SUPPORTED`, `ORDER_CONTRACT_UNRESOLVED`, `ORDER_INSTRUMENT_NOT_TRADABLE`, `ORDER_PRICE_LIMITS_UNAVAILABLE` | 422 | kiểm tra đặt lệnh (`placeOrder`) |
+| `ACCOUNT_RESET_TOO_SOON` | 429 | đặt lại tài khoản trong vòng 7 ngày |
 | `JOB_ALREADY_RUNNING` | 409 | job EOD trùng lịch trên worker (`POST /internal/jobs/:name`) |
 | `ORDER_STATUS_NOT_CANCELLABLE`, `ORDER_IDEMPOTENCY_KEY_REUSED`, `ACCOUNT_STATUS_INACTIVE` | 409 | hủy lệnh, trùng `clientOrderId`, tài khoản không hoạt động |
 | `ACCOUNT_LOCK_TIMEOUT` | 503 | hết thời gian chờ khóa hàng `paper_accounts` (`lock_timeout = 5s`) |
@@ -197,6 +197,6 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data plane (đọc bởi API) | `continuous_futures_on(as_of)`, view `continuous_futures` | `20261222000003_vn30f1m_view.sql` |
 | API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
-| API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `position_snapshots`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
+| API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

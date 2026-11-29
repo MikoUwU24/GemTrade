@@ -10,7 +10,7 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 - Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo): `packages/contracts`, `packages/indicators-ts`, `packages/db` (Kysely), `apps/api` (Fastify), `apps/web` (React 19 + Vite, Lightweight Charts); Dagster for the nightly batch; realtime services (`ingestor`, `processor`, `archiver`, Compose profile `realtime`) over Valkey streams; Mailpit for dev email. See `docs/architecture.md`.
 - Local setup → `README.md`.
 - Type-check / lint / test / build: `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm build` (turbo). `/ci-test` runs the whole CI flow locally and fixes failures.
-- Quality gates: `pnpm depcruise`, `pnpm knip:check`, `pnpm licenses:check`, `pnpm --filter @gemtrade/trading-core mutation`, plus `gitleaks` in `.husky/pre-commit` (pre-commit blocks any secret leak).
+- Quality gates: `pnpm depcruise`, `pnpm knip:check`, `pnpm licenses:check`, `pnpm test:scripts` (unit tests of the license policy and knip baseline), `pnpm --filter @gemtrade/trading-core mutation`, plus `gitleaks` in `.husky/pre-commit` (pre-commit blocks any secret leak).
 
 ## Code conventions
 

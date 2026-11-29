@@ -11,7 +11,7 @@ Giao diện `HistoricalSource` (`adapters/base.py`): `list_instruments()`, `fetc
 | DNSE LightSpeed (mặc định) | `adapters/dnse_source.py`, `dnse_client.py` | `SOURCE_NAME = "dnse_lightspeed"`; `OHLC_PATH = /price/ohlc`, `INSTRUMENTS_PATH = /market/instruments`; cửa sổ `WINDOW_DAYS = 365`; `MAX_REQUESTS_PER_WINDOW = 20`; timeout 30 s. `MARKET_EXCHANGES`: STO→HOSE, STX→HNX, UPX→UPCOM; `INDEX_SYMBOLS`: VNINDEX, VN30, HNXINDEX→HNX, UPCOMINDEX→UPCOM |
 | SSI FastConnect (dự phòng) | `adapters/ssi_source.py`, `ssi_client.py` | `SOURCE_NAME = "ssi_fcdata"`; `DailyOhlc`, `SecuritiesDetails`; `PAGE_SIZE = 1000`, `MAX_PAGE_INDEX = 10`; trả số dạng chuỗi và ngày `dd/mm/yyyy` nên luôn qua `to_int_price` / `parse_vn_date` (`adapters/prices.py`) |
 | Danh mục phái sinh | `adapters/dnse_catalog.py` | `PAGE_LIMIT = 500`, `MAX_PAGES = 20`; CW qua `securityGroupId=EW`, hợp đồng tương lai VN30 qua nhóm `FU` lọc tiền tố `41I1`, thành phần VN30 qua `indexName=VN30` |
-| Sự kiện quyền | `adapters/dnse_events.py`, `adapters/vnstock_events.py`, `adapters/corporate_events.py` | Đồng bộ 2 nguồn vào `corporate_action_observations` → đối chiếu vào `corporate_actions` (`confirmed`, `single_source`, `conflict`, `manual`). `vnstock` là extra tuỳ chọn `events` (GPLv3, không bật mặc định) |
+| Sự kiện quyền | `adapters/dnse_events.py`, `adapters/vnstock_events.py`, `adapters/corporate_events.py` | Đồng bộ 2 nguồn vào `corporate_action_observations` → đối chiếu vào `corporate_actions` (`confirmed`, `single_source`, `conflict`, `manual`). `vnstock` là extra tuỳ chọn `events` (giấy phép riêng của vnstock: chỉ dùng cá nhân/nghiên cứu/phi thương mại, ngoại lệ trong `license-exceptions.json`; không bật mặc định) |
 
 **Quy đổi giá** (ADR-14): số nguyên theo `price_scale`. `PRICE_SCALE` (`adapters/prices.py`): stock/etf/cw = 0, future = 1, index = 2. DNSE trả giá cổ phiếu theo nghìn đồng: `PRICE_UNIT` (stock/etf/cw 1000, future/index 1); khối lượng giao dịch tính theo lô 10 cp: `VOLUME_UNIT` (stock/etf/cw 10, future/index 1), cả hai ở `adapters/dnse_source.py`. Làm tròn `ROUND_HALF_UP`.
 
@@ -30,7 +30,7 @@ Thoát: 0 thành công, 1 lỗi (kể cả mọi mã đều lỗi), 2 một ph�
 | `refresh-daily [--symbols --exchanges]` | Lệnh đêm: cửa sổ 10 ngày, phát hiện điều chỉnh | `refresh_daily`, `partition = ngày VN` |
 | `compute-indicators [--symbols]` | `indicators_daily` mặc định | `compute_indicators`, `all` hoặc danh sách mã |
 | `import-corporate-actions --file CSV` | Nhập sự kiện quyền thủ công (`source=manual`) vào `corporate_actions` | `import_corporate_actions` |
-| `corporate-actions sync\|postcheck [--date]` | Đồng bộ DNSE/vnstock và đối chiếu; kiểm tra giá điều chỉnh sau GDKHQ | `corporate_actions_sync`, `corporate_actions_postcheck` |
+| `corporate-actions sync\|postcheck [--date]` | Đồng bộ DNSE/vnstock và đối chiếu (`jobs/corporate_actions.py`): `primarySource` đọc từ dòng `market_rule_sets` scope `CORPORATE` hiệu lực tại GDKHQ (thiếu → lỗi); sự kiện đã có journal `ca:` (kể cả khi áp dụng dở, `applied_at` còn NULL) không bị ghi đè, chỉ cảnh báo `changed_after_apply`. Post-check (`jobs/corporate_actions_postcheck.py`) xét mọi sự kiện `confirmed`/`manual`/`single_source` có GDKHQ trong 30 ngày, không chờ áp dụng, nên cổ tức tiền được kiểm tra trước ngày thanh toán | `corporate_actions_sync`, `corporate_actions_postcheck` |
 | `ingest`, `process`, `archive`, `md ...` | Realtime | xem [03](03-realtime.md) |
 
 Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệnh>`.
@@ -58,7 +58,7 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `indicators_daily` | `eod` | `ohlcv_1d` | `compute_indicators` |
 | `reference_prices` | `preopen` | | `seed_reference` |
 | `corporate_actions_sync` | `preopen` | | `corporate_actions_sync` (05:30 VN) |
-| `trading_settle_t2`, `trading_corporate_actions`, `trading_instrument_expiry` | `preopen` | `corporate_actions_sync` | `POST /internal/jobs/{settle-t2,corporate-actions,expire-instruments}` |
+| `trading_settle_t2`, `trading_corporate_actions`, `trading_instrument_expiry` | `preopen` | `corporate_actions_sync` | `POST /internal/jobs/{settle-t2,apply-corporate-actions,expire-instruments}` |
 | `corporate_actions_postcheck`, `trading_ledger_reconcile` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck`, `POST /internal/jobs/reconcile-ledger` |
 
 Asset check (`orchestration/checks.py`): `ohlc_valid` (trên `ohlcv_1d`), `no_bars_on_non_trading_days` (trên `trading_calendar`), `rows_match_ohlcv` (trên `indicators_daily`). `run_recorded` ghi `job_runs` như CLI; `partial` coi là thành công, `failed` thành `Failure`.
