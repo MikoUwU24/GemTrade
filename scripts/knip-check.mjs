@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { collectIssueKeys, compareWithBaseline } from "./knip-baseline.mjs";
+
 const BASELINE_PATH = resolve(process.cwd(), "knip-baseline.json");
 const UPDATE_MODE = process.argv.includes("--update");
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -21,26 +23,6 @@ function runKnipJson() {
   }
 }
 
-function collectIssueKeys(report) {
-  const keys = new Set();
-  const issues = Array.isArray(report.issues) ? report.issues : [];
-  for (const fileIssue of issues) {
-    const file = fileIssue.file ?? "";
-    for (const fileReference of fileIssue.files ?? []) {
-      keys.add(`files|${file}|${fileReference}`);
-    }
-    for (const category of ["dependencies", "devDependencies", "optionalPeerDependencies", "unlisted", "binaries", "unresolved", "exports", "types", "enumMembers", "duplicates"]) {
-      const items = fileIssue[category];
-      if (!Array.isArray(items)) continue;
-      for (const item of items) {
-        const symbol = typeof item === "string" ? item : item.name ?? JSON.stringify(item);
-        keys.add(`${category}|${file}|${symbol}`);
-      }
-    }
-  }
-  return [...keys].toSorted();
-}
-
 const raw = runKnipJson();
 const parsed = JSON.parse(raw);
 const keys = collectIssueKeys(parsed);
@@ -51,13 +33,9 @@ if (UPDATE_MODE) {
   process.exit(0);
 }
 
-const baseline = new Set(JSON.parse(readFileSync(BASELINE_PATH, "utf8")));
-const added = keys.filter((key) => !baseline.has(key));
-if (added.length > 0) {
-  console.error(`knip: ${added.length} new issue(s) (not in knip-baseline.json):`);
-  for (const key of added) {
-    console.error(`  ${key}`);
-  }
-  process.exit(1);
-}
-console.log(`knip: 0 new issues (${keys.length} baseline)`);
+const baseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+const { added, stale } = compareWithBaseline({ keys, baseline });
+for (const key of added) console.error(`knip: new issue (not in knip-baseline.json): ${key}`);
+for (const key of stale) console.error(`knip: stale baseline entry (fixed; remove it with pnpm knip:baseline): ${key}`);
+if (added.length > 0 || stale.length > 0) process.exit(1);
+console.log(`knip: 0 new issues, 0 stale entries (${keys.length} baseline)`);

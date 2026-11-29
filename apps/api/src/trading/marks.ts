@@ -4,7 +4,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
-export async function readMarkPrices(
+async function readMarkPrices(
   redis: Redis,
   symbols: readonly string[],
   log?: FastifyBaseLogger,

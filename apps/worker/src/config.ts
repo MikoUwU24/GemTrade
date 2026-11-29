@@ -5,7 +5,7 @@ const DEFAULT_JOBS_HOST = "127.0.0.1";
 const DEFAULT_JOBS_PORT = 8091;
 const MIN_JOBS_TOKEN_LENGTH = 32;
 
-export type WorkerRole = (typeof ALLOWED_ROLES)[number];
+type WorkerRole = (typeof ALLOWED_ROLES)[number];
 
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
@@ -20,7 +20,7 @@ const envSchema = z.object({
   INTERNAL_JOBS_TOKEN: z.string().optional(),
 });
 
-export interface WorkerJobsConfig {
+interface WorkerJobsConfig {
   readonly host: string;
   readonly port: number;
   readonly token: string;
