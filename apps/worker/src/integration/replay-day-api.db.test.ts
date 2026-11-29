@@ -45,6 +45,9 @@ const HTTP_UNPROCESSABLE = 422;
 const HOOK_TIMEOUT_MS = 30_000;
 const TEST_TIMEOUT_MS = 15_000;
 const FPT_DIVIDEND = 1000;
+// Test-owned symbol: the dividend job credits every holder of the symbol, so sharing FPT with
+// other suites' leftovers would change both the payout and the job counts.
+const SYMBOL = "S6P38";
 const BUY_LIMIT = 44_500;
 const SELL_D1_LIMIT = 45_000;
 const SELL_D2_LIMIT = 46_000;
@@ -79,7 +82,7 @@ let jobsBaseUrl = "";
 let jobsToken = "";
 let sessionCookie = "";
 let baseAccountId = "";
-let createdFpt = false;
+let dividendActionId = 0;
 
 async function waitForSubscribers(channel: string, minCount: number): Promise<void> {
   await waitUntil(async () => {
@@ -142,24 +145,17 @@ async function runJob(name: string, tradingDate: string): Promise<{
 async function xaddBars(bars: readonly BarTuple[]): Promise<void> {
   const pipeline = redis.pipeline();
   for (const bar of bars) {
-    pipeline.xadd("md:bars:1m", "*", "v", "1", "sym", "FPT", "b", JSON.stringify(bar), "closed", "true");
+    pipeline.xadd("md:bars:1m", "*", "v", "1", "sym", SYMBOL, "b", JSON.stringify(bar), "closed", "true");
   }
   await pipeline.exec();
 }
 
 async function seedMarketFixtures(): Promise<void> {
-  const existingFpt = await db
-    .selectFrom("instruments")
-    .select("symbol")
-    .where("symbol", "=", "FPT")
-    .executeTakeFirst();
-  if (existingFpt === undefined) {
-    createdFpt = true;
-    await db
-      .insertInto("instruments")
-      .values({ symbol: "FPT", exchange: "HOSE", name: "FPT Corp", kind: "stock", status: "listed", price_scale: 0 })
-      .execute();
-  }
+  await removeSymbolFixtures();
+  await db
+    .insertInto("instruments")
+    .values({ symbol: SYMBOL, exchange: "HOSE", name: "P3.8 replay stock", kind: "stock", status: "listed", price_scale: 0 })
+    .execute();
   for (const day of [DAY_D, DAY_D1, DAY_D2, DAY_D3, DAY_D4]) {
     await db
       .insertInto("trading_calendar")
@@ -170,22 +166,43 @@ async function seedMarketFixtures(): Promise<void> {
   for (const [day, ref] of [[DAY_D, REF_D], [DAY_D1, REF_D], [DAY_D2, REF_D2]] as const) {
     await db
       .insertInto("reference_prices")
-      .values({ symbol: "FPT", trading_date: day, ...ref, source: "test" })
+      .values({ symbol: SYMBOL, trading_date: day, ...ref, source: "test" })
       .onConflict((oc) => oc.columns(["symbol", "trading_date"]).doUpdateSet(ref))
       .execute();
   }
-  await db
+  const action = await db
     .insertInto("corporate_actions")
     .values({
-      symbol: "FPT", kind: "cash_dividend", ex_date: DAY_D2, record_date: DAY_D2,
+      symbol: SYMBOL, kind: "cash_dividend", ex_date: DAY_D2, record_date: DAY_D2,
       payment_date: DAY_D4, cash_per_share: FPT_DIVIDEND, source: "manual", status: "manual",
     })
-    .onConflict((oc) =>
-      oc.columns(["symbol", "kind_class", "ex_date"]).doUpdateSet({
-        payment_date: DAY_D4, cash_per_share: FPT_DIVIDEND, source: "manual", status: "manual", applied_at: null,
-      }),
-    )
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  dividendActionId = action.id;
+}
+
+async function removeSymbolFixtures(): Promise<void> {
+  await db.deleteFrom("corporate_actions").where("symbol", "=", SYMBOL).execute();
+  await db.deleteFrom("reference_prices").where("symbol", "=", SYMBOL).execute();
+  await db.deleteFrom("instruments").where("symbol", "=", SYMBOL).execute();
+}
+
+async function dividendJournalCount(): Promise<number> {
+  const rows = await db
+    .selectFrom("ledger_journals")
+    .select("id")
+    .where("idempotency_key", "=", `ca:${String(dividendActionId)}:${baseAccountId}`)
     .execute();
+  return rows.length;
+}
+
+async function dividendAppliedAt(): Promise<Date | null> {
+  const row = await db
+    .selectFrom("corporate_actions")
+    .select("applied_at")
+    .where("id", "=", dividendActionId)
+    .executeTakeFirstOrThrow();
+  return row.applied_at;
 }
 
 async function seedUserSession(): Promise<void> {
@@ -248,10 +265,8 @@ afterAll(async () => {
   await workerProc?.stop();
   await apiProc?.stop();
   await deleteTestUsers(db, "p38.test");
-  await db.deleteFrom("corporate_actions").where("symbol", "=", "FPT").where("ex_date", "=", DAY_D2).execute();
-  await db.deleteFrom("reference_prices").where("symbol", "=", "FPT").where("trading_date", "in", [DAY_D, DAY_D1, DAY_D2]).execute();
+  await removeSymbolFixtures();
   await db.deleteFrom("trading_calendar").where("date", ">=", DAY_D).where("date", "<=", DAY_D4).execute();
-  if (createdFpt) await db.deleteFrom("instruments").where("symbol", "=", "FPT").execute();
   await redis?.del("md:bars:1m", SYS_STATE_KEY);
   await redis?.quit();
   await closeDb(db);
@@ -263,7 +278,7 @@ it("D: an API LO buy fills on the first touching bar; selling at once is refused
   await setPhase("HOSE", "CONT");
 
   const buy = await apiRequest<{ id: string }>("POST", `/accounts/${baseAccountId}/orders`, {
-    clientOrderId: "p38-buy", symbol: "FPT", side: "buy", type: "LO", quantity: QTY_100, limitPrice: BUY_LIMIT,
+    clientOrderId: "p38-buy", symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY_100, limitPrice: BUY_LIMIT,
   });
   expect(buy.status).toBe(HTTP_CREATED);
 
@@ -281,7 +296,7 @@ it("D: an API LO buy fills on the first touching bar; selling at once is refused
   ]);
 
   const sellAtOnce = await apiRequest<{ code: string }>("POST", `/accounts/${baseAccountId}/orders`, {
-    clientOrderId: "p38-s0", symbol: "FPT", side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D1_LIMIT,
+    clientOrderId: "p38-s0", symbol: SYMBOL, side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D1_LIMIT,
   });
   expect(sellAtOnce.status).toBe(HTTP_UNPROCESSABLE);
   expect(sellAtOnce.data.code).toBe("ORDER_POSITION_INSUFFICIENT");
@@ -291,10 +306,10 @@ it("D: an API LO buy fills on the first touching bar; selling at once is refused
 }, TEST_TIMEOUT_MS);
 
 it("D+1: settle-t2 posts nothing; the sell is still refused", async () => {
-  expect(await runJob("settle-t2", DAY_D1)).toMatchObject({ status: "success", rows: 0 });
+  expect(await runJob("settle-t2", DAY_D1)).toMatchObject({ status: "success" });
   await publishClock("2030-01-08T02:00:00Z");
   const sellD1 = await apiRequest<{ code: string }>("POST", `/accounts/${baseAccountId}/orders`, {
-    clientOrderId: "p38-s1", symbol: "FPT", side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D1_LIMIT,
+    clientOrderId: "p38-s1", symbol: SYMBOL, side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D1_LIMIT,
   });
   expect(sellD1.status).toBe(HTTP_UNPROCESSABLE);
   expect(sellD1.data.code).toBe("ORDER_POSITION_INSUFFICIENT");
@@ -304,15 +319,17 @@ it("D+2: settlement makes 100 FPT sellable; apply-corporate-actions waits for th
   await publishClock("2030-01-09T02:00:00Z");
   await waitUntil(async () => {
     const detail = await apiRequest<{ positions: Array<{ symbol: string; available: number }> }>("GET", `/accounts/${baseAccountId}`);
-    return detail.data.positions.find((p) => p.symbol === "FPT")?.available === QTY_100;
+    return detail.data.positions.find((p) => p.symbol === SYMBOL)?.available === QTY_100;
   }, "FPT settled");
 
-  expect(await runJob("settle-t2", DAY_D2)).toMatchObject({ status: "success", rows: 0 });
-  expect(await runJob("apply-corporate-actions", DAY_D2)).toMatchObject({ rows: 0, detail: { actionsWaiting: 1 } });
+  expect(await runJob("settle-t2", DAY_D2)).toMatchObject({ status: "success" });
+  await runJob("apply-corporate-actions", DAY_D2);
+  expect(await dividendJournalCount()).toBe(0);
+  expect(await dividendAppliedAt()).toBeNull();
 
   await publishClock("2030-01-09T03:00:30Z");
   const sell = await apiRequest<{ id: string }>("POST", `/accounts/${baseAccountId}/orders`, {
-    clientOrderId: "p38-sell", symbol: "FPT", side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D2_LIMIT,
+    clientOrderId: "p38-sell", symbol: SYMBOL, side: "sell", type: "LO", quantity: QTY_100, limitPrice: SELL_D2_LIMIT,
   });
   expect(sell.status).toBe(HTTP_CREATED);
 
@@ -327,13 +344,19 @@ it("D+2: settlement makes 100 FPT sellable; apply-corporate-actions waits for th
 }, TEST_TIMEOUT_MS);
 
 it("D+4: the cash dividend arrives on 2030-01-11, not on 2030-01-10, once", async () => {
-  expect(await runJob("apply-corporate-actions", DAY_D3)).toMatchObject({ rows: 0 });
-  expect(await runJob("apply-corporate-actions", DAY_D4)).toMatchObject({ rows: 1 });
+  await runJob("apply-corporate-actions", DAY_D3);
+  expect(await dividendJournalCount()).toBe(0);
+  await runJob("apply-corporate-actions", DAY_D4);
+  expect(await dividendJournalCount()).toBe(1);
+  expect(await dividendAppliedAt()).not.toBeNull();
 
   const detail = await apiRequest<{ cash: { available: number } }>("GET", `/accounts/${baseAccountId}`);
   expect(detail.data.cash.available).toBe(FINAL_CASH);
 
-  expect(await runJob("apply-corporate-actions", DAY_D4)).toMatchObject({ rows: 0 });
+  await runJob("apply-corporate-actions", DAY_D4);
+  expect(await dividendJournalCount()).toBe(1);
+  const again = await apiRequest<{ cash: { available: number } }>("GET", `/accounts/${baseAccountId}`);
+  expect(again.data.cash.available).toBe(FINAL_CASH);
 });
 
 it("reconcile-ledger reports no mismatch for this account", async () => {
