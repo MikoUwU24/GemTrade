@@ -1,10 +1,11 @@
 import datetime
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
 import pytest
-from conftest import DEFAULT_TEST_DATABASE_URL, RangedFakeSource
+from conftest import DEFAULT_TEST_DATABASE_URL, TRUNCATE_SQL, RangedFakeSource
 from dagster import AssetKey, ExecuteInProcessResult, materialize
 
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
@@ -36,6 +37,21 @@ EOD_ASSETS = {
 
 
 VN30_SYMBOLS = [f"S{number:02d}" for number in range(30)]
+
+
+@pytest.fixture(autouse=True)
+def _wipe_committed_rows(request: pytest.FixtureRequest) -> Iterator[None]:
+    """These tests commit (run_job and the catalog asset do), so the db_conn rollback cannot
+    undo them. Left behind, the S00..S29 instruments join the VN30 group the TS api suite reads.
+    """
+    yield
+    if request.node.get_closest_marker("db") is None:
+        return
+    url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    with psycopg.connect(url, autocommit=True, connect_timeout=3) as conn:
+        row = conn.execute("SELECT current_database()").fetchone()
+        if row is not None and row[0] == "gemtrade_test":
+            conn.execute(TRUNCATE_SQL)
 
 
 class EmptyCatalog:
