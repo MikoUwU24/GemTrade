@@ -46,7 +46,7 @@
 
 - **P3.8 full-day replay (`apps/worker/src/integration/replay-day-api.db.test.ts`):** FPT replay on `2030-01-07`: buy LO 100 @ 44,500 fills on bar with fee `6,675`, T+2 blocks immediate sell, `settle-t2` on D+2 unlocks shares, sell 100 @ 46,000 + cash dividend yields final cash `1,000,231,825` VND with `reconcileAccount` passing.
 - **Derivatives demo numbers (`AT-S6-13`):** 1 VN30F contract @ `1.300,0` → `initialMargin = 22,100,000` VND, `marginAvailable = 477,900,000` VND; 23 contracts → `422 ORDER_MARGIN_INSUFFICIENT`; round-trip buy 1 @ `1.300,0` + sell 1 @ `1.310,0` → realized P&L `+1,000,000` VND, cash `500,937,815` VND.
-- **Stryker mutation score:** `76.25%` (`break: 73`) on `packages/trading-core/src` at Task 13; re-run after the review fixes (see the hand-back for the current score).
+- **Stryker mutation score:** `76.25%` (`break: 73`) on `packages/trading-core/src` at Task 13; **76.85%** after the review fixes (2026-11-29, 1,015 mutants, 159 tests), still above `break: 73`.
 - **Worker RSS (Task 16 Step 4, measured 2026-11-29):** `WORKER_ROLES=matcher,eod MARKET_CLOCK=replay node apps/worker/dist/main.js` on `gemtrade_test`, Valkey db 14, Node 24.22.1, macOS. After start, 226 FPT 2026-11-23 bars XADDed to `md:bars:1m` and the four jobs (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`) called once; `ps -o rss=` every 2 s for 60 s: peak **90,080 KB**, low 46,016 KB, mean 52,903 KB; `footprint -p`: **74 MB** (peak 74 MB). Within the 256,000 KB budget (architecture §8).
 
 ## Quality gates as shipped
