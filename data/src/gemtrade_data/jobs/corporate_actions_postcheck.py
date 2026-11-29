@@ -46,6 +46,8 @@ def _expected_new_close(
 
 
 def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> JobOutcome:
+    # Keyed on the ex-date, not applied_at: a cash dividend is applied on its payment date,
+    # often after the 30-day window, so a wrong amount would only surface once paid (or never).
     since = today - timedelta(days=LOOKBACK_DAYS)
     actions = conn.execute(
         """
@@ -53,7 +55,7 @@ def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> Job
                ca.ratio_numerator, ca.ratio_denominator, i.exchange
         FROM corporate_actions ca
         JOIN instruments i ON i.symbol = ca.symbol
-        WHERE ca.applied_at IS NOT NULL
+        WHERE ca.status IN ('confirmed', 'manual', 'single_source')
           AND ca.ex_date >= %s
           AND ca.ex_date <= %s
         ORDER BY ca.ex_date, ca.symbol
