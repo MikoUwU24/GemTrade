@@ -5,16 +5,16 @@ on:
     paths:
       - "pnpm-lock.yaml"
       - "packages/trading-core/**"
-      - "packages/trading-core/vitest.config.*"
       - "packages/contracts/fixtures/rules/**"
+      - "packages/contracts/market-rules/**"
       - "packages/contracts/src/market-rules.ts"
   push:
     branches: [main]
     paths:
       - "pnpm-lock.yaml"
       - "packages/trading-core/**"
-      - "packages/trading-core/vitest.config.*"
       - "packages/contracts/fixtures/rules/**"
+      - "packages/contracts/market-rules/**"
       - "packages/contracts/src/market-rules.ts"
 
 jobs:
