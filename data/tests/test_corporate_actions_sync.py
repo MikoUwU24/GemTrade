@@ -22,10 +22,12 @@ class FakeEventSource:
         rows: list[Observation] | None = None,
         *,
         error: Exception | None = None,
+        skipped: int = 0,
     ) -> None:
         self.name = name
         self._rows = rows or []
         self._error = error
+        self.last_skipped = skipped
 
     def fetch(self, symbols: Sequence[str], since: date) -> list[Observation]:
         if self._error is not None:
@@ -34,13 +36,19 @@ class FakeEventSource:
         return [r for r in self._rows if r.symbol in allowed and r.ex_date >= since]
 
 
-def _cash_obs(source: CorporateSource, symbol: str, cash: int) -> Observation:
+def _cash_obs(
+    source: CorporateSource,
+    symbol: str,
+    cash: int,
+    *,
+    record_date: date = date(2026, 11, 28),
+) -> Observation:
     return Observation(
         source=source,
         symbol=symbol,
         kind="cash_dividend",
         ex_date=date(2026, 11, 27),
-        record_date=date(2026, 11, 28),
+        record_date=record_date,
         payment_date=date(2026, 12, 10),
         cash_per_share=cash,
         ratio_numerator=None,
@@ -81,3 +89,45 @@ def test_failing_dnse_source_records_partial_without_crashing(
     outcome = sync_corporate_actions(db_conn, [dnse], today=date(2026, 11, 24))
     assert outcome.status == "failed"
     assert len(outcome.detail["source_errors"]) == 1
+
+
+@pytest.mark.db
+def test_sync_skips_an_invalid_observation_with_an_alert_and_keeps_the_valid_rows(
+    db_conn: psycopg.Connection,
+) -> None:
+    """A record date before the ex-date breaks a DB CHECK; it must not roll back the other rows."""
+    upsert_instruments(
+        db_conn,
+        [
+            InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0),
+            InstrumentInfo("VNM", "HOSE", "Vinamilk", "stock", 0),
+        ],
+    )
+    dnse = FakeEventSource(
+        "dnse",
+        [
+            _cash_obs("dnse", "FPT", 1000),
+            _cash_obs("dnse", "VNM", 1000, record_date=date(2026, 11, 20)),
+        ],
+    )
+    outcome = sync_corporate_actions(db_conn, [dnse], today=date(2026, 11, 24))
+    assert outcome.status == "partial"
+    assert outcome.detail["alerts"] == [
+        {"symbol": "VNM", "ex_date": "2026-11-27", "reason": "invalid_record_date"}
+    ]
+    landed = db_conn.execute("SELECT symbol FROM corporate_actions ORDER BY symbol").fetchall()
+    assert landed == [("FPT",)]
+    observed = db_conn.execute(
+        "SELECT symbol FROM corporate_action_observations ORDER BY symbol"
+    ).fetchall()
+    assert observed == [("FPT",)]
+
+
+@pytest.mark.db
+def test_sync_records_rows_a_source_could_not_parse_in_the_run_detail(
+    db_conn: psycopg.Connection,
+) -> None:
+    upsert_instruments(db_conn, [InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0)])
+    dnse = FakeEventSource("dnse", [_cash_obs("dnse", "FPT", 1000)], skipped=3)
+    outcome = sync_corporate_actions(db_conn, [dnse], today=date(2026, 11, 24))
+    assert outcome.detail["source_skipped"] == {"dnse": 3}

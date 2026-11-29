@@ -250,3 +250,66 @@ def test_postcheck_reads_the_rule_set_effective_on_the_ex_date(
     _seed_cash_dividend_case(db_conn, symbol="HSG", old_close=40000, new_close=39080, cash=1000)
     outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
     assert [a["reason"] for a in outcome.detail["alerts"]] == ["ratio_mismatch"]
+
+
+@pytest.mark.db
+def test_postcheck_takes_ticks_from_the_rule_set_not_a_hardcoded_hose_table(
+    db_conn: psycopg.Connection,
+) -> None:
+    """A rule set in force on the ex-date with a flat 100 tick must widen the 40,000 tolerance."""
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("HSG", "HOSE", "Hoa Sen", "stock", 0)])
+    db_conn.execute(
+        """
+        INSERT INTO market_rule_sets (scope, effective_from, params)
+        VALUES ('HOSE', '2026-11-01',
+                '{"lotSize":100,"bandBps":700,"settlementDays":2,
+                  "tickSizes":{"stock":[{"minPrice":0,"tick":100}],
+                               "etf":[{"minPrice":0,"tick":100}]}}')
+        """
+    )
+    _seed_cash_dividend_case(db_conn, symbol="HSG", old_close=40000, new_close=39080, cash=1000)
+    outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
+    assert outcome.detail["alerts"] == []
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("new_close", "should_alert"), [(20050, False), (20051, True)])
+def test_postcheck_stock_dividend_tolerance_is_exact_at_the_tick_boundary(
+    db_conn: psycopg.Connection, new_close: int, should_alert: bool
+) -> None:
+    """23,000 at 3:20 → 20,000; tick 50 on HOSE, so 20,050 is inside and 20,051 is outside."""
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("DXG", "HOSE", "Dat Xanh", "stock", 0)])
+    db_conn.execute(
+        """
+        INSERT INTO corporate_actions (
+            symbol, kind, ex_date, record_date,
+            ratio_numerator, ratio_denominator, status, source
+        )
+        VALUES ('DXG', 'stock_dividend', '2026-11-27', '2026-11-27', 3, 20, 'single_source', 'dnse')
+        """
+    )
+    db_conn.execute(
+        """
+        INSERT INTO adjustment_events (
+            symbol, detected_on, ref_date, old_close, new_close, factor, source
+        )
+        VALUES ('DXG', '2026-11-27', '2026-11-26', 23000, %s, 0.87, 'dnse_lightspeed')
+        """,
+        (new_close,),
+    )
+    alerts = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28)).detail["alerts"]
+    if should_alert:
+        assert alerts == [
+            {
+                "symbol": "DXG",
+                "ex_date": "2026-11-27",
+                "reason": "ratio_mismatch",
+                "expected": 20000,
+                "actual": new_close,
+            }
+        ]
+        assert type(alerts[0]["expected"]) is int
+    else:
+        assert alerts == []

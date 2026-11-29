@@ -37,6 +37,39 @@ def test_read_corporate_actions_errors_name_line_and_column(tmp_path: Path) -> N
         read_corporate_actions(bad)
 
 
+def test_read_corporate_actions_rejects_a_kind_the_db_cannot_store(tmp_path: Path) -> None:
+    """rights_issue/split pass no DB CHECK; reject them with a line/column error, not psycopg's."""
+    bad = tmp_path / "rights.csv"
+    bad.write_text(
+        "symbol,kind,ex_date,record_date,payment_date,cash_per_share,ratio_numerator,ratio_denominator,note\n"
+        "FPT,cash_dividend,2026-11-24,2026-11-25,2026-12-05,1500,,,ok\n"
+        "VNM,rights_issue,2026-11-24,2026-11-25,,,1,5,rights\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match=r"line 3 column kind: unknown kind 'rights_issue'"):
+        read_corporate_actions(bad)
+
+
+@pytest.mark.db
+def test_import_persists_the_csv_note_on_the_action(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    upsert_instruments(db_conn, [InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0)])
+    csv_path = tmp_path / "note.csv"
+    csv_path.write_text(
+        "symbol,kind,ex_date,record_date,payment_date,cash_per_share,ratio_numerator,ratio_denominator,note\n"
+        "FPT,cash_dividend,2026-11-24,2026-11-25,2026-12-05,1500,,,  Nghị quyết HĐQT 12/2026  \n",
+        encoding="utf-8",
+    )
+    rows = read_corporate_actions(csv_path)
+    upsert_observations(db_conn, rows)
+    reconcile_corporate_actions(db_conn, [(r.symbol, r.kind, r.ex_date) for r in rows])
+    note = db_conn.execute(
+        "SELECT note FROM corporate_actions WHERE symbol = 'FPT' AND ex_date = '2026-11-24'"
+    ).fetchone()
+    assert note == ("Nghị quyết HĐQT 12/2026",)
+
+
 @pytest.mark.db
 def test_import_reconcile_and_applied_guard(db_conn: psycopg.Connection, tmp_path: Path) -> None:
     upsert_instruments(

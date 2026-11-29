@@ -27,6 +27,8 @@ _RATIO_RE = re.compile(r"tỷ lệ\s*(\d+)\s*:\s*(\d+)", re.IGNORECASE)
 
 class CorporateEventSource(Protocol):
     name: CorporateSource
+    # Rows the last fetch() could not parse; reported in the sync run detail.
+    last_skipped: int
 
     def fetch(self, symbols: Sequence[str], since: date) -> list[Observation]: ...
 

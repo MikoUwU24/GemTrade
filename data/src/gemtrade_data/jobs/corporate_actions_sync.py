@@ -99,6 +99,7 @@ def sync_corporate_actions(
     observations: list[Observation] = []
     source_errors: list[dict[str, str]] = []
     validation_alerts: list[dict[str, str]] = []
+    source_skipped: dict[str, int] = {}
 
     for source in sources:
         try:
@@ -107,6 +108,7 @@ def sync_corporate_actions(
             logger.warning("corporate_actions_sync source=%s failed: %s", source.name, exc)
             source_errors.append({"source": source.name, "error": str(exc)})
             continue
+        source_skipped[source.name] = source.last_skipped
         for obs in fetched:
             if obs.symbol not in symbol_set or not (since <= obs.ex_date <= until):
                 continue
@@ -152,5 +154,6 @@ def sync_corporate_actions(
             "conflicts": conflicts,
             "alerts": alerts,
             "source_errors": source_errors,
+            "source_skipped": source_skipped,
         },
     )
