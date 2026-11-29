@@ -59,6 +59,8 @@ const CW_LATE = `${PREFIX}CW5`;
 const POST_MATURITY_CLOSE = 60_000;
 const POST_MATURITY_DATES = [MATURITY, "2030-01-15"] as const;
 const LATE_RUN_DATE = "2030-01-16";
+const CW_HELD = `${PREFIX}CW6`;
+const QTY_HELD = 300;
 
 const db = createDb(TEST_DATABASE_URL);
 const rules = async (tradingDate: string): Promise<RuleSet> => buildRuleSet(seed, tradingDate);
@@ -168,6 +170,45 @@ describe("warrant-expiry run after maturity", () => {
     const settleRow = await db.selectFrom("instrument_settlements").select(["settlement_price", "settled_on"]).where("symbol", "=", CW_LATE).executeTakeFirstOrThrow();
     expect(settleRow).toEqual({ settlement_price: EXPECTED_SETTLE_PX, settled_on: LATE_RUN_DATE });
     expect(await cashDelta(accountId)).toBe(EXPECTED_NET_PAYOUT);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+async function seedHeldSellOrder(accountId: string, symbol: string): Promise<string> {
+  return db.transaction().execute(async (trx) => {
+    await lockAccount(trx, accountId);
+    await postJournal(trx, {
+      accountId,
+      kind: "order_fill",
+      refType: "account",
+      refId: accountId,
+      tradingDate: "2030-01-07",
+      occurredAt: NOW,
+      idempotencyKey: `cw-held-seed-${accountId}-${symbol}`,
+      postings: [
+        { accountId, bucket: "sec.held", unit: symbol, amount: QTY_HELD, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: -QTY_HELD, availableOn: null },
+      ],
+    });
+    const order = await insertOrder(trx, { account_id: accountId, client_order_id: `cw-held-${symbol}`, symbol, market: "HOSE", side: "sell", type: "LO", qty: QTY_HELD, limit_price: 1_000, hold_price: null, held_cash_remaining: 0, request_fingerprint: "fh", placed_at: NOW, eligible_from: NOW, trading_date: LTD });
+    return order.id;
+  });
+}
+
+describe("warrant-expiry with an open sell order", () => {
+  it("expires the open sell order on the CW and pays its held shares (BR-49)", async () => {
+    await createTestWarrant(db, { symbol: CW_HELD, underlying: UNDERLYING, exercisePrice: EXERCISE_ITM, conversionRatio: "4.0000", maturityDate: MATURITY, lastTradingDate: LTD });
+    const userId = await createVerifiedTestUser(db, `w5@${DOMAIN}`);
+    const accountId = (await ensurePersonalAccounts(db, { userId, now: NOW })).base.id;
+    await seedWarrantHolding(accountId, CW_HELD);
+    const orderId = await seedHeldSellOrder(accountId, CW_HELD);
+
+    await settleMaturedWarrants(db, { tradingDate: MATURITY, now: NOW, rules });
+
+    const order = await db.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow();
+    expect(order.status).toBe("expired");
+    const pos = await db.selectFrom("positions").select(["qty_available", "qty_held", "qty_pending"]).where("account_id", "=", accountId).where("symbol", "=", CW_HELD).executeTakeFirstOrThrow();
+    expect(pos).toEqual({ qty_available: 0, qty_held: 0, qty_pending: 0 });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

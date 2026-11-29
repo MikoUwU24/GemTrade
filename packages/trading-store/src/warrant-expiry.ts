@@ -8,11 +8,15 @@ import {
   warrantPayout,
   warrantSettlementPrice,
 } from "@gemtrade/trading-core";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { lockAccount } from "./accounts.js";
 import { postJournal } from "./journal.js";
+import { closeOrder } from "./lifecycle.js";
+import { lockAccountOrder } from "./orders.js";
 import { listPendingLots } from "./settlement.js";
+
+const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
 
 export interface WarrantExpiryRun {
   readonly warrantsSettled: number;
@@ -95,6 +99,27 @@ async function listMaturedUnsettledWarrants(
   }));
 }
 
+// The Python EOD flips the CW to expired the day after its last trading date, but this job
+// must not depend on that run: an open sell would otherwise keep a hold on shares closed here.
+async function expireOpenOrdersOn(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly symbol: string; readonly now: Date },
+): Promise<void> {
+  const openRows = await trx
+    .selectFrom("orders")
+    .select("id")
+    .where("account_id", "=", input.accountId)
+    .where("symbol", "=", input.symbol)
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+  for (const openRow of openRows) {
+    const order = await lockAccountOrder(trx, { accountId: input.accountId, orderId: openRow.id });
+    if (order !== undefined && OPEN_ORDER_STATUSES.includes(order.status as (typeof OPEN_ORDER_STATUSES)[number])) {
+      await closeOrder(trx, { order, status: "expired", now: input.now });
+    }
+  }
+}
+
 async function settleWarrantForAccount(
   db: Kysely<DB>,
   warrant: MaturedWarrantRow,
@@ -102,6 +127,7 @@ async function settleWarrantForAccount(
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     await lockAccount(trx, context.accountId);
+    await expireOpenOrdersOn(trx, { accountId: context.accountId, symbol: warrant.symbol, now: context.now });
     const pos = await trx
       .selectFrom("positions")
       .select(["qty_available", "qty_held"])
