@@ -1421,6 +1421,13 @@ CREATE INDEX ledger_journals_account ON public.ledger_journals USING btree (acco
 
 
 --
+-- Name: ledger_journals_ref; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ledger_journals_ref ON public.ledger_journals USING btree (ref_type, ref_id);
+
+
+--
 -- Name: ledger_postings_account_unit; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1912,4 +1919,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20270201000001'),
     ('20270201000002'),
     ('20270201000003'),
-    ('20270201000004');
+    ('20270201000004'),
+    ('20270201000005');
