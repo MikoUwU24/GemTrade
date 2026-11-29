@@ -10,7 +10,7 @@
 ## Scope & Goal
 
 - **IDs:** P3.6 (EOD HTTP jobs, corporate actions, CW expiry, delisting, ledger reconcile), P3.7 (web `/trade` UI, reset, periods), P3.8 (full-day replay integration test across real API + worker + EOD processes), P4.1 (`DerivativesPolicy`), P4.2 (`futures_positions`, 500M derivatives account, `VN30F1M` alias resolution); F-08 (✅), F-09 (✅), F-10 (🟡 — fills/orders done, MTM/risk/UI in S7); BR-30, BR-31, BR-46…BR-52.
-- **Goal:** Complete the base paper-trading lifecycle end-to-end (web UI, EOD settlement/dividends/CW expiry/delisting, account reset, corporate-action dual-source sync, full-day replay verification), establish the derivatives core (500M account, margin checks, LO/MKT fills, realized P&L), and enforce CI quality gates (Stryker mutation testing, dependency-cruiser, knip, gitleaks, osv-scanner, license check, semgrep, TA-Lib cross-check).
+- **Goal:** Complete the base paper-trading lifecycle end-to-end (web UI, EOD settlement/dividends/CW expiry/delisting, account reset, corporate-action sync from DNSE with manual CSV override, full-day replay verification), establish the derivatives core (500M account, margin checks, LO/MKT fills, realized P&L), and enforce CI quality gates (Stryker mutation testing, dependency-cruiser, knip, gitleaks, osv-scanner, license check, semgrep, TA-Lib cross-check).
 
 ## Decisions locked (plan Rulings 1–18, final state)
 
@@ -33,7 +33,7 @@
 | 15 Rule params | `VN30F` `{lotSize 1, tick 1, bandBps 700, initialMarginBps 1700, feePerContract 20000, taxBps 5}`; `CORPORATE` `{cashPaymentFallbackDays 15, stockDividendLockDays 20, primarySource "dnse"}`; effective 2000-01-01. | `primarySource` added to `CORPORATE` by Task 2. |
 | 16 Web scope | `/trade` with `Cơ sở` / `Phái sinh`; order form and book for both; quick pick `VN30F1M`/`VN30F2M` on the derivatives account (default `VN30F1M`); portfolio, reset and periods on the base account only; derivatives shows the S7 placeholder. Gross P&L at `quote.px`, else `lastClose`. | Fixed in review: vi-VN price/quantity entry, futures prices divided by `10^priceScale`, VN-time order times, kind-gated quick pick, base-only reset/periods, pinned reset copy and toast, 409 rotates `clientOrderId`. `Portfolio.tsx` is `PortfolioPanel.tsx` (case-insensitive FS clash with `portfolio.ts`). |
 | 17 Isolation | P3.8 and the trading E2E replay 2030 dates (FPT 2026-11-23 bars + 1,141 days = 2030-01-07). | P3.8 now runs on its own symbol `S6P38` and asserts this account's `ca:` journal instead of global job counts. |
-| 18 Quality tooling | Stryker on trading-core (`break: 73` = ⌊76.25⌋ − 3), path-filtered `mutation.yml`; dependency-cruiser; knip with baseline; gitleaks (pre-commit + CI); Semgrep; OSV-Scanner; license check incl. the `events` extra; TA-Lib cross-check at 1e-6. | See "Quality gates as shipped" below. |
+| 18 Quality tooling | Stryker on trading-core (`break: 73` = ⌊76.25⌋ − 3), path-filtered `mutation.yml`; dependency-cruiser; knip with baseline; gitleaks (pre-commit + CI); Semgrep; OSV-Scanner; license check (no `events` extra any more); TA-Lib cross-check at 1e-6. | See "Quality gates as shipped" below. |
 
 ## Architecture / File map
 
@@ -43,13 +43,13 @@
 - **API & Worker:** `apps/api/src/trading/routes.ts`, `apps/api/src/trading/place-order.ts`, `apps/api/src/trading/cancel-order.ts`, `apps/api/src/trading/reset-account.ts`, `apps/api/src/trading/trading-info.ts`, `apps/worker/src/eod/server.ts`, `apps/worker/src/eod/jobs.ts`, `apps/worker/src/integration/processes.ts`.
 - **Data & Dagster:** `data/src/gemtrade_data/adapters/dnse_events.py`, `data/src/gemtrade_data/adapters/corporate_events.py`, `data/src/gemtrade_data/jobs/corporate_actions_sync.py`, `data/src/gemtrade_data/jobs/corporate_actions_postcheck.py`, `data/src/gemtrade_data/jobs/corporate_actions.py`, `data/src/gemtrade_data/orchestration/assets.py`.
 - **Web:** `apps/web/src/trading/TradePage.tsx`, `apps/web/src/trading/OrderForm.tsx`, `apps/web/src/trading/OrderBook.tsx`, `apps/web/src/trading/PortfolioPanel.tsx`, `apps/web/src/trading/ResetAccountDialog.tsx`, `apps/web/src/trading/PeriodSelect.tsx`, `apps/web/e2e/trading.spec.ts`, `apps/web/playwright.trading.config.ts`.
-- **Quality:** `.dependency-cruiser.cjs`, `knip.json`, `knip-baseline.json`, `scripts/knip-check.mjs`, `scripts/knip-baseline.mjs`, `scripts/check-licenses.mjs`, `scripts/license-policy.mjs`, `.gitleaks.toml`, `.husky/pre-commit`, `.semgrepignore`, `osv-scanner.toml`, `license-exceptions.json`, `.github/workflows/ci.yml`, `.github/workflows/mutation.yml`.
+- **Quality:** `.dependency-cruiser.cjs`, `knip.json`, `knip-baseline.json`, `scripts/knip-check.mjs`, `scripts/knip-baseline.mjs`, `scripts/check-licenses.mjs`, `scripts/license-policy.mjs`, `.gitleaks.toml`, `.gitleaksignore`, `.husky/pre-commit`, `.semgrepignore`, `osv-scanner.toml`, `license-exceptions.json`, `.github/workflows/ci.yml`, `.github/workflows/mutation.yml`.
 
 ## Key gotchas & Measurements
 
 - **P3.8 full-day replay (`apps/worker/src/integration/replay-day-api.db.test.ts`):** FPT replay on `2030-01-07`: buy LO 100 @ 44,500 fills on bar with fee `6,675`, T+2 blocks immediate sell, `settle-t2` on D+2 unlocks shares, sell 100 @ 46,000 + cash dividend yields final cash `1,000,231,825` VND with `reconcileAccount` passing.
 - **Derivatives demo numbers (`AT-S6-13`):** 1 VN30F contract @ `1.300,0` → `initialMargin = 22,100,000` VND, `marginAvailable = 477,900,000` VND; 23 contracts → `422 ORDER_MARGIN_INSUFFICIENT`; round-trip buy 1 @ `1.300,0` + sell 1 @ `1.310,0` → realized P&L `+1,000,000` VND, cash `500,937,815` VND.
-- **Stryker mutation score:** `76.25%` (`break: 73`) on `packages/trading-core/src` at Task 13; **76.85%** after the review fixes (2026-11-29, 1,015 mutants, 159 tests), still above `break: 73`.
+- **Stryker mutation score:** `76.25%` (`break: 73`) on `packages/trading-core/src` at Task 13; **76.85%** after the review fixes (2026-11-29, 1,015 mutants, 159 tests), still above `break: 73`. Re-measured after the cleanup batch (sandboxed run, no `inPlace`, fixtures via `createRequire`): **76.85%**, 1,049 mutants, 159 tests.
 - **Worker RSS (Task 16 Step 4, measured 2026-11-29):** `WORKER_ROLES=matcher,eod MARKET_CLOCK=replay node apps/worker/dist/main.js` on `gemtrade_test`, Valkey db 14, Node 24.22.1, macOS. After start, 226 FPT 2026-11-23 bars XADDed to `md:bars:1m` and the four jobs (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`) called once; `ps -o rss=` every 2 s for 60 s: peak **90,080 KB**, low 46,016 KB, mean 52,903 KB; `footprint -p`: **74 MB** (peak 74 MB). Within the 256,000 KB budget (architecture §8).
 
 ## Quality gates as shipped
@@ -58,6 +58,7 @@
 - **knip:** baseline keyed `category|file|symbol` (file findings by name), 30 pre-S6 entries; the check fails on new **and** stale entries; `packages/db/src/schema.ts` (codegen) is ignored.
 - **OSV-Scanner:** `nodemailer` (a **production** dependency of `apps/api`) upgraded 7 → 10.6, removing its ~20 advisories; 6 dev-only waivers remain (vitest/mocker, tinypool, minimatch) until 2027-02-20; `qs` override `^6.16.1`; CI verifies the binary's SHA-256.
 - **License check:** policy in `scripts/license-policy.mjs`, unit-tested by `pnpm test:scripts`; GPL/AGPL in SPDX and PyPI classifier spellings ("GNU General Public License v3 (GPLv3)") are denied before any exception lookup; LGPL still needs a reviewed exception.
+- **gitleaks:** `.gitleaks.toml` allowlists `infra/.env.example`, the deterministic E2E jobs token and one historical commit (`e47240b`); the single finding of `02cdf24` (generic-api-key on the test-only `WRONG_PASSWORD` in `apps/api/src/auth/routes.db.test.ts:24`) is allowlisted by fingerprint in `.gitleaksignore`, not by commit.
 - **TA-Lib cross-check:** per-case `compare_from` with a per-case staleness check (`p3-talib-crosscheck.md`).
 - **E2E (`test:e2e`, `test:e2e:trading`) do not run in CI:** AT-S6 evidence citing them is local-only.
 - **Open items:** Live corporate-action sync (`@pytest.mark.live`) and live Dagster → worker call not run in worktree (no `infra/.env` secrets); S7 owns `P4.3` (`riskCheck` 80%/90%), `P4.4` (daily MTM + futures expiry), `P4.5` (derivatives portfolio/margin UI).
