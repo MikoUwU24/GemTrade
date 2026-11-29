@@ -146,3 +146,107 @@ def test_postcheck_skips_conflicting_actions(db_conn: psycopg.Connection) -> Non
     )
     outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
     assert outcome.detail["checked"] == 0
+
+
+def _seed_cash_dividend_case(
+    conn: psycopg.Connection, *, symbol: str, old_close: int, new_close: int, cash: int
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO corporate_actions (
+            symbol, kind, ex_date, record_date, payment_date,
+            cash_per_share, status, source
+        )
+        VALUES (%s, 'cash_dividend', '2026-11-27', '2026-11-27', '2026-12-05',
+                %s, 'single_source', 'dnse')
+        """,
+        (symbol, cash),
+    )
+    conn.execute(
+        """
+        INSERT INTO adjustment_events (
+            symbol, detected_on, ref_date, old_close, new_close, factor, source
+        )
+        VALUES (%s, '2026-11-27', '2026-11-26', %s, %s, 0.98, 'dnse_lightspeed')
+        """,
+        (symbol, old_close, new_close),
+    )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("old_close", "new_close", "cash", "should_alert"),
+    [
+        # 40,000 VND HOSE stock: tick 50. Recorded 1,000 but the real adjustment was 920.
+        (40000, 39080, 1000, True),
+        (40000, 39050, 1000, False),
+        # 8,000 VND HOSE stock: tick 10. Recorded 500, real adjustment 450.
+        (8000, 7550, 500, True),
+        (8000, 7510, 500, False),
+    ],
+)
+def test_postcheck_uses_the_hose_stock_tick_band_of_the_price(
+    db_conn: psycopg.Connection,
+    old_close: int,
+    new_close: int,
+    cash: int,
+    should_alert: bool,
+) -> None:
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("HSG", "HOSE", "Hoa Sen", "stock", 0)])
+    _seed_cash_dividend_case(
+        db_conn, symbol="HSG", old_close=old_close, new_close=new_close, cash=cash
+    )
+    outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
+    reasons = [a["reason"] for a in outcome.detail["alerts"]]
+    assert reasons == (["ratio_mismatch"] if should_alert else [])
+
+
+@pytest.mark.db
+def test_postcheck_uses_the_etf_ticks_for_an_etf(db_conn: psycopg.Connection) -> None:
+    """HOSE ETF ticks are 10 at every price; the stock band at 40,000 would be 50."""
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("E1VFVN30", "HOSE", "ETF VN30", "etf", 0)])
+    _seed_cash_dividend_case(
+        db_conn, symbol="E1VFVN30", old_close=40000, new_close=39030, cash=1000
+    )
+    outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
+    assert [a["reason"] for a in outcome.detail["alerts"]] == ["ratio_mismatch"]
+
+
+@pytest.mark.db
+def test_postcheck_raises_when_the_rule_set_on_the_ex_date_has_no_ticks(
+    db_conn: psycopg.Connection,
+) -> None:
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("HSG", "HOSE", "Hoa Sen", "stock", 0)])
+    db_conn.execute(
+        """
+        INSERT INTO market_rule_sets (scope, effective_from, params)
+        VALUES ('HOSE', '2026-11-01', '{"lotSize":100,"bandBps":700,"settlementDays":2}')
+        """
+    )
+    _seed_cash_dividend_case(db_conn, symbol="HSG", old_close=40000, new_close=39000, cash=1000)
+    with pytest.raises(LookupError, match=r"tickSizes\.stock"):
+        postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
+
+
+@pytest.mark.db
+def test_postcheck_reads_the_rule_set_effective_on_the_ex_date(
+    db_conn: psycopg.Connection,
+) -> None:
+    """A rule set that starts after the ex-date must not change the tolerance."""
+    _seed_trading_days(db_conn)
+    upsert_instruments(db_conn, [InstrumentInfo("HSG", "HOSE", "Hoa Sen", "stock", 0)])
+    db_conn.execute(
+        """
+        INSERT INTO market_rule_sets (scope, effective_from, params)
+        VALUES ('HOSE', '2026-11-28',
+                '{"lotSize":100,"bandBps":700,"settlementDays":2,
+                  "tickSizes":{"stock":[{"minPrice":0,"tick":1000}],
+                               "etf":[{"minPrice":0,"tick":1000}]}}')
+        """
+    )
+    _seed_cash_dividend_case(db_conn, symbol="HSG", old_close=40000, new_close=39080, cash=1000)
+    outcome = postcheck_corporate_actions(db_conn, today=date(2026, 11, 28))
+    assert [a["reason"] for a in outcome.detail["alerts"]] == ["ratio_mismatch"]
