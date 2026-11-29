@@ -24,22 +24,12 @@ import {
   postJournal,
   recordFillOnOrder,
 } from "@gemtrade/trading-store";
-import type { Redis } from "ioredis";
-import type { Kysely, Transaction } from "kysely";
+import type { Transaction } from "kysely";
 
-import { publishOrderChanged, type WorkerLogger } from "../publish.js";
+import { publishOrderChanged } from "../publish.js";
+import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 import { expireOrder } from "./expiry.js";
-
-export type FillResult = "filled" | "no_match" | "duplicate" | "closed" | "expired";
-
-export interface MatcherDeps {
-  readonly db: Kysely<DB>;
-  readonly redis: Redis;
-  readonly rules: (tradingDate: string) => Promise<RuleSet>;
-  readonly now: () => Date;
-  readonly log: WorkerLogger;
-  readonly channels: { readonly tradeOrders: string };
-}
+import type { FillResult, MatcherDeps } from "./matcher-deps.js";
 
 export async function updateBuyAverageCost(
   trx: Transaction<DB>,
@@ -171,6 +161,56 @@ export async function commitFillTransaction(
   });
 }
 
+async function dispatchBarFill(
+  deps: MatcherDeps,
+  input: {
+    readonly accountId: string;
+    readonly orderId: string;
+    readonly instrument: Awaited<ReturnType<typeof loadTradableInstrument>> & {};
+    readonly rules: RuleSet;
+    readonly limits: PriceLimits;
+    readonly bar: BarInput;
+  },
+): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+  const { accountId, orderId, instrument, rules, limits, bar } = input;
+  const makeDraft = (lotSize: number) => (order: OrderRow) =>
+    matchOrderOnBar({
+      order: {
+        side: order.side as OrderSide,
+        type: order.type as OrderType,
+        quantity: order.qty,
+        filledQuantity: order.filled_qty,
+        limitPrice: order.limit_price,
+        eligibleFromMs: order.eligible_from.getTime(),
+        tradingDate: order.trading_date,
+      },
+      bar,
+      context: { lotSize, matching: rules.matching, limits },
+    });
+
+  if (instrument.kind === "future") {
+    const contract = await loadFuturesContractOrWarn(deps, { orderId, symbol: instrument.symbol });
+    if (contract === undefined) return { result: "closed", userId: null, status: null };
+    return commitFuturesFillTransaction(deps, {
+      accountId,
+      orderId,
+      rules,
+      contract,
+      computeDraft: makeDraft(rules.futures.lotSize),
+    });
+  }
+  const { lotSize, settlementDays } = instrumentRules(instrument, rules);
+  return commitFillTransaction(deps, {
+    accountId,
+    orderId,
+    rules,
+    limits,
+    lotSize,
+    settlementDays,
+    computeDraft: makeDraft(lotSize),
+  });
+}
+
 export async function applyBarFill(
   deps: MatcherDeps,
   input: { readonly orderId: string; readonly bar: BarInput },
@@ -191,29 +231,14 @@ export async function applyBarFill(
   const rules = await deps.rules(orderHead.trading_date);
   const limits = await loadPriceLimits(deps.db, { instrument, tradingDate: orderHead.trading_date, rules });
   if (limits === null) return "no_match";
-  const { lotSize, settlementDays } = instrumentRules(instrument, rules);
 
-  const txOutcome = await commitFillTransaction(deps, {
+  const txOutcome = await dispatchBarFill(deps, {
     accountId: orderHead.account_id,
     orderId: input.orderId,
+    instrument,
     rules,
     limits,
-    lotSize,
-    settlementDays,
-    computeDraft: (order) =>
-      matchOrderOnBar({
-        order: {
-          side: order.side as OrderSide,
-          type: order.type as OrderType,
-          quantity: order.qty,
-          filledQuantity: order.filled_qty,
-          limitPrice: order.limit_price,
-          eligibleFromMs: order.eligible_from.getTime(),
-          tradingDate: order.trading_date,
-        },
-        bar: input.bar,
-        context: { lotSize, matching: rules.matching, limits },
-      }),
+    bar: input.bar,
   });
   if (txOutcome.result === "filled" && txOutcome.status !== null) {
     await publishOrderChanged({

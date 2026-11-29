@@ -13,7 +13,10 @@ const GREETING_TIMEOUT_MS = 10_000;
 const SOCKET_TIMEOUT_MS = 20_000;
 
 export function createSmtpMailer({ smtpUrl, from }: SmtpMailerOptions): Mailer {
-  const transport = createTransport(smtpUrl, {
+  // Timeouts belong in the transport options; createTransport's second argument holds
+  // message defaults, where they were silently ignored.
+  const transport = createTransport({
+    url: smtpUrl,
     connectionTimeout: CONNECTION_TIMEOUT_MS,
     greetingTimeout: GREETING_TIMEOUT_MS,
     socketTimeout: SOCKET_TIMEOUT_MS,

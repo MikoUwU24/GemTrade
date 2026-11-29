@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
@@ -13,8 +13,8 @@ import {
   matchOrderOnBar,
 } from "./index.js";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const FIXTURE_PATH = resolve(HERE, "../../contracts/fixtures/matching/fill-rule.json");
+const CONTRACTS_DIR = resolve(dirname(createRequire(import.meta.url).resolve("@gemtrade/contracts")), "..");
+const FIXTURE_PATH = resolve(CONTRACTS_DIR, "fixtures/matching/fill-rule.json");
 
 type FillRuleCase =
   | {

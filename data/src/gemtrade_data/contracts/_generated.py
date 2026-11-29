@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
+from datetime import date
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -234,6 +235,37 @@ class BarEvent(BaseModel):
     sym: StrictStr = Field(..., max_length=24, min_length=1)
     b: tuple[BItem, BItem, BItem, BItem, BItem, BItem]
     closed: StrictBool
+
+
+class InternalJobRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    tradingDate: date
+
+
+class Job(StrEnum):
+    settle_t2 = "settle-t2"
+    apply_corporate_actions = "apply-corporate-actions"
+    expire_instruments = "expire-instruments"
+    reconcile_ledger = "reconcile-ledger"
+
+
+class Status(StrEnum):
+    success = "success"
+    partial = "partial"
+    failed = "failed"
+
+
+class InternalJobResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    job: Job
+    tradingDate: date
+    status: Status
+    rows: StrictInt = Field(..., ge=0, le=9007199254740991)
+    detail: dict[StrictStr, Any]
 
 
 class Model(RootModel[IndicatorParams]):

@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
@@ -77,7 +78,12 @@ export function SymbolPage() {
     <main className="flex flex-col gap-4 p-4">
       <header className="flex items-center justify-between gap-4">
         <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
-        <TimeframeToggle value={tf} onChange={setTimeframe} />
+        <div className="flex items-center gap-3">
+          <Link to="/trade" search={{ symbol }} className="rounded-md border px-3 py-1 text-sm font-medium hover:bg-accent">
+            Đặt lệnh
+          </Link>
+          <TimeframeToggle value={tf} onChange={setTimeframe} />
+        </div>
       </header>
       <InstrumentInfo detail={instrument} />
       {error && (

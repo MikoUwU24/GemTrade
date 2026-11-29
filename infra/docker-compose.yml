@@ -60,6 +60,9 @@ services:
       DAGSTER_PG_USER: gemtrade
       DAGSTER_PG_PASSWORD: gemtrade
       DAGSTER_PG_DB: dagster
+      TRADING_JOBS_URL: http://host.docker.internal:8091
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - bronze:/bronze
       - dagster_home:/opt/dagster/home/storage
@@ -81,6 +84,8 @@ services:
     command: ["dagster-daemon", "run", "-w", "/opt/dagster/home/workspace.yaml"]
     env_file: .env
     environment: *dagster-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - bronze:/bronze
       - dagster_home:/opt/dagster/home/storage

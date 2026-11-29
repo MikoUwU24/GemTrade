@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { tickTableSchema } from "./market-rules.js";
+import { sessionPhaseSchema } from "./market-data.js";
+
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
 export const ORDER_STATUSES = [
@@ -11,14 +14,28 @@ export const ORDER_STATUSES = [
 ] as const;
 export const ACCOUNT_STATUSES = ["active", "frozen", "closed"] as const;
 export const ACCOUNT_KINDS = ["base", "derivatives"] as const;
+export const INSTRUMENT_KINDS = ["stock", "etf", "cw", "future", "index"] as const;
+export const INSTRUMENT_STATUSES = ["listed", "suspended", "delisted", "expired"] as const;
 
 export const orderSideSchema = z.enum(ORDER_SIDES);
 export const orderTypeSchema = z.enum(ORDER_TYPES);
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 export const accountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const accountKindSchema = z.enum(ACCOUNT_KINDS);
+export const instrumentKindSchema = z.enum(INSTRUMENT_KINDS);
+export const instrumentStatusSchema = z.enum(INSTRUMENT_STATUSES);
 
 export const BASE_INITIAL_CASH = 1_000_000_000;
+export const DERIVATIVES_INITIAL_CASH = 500_000_000;
+export const ACCOUNT_RESET_COOLDOWN_DAYS = 7;
+export const INITIAL_CASH_BY_KIND: Readonly<Record<AccountKind, number>> = {
+  base: BASE_INITIAL_CASH,
+  derivatives: DERIVATIVES_INITIAL_CASH,
+};
+export const CONTINUOUS_FUTURES_ALIASES = ["VN30F1M", "VN30F2M"] as const;
+export function isContinuousFuturesAlias(symbol: string): boolean {
+  return (CONTINUOUS_FUTURES_ALIASES as readonly string[]).includes(symbol);
+}
 export const CLIENT_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
@@ -48,6 +65,7 @@ export const orderSchema = z.object({
   accountId: z.uuid(),
   clientOrderId: z.string(),
   symbol: z.string(),
+  requestedSymbol: z.string(),
   side: orderSideSchema,
   type: orderTypeSchema,
   quantity: z.int().positive(),
@@ -83,30 +101,120 @@ export const accountSummarySchema = z.object({
   id: z.uuid(),
   kind: accountKindSchema,
   status: accountStatusSchema,
+  periodNo: z.int().min(1),
+  initialCash: z.int().nonnegative(),
+  createdAt: z.iso.datetime(),
+  closedAt: z.iso.datetime().nullable(),
+  resetAvailableAt: z.iso.datetime().nullable(),
 });
 
 export const accountsResponseSchema = z.object({
   accounts: z.array(accountSummarySchema),
 });
 
+export const accountResetResponseSchema = z.object({
+  account: accountSummarySchema,
+});
+
+export const pendingLotSchema = z.object({
+  quantity: z.int().positive(),
+  availableOn: z.iso.date(),
+});
+
 export const positionSchema = z.object({
   symbol: z.string(),
+  kind: instrumentKindSchema,
+  instrumentStatus: instrumentStatusSchema,
   available: z.int().nonnegative(),
   held: z.int().nonnegative(),
   pending: z.int().nonnegative(),
+  pendingLots: z.array(pendingLotSchema),
   avgCost: z.int().nonnegative(),
+  lastClose: z.int().positive().nullable(),
+  lastTradingDate: z.iso.date().nullable(),
 });
 
-export const accountDetailSchema = z.object({
+export const baseAccountDetailSchema = z.object({
+  kind: z.literal("base"),
   id: z.uuid(),
-  kind: accountKindSchema,
   status: accountStatusSchema,
+  periodNo: z.int().min(1),
   initialCash: z.int().nonnegative(),
   cash: z.object({
     available: z.int().nonnegative(),
     held: z.int().nonnegative(),
   }),
   positions: z.array(positionSchema),
+});
+
+export const futuresPositionSchema = z.object({
+  symbol: z.string(),
+  netQuantity: z.int(),
+  avgPrice: z.int().nonnegative(),
+  lastSettlePrice: z.int().positive().nullable(),
+  markPrice: z.int().positive().nullable(),
+  unrealizedPnl: z.int(),
+});
+
+export const marginSchema = z.object({
+  netAsset: z.int(),
+  unrealizedPnl: z.int(),
+  marginInUse: z.int().nonnegative(),
+  marginAvailable: z.int(),
+});
+
+export const derivativesAccountDetailSchema = z.object({
+  kind: z.literal("derivatives"),
+  id: z.uuid(),
+  status: accountStatusSchema,
+  periodNo: z.int().min(1),
+  initialCash: z.int().nonnegative(),
+  cash: z.object({
+    balance: z.int(),
+  }),
+  margin: marginSchema,
+  positions: z.array(futuresPositionSchema),
+});
+
+export const accountDetailSchema = z.discriminatedUnion("kind", [
+  baseAccountDetailSchema,
+  derivativesAccountDetailSchema,
+]);
+
+export const tradingInfoSchema = z.object({
+  symbol: z.string(),
+  contractSymbol: z.string(),
+  kind: instrumentKindSchema,
+  exchange: z.string(),
+  status: instrumentStatusSchema,
+  priceScale: z.int().nonnegative(),
+  tradingDate: z.iso.date(),
+  phase: sessionPhaseSchema,
+  tradable: z.boolean(),
+  lastTradingDate: z.iso.date().nullable(),
+  lotSize: z.int().positive(),
+  tickSizes: tickTableSchema,
+  limits: z
+    .object({
+      ref: z.int().positive(),
+      ceil: z.int().positive(),
+      floor: z.int().positive(),
+    })
+    .nullable(),
+  fees: z
+    .object({
+      tradeFeeBps: z.int().nonnegative(),
+      sellTaxBps: z.int().nonnegative(),
+    })
+    .nullable(),
+  futures: z
+    .object({
+      vndPerPriceUnit: z.int().positive(),
+      initialMarginBps: z.int().positive(),
+      feePerContract: z.int().nonnegative(),
+      taxBps: z.int().nonnegative(),
+    })
+    .nullable(),
 });
 
 export const tradeOrderEventSchema = z.object({
@@ -119,6 +227,8 @@ export type OrderType = z.infer<typeof orderTypeSchema>;
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 export type AccountStatus = z.infer<typeof accountStatusSchema>;
 export type AccountKind = z.infer<typeof accountKindSchema>;
+export type InstrumentKind = z.infer<typeof instrumentKindSchema>;
+export type InstrumentStatus = z.infer<typeof instrumentStatusSchema>;
 export type OrderPlaceBody = z.infer<typeof orderPlaceBodySchema>;
 export type Order = z.infer<typeof orderSchema>;
 export type Fill = z.infer<typeof fillSchema>;
@@ -127,6 +237,13 @@ export type OrdersQuery = z.infer<typeof ordersQuerySchema>;
 export type OrdersResponse = z.infer<typeof ordersResponseSchema>;
 export type AccountSummary = z.infer<typeof accountSummarySchema>;
 export type AccountsResponse = z.infer<typeof accountsResponseSchema>;
+export type AccountReset = z.infer<typeof accountResetResponseSchema>;
+export type PendingLotDto = z.infer<typeof pendingLotSchema>;
 export type Position = z.infer<typeof positionSchema>;
+export type BaseAccountDetail = z.infer<typeof baseAccountDetailSchema>;
+export type FuturesPosition = z.infer<typeof futuresPositionSchema>;
+export type Margin = z.infer<typeof marginSchema>;
+export type DerivativesAccountDetail = z.infer<typeof derivativesAccountDetailSchema>;
 export type AccountDetail = z.infer<typeof accountDetailSchema>;
+export type TradingInfo = z.infer<typeof tradingInfoSchema>;
 export type TradeOrderEvent = z.infer<typeof tradeOrderEventSchema>;

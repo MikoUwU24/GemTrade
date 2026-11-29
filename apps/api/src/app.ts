@@ -15,7 +15,7 @@ import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
 import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
-import type { TrustProxySetting } from "./config.js";
+import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
@@ -112,6 +112,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     db: deps.db,
     redis: deps.redis,
     marketClock: deps.marketClock ?? deps.clock,
+    clock: deps.clock,
   });
   app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
 

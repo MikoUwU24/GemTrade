@@ -1,13 +1,32 @@
 export {
   AccountLockTimeout,
+  AccountNotResettable,
+  AccountResetTooSoon,
   ensureBaseAccount,
+  ensurePersonalAccounts,
   findOwnedAccount,
+  listUserAccounts,
   lockAccount,
   readBalances,
+  RESET_COOLDOWN_MS,
+  resetAccount,
+  resetAvailableAt,
   type LockedAccount,
 } from "./accounts.js";
 export { loadSettlementDate } from "./calendar.js";
-export { loadTradableInstrument } from "./instruments.js";
+export {
+  applyCorporateActions,
+  entitledHoldings,
+  type CorporateActionRun,
+} from "./corporate-actions.js";
+export {
+  loadFuturesContract,
+  lockFuturesPosition,
+  readFuturesAccountState,
+  resolveFuturesAlias,
+  saveFuturesPositionPrices,
+} from "./futures.js";
+export { loadLastTradingDate, loadTradableInstrument } from "./instruments.js";
 export { postJournal, UnbalancedJournalError, type JournalDraft, type JournalKind } from "./journal.js";
 export { closeOrder } from "./lifecycle.js";
 export { loadPriceLimits } from "./limits.js";
@@ -19,6 +38,7 @@ export {
   listOpenOrderIds,
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
+  listOpenOrderIdsOnInactiveInstruments,
   listOrders,
   listUnfilledMarketOrderIds,
   lockAccountOrder,
@@ -29,13 +49,25 @@ export {
   type NewOrder,
   type OrderRow,
 } from "./orders.js";
-export { reconcileAccount, type ProjectionMismatch } from "./reconcile.js";
+export {
+  reconcileAccount,
+  reconcileAllAccounts,
+  type AccountMismatch,
+  type ProjectionMismatch,
+} from "./reconcile.js";
 export { loadRuleSet } from "./rules.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
 export {
+  createTestFutureContract,
   createTestInstrument,
+  createTestWarrant,
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
   TEST_DATABASE_URL,
 } from "./test-support.js";
+export {
+  loadUnderlyingCloses,
+  settleMaturedWarrants,
+  type WarrantExpiryRun,
+} from "./warrant-expiry.js";

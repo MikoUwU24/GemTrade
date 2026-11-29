@@ -150,23 +150,46 @@ Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần vớ
 
 **Mục tiêu:** giao dịch cơ sở dùng được từ web; T+2, cổ tức, đáo hạn CW; lõi phái sinh.
 
-| Backlog | Liên kết |
-|---|---|
-| P3.6 Job EOD TS (`settle-t2` gọi lại hàm thanh toán đã có từ S5, cổ tức, đáo hạn CW) + `/internal/jobs` + asset Dagster | BR-47…50 |
-| P3.7 Web: form đặt lệnh, sổ lệnh, danh mục, reset | F-08, F-09, BR-31 |
-| P3.8 Test tích hợp replay một ngày | |
-| P4.1 `DerivativesPolicy` | BR-51, BR-52 |
-| P4.2 `futures_positions`, tài khoản 500 triệu | BR-30 |
+| Backlog | Liên kết | Trạng thái |
+|---|---|---|
+| P3.6 Job EOD TS (`settle-t2` gọi lại hàm thanh toán đã có từ S5, cổ tức, đáo hạn CW) + `/internal/jobs` + asset Dagster | BR-47…50 | ✅ |
+| P3.7 Web: form đặt lệnh, sổ lệnh, danh mục, reset | F-08, F-09, BR-31 | ✅ |
+| P3.8 Test tích hợp replay một ngày | | ✅ |
+| P4.1 `DerivativesPolicy` | BR-51, BR-52 | ✅ |
+| P4.2 `futures_positions`, tài khoản 500 triệu | BR-30 | ✅ |
 
 **Demo:** bán ngay sau mua bị từ chối T+2; cổ tức tiền vào đúng ngày; lệnh long VN30F được chấp nhận đúng ký quỹ.
+
+### Bảng nghiệm thu AT-S6
+
+| ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
+|---|---|---|---|---|
+| AT-S6-01 | P3.6, TD-11 | **Given** worker chạy vai trò `eod`. **When** gọi `POST /internal/jobs/{name}` không token, sai tên, ngày sai, hoặc gọi trùng khi job đang chạy. **Then** 401 / 404 / 400 / 409 `JOB_ALREADY_RUNNING`; gọi đúng → 200 kết quả `success`/`partial`/`failed`. | ✅ | `apps/worker/src/eod/server.test.ts`, `apps/worker/src/eod/jobs.db.test.ts` |
+| AT-S6-02 | P3.6, TD-11 | **Given** Dagster. **When** lịch 06:00 và 16:00 chạy. **Then** `trading_settle_t2` → `trading_corporate_actions` → `trading_instrument_expiry` (preopen) và `trading_ledger_reconcile` (EOD) gọi job TS với ngày chạy, ghi `job_runs`; job lỗi làm asset thất bại. | 🟡 | `data/tests/test_orchestration.py`, `data/tests/test_trading_jobs.py` (Dagster với job giả; lệnh gọi thật Dagster → worker chưa chạy: worktree không có `infra/.env`); S6 đóng 2026-11-29 với mục này 🟡: kiểm tra live (cần key DNSE và `INTERNAL_JOBS_TOKEN`) làm cùng buổi P2.0b ngày giao dịch kế tiếp (30/11) |
+| AT-S6-03 | BR-46, demo S6 | **Given** vừa mua 100 FPT trong ngày D. **When** đặt bán ngay (API và web). **Then** 422 `ORDER_POSITION_INSUFFICIENT`, web báo "cổ phiếu mua chờ về (T+2), khả dụng từ …"; D+2 sau `settle-t2` bán được. | 🟡 | `apps/worker/src/integration/replay-day-api.db.test.ts` (API, CI), `apps/web/src/trading/OrderForm.test.tsx` (web hiện thông báo T+2 khi API trả 422), `apps/web/src/trading/order-ticket.test.ts`; `apps/web/e2e/trading.spec.ts` chỉ chạy local và lệnh bán bị chặn ở kiểm tra phía client, nên đường 422 của server chưa được E2E chứng minh; chấp nhận khi đóng S6 (2026-11-29): E2E chạy local, đưa E2E vào CI ở S7 |
+| AT-S6-04 | BR-47, demo S6 | **Given** cổ tức tiền 1.000 đ/cp, GDKHQ 09/01/2030, thanh toán 11/01/2030; tài khoản giữ 100 cp cuối phiên 08/01 (bán ngay ngày GDKHQ). **When** job chạy ngày 10/01 rồi 11/01, rồi chạy lại. **Then** 10/01 không cộng; 11/01 cộng 100.000 đ đúng một lần; người mua ngày GDKHQ không được; thiếu ngày thanh toán → GDKHQ + 15 phiên. | ✅ | `packages/trading-store/src/corporate-actions.db.test.ts`, `apps/worker/src/integration/replay-day-api.db.test.ts` |
+| AT-S6-05 | BR-48 | **Given** cổ tức cổ phiếu 15:100, giữ 1.050 cp giá vốn 44.567. **When** job chạy ngày GDKHQ. **Then** +157 cp "chờ về", bán được sau 20 phiên (06/02/2030), giá vốn 38.770. | ✅ | `packages/trading-store/src/corporate-actions.db.test.ts`, `packages/trading-core/src/corporate.golden.test.ts` |
+| AT-S6-06 | BR-49 | **Given** CW giá thực hiện 40.000, tỷ lệ 4:1, đáo hạn 14/01/2030, 5 phiên đóng cửa mã cơ sở trước đó bình quân 45.000; giữ 1.000 CW. **When** job chạy ngày đáo hạn. **Then** nhận 1.250.000 − thuế 1.250 = 1.248.750 đ, vị thế CW về 0, mã `expired`; thiếu giá → báo `missingPrices`, không thanh toán; sau ngày GD cuối không đặt lệnh được. | ✅ | `packages/trading-store/src/warrant-expiry.db.test.ts`, `apps/api/src/trading/accounts.db.test.ts` |
+| AT-S6-07 | BR-50 | **Given** mã có trạng thái `delisted`. **When** xem danh mục, đặt bán, chạy `expire-instruments`. **Then** vị thế hiện "đóng băng" theo giá đóng cửa cuối; bán bị từ chối; lệnh mở hết hiệu lực và giải tỏa. | ✅ | `apps/api/src/trading/accounts.db.test.ts`, `apps/worker/src/eod/jobs.db.test.ts`, `apps/web/src/trading/portfolio.test.ts` |
+| AT-S6-08 | TD §4.4 | **Given** sổ cái và projection. **When** chạy `reconcile-ledger`. **Then** không lệch → `success`; projection bị sửa tay → `failed` kèm `accountId`. | ✅ | `packages/trading-store/src/futures.db.test.ts`, `apps/worker/src/eod/jobs.db.test.ts` |
+| AT-S6-09 | F-08, F-09, P3.7 | **Given** người dùng đã đăng nhập ở `/trade`. **When** đặt LO mua, nến chạm giá đến, hủy một lệnh khác. **Then** sổ lệnh tự chuyển "Đã khớp" không cần tải lại (`order_changed`), danh mục hiện KL chờ về + ngày T+2 và lãi/lỗ tạm tính theo giá live (màu theo BR); lệnh hủy về "Đã hủy", tiền phong tỏa về 0. | 🟡 | `apps/web/e2e/trading.spec.ts` (local, không chạy trong CI: khớp live, lãi/lỗ tạm tính + màu, phong tỏa trước khi hủy), `apps/web/src/trading/OrderBook.test.tsx`, `apps/web/src/trading/order-book.test.ts`, `apps/web/src/trading/portfolio.test.ts`, `apps/web/src/trading/TradePage.test.tsx`; chấp nhận khi đóng S6 (2026-11-29): E2E chạy local, đưa E2E vào CI ở S7 |
+| AT-S6-10 | BR-31 | **Given** tài khoản giai đoạn 1 có lệnh chờ. **When** đặt lại; đặt lại lần nữa trong 7 ngày; sau 7 ngày. **Then** giai đoạn 2 với 1.000.000.000 đ, lệnh chờ bị hủy, giai đoạn 1 vẫn xem được (chỉ đọc); lần 2 → 429 `ACCOUNT_RESET_TOO_SOON`; sau 7 ngày → giai đoạn 3. | ✅ | `packages/trading-store/src/reset.db.test.ts`, `apps/api/src/trading/accounts.db.test.ts`, `apps/web/src/trading/TradePage.test.tsx` (xác nhận → POST → toast, 429); `apps/web/e2e/trading.spec.ts` chỉ chạy local |
+| AT-S6-11 | P3.8 | **Given** replay ngày FPT thật (dời sang 07/01/2030). **When** chạy api + worker + job EOD thật qua HTTP. **Then** khớp đúng nến, phí 6.675, T+2 chặn bán, D+2 bán khớp 46.000, cổ tức vào đúng ngày, tiền cuối 1.000.231.825, sổ cái khớp. | ✅ | `apps/worker/src/integration/replay-day-api.db.test.ts` |
+| AT-S6-12 | BR-30, P4.2 | **Given** người dùng đã xác thực. **When** `GET /accounts`. **Then** có tài khoản cơ sở 1.000.000.000 đ và phái sinh 500.000.000 đ, độc lập. | ✅ | `packages/trading-store/src/accounts.db.test.ts`, `apps/api/src/trading/accounts.db.test.ts` |
+| AT-S6-13 | BR-51, BR-52, demo S6 | **Given** tài khoản phái sinh mới, HĐ VN30F tham chiếu 1.300,0. **When** đặt long 1 LO 1.300,0; 23 HĐ; hai lệnh mở đồng thời vượt ký quỹ; mua 1 rồi bán 1 ở 1.310,0. **Then** chấp nhận, ký quỹ 22.100.000 đ, khả dụng 477.900.000 đ; 23 HĐ → 422 `ORDER_MARGIN_INSUFFICIENT`; chỉ một lệnh đồng thời được nhận; lãi thực hiện +1.000.000 đ, tiền 500.937.815 đ. | ✅ | `packages/trading-core/src/derivatives-policy.test.ts` (kể cả long 22 rồi ba lệnh SELL 22), `apps/api/src/trading/derivatives.db.test.ts`, `apps/worker/src/matcher/futures.db.test.ts`, `packages/trading-core/src/futures.property.test.ts` |
+| AT-S6-14 | F-10, Ruling 12 | **Given** HĐ S6FA (GD cuối 16/01/2031) và S6FB. **When** đặt lệnh `VN30F1M` ngày 16/01/2031, gửi lại cùng `clientOrderId` cùng ngày, gửi lại ngày 17/01/2031, đặt `VN30F1M` khi không còn hợp đồng. **Then** lệnh lưu và trả về mã thật S6FA kèm `requestedSymbol` `VN30F1M` (web hiện "VN30F1M → S6FA"); gửi lại cùng ngày → 200 lệnh cũ; qua kỳ đáo hạn → 409 `ORDER_IDEMPOTENCY_KEY_REUSED`; không có hợp đồng → 422 `ORDER_CONTRACT_UNRESOLVED`. | ✅ | `packages/trading-store/src/futures.db.test.ts`, `apps/api/src/trading/futures-alias.db.test.ts`, `apps/web/src/trading/OrderForm.test.tsx` |
+| AT-S6-15 | BR-24, ADR-15, Ruling 18 | **Given** CI. **When** một PR sửa `packages/trading-core`, thêm import IO vào trading-core, thêm export không dùng, lộ secret, thêm gói GPL hoặc gói có lỗ hổng. **Then** điểm đột biến dưới ngưỡng → đỏ; depcruise / knip / gitleaks / license / OSV → đỏ với thông báo nêu file; 8 chỉ báo khớp TA-Lib ≤ 1e-6 (khác biệt quy ước được ghi trong `p3-talib-crosscheck.md`). | ✅ | `packages/trading-core/stryker.config.mjs`, `.github/workflows/mutation.yml`, `.github/workflows/ci.yml` (job `quality`), `scripts/license-policy.test.mjs`, `scripts/knip-baseline.test.mjs`, `data/tests/test_indicators_talib.py`; depcruise được chứng minh local bằng vi phạm tạm cho từng rule (commit `fix(quality): make the dependency-cruiser rules actually fire`); các gate chưa được chứng minh trên CI (chưa push); CI xanh trên PR #11 (2026-11-29, run 46259346332): job `quality` (depcruise, knip, licenses, gitleaks, OSV, Semgrep) và `mutation` (Stryker 76,85%, ngưỡng 73) |
+| AT-S6-16 | BR-47, BR-48, Ruling 1 | **Given** quan sát cổ tức từ DNSE và CSV. **When** đồng bộ 05:30 và đối chiếu. **Then** DNSE → `single_source`, tự áp dụng vì `primarySource = "dnse"`; CSV → `manual` luôn thắng; quan sát sai (vd ngày chốt trước GDKHQ) bị bỏ qua có cảnh báo, các dòng khác vẫn ghi; `confirmed`/`conflict` còn trong enum nhưng chỉ đạt được khi có hai nguồn tự động (hiện chỉ trong test), `conflict` không bao giờ áp dụng; sau GDKHQ giá điều chỉnh lệch tỷ lệ đã áp dụng hoặc thiếu `adjustment_events` → cảnh báo. | 🟡 | `data/tests/test_corporate_actions_reconcile.py`, `data/tests/test_corporate_actions_sync.py`, `data/tests/test_corporate_actions_guards.py`, `data/tests/test_corporate_actions_postcheck.py`, `packages/trading-store/src/corporate-actions.db.test.ts`; vnstock đã gỡ (2026-11-29): không có nguồn đối chiếu độc lập, kiểm chéo duy nhất là hậu kiểm theo `adjustment_events`; đồng bộ DNSE live chưa kiểm; S6 đóng 2026-11-29 với mục này 🟡: kiểm tra live (cần key DNSE và `INTERNAL_JOBS_TOKEN`) làm cùng buổi P2.0b ngày giao dịch kế tiếp (30/11) |
+
+Ghi chú: `test:e2e` và `test:e2e:trading` không chạy trong CI; mọi bằng chứng E2E trong bảng là chạy local (2026-11-29). 🟡 = bằng chứng chỉ có local hoặc gate chưa được chứng minh.
 
 ## S7 — Phái sinh xong, cảnh báo (P4 phần 2 → P5 phần 1)
 
 | Backlog | Liên kết |
 |---|---|
-| P4.3 `riskCheck` mỗi nến 1m: cảnh báo 80%, đóng bắt buộc 90% | BR-54 |
-| P4.4 MTM cuối ngày, đáo hạn HĐTL | BR-53, BR-55 |
-| P4.5 Web phái sinh: tỷ lệ ký quỹ, basis | F-10 |
+| P4.3 `riskCheck` mỗi nến 1m: cảnh báo 80%, đóng bắt buộc 90% *(khớp lệnh HĐTL và `DerivativesPolicy` đã xong ở S6)* | BR-54 |
+| P4.4 MTM cuối ngày, đáo hạn HĐTL *(lãi/lỗ thực hiện khi đóng vị thế đã xong ở S6)* | BR-53, BR-55 |
+| P4.5 Web phái sinh: tỷ lệ ký quỹ, basis *(sổ lệnh và phiếu lệnh HĐTL đã có ở `/trade` S6)* | F-10 |
 | P5.1 DSL điều kiện + validator | F-11 |
 | P5.2 Alert 1m + alert giá trong `processor` | BR-61…65 |
 | P5.3 Asset `alerts_1d` | |

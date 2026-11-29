@@ -1,0 +1,166 @@
+{
+  "cases": [
+    {
+      "name": "VN30F vndPerPriceUnit",
+      "fn": "vndPerPriceUnit",
+      "input": { "multiplier": 100000, "priceScale": 1 },
+      "expected": 10000
+    },
+    {
+      "name": "notional 1 contract @ 1300.0",
+      "fn": "futuresNotional",
+      "input": { "quantity": 1, "price": 13000, "vndPerPriceUnit": 10000 },
+      "expected": 130000000
+    },
+    {
+      "name": "initialMargin 17% of 130M",
+      "fn": "initialMargin",
+      "input": { "notional": 130000000 },
+      "expected": 22100000
+    },
+    {
+      "name": "futuresFee 1 contract",
+      "fn": "futuresFee",
+      "input": { "quantity": 1 },
+      "expected": 20000
+    },
+    {
+      "name": "futuresTax 1 contract @ 1300.0",
+      "fn": "futuresTax",
+      "input": { "notional": 130000000 },
+      "expected": 11050
+    },
+    {
+      "name": "futuresFee 2 contracts",
+      "fn": "futuresFee",
+      "input": { "quantity": 2 },
+      "expected": 40000
+    },
+    {
+      "name": "futuresTax 2 contracts @ 1300.0",
+      "fn": "futuresTax",
+      "input": { "notional": 260000000 },
+      "expected": 22100
+    },
+    {
+      "name": "futuresTax 1 contract @ 1310.0",
+      "fn": "futuresTax",
+      "input": { "notional": 131000000 },
+      "expected": 11135
+    },
+    {
+      "name": "openingQuantity net 2 sell 3",
+      "fn": "openingQuantity",
+      "input": { "side": "sell", "quantity": 3, "netQuantity": 2 },
+      "expected": 1
+    },
+    {
+      "name": "openingQuantity net 2 buy 1",
+      "fn": "openingQuantity",
+      "input": { "side": "buy", "quantity": 1, "netQuantity": 2 },
+      "expected": 1
+    },
+    {
+      "name": "openingQuantity net -2 buy 2",
+      "fn": "openingQuantity",
+      "input": { "side": "buy", "quantity": 2, "netQuantity": -2 },
+      "expected": 0
+    },
+    {
+      "name": "applyFuturesFill flat buy 2 @ 13000",
+      "fn": "applyFuturesFill",
+      "input": {
+        "position": { "netQuantity": 0, "avgPrice": 0, "lastSettlePrice": null },
+        "fill": { "side": "buy", "quantity": 2, "price": 13000 },
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "next": { "netQuantity": 2, "avgPrice": 13000, "lastSettlePrice": null },
+        "closedQuantity": 0,
+        "realizedPnl": 0
+      }
+    },
+    {
+      "name": "applyFuturesFill add long 1 @ 13030",
+      "fn": "applyFuturesFill",
+      "input": {
+        "position": { "netQuantity": 2, "avgPrice": 13000, "lastSettlePrice": null },
+        "fill": { "side": "buy", "quantity": 1, "price": 13030 },
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "next": { "netQuantity": 3, "avgPrice": 13010, "lastSettlePrice": null },
+        "closedQuantity": 0,
+        "realizedPnl": 0
+      }
+    },
+    {
+      "name": "applyFuturesFill flip long 3 to short 2 @ 13100",
+      "fn": "applyFuturesFill",
+      "input": {
+        "position": { "netQuantity": 3, "avgPrice": 13010, "lastSettlePrice": null },
+        "fill": { "side": "sell", "quantity": 5, "price": 13100 },
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "next": { "netQuantity": -2, "avgPrice": 13100, "lastSettlePrice": null },
+        "closedQuantity": 3,
+        "realizedPnl": 2700000
+      }
+    },
+    {
+      "name": "applyFuturesFill close short 2 @ 13050",
+      "fn": "applyFuturesFill",
+      "input": {
+        "position": { "netQuantity": -2, "avgPrice": 13100, "lastSettlePrice": null },
+        "fill": { "side": "buy", "quantity": 2, "price": 13050 },
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "next": { "netQuantity": 0, "avgPrice": 0, "lastSettlePrice": null },
+        "closedQuantity": 2,
+        "realizedPnl": 1000000
+      }
+    },
+    {
+      "name": "applyFuturesFill close vs lastSettlePrice",
+      "fn": "applyFuturesFill",
+      "input": {
+        "position": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": 13050 },
+        "fill": { "side": "sell", "quantity": 1, "price": 13100 },
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "next": { "netQuantity": 0, "avgPrice": 0, "lastSettlePrice": null },
+        "closedQuantity": 1,
+        "realizedPnl": 500000
+      }
+    },
+    {
+      "name": "marginSnapshot long 2 @ 13000 mark 13100",
+      "fn": "marginSnapshot",
+      "input": {
+        "account": {
+          "cash": 500000000,
+          "positions": [
+            {
+              "symbol": "41I1GC000",
+              "netQuantity": 2,
+              "avgPrice": 13000,
+              "lastSettlePrice": null,
+              "markPrice": 13100,
+              "vndPerPriceUnit": 10000
+            }
+          ],
+          "openOrders": []
+        }
+      },
+      "expected": {
+        "netAsset": 502000000,
+        "unrealizedPnl": 2000000,
+        "marginInUse": 44540000,
+        "marginAvailable": 457460000
+      }
+    }
+  ]
+}

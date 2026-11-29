@@ -1,0 +1,14 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Env examples, deterministic E2E token, and one historical test-only commit; single findings are in .gitleaksignore"
+paths = [
+  '''infra/\.env\.example$''',
+]
+commits = [
+  "e47240b6e966198583e9b743682d84d32ceb4be3",
+]
+regexes = [
+  '''e2e-internal-jobs-token-0000000000000000''',
+]

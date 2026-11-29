@@ -1,0 +1,46 @@
+{
+  "cases": [
+    {
+      "name": "cash dividend 100 shares x 1000",
+      "fn": "cashDividendAmount",
+      "input": { "quantity": 100, "cashPerShare": 1000 },
+      "expected": 100000
+    },
+    {
+      "name": "cash dividend 1050 shares x 2500",
+      "fn": "cashDividendAmount",
+      "input": { "quantity": 1050, "cashPerShare": 2500 },
+      "expected": 2625000
+    },
+    {
+      "name": "stock dividend 1050 x 15/100 floors",
+      "fn": "stockDividendShares",
+      "input": { "quantity": 1050, "ratioNumerator": 15, "ratioDenominator": 100 },
+      "expected": 157
+    },
+    {
+      "name": "stock dividend 99 x 1/10 floors",
+      "fn": "stockDividendShares",
+      "input": { "quantity": 99, "ratioNumerator": 1, "ratioDenominator": 10 },
+      "expected": 9
+    },
+    {
+      "name": "stock dividend 100 x 20/100 exact",
+      "fn": "stockDividendShares",
+      "input": { "quantity": 100, "ratioNumerator": 20, "ratioDenominator": 100 },
+      "expected": 20
+    },
+    {
+      "name": "avg cost re-base 1050 @ 44567 + 157",
+      "fn": "averageCostAfterStockDividend",
+      "input": { "quantity": 1050, "averageCost": 44567, "newShares": 157 },
+      "expected": 38770
+    },
+    {
+      "name": "avg cost re-base 100 @ 50000 + 20",
+      "fn": "averageCostAfterStockDividend",
+      "input": { "quantity": 100, "averageCost": 50000, "newShares": 20 },
+      "expected": 41667
+    }
+  ]
+}

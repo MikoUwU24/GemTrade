@@ -55,6 +55,42 @@ export interface ContinuousFutures {
   symbol: string | null;
 }
 
+export interface CorporateActionObservations {
+  cash_per_share: number | null;
+  ex_date: string;
+  id: Generated<number>;
+  kind: string;
+  kind_class: Generated<string | null>;
+  observed_at: Generated<Timestamp>;
+  payment_date: string | null;
+  ratio_denominator: number | null;
+  ratio_numerator: number | null;
+  raw: Json;
+  record_date: string | null;
+  source: string;
+  symbol: string;
+}
+
+export interface CorporateActions {
+  applied_at: Timestamp | null;
+  cash_per_share: number | null;
+  created_at: Generated<Timestamp>;
+  ex_date: string;
+  id: Generated<number>;
+  kind: string;
+  kind_class: Generated<string | null>;
+  note: string | null;
+  payment_date: string | null;
+  ratio_denominator: number | null;
+  ratio_numerator: number | null;
+  reconciled_at: Generated<Timestamp>;
+  record_date: string | null;
+  source: string;
+  status: string;
+  status_reason: string | null;
+  symbol: string;
+}
+
 export interface CwDetails {
   conversion_ratio: Numeric;
   exercise_price: number;
@@ -82,6 +118,21 @@ export interface FutureDetails {
   multiplier: number;
   symbol: string;
   underlying_index: string;
+}
+
+export interface FuturesBalances {
+  account_id: string;
+  cash: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface FuturesPositions {
+  account_id: string;
+  avg_price: Generated<number>;
+  last_settle_price: number | null;
+  net_qty: Generated<number>;
+  symbol: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface IndicatorsDaily {
@@ -119,6 +170,14 @@ export interface Instruments {
   status: Generated<string>;
   symbol: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface InstrumentSettlements {
+  closes_source: string;
+  created_at: Generated<Timestamp>;
+  settled_on: string;
+  settlement_price: number;
+  symbol: string;
 }
 
 export interface JobRuns {
@@ -236,11 +295,13 @@ export interface Orders {
   hold_price: number | null;
   id: Generated<string>;
   limit_price: number | null;
+  margin_price: number | null;
   market: string;
   origin: Generated<string>;
   placed_at: Timestamp;
   qty: number;
   request_fingerprint: string;
+  requested_symbol: string | null;
   side: string;
   status: Generated<string>;
   symbol: string;
@@ -250,6 +311,7 @@ export interface Orders {
 }
 
 export interface PaperAccounts {
+  closed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   initial_cash: number;
@@ -333,11 +395,16 @@ export interface DB {
   auth_tokens: AuthTokens;
   cash_balances: CashBalances;
   continuous_futures: ContinuousFutures;
+  corporate_action_observations: CorporateActionObservations;
+  corporate_actions: CorporateActions;
   cw_details: CwDetails;
   fills: Fills;
   future_details: FutureDetails;
+  futures_balances: FuturesBalances;
+  futures_positions: FuturesPositions;
   indicators_daily: IndicatorsDaily;
   instrument_groups: InstrumentGroups;
+  instrument_settlements: InstrumentSettlements;
   instruments: Instruments;
   job_runs: JobRuns;
   ledger_journals: LedgerJournals;

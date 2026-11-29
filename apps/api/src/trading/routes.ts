@@ -1,6 +1,5 @@
 import {
-  accountDetailSchema,
-  accountsResponseSchema,
+  type AccountKind,
   orderDetailSchema,
   orderPlaceBodySchema,
   orderSchema,
@@ -11,9 +10,7 @@ import {
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import {
-  ensureBaseAccount,
   findOrderWithFills,
-  findOwnedAccount,
   listOrders,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
@@ -24,10 +21,12 @@ import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
+import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
+import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
 import { RulesCache } from "./rules-cache.js";
-import { toAccountDetail, toAccountSummary, toOrderDetail, toOrderDto } from "./views.js";
+import { toOrderDetail, toOrderDto } from "./views.js";
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -43,14 +42,7 @@ export interface TradingRoutesOptions {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
   readonly marketClock: () => Date;
-}
-
-async function requireOwnedAccount(db: Kysely<DB>, accountId: string, userId: string) {
-  const account = await findOwnedAccount(db, { accountId, userId });
-  if (account === undefined) {
-    throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Account ${accountId} not found.`);
-  }
-  return account;
+  readonly clock?: () => Date;
 }
 
 function withZod(app: FastifyInstance) {
@@ -58,43 +50,7 @@ function withZod(app: FastifyInstance) {
 }
 type TypedFastify = ReturnType<typeof withZod>;
 
-function registerAccountRoutes(
-  typed: TypedFastify,
-  options: TradingRoutesOptions,
-): void {
-  typed.get(
-    "/accounts",
-    { preValidation: requireVerifiedUser, schema: { response: { [HTTP_OK]: accountsResponseSchema } } },
-    async (request) => {
-      const account = await ensureBaseAccount(options.db, {
-        userId: request.auth!.userId,
-        now: options.marketClock(),
-      });
-      return { accounts: [toAccountSummary(account)] };
-    },
-  );
-
-  typed.get(
-    "/accounts/:accountId",
-    {
-      preValidation: requireVerifiedUser,
-      schema: {
-        params: accountParamsSchema,
-        response: { [HTTP_OK]: accountDetailSchema, [HTTP_NOT_FOUND]: problemSchema },
-      },
-    },
-    async (request) => {
-      const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
-      const [cash, positions] = await Promise.all([
-        options.db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", account.id).executeTakeFirst(),
-        options.db.selectFrom("positions").selectAll().where("account_id", "=", account.id).orderBy("symbol", "asc").execute(),
-      ]);
-      return toAccountDetail({ account, cash, positions });
-    },
-  );
-}
-
-function registerOrderRoutes(
+function registerPlaceOrderRoute(
   typed: TypedFastify,
   options: TradingRoutesOptions,
   rulesCache: RulesCache,
@@ -120,11 +76,24 @@ function registerOrderRoutes(
       const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
       const result = await placeOrder(
         { db: options.db, redis: options.redis, marketClock: options.marketClock, rules: rulesCache, log: request.log },
-        { accountId: account.id, userId: request.auth!.userId, body: request.body },
+        {
+          accountId: account.id,
+          accountKind: account.kind as AccountKind,
+          userId: request.auth!.userId,
+          body: request.body,
+        },
       );
       return reply.code(result.created ? HTTP_CREATED : HTTP_OK).send(result.order);
     },
   );
+}
+
+function registerOrderRoutes(
+  typed: TypedFastify,
+  options: TradingRoutesOptions,
+  rulesCache: RulesCache,
+): void {
+  registerPlaceOrderRoute(typed, options, rulesCache);
 
   typed.get(
     "/accounts/:accountId/orders",
@@ -199,7 +168,13 @@ export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
 ) => {
   const typed = withZod(app);
   const rulesCache = new RulesCache(options.db, undefined, options.marketClock);
-  registerAccountRoutes(typed, options);
+  registerAccountRoutes(typed, {
+    db: options.db,
+    redis: options.redis,
+    marketClock: options.marketClock,
+    clock: options.clock ?? options.marketClock,
+    rulesCache,
+  });
   registerOrderRoutes(typed, options, rulesCache);
   registerOrderDetailAndCancelRoutes(typed, options, rulesCache);
 };

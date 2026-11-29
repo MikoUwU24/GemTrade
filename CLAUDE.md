@@ -6,10 +6,12 @@ Agent-specific notes for working in this repo. **Read `README.md` first** — it
 
 - **At task start**, read `docs/superpowers/archive/README.md` — the living as-built record (inventory + cross-refs). Open the domain doc(s) matching your task before designing; the code is source of truth, so grep-verify names before relying on a doc.
 - Current state by module (routes, Valkey keys, thresholds, env vars, tables) → `docs/srs/README.md`; touch a module → update its srs file in the same PR.
+- Lessons checklist from earlier sprints → `docs/agent-playbook/lessons.md` (read before Task 1; also the self-review checklist). Prompt templates for delegating to Antigravity → `docs/agent-playbook/antigravity-prompt-template.md`.
 - Docs layer map and ID conventions → `docs/README.md`; F/BR status, enforcing code and tests → `docs/traceability.md` (cite F/BR/P ids in commits and archive docs).
 - Stack: Postgres 16 + TimescaleDB, Valkey, Python 3.12/uv data plane (`data/`), TypeScript app plane (pnpm + turbo): `packages/contracts`, `packages/indicators-ts`, `packages/db` (Kysely), `apps/api` (Fastify), `apps/web` (React 19 + Vite, Lightweight Charts); Dagster for the nightly batch; realtime services (`ingestor`, `processor`, `archiver`, Compose profile `realtime`) over Valkey streams; Mailpit for dev email. See `docs/architecture.md`.
 - Local setup → `README.md`.
 - Type-check / lint / test / build: `pnpm type-check`, `pnpm lint`, `pnpm test`, `pnpm build` (turbo). `/ci-test` runs the whole CI flow locally and fixes failures.
+- Quality gates: `pnpm depcruise`, `pnpm knip:check`, `pnpm licenses:check`, `pnpm test:scripts` (unit tests of the license policy and knip baseline), `pnpm --filter @gemtrade/trading-core mutation`, plus `gitleaks` in `.husky/pre-commit` (pre-commit blocks any secret leak).
 
 ## Code conventions
 

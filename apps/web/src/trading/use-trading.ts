@@ -1,0 +1,142 @@
+import type { OrderPlaceBody, TradingInfo } from "@gemtrade/contracts";
+import { phaseRejection } from "@gemtrade/trading-core";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { messageForError } from "../auth/error-messages";
+import { useToast } from "../components/Toaster";
+import { useRealtime } from "../realtime/RealtimeProvider";
+import { useTradingApi } from "./trading-api";
+
+const TRADING_QUERY_KEYS = {
+  all: ["trading"],
+  accounts: ["trading", "accounts"],
+  accountRoot: ["trading", "account"],
+  ordersRoot: ["trading", "orders"],
+  account: (id: string) => ["trading", "account", id],
+  orders: (id: string) => ["trading", "orders", id],
+  infoRoot: ["trading", "info"],
+  info: (symbol: string) => ["trading", "info", symbol],
+} as const;
+
+export function useAccounts() {
+  const api = useTradingApi();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.accounts,
+    queryFn: api.listAccounts,
+  });
+}
+
+export function useAccountDetail(accountId: string | undefined) {
+  const api = useTradingApi();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.account(accountId ?? ""),
+    queryFn: () => api.getAccount(accountId!),
+    enabled: Boolean(accountId),
+  });
+}
+
+export function useOrders(accountId: string | undefined, tradingDate?: string) {
+  const api = useTradingApi();
+  return useQuery({
+    queryKey: [...TRADING_QUERY_KEYS.orders(accountId ?? ""), tradingDate ?? ""],
+    queryFn: () => api.listOrders({ accountId: accountId!, tradingDate }),
+    enabled: Boolean(accountId),
+  });
+}
+
+// Only the HOSE board session reaches the socket; HNX and derivatives switch phase at
+// other times (VN30F opens at 08:45), so a closed ticket also re-polls the server phase.
+const CLOSED_PHASE_REFETCH_MS = 60_000;
+
+export function tradingInfoRefetchInterval(query: { readonly state: { readonly data?: TradingInfo } }): number | false {
+  const phase = query.state.data?.phase;
+  return phase !== undefined && phaseRejection(phase, "LO") === "ORDER_SESSION_CLOSED"
+    ? CLOSED_PHASE_REFETCH_MS
+    : false;
+}
+
+/** The trading-info phase gates the ticket; refetch it whenever the live session moves. */
+function useTradingInfoSessionRefresh(): void {
+  const queryClient = useQueryClient();
+  const { client, store } = useRealtime();
+  useEffect(() => {
+    let lastPhase = store.getSession().phase;
+    const invalidateInfo = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.infoRoot });
+    };
+    const unsubSession = store.subscribeSession(() => {
+      const { phase } = store.getSession();
+      if (phase === lastPhase) return;
+      lastPhase = phase;
+      invalidateInfo();
+    });
+    const unsubReconnect = client?.onReconnect(invalidateInfo);
+    return () => {
+      unsubSession();
+      unsubReconnect?.();
+    };
+  }, [client, queryClient, store]);
+}
+
+export function useTradingInfo(symbol: string | undefined) {
+  const api = useTradingApi();
+  useTradingInfoSessionRefresh();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.info(symbol ?? ""),
+    queryFn: () => api.getTradingInfo(symbol!),
+    enabled: Boolean(symbol),
+    refetchInterval: tradingInfoRefetchInterval,
+  });
+}
+
+export function usePlaceOrder(accountId: string) {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: OrderPlaceBody) => api.placeOrder({ accountId, body }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+  });
+}
+
+export function useCancelOrder(accountId: string) {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (orderId: string) => api.cancelOrder({ accountId, orderId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onError: (error) => toast(messageForError(error)),
+  });
+}
+
+export function useResetAccount(accountId: string) {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: () => api.resetAccount(accountId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onError: (error) => toast(messageForError(error)),
+  });
+}
+
+export function useOrderEvents(userId: string | undefined): void {
+  const queryClient = useQueryClient();
+  const { client } = useRealtime();
+  useEffect(() => {
+    if (!client || !userId) return;
+    const unsubChannel = client.subscribe([`user:${userId}`]);
+    const invalidateUserTrading = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accounts });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accountRoot });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.ordersRoot });
+    };
+    const unsubEvent = client.onEvent("order_changed", invalidateUserTrading);
+    const unsubReconnect = client.onReconnect(invalidateUserTrading);
+    return () => {
+      unsubChannel();
+      unsubEvent();
+      unsubReconnect();
+    };
+  }, [client, queryClient, userId]);
+}

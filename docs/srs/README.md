@@ -10,11 +10,12 @@ Mô tả GemTrade **như đang chạy** ở `HEAD`, chia theo module, không lư
 | 04 | [API và hợp đồng](04-api-and-contracts.md) | Route HTTP, mã lỗi problem+json, cookie/CSRF, giao thức WS, contracts, bảng DB |
 | 05 | [Tài khoản và watchlist](05-accounts-watchlists.md) | Luồng auth, luật watchlist, mỗi luật gắn BR và file thi hành |
 | 06 | [Web](06-web.md) | Route, lấy dữ liệu, kho realtime, bảng giá, biểu đồ, test |
-| 07 | [Giao dịch cơ sở](07-trading.md) | Quy tắc thị trường, sổ cái kép, vòng đời lệnh, khớp lệnh 1m, thanh toán T+2 |
+| 07 | [Giao dịch cơ sở](07-trading.md) | Quy tắc thị trường, sổ cái kép, vòng đời lệnh, khớp lệnh 1m, thanh toán T+2, job EOD, cổ tức, CW, reset |
+| 08 | [Giao dịch phái sinh](08-derivatives.md) | Tài khoản 500 triệu, ký quỹ ban đầu 17%, lệnh LO/MKT HĐTL VN30, alias `VN30F1M`, lãi/lỗ thực hiện |
 
 ## Phạm vi
 
-- Chỉ mô tả **cái đã có trong code**. Cái chưa làm (giao dịch giả lập, cảnh báo, screener, P3 trở đi) không xuất hiện ở đây; xem [`../traceability.md`](../traceability.md).
+- Chỉ mô tả **cái đã có trong code**. Cái chưa làm (giám sát ký quỹ 80%/90%, MTM cuối ngày HĐTL, cảnh báo, screener, backtest, thi đấu) không xuất hiện ở đây; xem [`../traceability.md`](../traceability.md).
 - Đường dẫn tính từ gốc repo. Định danh (tên hàm, khoá, mã lỗi) giữ nguyên tiếng Anh.
 
 ## Quy tắc cập nhật

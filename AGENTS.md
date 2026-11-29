@@ -7,3 +7,7 @@ Before editing source code in this repo:
 3. For refactors or code reviews, invoke the `clean-code` skill via the Skill tool.
 
 Mechanical rules are enforced by `@gemtrade/eslint-config` and fail `pnpm lint`. Per-line `// eslint-disable-next-line <rule> -- <reason>` waivers are allowed only with an inline reason.
+
+# Lessons from earlier sprints — unconditional
+
+Before Task 1 of any plan, read `docs/agent-playbook/lessons.md` and use it as your self-review checklist before handing back. Prompt templates for delegating work: `docs/agent-playbook/antigravity-prompt-template.md`.

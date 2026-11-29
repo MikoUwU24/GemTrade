@@ -10,8 +10,19 @@ export const RULE_SCOPES = [
   "VN30F",
   "FEES",
   "MATCHING",
+  "CORPORATE",
 ] as const;
 export const ruleScopeSchema = z.enum(RULE_SCOPES);
+
+export const CORPORATE_ACTION_SOURCES = ["dnse", "vnstock", "manual"] as const;
+export const corporateActionSourceSchema = z.enum(CORPORATE_ACTION_SOURCES);
+export const CORPORATE_ACTION_STATUSES = [
+  "confirmed",
+  "single_source",
+  "conflict",
+  "manual",
+] as const;
+export const corporateActionStatusSchema = z.enum(CORPORATE_ACTION_STATUSES);
 
 const tickEntrySchema = z.object({
   minPrice: z.int().nonnegative(),
@@ -58,6 +69,21 @@ export const matchingRuleParamsSchema = z.object({
   marketSlippageBps: z.int().positive().max(MAX_BPS),
 });
 
+export const futuresRuleParamsSchema = z.object({
+  lotSize: z.int().positive(),
+  tickSizes: tickTableSchema,
+  bandBps: z.int().positive().max(MAX_BPS),
+  initialMarginBps: z.int().positive().max(MAX_BPS),
+  feePerContract: z.int().nonnegative(),
+  taxBps: z.int().nonnegative().max(MAX_BPS),
+});
+
+export const corporateRuleParamsSchema = z.object({
+  cashPaymentFallbackDays: z.int().positive(),
+  stockDividendLockDays: z.int().positive(),
+  primarySource: z.literal("dnse"),
+});
+
 const effectiveFromSchema = z.iso.date();
 
 export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
@@ -82,6 +108,11 @@ export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
     params: cwRuleParamsSchema,
   }),
   z.object({
+    scope: z.literal("VN30F"),
+    effectiveFrom: effectiveFromSchema,
+    params: futuresRuleParamsSchema,
+  }),
+  z.object({
     scope: z.literal("FEES"),
     effectiveFrom: effectiveFromSchema,
     params: feeRuleParamsSchema,
@@ -91,14 +122,23 @@ export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
     effectiveFrom: effectiveFromSchema,
     params: matchingRuleParamsSchema,
   }),
+  z.object({
+    scope: z.literal("CORPORATE"),
+    effectiveFrom: effectiveFromSchema,
+    params: corporateRuleParamsSchema,
+  }),
 ]);
 
 export const marketRulesSeedSchema = z.array(ruleSetRecordSchema);
 
 export type RuleScope = z.infer<typeof ruleScopeSchema>;
+export type CorporateActionSource = z.infer<typeof corporateActionSourceSchema>;
+export type CorporateActionStatus = z.infer<typeof corporateActionStatusSchema>;
 export type TickTable = z.infer<typeof tickTableSchema>;
 export type ExchangeRuleParams = z.infer<typeof exchangeRuleParamsSchema>;
 export type CwRuleParams = z.infer<typeof cwRuleParamsSchema>;
+export type FuturesRuleParams = z.infer<typeof futuresRuleParamsSchema>;
 export type FeeRuleParams = z.infer<typeof feeRuleParamsSchema>;
 export type MatchingRuleParams = z.infer<typeof matchingRuleParamsSchema>;
+export type CorporateRuleParams = z.infer<typeof corporateRuleParamsSchema>;
 export type RuleSetRecord = z.infer<typeof ruleSetRecordSchema>;

@@ -1,0 +1,3 @@
+symbol,kind,ex_date,record_date,payment_date,cash_per_share,ratio_numerator,ratio_denominator,note
+FPT,cash_dividend,2026-11-24,2026-11-25,2026-12-05,1500,,,Q3 dividend
+VNM,stock_dividend,2026-11-24,2026-11-25,2026-12-10,,1,5,20% stock dividend

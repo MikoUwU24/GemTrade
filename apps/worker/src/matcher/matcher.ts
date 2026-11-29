@@ -10,7 +10,8 @@ import type { Redis } from "ioredis";
 import { parseJsonMessage } from "../safe-json.js";
 import { SETTLEMENT_CHECK_INTERVAL_MS, SettlementTrigger } from "../settlement.js";
 import { startSettlementTimer } from "../settlement-timer.js";
-import { applyBarFill, type MatcherDeps } from "./apply-bar-fill.js";
+import { applyBarFill } from "./apply-bar-fill.js";
+import type { MatcherDeps } from "./matcher-deps.js";
 import {
   type BarEntry,
   BARS_STREAM,

@@ -1,7 +1,9 @@
 import type {
+  CorporateRuleParams,
   CwRuleParams,
   ExchangeRuleParams,
   FeeRuleParams,
+  FuturesRuleParams,
   MatchingRuleParams,
   RuleScope,
   RuleSetRecord,
@@ -13,8 +15,10 @@ export type Exchange = "HOSE" | "HNX" | "UPCOM";
 export interface RuleSet {
   readonly exchanges: Readonly<Record<Exchange, ExchangeRuleParams>>;
   readonly cw: CwRuleParams;
+  readonly futures: FuturesRuleParams;
   readonly fees: FeeRuleParams;
   readonly matching: MatchingRuleParams;
+  readonly corporate: CorporateRuleParams;
 }
 
 export interface TradableInstrument {
@@ -64,8 +68,10 @@ export function buildRuleSet(records: readonly RuleSetRecord[], tradingDate: str
       UPCOM: latestRecord(records, "UPCOM", tradingDate).params,
     },
     cw: latestRecord(records, "CW", tradingDate).params,
+    futures: latestRecord(records, "VN30F", tradingDate).params,
     fees: latestRecord(records, "FEES", tradingDate).params,
     matching: latestRecord(records, "MATCHING", tradingDate).params,
+    corporate: latestRecord(records, "CORPORATE", tradingDate).params,
   };
 }
 

@@ -2,8 +2,18 @@ import { randomUUID } from "node:crypto";
 
 import type { OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { basePolicy, eligibleFromMs, orderRequestFingerprint, type RuleSet, type TradableInstrument } from "@gemtrade/trading-core";
-import { insertOrder, loadPriceLimits, loadTradableInstrument, lockAccount, postJournal, readBalances } from "@gemtrade/trading-store";
+import { basePolicy, derivativesPolicy, eligibleFromMs, orderRequestFingerprint, type RuleSet, type TradableInstrument } from "@gemtrade/trading-core";
+import {
+  insertOrder,
+  loadFuturesContract,
+  loadPriceLimits,
+  loadTradableInstrument,
+  lockAccount,
+  lockFuturesPosition,
+  postJournal,
+  readBalances,
+  readFuturesAccountState,
+} from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
 export const TEST_DATABASE_URL =
@@ -68,6 +78,7 @@ async function persistTestOrder(
     readonly quantity: number;
     readonly limitPrice: number | null;
     readonly holdPrice: number | null;
+    readonly marginPrice?: number | null;
     readonly holdCash: number;
     readonly placedAt: Date;
     readonly tradingDate: string;
@@ -87,6 +98,7 @@ async function persistTestOrder(
       qty: input.quantity,
       limit_price: input.limitPrice,
       hold_price: input.holdPrice,
+      margin_price: input.marginPrice ?? null,
       held_cash_remaining: input.holdCash,
       request_fingerprint: orderRequestFingerprint({
         symbol: input.symbol, side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice,
@@ -95,9 +107,58 @@ async function persistTestOrder(
       eligible_from: new Date(eligibleFromMs({ placedAtMs: input.placedAt.getTime(), type: input.type })),
       trading_date: input.tradingDate,
     });
-    await postTestHoldJournal(trx, { ...input, orderId });
+    if (input.market !== "DERIVATIVES") {
+      await postTestHoldJournal(trx, { ...input, orderId });
+    }
   });
   return orderId;
+}
+
+export async function placeTestFuturesOrder(
+  db: Kysely<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly side: OrderSide;
+    readonly type: OrderType;
+    readonly quantity: number;
+    readonly limitPrice: number | null;
+    readonly placedAt: Date;
+    readonly tradingDate: string;
+    readonly rules: RuleSet;
+    readonly phase?: SessionPhase;
+  },
+): Promise<string> {
+  const instrument = (await loadTradableInstrument(db, input.symbol)) as TradableInstrument;
+  const limits = (await loadPriceLimits(db, { instrument, tradingDate: input.tradingDate, rules: input.rules }))!;
+  const contract = (await loadFuturesContract(db, input.symbol))!;
+  const draft = { side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice };
+  const marginPrice = await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, input.accountId);
+    const [pos, accountState] = await Promise.all([
+      lockFuturesPosition(trx, { accountId: input.accountId, symbol: input.symbol }),
+      readFuturesAccountState(trx, { accountId: input.accountId, marks: new Map() }),
+    ]);
+    const check = derivativesPolicy.checkOrder({
+      draft,
+      instrument,
+      phase: input.phase ?? "CONT",
+      limits,
+      rules: input.rules.futures,
+      contract,
+      account: accountState,
+      netQuantity: pos.netQuantity,
+    });
+    if (!check.ok) throw new Error(`Test futures order rejected: ${check.code} ${check.detail}`);
+    return check.marginPrice;
+  });
+  return persistTestOrder(db, {
+    ...input,
+    market: "DERIVATIVES",
+    holdPrice: null,
+    marginPrice,
+    holdCash: 0,
+  });
 }
 
 export async function placeTestOrder(

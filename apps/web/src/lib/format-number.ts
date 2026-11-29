@@ -16,3 +16,15 @@ export function createPriceFormatter(priceScale: number): (price: number) => str
   });
   return (price) => format.format(price);
 }
+
+const DECIMAL_BASE = 10;
+
+/**
+ * Trading prices are integers scaled by 10^priceScale (futures 1.300,0 is stored as 13000);
+ * this divides before formatting so the user sees the exchange's notation.
+ */
+export function createScaledPriceFormatter(priceScale: number): (scaledPrice: number) => string {
+  const format = createPriceFormatter(priceScale);
+  const divisor = DECIMAL_BASE ** priceScale;
+  return (scaledPrice) => format(scaledPrice / divisor);
+}

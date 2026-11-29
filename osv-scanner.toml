@@ -1,0 +1,29 @@
+# OSV-Scanner configuration.
+# Entries in [[IgnoredVulns]] must include id, reason, and ignoreUntil (<= 90 days).
+
+# vitest / @vitest/mocker / tinypool (dev-only test runner; v4 requires upgrading @stryker-mutator/vitest-runner)
+[[IgnoredVulns]]
+id = "GHSA-82fw-gwwq-j7x9"
+reason = "Dev-only vitest/mocker 3.x; v4 breaks @stryker-mutator/vitest-runner."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-qxg6-89mg-rqv8"
+reason = "Dev-only @vitest/mocker 3.x; v4 breaks @stryker-mutator/vitest-runner."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-5gmw-xhrv-c9v3"
+reason = "Dev-only tinypool 1.x transitive under vitest 3.x."
+ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-85c8-ppgw-ccpr"
+reason = "Dev-only tinypool 1.x transitive under vitest 3.x."
+ignoreUntil = 2027-02-20
+
+# minimatch 10.x (dev-only transitive under eslint / typescript-eslint)
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+reason = "Dev-only minimatch 10.x transitive under eslint; v11 is a major bump."
+ignoreUntil = 2027-02-20

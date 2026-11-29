@@ -1,16 +1,10 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import pg from "pg";
-import { waitForVerificationLink } from "./mailpit";
+import { createVerifiedUser, signInPage } from "./support/users";
+import { valkeyCommands } from "./support/valkey";
 
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
-const DEFAULT_WEB_PORT = 5175;
-const DEFAULT_API_PORT = 3005;
-const WEB_PORT = Number(process.env.PLAYWRIGHT_WEB_PORT ?? DEFAULT_WEB_PORT);
-const API_PORT = Number(process.env.PLAYWRIGHT_API_PORT ?? DEFAULT_API_PORT);
-const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
-const API_ORIGIN = `http://localhost:${API_PORT}`;
 const SYMBOL = "FPT";
-const PASSWORD = "E2e-Realtime-Passw0rd!-long";
 const SYNC_TIMEOUT_MS = 3000;
 const WATCHLIST_SYNC_TIMEOUT_MS = 2000;
 const WS_SUB_SETTLE_MS = 300;
@@ -23,22 +17,6 @@ const HIGH_PRICE = 137_000;
 const LOW_PRICE = 133_500;
 const VOLUME = 25_000;
 const MINUTE_MS = 60_000;
-
-async function publishValkeyCommand(commands: readonly (readonly string[])[]): Promise<void> {
-  const { createConnection } = await import("node:net");
-  await new Promise<void>((resolve, reject) => {
-    const socket = createConnection({ host: "127.0.0.1", port: 6380 }, () => {
-      for (const command of commands) {
-        const lines = [`*${command.length}`, ...command.flatMap((part) => [`$${Buffer.byteLength(part)}`, part])];
-        socket.write(`${lines.join("\r\n")}\r\n`);
-      }
-      socket.write("*1\r\n$4\r\nQUIT\r\n");
-    });
-    socket.on("data", () => undefined);
-    socket.on("close", () => resolve());
-    socket.on("error", reject);
-  });
-}
 
 async function ensureSymbolAndBar(): Promise<number> {
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL });
@@ -59,34 +37,6 @@ async function ensureSymbolAndBar(): Promise<number> {
   } finally {
     await client.end();
   }
-}
-
-async function createVerifiedUser(): Promise<{ readonly email: string }> {
-  const email = `e2e-rt+${Date.now()}@example.test`;
-  const registerResponse = await fetch(`${API_ORIGIN}/api/v1/auth/register`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: WEB_ORIGIN },
-    body: JSON.stringify({ email, nickname: "rtuser", password: PASSWORD, acceptTerms: true }),
-  });
-  expect(registerResponse.ok).toBe(true);
-  const link = await waitForVerificationLink(email);
-  const token = new URL(link).searchParams.get("token");
-  expect(token).toBeTruthy();
-  const verifyResponse = await fetch(`${API_ORIGIN}/api/v1/auth/verify-email`, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: WEB_ORIGIN },
-    body: JSON.stringify({ token }),
-  });
-  expect(verifyResponse.ok).toBe(true);
-  return { email };
-}
-
-async function signInPage(page: Page, email: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Email").fill(email);
-  await page.getByLabel("Mật khẩu").fill(PASSWORD);
-  await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
 }
 
 function isSnapFor(payload: string | Buffer, channel: string): boolean {
@@ -152,7 +102,7 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
   browser,
 }) => {
   const bucketMs = await ensureSymbolAndBar();
-  await publishValkeyCommand([["HSET", `quote:${SYMBOL}`, "json", makeQuoteJson(BASE_PRICE)]]);
+  await valkeyCommands([["HSET", `quote:${SYMBOL}`, "json", makeQuoteJson(BASE_PRICE)]]);
 
   const contextA: BrowserContext = await browser.newContext();
   const contextB: BrowserContext = await browser.newContext();
@@ -172,44 +122,44 @@ test("two tabs on /board?group=VN30 converge to the same price within 3s and 1m 
     await Promise.all([boardSnapA, boardSnapB]);
 
     // PUBLISH without HSET: a late subscribe would get the old snapshot, so only live push passes.
-    await publishValkeyCommand([["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)]]);
+    await valkeyCommands([["PUBLISH", `q:${SYMBOL}`, makeQuoteJson(UPDATED_PRICE)]]);
 
     await expect(rowA).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
     await expect(rowB).toContainText("136.500", { timeout: SYNC_TIMEOUT_MS });
 
     // Earlier runs leave the updated bar in Valkey; reset it so the snap cannot already show it.
-    await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
+    await valkeyCommands([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
     const barSnap = waitForSnap(pageA, `bar:${SYMBOL}:1m`);
     await pageA.goto(`/symbol/${SYMBOL}?tf=1m`);
     const legend = pageA.getByLabel("Chú giải");
     await expect(legend).toBeVisible();
     await barSnap;
 
-    await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
+    await valkeyCommands([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
 
     await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
   } finally {
     await contextA.close();
     await contextB.close();
-    await publishValkeyCommand([["DEL", `quote:${SYMBOL}`, `bar1m:${SYMBOL}`]]);
+    await valkeyCommands([["DEL", `quote:${SYMBOL}`, `bar1m:${SYMBOL}`]]);
   }
 });
 
 test("5m candle folds the live 1m bar into its forming bucket (BR-23)", async ({ page }) => {
   const bucketMs = await ensureSymbolAndBar();
   try {
-    await publishValkeyCommand([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
+    await valkeyCommands([["HSET", `bar1m:${SYMBOL}`, "json", makeBarJson(BASE_PRICE, bucketMs)]]);
     const barSnap = waitForSnap(page, `bar:${SYMBOL}:1m`);
     await page.goto(`/symbol/${SYMBOL}?tf=5m`);
     const legend = page.getByLabel("Chú giải");
     await expect(legend).toBeVisible();
     await barSnap;
 
-    await publishValkeyCommand([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
+    await valkeyCommands([["PUBLISH", `bar:${SYMBOL}:1m`, makeBarJson(UPDATED_PRICE, bucketMs)]]);
 
     await expect(legend).toContainText("C 136.500", { timeout: SYNC_TIMEOUT_MS });
   } finally {
-    await publishValkeyCommand([["DEL", `bar1m:${SYMBOL}`]]);
+    await valkeyCommands([["DEL", `bar1m:${SYMBOL}`]]);
   }
 });
 

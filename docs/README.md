@@ -13,6 +13,7 @@
 | Hiện trạng theo module | [`srs/`](srs/README.md) | **Cái đang chạy**, chia theo module (dữ liệu, realtime, API, tài khoản, web), chỉ trạng thái hiện tại, luôn khớp code; đổi module nào thì sửa file srs đó trong cùng PR | Mọi agent, đầu mỗi task |
 | Nhật ký theo đợt giao | [`superpowers/archive/`](superpowers/archive/README.md) | Nhật ký từng đợt: quyết định đã chốt, lệch so với kế hoạch, bẫy, số đo. **Code là nguồn sự thật**, grep kiểm tên trước khi tin | Mọi agent khi cần hiểu *vì sao* |
 | Nghiên cứu | [`superpowers/notes/`](superpowers/notes/) | Spike, số đo, bằng chứng nguồn dữ liệu (DNSE, SSI, RAM) | Dev data |
+| Quy trình agent | [`agent-playbook/`](agent-playbook/) | Checklist bài học S4–S6 (`lessons.md`) và mẫu prompt giao việc (`antigravity-prompt-template.md`) | Agent code, người viết plan |
 | Làm việc cục bộ | `superpowers/specs/`, `superpowers/plans/` | Spec và plan có ngày, **gitignore**, gộp vào archive trước khi push | Chỉ người đang làm |
 | Truy vết | [`traceability.md`](traceability.md) | Ma trận F/BR → trạng thái → archive → test → nơi thi hành | QA, reviewer, điều phối |
 

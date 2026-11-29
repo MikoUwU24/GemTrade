@@ -7,6 +7,8 @@ export const USER_BUCKETS = [
   "sec.available",
   "sec.held",
   "sec.pending",
+  "fut.cash",
+  "fut.position",
 ] as const;
 
 export const SYSTEM_BUCKETS = [
@@ -14,6 +16,8 @@ export const SYSTEM_BUCKETS = [
   "sys.market",
   "sys.fees",
   "sys.tax",
+  "sys.mtm",
+  "sys.corporate",
 ] as const;
 
 export type UserBucket = (typeof USER_BUCKETS)[number];
@@ -68,6 +72,28 @@ export function openingPostings(input: {
     {
       accountId: input.accountId,
       bucket: "cash.available",
+      unit: CASH_UNIT,
+      amount: input.initialCash,
+      availableOn: null,
+    },
+  ]);
+}
+
+export function derivativesOpeningPostings(input: {
+  readonly accountId: string;
+  readonly initialCash: number;
+}): readonly PostingDraft[] {
+  return nonZeroPostings([
+    {
+      accountId: SYSTEM_ACCOUNT_ID,
+      bucket: "sys.capital",
+      unit: CASH_UNIT,
+      amount: -input.initialCash,
+      availableOn: null,
+    },
+    {
+      accountId: input.accountId,
+      bucket: "fut.cash",
       unit: CASH_UNIT,
       amount: input.initialCash,
       availableOn: null,

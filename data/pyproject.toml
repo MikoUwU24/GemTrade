@@ -37,6 +37,7 @@ dev = [
     "datamodel-code-generator>=0.100.0",
     "hypothesis>=6.170.17",
     "msgpack-types>=0.8.0",
+    "ta-lib>=0.6",
 ]
 
 [tool.pytest.ini_options]

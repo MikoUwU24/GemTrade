@@ -10,6 +10,11 @@
     "type-check": "turbo type-check",
     "test": "turbo test",
     "test:e2e": "turbo test:e2e",
+    "depcruise": "depcruise apps packages --config .dependency-cruiser.cjs --output-type err-long",
+    "knip:check": "node scripts/knip-check.mjs",
+    "knip:baseline": "node scripts/knip-check.mjs --update",
+    "licenses:check": "node scripts/check-licenses.mjs",
+    "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
     "clean": "turbo clean",
     "contracts:gen": "pnpm --filter @gemtrade/contracts build && node packages/contracts/scripts/gen.mjs",
     "contracts:check": "pnpm contracts:gen && git diff --exit-code -- packages/contracts/generated data/src/gemtrade_data/contracts && git status --porcelain -- packages/contracts/generated data/src/gemtrade_data/contracts | (! grep .)",
@@ -26,8 +31,10 @@
   },
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
+    "dependency-cruiser": "^18.9.0",
     "eslint": "^9",
     "husky": "^9.1.7",
+    "knip": "^6.49.0",
     "kysely-codegen": "^0.20.0",
     "lint-staged": "^15.2.10",
     "turbo": "^2"
@@ -42,6 +49,11 @@
     "scripts/**/*.mjs": [
       "eslint --fix --no-warn-ignored"
     ]
+  },
+  "pnpm": {
+    "overrides": {
+      "qs": "^6.16.1"
+    }
   },
   "packageManager": "pnpm@9.15.4"
 }

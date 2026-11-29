@@ -10,6 +10,8 @@ import {
   clockEventSchema,
   INDICATOR_CATALOG,
   indicatorParamsSchema,
+  internalJobRequestSchema,
+  internalJobResultSchema,
   quoteSchema,
   sessionEventSchema,
   sourceSwitchEventSchema,
@@ -48,6 +50,8 @@ const SCHEMA_BUNDLE_MEMBERS = {
   SourceSwitchEvent: sourceSwitchEventSchema,
   Quote: quoteSchema,
   BarEvent: barEventSchema,
+  InternalJobRequest: internalJobRequestSchema,
+  InternalJobResult: internalJobResultSchema,
 };
 
 const buildSchemaBundle = () => {

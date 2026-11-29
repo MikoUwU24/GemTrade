@@ -24,4 +24,14 @@ describe("ledger indexes (review m9)", () => {
       "CREATE INDEX ledger_journals_account ON public.ledger_journals USING btree (account_id)",
     ]);
   });
+
+  it("ledger_journals has an index on (ref_type, ref_id) for the corporate-action applied guard", async () => {
+    const result = await sql<{ indexdef: string }>`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'public' AND tablename = 'ledger_journals' AND indexname = 'ledger_journals_ref'
+    `.execute(db);
+    expect(result.rows.map((row) => row.indexdef)).toEqual([
+      "CREATE INDEX ledger_journals_ref ON public.ledger_journals USING btree (ref_type, ref_id)",
+    ]);
+  });
 });

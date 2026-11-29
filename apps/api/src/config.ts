@@ -1,12 +1,9 @@
 import { z } from "zod";
 
-import { compileTrustList } from "./client-ip.js";
+import { compileTrustList, type TrustProxySetting } from "./client-ip.js";
 
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
-
-/** `false`, or a comma-separated list of trusted proxy IPs/CIDRs (Fastify `trustProxy`). */
-export type TrustProxySetting = false | string;
 
 /** Throws with an operator-facing message on `true` or a malformed address. */
 export function parseTrustProxy(raw: string): TrustProxySetting {
