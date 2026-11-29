@@ -32,6 +32,11 @@ const APP_ORIGIN = "http://app.test";
 const DOMAIN = "api-deriv-s6.example";
 const PREFIX = "S6D";
 const FUT_SYM = `${PREFIX}F1`;
+const FALLEN_SYM = `${PREFIX}F2`;
+const FALLEN_REF = 10_000;
+const FALLEN_LONG_QTY = 10;
+const FALLEN_MARGIN_AVAILABLE = 29_689_500;
+const OVER_FALLEN_MARGIN_QTY = 2;
 const STOCK_SYM = `${PREFIX}S1`;
 const TRADE_DATE = "2026-11-23";
 const PLACED_MS = Date.parse("2026-11-23T03:05:30.000Z");
@@ -76,17 +81,23 @@ async function createUserCookie(name: string): Promise<{ userId: string; cookie:
   return { userId, cookie: `gt_session=${token}` };
 }
 
-async function seedLongPosition(input: { readonly accountId: string; readonly quantity: number }) {
-  const contract = await loadFuturesContract(db, FUT_SYM);
+async function seedLongPosition(input: {
+  readonly accountId: string;
+  readonly quantity: number;
+  readonly symbol?: string;
+  readonly price?: number;
+}) {
+  const symbol = input.symbol ?? FUT_SYM;
+  const contract = await loadFuturesContract(db, symbol);
   const rules = await loadRuleSet(db, TRADE_DATE);
   await db.transaction().execute(async (trx) => {
     await lockAccount(trx, input.accountId);
-    const position = await lockFuturesPosition(trx, { accountId: input.accountId, symbol: FUT_SYM });
+    const position = await lockFuturesPosition(trx, { accountId: input.accountId, symbol });
     const outcome = derivativesPolicy.fillPostings({
       accountId: input.accountId,
-      symbol: FUT_SYM,
+      symbol,
       side: "buy",
-      fill: { quantity: input.quantity, price: FUT_REF_PRICE },
+      fill: { quantity: input.quantity, price: input.price ?? FUT_REF_PRICE },
       position,
       contract: contract!,
       rules: rules.futures,
@@ -98,10 +109,10 @@ async function seedLongPosition(input: { readonly accountId: string; readonly qu
       refId: input.accountId,
       tradingDate: TRADE_DATE,
       occurredAt: clock.now(),
-      idempotencyKey: `seed-long:${input.accountId}`,
+      idempotencyKey: `seed-long:${input.accountId}:${symbol}`,
       postings: outcome.postings,
     });
-    await saveFuturesPositionPrices(trx, { accountId: input.accountId, symbol: FUT_SYM, position: outcome.next });
+    await saveFuturesPositionPrices(trx, { accountId: input.accountId, symbol, position: outcome.next });
   });
 }
 
@@ -120,11 +131,13 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestFutureContract(db, { symbol: FUT_SYM, lastTradingDate: "2026-12-17" });
+  await createTestFutureContract(db, { symbol: FALLEN_SYM, lastTradingDate: "2026-12-17" });
   await createTestInstrument(db, { symbol: STOCK_SYM, exchange: "HOSE", kind: "stock" });
   await db
     .insertInto("reference_prices")
     .values([
       { symbol: FUT_SYM, trading_date: TRADE_DATE, ref: 13_000, ceil: 13_910, floor: 12_090, source: "dnse" },
+      { symbol: FALLEN_SYM, trading_date: TRADE_DATE, ref: FALLEN_REF, ceil: 10_700, floor: 9_300, source: "dnse" },
       { symbol: STOCK_SYM, trading_date: TRADE_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "dnse" },
     ])
     .execute();
@@ -222,6 +235,27 @@ describe("API derivatives stacked closing orders", () => {
       { code: "ORDER_MARGIN_INSUFFICIENT" },
     ]);
     expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
+  });
+});
+
+describe("API derivatives mark price without a quote (Ruling 11)", () => {
+  it("placement values positions at today's reference price, like the account screen", async () => {
+    const { userId, cookie } = await createUserCookie("d6");
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: clock.now() });
+    await seedLongPosition({ accountId: derivatives.id, quantity: FALLEN_LONG_QTY, symbol: FALLEN_SYM, price: FUT_REF_PRICE });
+
+    const detail = await call("GET", `/accounts/${derivatives.id}`, { cookie });
+    expect(detail.json()).toMatchObject({ margin: { marginAvailable: FALLEN_MARGIN_AVAILABLE } });
+
+    const placeBuy = (clientOrderId: string, quantity: number) =>
+      call("POST", `/accounts/${derivatives.id}/orders`, {
+        cookie,
+        body: { clientOrderId, symbol: FALLEN_SYM, side: "buy", type: "LO", quantity, limitPrice: FALLEN_REF },
+      });
+    const tooMany = await placeBuy("fallen-2", OVER_FALLEN_MARGIN_QTY);
+    expect(tooMany.statusCode).toBe(HTTP.unprocessable);
+    expect(tooMany.json()).toMatchObject({ code: "ORDER_MARGIN_INSUFFICIENT" });
+    expect((await placeBuy("fallen-1", 1)).statusCode).toBe(HTTP.created);
   });
 });
 

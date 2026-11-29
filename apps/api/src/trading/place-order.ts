@@ -30,7 +30,7 @@ import type { Kysely, Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
 import { readMarketPhase } from "./market-phase.js";
-import { readMarkPrices } from "./marks.js";
+import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
 import { publishOrderPlaced } from "./publish.js";
 import type { RulesCache } from "./rules-cache.js";
@@ -215,23 +215,13 @@ async function insertAndHoldOrder(
 
 async function prefetchAccountMarks(
   deps: TradingDeps,
-  accountId: string,
-  accountKind: AccountKind,
-): Promise<Map<string, number>> {
-  if (accountKind !== "derivatives") {
+  input: { readonly accountId: string; readonly accountKind: AccountKind; readonly tradingDate: string },
+): Promise<ReadonlyMap<string, number>> {
+  if (input.accountKind !== "derivatives") {
     return new Map();
   }
-  const rows = await deps.db
-    .selectFrom("futures_positions")
-    .select("symbol")
-    .where("account_id", "=", accountId)
-    .where("net_qty", "<>", 0)
-    .execute();
-  return readMarkPrices(
-    deps.redis,
-    rows.map((row) => row.symbol),
-    deps.log,
-  );
+  const symbols = await listOpenFuturesSymbols(deps.db, input.accountId);
+  return readFuturesMarks(deps, { symbols, tradingDate: input.tradingDate });
 }
 
 async function executePlaceOrderTx(
@@ -307,7 +297,7 @@ export async function placeOrder(
       accountKind,
       unresolvedAlias: resolved === null,
     }),
-    prefetchAccountMarks(deps, accountId, accountKind),
+    prefetchAccountMarks(deps, { accountId, accountKind, tradingDate }),
   ]);
 
   const outcome = await executePlaceOrderTx(deps.db, {

@@ -11,7 +11,7 @@ import {
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
-import { readMarkPrices } from "./marks.js";
+import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 
 async function loadLatestClose(
   db: Kysely<DB>,
@@ -100,35 +100,12 @@ async function loadBaseDetail(
   };
 }
 
-async function fillFallbackMarks(
-  db: Kysely<DB>,
-  marks: Map<string, number>,
-  input: { readonly symbols: readonly string[]; readonly tradingDate: string },
-): Promise<void> {
-  const missing = input.symbols.filter((sym) => !marks.has(sym));
-  if (missing.length === 0) return;
-  const rows = await db
-    .selectFrom("reference_prices")
-    .select(["symbol", "ref"])
-    .where("symbol", "in", missing)
-    .where("trading_date", "=", input.tradingDate)
-    .execute();
-  for (const row of rows) {
-    if (row.ref > 0) marks.set(row.symbol, row.ref);
-  }
-}
-
 async function loadDerivativesDetail(
   deps: { readonly db: Kysely<DB>; readonly redis: Redis; readonly tradingDate: string },
   account: LockedAccount,
 ): Promise<AccountDetail> {
-  const rawState = await readFuturesAccountState(deps.db, {
-    accountId: account.id,
-    marks: new Map(),
-  });
-  const symbols = rawState.positions.map((pos) => pos.symbol);
-  const marks = await readMarkPrices(deps.redis, symbols);
-  await fillFallbackMarks(deps.db, marks, { symbols, tradingDate: deps.tradingDate });
+  const symbols = await listOpenFuturesSymbols(deps.db, account.id);
+  const marks = await readFuturesMarks(deps, { symbols, tradingDate: deps.tradingDate });
 
   const [state, ruleSet] = await Promise.all([
     readFuturesAccountState(deps.db, { accountId: account.id, marks }),
