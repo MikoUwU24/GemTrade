@@ -28,9 +28,7 @@ EXPECTED_HEADERS = [
     "ratio_denominator",
     "note",
 ]
-ALLOWED_KINDS = frozenset(
-    {"cash_dividend", "stock_dividend", "bonus_shares", "rights_issue", "split"}
-)
+ALLOWED_KINDS = frozenset({"cash_dividend", "stock_dividend", "bonus_shares"})
 EQUITY_ISSUE_KINDS = frozenset({"stock_dividend", "bonus_shares"})
 
 
@@ -344,13 +342,15 @@ def reconcile_corporate_actions(
                 )
             continue
 
+        raw_note = val.raw.get("note")
+        note = raw_note.strip() or None if isinstance(raw_note, str) else None
         conn.execute(
             """
             INSERT INTO corporate_actions (
                 symbol, kind, ex_date, record_date, payment_date,
-                cash_per_share, ratio_numerator, ratio_denominator, status, source
+                cash_per_share, ratio_numerator, ratio_denominator, status, source, note
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (symbol, kind_class, ex_date) DO UPDATE SET
                 kind = EXCLUDED.kind,
                 record_date = EXCLUDED.record_date,
@@ -360,6 +360,7 @@ def reconcile_corporate_actions(
                 ratio_denominator = EXCLUDED.ratio_denominator,
                 status = EXCLUDED.status,
                 source = EXCLUDED.source,
+                note = EXCLUDED.note,
                 reconciled_at = now()
             """,
             (
@@ -373,6 +374,7 @@ def reconcile_corporate_actions(
                 val.ratio_denominator,
                 decision.status,
                 decision.source,
+                note,
             ),
         )
         upserted += 1

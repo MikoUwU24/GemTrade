@@ -42,48 +42,111 @@ def test_normalize_ratio_and_cash_from_par_percent() -> None:
         cash_from_par_percent(Decimal("12.345"))
 
 
-def test_reconcile_key_cases() -> None:
-    # dnse+secondary equal -> confirmed (payment date from primary dnse)
-    d1 = _obs("dnse", payment_date=date(2026, 12, 5))
-    s1 = _obs("secondary", payment_date=date(2026, 12, 6))
-    dec = reconcile_key([d1, s1], primary="dnse")
-    assert dec.status == "confirmed"
-    assert dec.source == "dnse"
+@pytest.mark.parametrize(
+    (
+        "name",
+        "observations",
+        "primary",
+        "exp_status",
+        "exp_source",
+        "exp_reason",
+        "exp_pay",
+        "exp_cash",
+    ),
+    [
+        (
+            "equal_primary_payment_wins",
+            [
+                _obs("dnse", payment_date=date(2026, 12, 5)),
+                _obs("secondary", payment_date=date(2026, 12, 6)),
+            ],
+            "dnse",
+            "confirmed",
+            "dnse",
+            None,
+            date(2026, 12, 5),
+            1000,
+        ),
+        (
+            "equal_fills_missing_payment_date",
+            [_obs("dnse", payment_date=None), _obs("secondary", payment_date=date(2026, 12, 6))],
+            "dnse",
+            "confirmed",
+            "dnse",
+            None,
+            date(2026, 12, 6),
+            1000,
+        ),
+        (
+            "single_primary_no_alert",
+            [_obs("dnse", payment_date=date(2026, 12, 5))],
+            "dnse",
+            "single_source",
+            "dnse",
+            None,
+            date(2026, 12, 5),
+            1000,
+        ),
+        (
+            "single_non_primary_waits",
+            [_obs("secondary", payment_date=date(2026, 12, 6))],
+            "dnse",
+            "single_source",
+            "secondary",
+            "waiting_non_primary",
+            date(2026, 12, 6),
+            1000,
+        ),
+        (
+            "mismatch_is_conflict",
+            [_obs("dnse", cash=1000), _obs("secondary", cash=1200)],
+            "dnse",
+            "conflict",
+            "dnse",
+            "conflict",
+            date(2026, 12, 5),
+            1000,
+        ),
+        (
+            "normalized_share_ratios_confirm",
+            [
+                _obs("dnse", kind="stock_dividend", cash=None, num=15, den=100),
+                _obs("secondary", kind="bonus_shares", cash=None, num=3, den=20),
+            ],
+            "dnse",
+            "confirmed",
+            "dnse",
+            None,
+            date(2026, 12, 5),
+            None,
+        ),
+        (
+            "manual_always_wins",
+            [_obs("dnse", cash=1000), _obs("manual", cash=1500)],
+            "dnse",
+            "manual",
+            "manual",
+            None,
+            date(2026, 12, 5),
+            1500,
+        ),
+    ],
+)
+def test_reconcile_key_cases(
+    name: str,
+    observations: list[Observation],
+    primary: str,
+    exp_status: str,
+    exp_source: str,
+    exp_reason: str | None,
+    exp_pay: date,
+    exp_cash: int | None,
+) -> None:
+    del name
+    dec = reconcile_key(observations, primary=primary)  # type: ignore[arg-type]
+    assert dec.status == exp_status
+    assert dec.source == exp_source
+    assert dec.reason == exp_reason
     assert dec.values is not None
-    assert dec.values.payment_date == date(2026, 12, 5)
-
-    # no dnse payment date -> the secondary payment date
-    d2 = _obs("dnse", payment_date=None)
-    s2 = _obs("secondary", payment_date=date(2026, 12, 6))
-    dec2 = reconcile_key([d2, s2], primary="dnse")
-    assert dec2.status == "confirmed"
-    assert dec2.values is not None
-    assert dec2.values.payment_date == date(2026, 12, 6)
-
-    # only primary dnse -> single_source (no waiting alert)
-    dec3 = reconcile_key([d1], primary="dnse")
-    assert dec3.status == "single_source"
-    assert dec3.reason is None
-
-    # only non-primary -> single_source + alert waiting_non_primary
-    dec4 = reconcile_key([s1], primary="dnse")
-    assert dec4.status == "single_source"
-    assert dec4.reason == "waiting_non_primary"
-
-    # 1,000 vs 1,200 VND -> conflict
-    dec5 = reconcile_key([_obs("dnse", cash=1000), _obs("secondary", cash=1200)], primary="dnse")
-    assert dec5.status == "conflict"
-
-    # 15% of shares vs 15/100 -> equal after normalization (3/20)
-    sd = _obs("dnse", kind="stock_dividend", cash=None, num=15, den=100)
-    bs = _obs("secondary", kind="bonus_shares", cash=None, num=3, den=20)
-    dec6 = reconcile_key([sd, bs], primary="dnse")
-    assert dec6.status == "confirmed"
-
-    # any manual observation -> manual with the manual values
-    m = _obs("manual", cash=1500)
-    dec7 = reconcile_key([d1, m], primary="dnse")
-    assert dec7.status == "manual"
-    assert dec7.source == "manual"
-    assert dec7.values is not None
-    assert dec7.values.cash_per_share == 1500
+    assert dec.values.payment_date == exp_pay
+    assert dec.values.cash_per_share == exp_cash

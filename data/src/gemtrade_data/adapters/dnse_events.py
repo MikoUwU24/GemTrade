@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Mapping, Sequence
 from datetime import date
 
@@ -5,6 +6,7 @@ from gemtrade_data.adapters.corporate_events import build_observation
 from gemtrade_data.adapters.dnse_client import DnseClient
 from gemtrade_data.jobs.corporate_actions import CorporateSource, Observation
 
+logger = logging.getLogger(__name__)
 CORPORATE_ACTIONS_PATH = "/market/corporate-actions"
 
 
@@ -41,10 +43,14 @@ class DnseEvents:
 
     def __init__(self, client: DnseClient) -> None:
         self._client = client
+        self.last_skipped = 0
 
     def fetch(self, symbols: Sequence[str], since: date) -> list[Observation]:
         payload = self._client.get(CORPORATE_ACTIONS_PATH, {})
-        observations, _ = parse_dnse_events(payload)
+        observations, skipped = parse_dnse_events(payload)
+        self.last_skipped = skipped
+        if skipped > 0:
+            logger.warning("dnse_events skipped=%d unparsed rows", skipped)
         allowed = set(symbols)
         return [
             obs

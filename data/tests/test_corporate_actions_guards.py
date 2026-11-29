@@ -124,3 +124,29 @@ def test_share_action_with_a_payment_date_does_not_re_alert_after_apply(
     outcome = _reconcile(fpt, rows)
 
     assert _alert_reasons(outcome) == []
+
+
+@pytest.mark.db
+def test_stock_dividend_and_bonus_shares_on_same_ex_date_collapse_to_one_row(
+    fpt: psycopg.Connection,
+) -> None:
+    sd = Observation(
+        source="dnse",
+        symbol="FPT",
+        kind="stock_dividend",
+        ex_date=EX_DATE,
+        record_date=date(2026, 11, 25),
+        payment_date=None,
+        cash_per_share=None,
+        ratio_numerator=3,
+        ratio_denominator=20,
+        raw={"kind": "stock_dividend"},
+    )
+    bs = _bonus_obs("manual", payment_date=None)
+    _reconcile(fpt, [sd, bs])
+    rows = fpt.execute(
+        "SELECT kind, kind_class, status FROM corporate_actions"
+        " WHERE symbol = 'FPT' AND ex_date = %s",
+        (EX_DATE,),
+    ).fetchall()
+    assert rows == [("bonus_shares", "shares", "manual")]

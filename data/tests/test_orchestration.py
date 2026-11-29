@@ -159,6 +159,13 @@ def _check_passed(result: ExecuteInProcessResult, check_name: str) -> bool:
     return evaluations[0].passed
 
 
+def test_eod_postcheck_depends_on_ohlcv_1d() -> None:
+    postcheck = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("corporate_actions_postcheck")
+    )
+    assert AssetKey("ohlcv_1d") in postcheck.dependency_keys
+
+
 def test_definitions_load() -> None:
     job = defs.resolve_job_def("nightly_eod")
     schedule = defs.resolve_schedule_def("nightly_eod_schedule")

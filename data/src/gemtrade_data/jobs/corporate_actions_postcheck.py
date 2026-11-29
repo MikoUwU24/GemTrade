@@ -9,40 +9,56 @@ from gemtrade_data.db.job_runs import JobOutcome
 logger = logging.getLogger(__name__)
 
 LOOKBACK_DAYS = 30
-HOSE_LOW_THRESHOLD = 10_000
-HOSE_MID_THRESHOLD = 50_000
-TICK_10 = 10
-TICK_50 = 50
-TICK_100 = 100
+DEFAULT_TICK = 100
 MISSING_THRESHOLD_SESSIONS = 2
 
 
-def _tick_size(exchange: str, price: int) -> int:
-    if exchange != "HOSE":
-        return TICK_100
-    if price < HOSE_LOW_THRESHOLD:
-        return TICK_10
-    if price < HOSE_MID_THRESHOLD:
-        return TICK_50
-    return TICK_100
+def _load_tick_size(conn: psycopg.Connection, exchange: str, ex_date: date, price: int) -> int:
+    row = conn.execute(
+        """
+        SELECT params->'ticks'
+        FROM market_rule_sets
+        WHERE scope = %s AND effective_from <= %s
+        ORDER BY effective_from DESC
+        LIMIT 1
+        """,
+        (exchange, ex_date),
+    ).fetchone()
+    if row is None or not isinstance(row[0], list):
+        return DEFAULT_TICK
+    tick = DEFAULT_TICK
+    best_min = -1
+    for entry in row[0]:
+        if isinstance(entry, dict):
+            min_price = int(entry.get("minPrice", 0))
+            if price >= min_price > best_min:
+                best_min = min_price
+                tick = int(entry.get("tick", DEFAULT_TICK))
+    return tick
 
 
-def _expected_new_close(
+def _is_ratio_mismatch(
     kind: str,
     old_close: int,
+    new_close: int,
+    tick: int,
     cash_per_share: int | None,
     ratio_num: int | None,
     ratio_den: int | None,
-) -> float | None:
+) -> tuple[bool, int | None]:
     if kind == "cash_dividend" and cash_per_share is not None:
-        return float(old_close - cash_per_share)
+        expected = old_close - cash_per_share
+        return (abs(new_close - expected) > tick, expected)
     if (
         kind in ("stock_dividend", "bonus_shares")
         and ratio_num is not None
         and ratio_den is not None
     ):
-        return old_close * ratio_den / (ratio_den + ratio_num)
-    return None
+        denom = ratio_den + ratio_num
+        mismatch = abs(new_close * denom - old_close * ratio_den) > tick * denom
+        expected_int = (old_close * ratio_den + denom // 2) // denom
+        return (mismatch, expected_int)
+    return (False, None)
 
 
 def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> JobOutcome:
@@ -108,16 +124,16 @@ def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> Job
             continue
 
         old_close, new_close = int(adj_row[0]), int(adj_row[1])
-        expected = _expected_new_close(kind, old_close, cash_per_share, ratio_num, ratio_den)
-        if expected is None:
-            continue
-        tick = _tick_size(exchange, old_close)
-        if abs(new_close - expected) > tick:
+        tick = _load_tick_size(conn, exchange, ex_date, old_close)
+        mismatch, expected = _is_ratio_mismatch(
+            kind, old_close, new_close, tick, cash_per_share, ratio_num, ratio_den
+        )
+        if mismatch:
             alert = {
                 "symbol": symbol,
                 "ex_date": ex_date.isoformat(),
                 "reason": "ratio_mismatch",
-                "expected": round(expected, 2),
+                "expected": expected,
                 "actual": new_close,
             }
             alerts.append(alert)
