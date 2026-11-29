@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   createTicketIdentity,
   estimateTicket,
-  nextClientOrderId,
+  identityForAttempt,
   resolvedContractLabel,
+  ticketKeyFor,
   validateTicket,
   type OrderTicket,
   type TicketContext,
@@ -149,12 +150,21 @@ describe("validateTicket & identity", () => {
 
   it("resubmitting an unchanged ticket reuses its clientOrderId (Review Focus 5)", () => {
     const ticket: OrderTicket = { side: "buy", type: "LO", quantity: 100, price: 44_500 };
-    const first = createTicketIdentity(ticket);
-    expect(nextClientOrderId(first, ticket, false).clientOrderId).toBe(first.clientOrderId);
-    expect(nextClientOrderId(first, { ...ticket, quantity: 200 }, false).clientOrderId).not.toBe(
+    const key = ticketKeyFor({ symbol: "FPT", ticket });
+    const first = createTicketIdentity(key);
+    expect(identityForAttempt(first, key).clientOrderId).toBe(first.clientOrderId);
+    expect(
+      identityForAttempt(first, ticketKeyFor({ symbol: "FPT", ticket: { ...ticket, quantity: 200 } })).clientOrderId,
+    ).not.toBe(first.clientOrderId);
+    expect(createTicketIdentity(key).clientOrderId).not.toBe(first.clientOrderId);
+  });
+
+  it("the same ticket on another symbol gets a new clientOrderId (review M-6)", () => {
+    const ticket: OrderTicket = { side: "buy", type: "LO", quantity: 1, price: 13_000 };
+    const first = createTicketIdentity(ticketKeyFor({ symbol: "VN30F1M", ticket }));
+    expect(identityForAttempt(first, ticketKeyFor({ symbol: "VN30F2M", ticket })).clientOrderId).not.toBe(
       first.clientOrderId,
     );
-    expect(nextClientOrderId(first, ticket, true).clientOrderId).not.toBe(first.clientOrderId);
   });
 
   it("resolvedContractLabel shows alias → contract only for aliases", () => {

@@ -1,7 +1,7 @@
-import type { Order } from "@gemtrade/contracts";
-import { useCallback, useMemo } from "react";
+import type { AccountKind, Order } from "@gemtrade/contracts";
+import { useCallback, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
-import { formatNumber } from "../lib/format-number";
+import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 import {
   groupOrdersByTab,
   ORDER_BOOK_TAB_LABELS,
@@ -10,28 +10,57 @@ import {
   orderSymbolLabel,
   type OrderBookTab,
 } from "./order-book";
-import { useCancelOrder } from "./use-trading";
+import { useCancelOrder, useTradingInfo } from "./use-trading";
 
 export interface OrderBookProperties {
   readonly accountId: string;
+  readonly accountKind: AccountKind;
   readonly orders: readonly Order[];
   readonly canCancel: boolean;
 }
 
-const TIME_START_INDEX = 11;
-const TIME_END_INDEX = 19;
+type PriceCellProperties = { readonly symbol: string; readonly limitPrice: number };
+
+const VN_TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 function formatPlacedTime(placedAt: string): string {
-  return placedAt.slice(TIME_START_INDEX, TIME_END_INDEX);
+  return VN_TIME_FORMAT.format(new Date(placedAt));
 }
+
+/** Stocks, ETFs and CWs trade at price scale 0, so the stored price is already in VND. */
+function StockPriceCell({ limitPrice }: PriceCellProperties) {
+  return <>{formatNumber(limitPrice)}</>;
+}
+
+/** Futures prices are scaled by the contract's priceScale (13000 = 1.300,0 points). */
+function FuturesPriceCell({ symbol, limitPrice }: PriceCellProperties) {
+  const info = useTradingInfo(symbol);
+  if (!info.data) return <>…</>;
+  return <>{createScaledPriceFormatter(info.data.priceScale)(limitPrice)}</>;
+}
+
+type PriceRenderer = (cell: PriceCellProperties) => ReactNode;
+
+const PRICE_RENDERER_BY_KIND: Readonly<Record<AccountKind, PriceRenderer>> = {
+  base: (cell) => <StockPriceCell {...cell} />,
+  derivatives: (cell) => <FuturesPriceCell {...cell} />,
+};
 
 function OrderRow({
   order,
+  renderPrice,
   showCancel,
   onCancel,
   isCancelling,
 }: {
   readonly order: Order;
+  readonly renderPrice: PriceRenderer;
   readonly showCancel: boolean;
   readonly onCancel: (event: React.MouseEvent<HTMLButtonElement>) => void;
   readonly isCancelling: boolean;
@@ -46,7 +75,7 @@ function OrderRow({
       <td className="py-1.5 pr-2">{order.type}</td>
       <td className="py-1.5 pr-2 text-right">{formatNumber(order.quantity)}</td>
       <td className="py-1.5 pr-2 text-right">
-        {order.limitPrice === null ? "MKT" : formatNumber(order.limitPrice)}
+        {order.limitPrice === null ? "MKT" : renderPrice({ symbol: order.symbol, limitPrice: order.limitPrice })}
       </td>
       <td className="py-1.5 pr-2 text-right">{formatNumber(order.filledQuantity)}</td>
       <td className="py-1.5 pr-2">{ORDER_STATUS_LABELS[order.status]}</td>
@@ -69,11 +98,13 @@ function OrderRow({
 
 function OrderTabTable({
   orders,
+  renderPrice,
   showCancel,
   onCancel,
   isCancelling,
 }: {
   readonly orders: readonly Order[];
+  readonly renderPrice: PriceRenderer;
   readonly showCancel: boolean;
   readonly onCancel: (event: React.MouseEvent<HTMLButtonElement>) => void;
   readonly isCancelling: boolean;
@@ -102,6 +133,7 @@ function OrderTabTable({
             <OrderRow
               key={order.id}
               order={order}
+              renderPrice={renderPrice}
               showCancel={showCancel}
               onCancel={onCancel}
               isCancelling={isCancelling}
@@ -113,7 +145,7 @@ function OrderTabTable({
   );
 }
 
-export function OrderBook({ accountId, orders, canCancel }: OrderBookProperties) {
+export function OrderBook({ accountId, accountKind, orders, canCancel }: OrderBookProperties) {
   const cancelOrder = useCancelOrder(accountId);
   const grouped = useMemo(() => groupOrdersByTab(orders), [orders]);
   const handleCancel = useCallback(
@@ -139,6 +171,7 @@ export function OrderBook({ accountId, orders, canCancel }: OrderBookProperties)
           <TabsContent key={tab} value={tab}>
             <OrderTabTable
               orders={grouped[tab]}
+              renderPrice={PRICE_RENDERER_BY_KIND[accountKind]}
               showCancel={tab === "open" && canCancel}
               onCancel={handleCancel}
               isCancelling={cancelOrder.isPending}

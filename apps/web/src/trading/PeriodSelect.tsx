@@ -30,7 +30,7 @@ export function PeriodSelect({ accounts, selectedId, onSelect }: PeriodSelectPro
       >
         {sorted.map((account) => (
           <option key={account.id} value={account.id}>
-            {`Giai đoạn ${account.periodNo} (${account.status === "active" ? "Đang hoạt động" : "Đã đóng"})`}
+            {`Giai đoạn ${account.periodNo}${account.status === "active" ? " (đang dùng)" : ""}`}
           </option>
         ))}
       </select>

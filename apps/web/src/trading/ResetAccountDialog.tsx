@@ -9,7 +9,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import { useToast } from "../components/Toaster";
+import { formatNumber } from "../lib/format-number";
 import { useResetAccount } from "./use-trading";
+
+const RESET_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** Pinned format `dd/MM/yyyy HH:mm` in Vietnam time, whatever the browser's locale or zone. */
+function formatResetDate(iso: string): string {
+  return RESET_DATE_FORMAT.format(new Date(iso)).replace(",", "");
+}
 
 export interface ResetAccountDialogProperties {
   readonly account: AccountSummary;
@@ -24,16 +41,23 @@ function isResetLocked(resetAvailableAt: string | null): boolean {
 export function ResetAccountDialog({ account, onResetSuccess }: ResetAccountDialogProperties) {
   const [open, setOpen] = useState(false);
   const resetMutation = useResetAccount(account.id);
+  const toast = useToast();
   const locked = isResetLocked(account.resetAvailableAt);
   const disabled = account.status !== "active" || locked || resetMutation.isPending;
 
   const handleOpen = useCallback(() => setOpen(true), []);
   const handleClose = useCallback(() => setOpen(false), []);
-  const handleConfirm = useCallback(async () => {
-    const result = await resetMutation.mutateAsync();
-    setOpen(false);
-    onResetSuccess?.(result.id);
-  }, [resetMutation, onResetSuccess]);
+  // mutate (not mutateAsync): the hook already toasts failures such as 429 from another tab,
+  // and an awaited rejection here would be unhandled.
+  const handleConfirm = useCallback(() => {
+    resetMutation.mutate(undefined, {
+      onSuccess: (nextAccount) => {
+        toast(`Đã đặt lại tài khoản. Bắt đầu giai đoạn ${nextAccount.periodNo}.`);
+        onResetSuccess?.(nextAccount.id);
+      },
+      onSettled: () => setOpen(false),
+    });
+  }, [resetMutation, onResetSuccess, toast]);
 
   return (
     <div className="flex items-center gap-2">
@@ -42,7 +66,7 @@ export function ResetAccountDialog({ account, onResetSuccess }: ResetAccountDial
       </Button>
       {locked && account.resetAvailableAt ? (
         <span className="text-xs text-muted-foreground">
-          Có thể đặt lại từ {new Date(account.resetAvailableAt).toLocaleString("vi-VN")}
+          Có thể đặt lại từ {formatResetDate(account.resetAvailableAt)}
         </span>
       ) : null}
       <Dialog open={open} onOpenChange={setOpen}>
@@ -50,7 +74,7 @@ export function ResetAccountDialog({ account, onResetSuccess }: ResetAccountDial
           <DialogHeader>
             <DialogTitle>Xác nhận đặt lại tài khoản</DialogTitle>
             <DialogDescription>
-              Giai đoạn hiện tại sẽ được đóng lại (chỉ xem) và hệ thống sẽ mở giai đoạn mới với số dư ban đầu.
+              {`Tài khoản sẽ về ${formatNumber(account.initialCash)} đ, lệnh đang chờ bị hủy. Lịch sử giai đoạn cũ vẫn xem được.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -58,7 +82,7 @@ export function ResetAccountDialog({ account, onResetSuccess }: ResetAccountDial
               Hủy
             </Button>
             <Button type="button" disabled={resetMutation.isPending} onClick={handleConfirm}>
-              Xác nhận
+              Đặt lại
             </Button>
           </DialogFooter>
         </DialogContent>

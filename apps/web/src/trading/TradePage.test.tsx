@@ -2,6 +2,7 @@ import type { AccountDetail, AccountSummary, Order, TradingInfo } from "@gemtrad
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api/client";
 import { ApiProvider } from "../api/context";
 import { createFakeClient, route, SAMPLE_ME } from "../auth/test-utils";
 import { ToastProvider } from "../components/Toaster";
@@ -79,6 +80,21 @@ const FPT_INFO: TradingInfo = {
   futures: null,
 };
 
+const VN30F_INFO = (symbol: string, contractSymbol: string): TradingInfo => ({
+  ...FPT_INFO,
+  symbol,
+  contractSymbol,
+  kind: "future",
+  exchange: "HNX",
+  priceScale: 1,
+  lastTradingDate: "2030-01-17",
+  lotSize: 1,
+  tickSizes: [{ minPrice: 0, tick: 1 }],
+  limits: { ref: 13_000, ceil: 13_910, floor: 12_090 },
+  fees: null,
+  futures: { vndPerPriceUnit: 10_000, initialMarginBps: 1_700, feePerContract: 20_000, taxBps: 5 },
+});
+
 function makeFakeWs(): { readonly client: WsClient; readonly emit: (event: string) => void } {
   const listeners = new Map<string, Set<() => void>>();
   const client = {
@@ -117,6 +133,8 @@ function renderTradePage(
     route("GET", `/accounts/${CLOSED_ID}/orders`, () => ({ orders: [makeOrder({ accountId: CLOSED_ID })] })),
     route("GET", `/accounts/${DERIV_ID}/orders`, () => ({ orders: [] })),
     route("GET", "/instruments/FPT/trading-info", () => FPT_INFO),
+    route("GET", "/instruments/VN30F1M/trading-info", () => VN30F_INFO("VN30F1M", "41I1GC000")),
+    route("GET", "/instruments/VN30F2M/trading-info", () => VN30F_INFO("VN30F2M", "41I1GD000")),
   ]);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -155,29 +173,89 @@ describe("TradePage", () => {
     await waitFor(() => expect(ordersCalls).toBeGreaterThanOrEqual(MIN_REFETCH_CALLS));
   });
 
-  it("a closed period is read-only", async () => {
+  it("a closed period is read-only: its open order row shows without a cancel button", async () => {
     renderTradePage([BASE_SUMMARY, CLOSED_SUMMARY]);
     await waitFor(() => expect(screen.getByText("Đặt lệnh")).toBeTruthy());
 
     fireEvent.change(screen.getByLabelText("Giai đoạn"), { target: { value: CLOSED_ID } });
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Đặt lệnh" })).toBeNull());
+    expect(await screen.findByRole("cell", { name: "FPT" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đặt lệnh" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Hủy" })).toBeNull();
+    expect(screen.getByText("Giai đoạn đã đóng — chỉ xem.")).toBeTruthy();
   });
 
-  it("the Phái sinh toggle shows the derivatives order book and the S7 placeholder instead of the portfolio", async () => {
-    renderTradePage();
-    await waitFor(() => expect(screen.getByRole("button", { name: "Phái sinh" })).toBeTruthy());
+  it("periods are labelled with the pinned copy", async () => {
+    renderTradePage([BASE_SUMMARY, CLOSED_SUMMARY]);
+    expect(await screen.findByRole("option", { name: "Giai đoạn 2 (đang dùng)" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Giai đoạn 1" })).toBeTruthy();
+  });
+});
+
+describe("TradePage derivatives (Ruling 16)", () => {
+  it("Phái sinh loads the derivatives order book, defaults to VN30F1M and shows the quick pick, not the portfolio, reset or periods", async () => {
+    let derivativesOrderCalls = 0;
+    renderTradePage([BASE_SUMMARY, DERIV_SUMMARY], [
+      route("GET", `/accounts/${DERIV_ID}/orders`, () => {
+        derivativesOrderCalls += 1;
+        return { orders: [] as Order[] };
+      }),
+    ]);
+    await screen.findByText("Danh mục");
 
     fireEvent.click(screen.getByRole("button", { name: "Phái sinh" }));
-    await waitFor(() =>
-      expect(screen.getByText("Danh mục phái sinh và ký quỹ: sắp có (S7)")).toBeTruthy(),
-    );
-  });
 
-  it("reset is disabled until resetAvailableAt and confirms before resetting", async () => {
+    expect(await screen.findByText("Hợp đồng: VN30F1M → 41I1GC000")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "VN30F2M" })).toBeTruthy();
+    expect(screen.getByText("Danh mục phái sinh và ký quỹ: sắp có (S7)")).toBeTruthy();
+    expect(derivativesOrderCalls).toBeGreaterThan(0);
+    expect(screen.queryByText("Danh mục")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Đặt lại tài khoản" })).toBeNull();
+    expect(screen.queryByLabelText("Giai đoạn")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "VN30F2M" }));
+    expect(await screen.findByText("Hợp đồng: VN30F2M → 41I1GD000")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cơ sở" }));
+    expect(await screen.findByText("Danh mục")).toBeTruthy();
+    expect((screen.getByLabelText("Mã CK") as HTMLInputElement).value).toBe("FPT");
+  });
+});
+
+describe("TradePage reset (BR-31)", () => {
+  it("reset is disabled until resetAvailableAt, shown as dd/MM/yyyy HH:mm in Vietnam time", async () => {
     renderTradePage([{ ...BASE_SUMMARY, resetAvailableAt: "2099-01-01T00:00:00.000Z" }]);
     const disabledButton = await screen.findByRole("button", { name: "Đặt lại tài khoản" });
     expect((disabledButton as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Có thể đặt lại từ/)).toBeTruthy();
+    expect(screen.getByText("Có thể đặt lại từ 01/01/2099 07:00")).toBeTruthy();
+  });
+
+  it("confirming resets the account and announces the new period", async () => {
+    const resets: string[] = [];
+    renderTradePage([BASE_SUMMARY], [
+      route("POST", `/accounts/${ACCOUNT_ID}/reset`, () => {
+        resets.push(ACCOUNT_ID);
+        return { account: { ...BASE_SUMMARY, id: CLOSED_ID, periodNo: 3 } };
+      }),
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Đặt lại tài khoản" }));
+    expect(
+      screen.getByText("Tài khoản sẽ về 1.000.000.000 đ, lệnh đang chờ bị hủy. Lịch sử giai đoạn cũ vẫn xem được."),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Đặt lại" }));
+
+    expect(await screen.findByText("Đã đặt lại tài khoản. Bắt đầu giai đoạn 3.")).toBeTruthy();
+    expect(resets).toEqual([ACCOUNT_ID]);
+  });
+
+  it("a 429 from another tab shows the cooldown message and closes the dialog without an unhandled rejection", async () => {
+    renderTradePage([BASE_SUMMARY], [
+      route("POST", `/accounts/${ACCOUNT_ID}/reset`, () => new ApiError({ status: 429, code: "ACCOUNT_RESET_TOO_SOON" })),
+    ]);
+    fireEvent.click(await screen.findByRole("button", { name: "Đặt lại tài khoản" }));
+    fireEvent.click(screen.getByRole("button", { name: "Đặt lại" }));
+
+    expect(await screen.findByText("Tài khoản chỉ được đặt lại 1 lần trong 7 ngày.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Đặt lại" })).toBeNull());
   });
 });

@@ -11,7 +11,7 @@ import {
   tickSizeAt,
   tradeFee,
 } from "@gemtrade/trading-core";
-import { createPriceFormatter, formatNumber } from "../lib/format-number";
+import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 
 export interface OrderTicket {
   readonly side: OrderSide;
@@ -43,27 +43,23 @@ function formatVnDate(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
-function ticketKeyFor(ticket: OrderTicket): string {
-  return `${ticket.side}|${ticket.type}|${ticket.quantity}|${ticket.price ?? "MKT"}`;
+/** Identifies what a clientOrderId was minted for; any change (symbol included) needs a new id. */
+export function ticketKeyFor(input: { readonly symbol: string; readonly ticket: OrderTicket }): string {
+  const { symbol, ticket } = input;
+  return `${symbol}|${ticket.side}|${ticket.type}|${ticket.quantity}|${ticket.price ?? "MKT"}`;
 }
 
-export function createTicketIdentity(ticket?: OrderTicket): TicketIdentity {
-  return {
-    clientOrderId: crypto.randomUUID(),
-    ticketKey: ticket ? ticketKeyFor(ticket) : "",
-  };
+/** A fresh id: the first attempt, after a success, or after the server refused the key (409). */
+export function createTicketIdentity(ticketKey = ""): TicketIdentity {
+  return { clientOrderId: crypto.randomUUID(), ticketKey };
 }
 
-export function nextClientOrderId(
-  previous: TicketIdentity,
-  ticket: OrderTicket,
-  submittedOk: boolean,
-): TicketIdentity {
-  const nextKey = ticketKeyFor(ticket);
-  if (!submittedOk && (previous.ticketKey === "" || previous.ticketKey === nextKey)) {
-    return { clientOrderId: previous.clientOrderId, ticketKey: nextKey };
+/** A retry of the same ticket keeps its id so the server deduplicates it (S5 Ruling 5). */
+export function identityForAttempt(previous: TicketIdentity, ticketKey: string): TicketIdentity {
+  if (previous.ticketKey === "" || previous.ticketKey === ticketKey) {
+    return { clientOrderId: previous.clientOrderId, ticketKey };
   }
-  return { clientOrderId: crypto.randomUUID(), ticketKey: nextKey };
+  return createTicketIdentity(ticketKey);
 }
 
 export function resolvedContractLabel(info: TradingInfo): string | null {
@@ -163,7 +159,7 @@ export function validateTicket(ticket: OrderTicket, context: TicketContext): rea
     errors.push(`Khối lượng phải là bội số của ${formatNumber(info.lotSize)}.`);
   }
 
-  const formatPrice = createPriceFormatter(info.priceScale);
+  const formatPrice = createScaledPriceFormatter(info.priceScale);
   errors.push(...validatePriceAndBand(ticket, info, formatPrice));
 
   if (info.futures !== null) return errors;

@@ -1,18 +1,26 @@
-import { CONTINUOUS_FUTURES_ALIASES, type Order, type OrderSide, type OrderType, type TradingInfo } from "@gemtrade/contracts";
+import {
+  CONTINUOUS_FUTURES_ALIASES,
+  type AccountKind,
+  type Order,
+  type OrderSide,
+  type OrderType,
+  type TradingInfo,
+} from "@gemtrade/contracts";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useForm, type UseFormRegister } from "react-hook-form";
 import { z } from "zod";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
-import { createPriceFormatter, formatNumber } from "../lib/format-number";
+import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 import { priceColor, priceColorClass } from "../pages/board/price-color";
 import {
   createTicketIdentity,
   estimateTicket,
   formatPendingT2Message,
-  nextClientOrderId,
+  identityForAttempt,
   resolvedContractLabel,
+  ticketKeyFor,
   validateTicket,
   type OrderTicket,
   type TicketContext,
@@ -20,10 +28,11 @@ import {
   type TicketIdentity,
 } from "./order-ticket";
 import { usePlaceOrder } from "./use-trading";
+import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
 
 const ORDER_TYPES_BASE: readonly OrderType[] = ["LO", "MKT", "ATO", "ATC"];
 const ORDER_TYPES_FUTURES: readonly OrderType[] = ["LO", "MKT"];
-const DECIMAL_BASE = 10;
+const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = { base: "cơ sở", derivatives: "phái sinh" };
 
 const formSchema = z.object({
   side: z.enum(["buy", "sell"]),
@@ -36,18 +45,17 @@ type FormValues = z.infer<typeof formSchema>;
 
 export interface OrderFormProperties {
   readonly accountId: string;
+  readonly accountKind: AccountKind;
   readonly symbol: string;
   readonly context: TicketContext;
   readonly onSelectSymbol?: (symbol: string) => void;
   readonly onPlaced?: (order: Order) => void;
 }
 
-function parseScaledPrice(raw: string, priceScale: number): number | null {
-  const cleaned = raw.trim().replaceAll(",", ".");
-  if (!cleaned) return null;
-  const parsed = Number(cleaned);
-  if (!Number.isFinite(parsed) || parsed <= 0) return null;
-  return Math.round(parsed * DECIMAL_BASE ** priceScale);
+function accountMismatchMessage(accountKind: AccountKind, info: TradingInfo): string | null {
+  const tradesOnDerivatives = info.kind === "future";
+  if (tradesOnDerivatives === (accountKind === "derivatives")) return null;
+  return `Mã này không giao dịch trên tài khoản ${ACCOUNT_KIND_LABELS[accountKind]}.`;
 }
 
 function typeLabel(type: OrderType): string {
@@ -56,7 +64,7 @@ function typeLabel(type: OrderType): string {
 
 function ReferenceStrip({ info }: { readonly info: TradingInfo }) {
   if (!info.limits) return null;
-  const formatPrice = createPriceFormatter(info.priceScale);
+  const formatPrice = createScaledPriceFormatter(info.priceScale);
   const { ceil, floor, ref } = info.limits;
   const limits = { ceil, floor, ref };
   return (
@@ -249,7 +257,8 @@ function useOrderSubmission(input: {
     setClientErrors(errors);
     if (errors.length > 0) return;
 
-    const identity = nextClientOrderId(identityReference.current, ticket, false);
+    const ticketKey = ticketKeyFor({ symbol, ticket });
+    const identity = identityForAttempt(identityReference.current, ticketKey);
     identityReference.current = identity;
     try {
       const order = await placeOrder.mutateAsync({
@@ -260,9 +269,13 @@ function useOrderSubmission(input: {
         quantity: ticket.quantity,
         ...(ticket.type === "LO" && ticket.price !== null ? { limitPrice: ticket.price } : {}),
       });
-      identityReference.current = nextClientOrderId(identity, ticket, true);
+      identityReference.current = createTicketIdentity(ticketKey);
       onPlaced?.(order);
     } catch (error) {
+      // The server refused this key for good (e.g. the alias rolled overnight); a retry needs a new one.
+      if (error instanceof ApiError && error.code === "ORDER_IDEMPOTENCY_KEY_REUSED") {
+        identityReference.current = createTicketIdentity(ticketKey);
+      }
       const t2 =
         error instanceof ApiError && error.code === "ORDER_POSITION_INSUFFICIENT" && context.position
           ? formatPendingT2Message(context.position)
@@ -272,6 +285,23 @@ function useOrderSubmission(input: {
   }, [context, onPlaced, placeOrder, symbol, ticket]);
 
   return { submit, clientErrors, serverError, isPending: placeOrder.isPending };
+}
+
+function TicketErrors({
+  clientErrors,
+  serverError,
+}: {
+  readonly clientErrors: readonly string[];
+  readonly serverError: string | null;
+}) {
+  return (
+    <div role="alert" className="flex flex-col gap-1">
+      {clientErrors.map((error) => (
+        <p key={error} className="text-xs text-rose-500">{error}</p>
+      ))}
+      {serverError && <p className="text-xs text-rose-500">{serverError}</p>}
+    </div>
+  );
 }
 
 function OrderFormHeader({ symbol, info }: { readonly symbol: string; readonly info: TradingInfo }) {
@@ -287,9 +317,10 @@ function OrderFormHeader({ symbol, info }: { readonly symbol: string; readonly i
   );
 }
 
-export function OrderForm({ accountId, symbol, context, onSelectSymbol, onPlaced }: OrderFormProperties) {
+export function OrderForm({ accountId, accountKind, symbol, context, onSelectSymbol, onPlaced }: OrderFormProperties) {
   const { info } = context;
   const isFutures = info.futures !== null;
+  const mismatch = accountMismatchMessage(accountKind, info);
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: { side: "buy", type: "LO", quantity: String(info.lotSize), priceText: "" },
@@ -299,8 +330,8 @@ export function OrderForm({ accountId, symbol, context, onSelectSymbol, onPlaced
     () => ({
       side: values.side,
       type: values.type,
-      quantity: Number.parseInt(values.quantity, 10) || 0,
-      price: values.type === "LO" ? parseScaledPrice(values.priceText, info.priceScale) : null,
+      quantity: parseQuantityInput(values.quantity) ?? 0,
+      price: values.type === "LO" ? parsePriceInput(values.priceText, info.priceScale) : null,
     }),
     [values.side, values.type, values.quantity, values.priceText, info.priceScale],
   );
@@ -315,7 +346,8 @@ export function OrderForm({ accountId, symbol, context, onSelectSymbol, onPlaced
   return (
     <form onSubmit={handleFormSubmit} className="flex flex-col gap-3 rounded-lg border p-4">
       <OrderFormHeader symbol={symbol} info={info} />
-      {isFutures && <FuturesQuickPick symbol={symbol} onSelectSymbol={onSelectSymbol} />}
+      {accountKind === "derivatives" && <FuturesQuickPick symbol={symbol} onSelectSymbol={onSelectSymbol} />}
+      {mismatch && <p role="alert" className="text-xs text-rose-500">{mismatch}</p>}
       <SideSelector activeSide={values.side} onSelect={handleSide} />
       <OrderTypeSelector
         orderTypes={isFutures ? ORDER_TYPES_FUTURES : ORDER_TYPES_BASE}
@@ -324,13 +356,10 @@ export function OrderForm({ accountId, symbol, context, onSelectSymbol, onPlaced
       />
       <TicketInputs register={form.register} showPrice={values.type === "LO"} />
       <EstimateSummary estimate={estimate} side={values.side} isFutures={isFutures} />
-      {clientErrors.map((error) => (
-        <p key={error} className="text-xs text-rose-500">{error}</p>
-      ))}
-      {serverError && <p className="text-xs text-rose-500">{serverError}</p>}
+      <TicketErrors clientErrors={clientErrors} serverError={serverError} />
       <button
         type="submit"
-        disabled={isPending}
+        disabled={isPending || mismatch !== null}
         className="rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
       >
         Đặt lệnh

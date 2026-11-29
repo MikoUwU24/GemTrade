@@ -14,6 +14,7 @@ export interface TradePageProperties {
 }
 
 const DEFAULT_BASE_SYMBOL = "FPT";
+const DEFAULT_DERIVATIVES_SYMBOL = "VN30F1M";
 
 function buildTicketContext(detail: AccountDetail, info: TradingInfo, symbol: string): TicketContext {
   if (detail.kind === "derivatives") {
@@ -67,13 +68,18 @@ function AccountToolbar({
   readonly onSelectPeriod: (accountId: string) => void;
   readonly onResetSuccess: (newAccountId: string) => void;
 }) {
+  // Ruling 16: periods and reset belong to the base account; derivatives reset waits for S7
+  // (it would abandon open futures positions without MTM or closing).
+  const isBase = kind === "base";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <KindToggle kind={kind} onChange={onKindChange} />
-        <PeriodSelect accounts={kindAccounts} selectedId={selectedAccount.id} onSelect={onSelectPeriod} />
+        {isBase && (
+          <PeriodSelect accounts={kindAccounts} selectedId={selectedAccount.id} onSelect={onSelectPeriod} />
+        )}
       </div>
-      <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />
+      {isBase && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
     </div>
   );
 }
@@ -105,12 +111,14 @@ function SymbolPicker({
 }
 
 function TicketColumn({
+  kind,
   symbol,
   onSymbolChange,
   selectedAccount,
   detail,
   info,
 }: {
+  readonly kind: AccountKind;
   readonly symbol: string;
   readonly onSymbolChange: (nextSymbol: string) => void;
   readonly selectedAccount: AccountSummary;
@@ -129,7 +137,7 @@ function TicketColumn({
         <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
       </div>
       {isActive && ticketContext ? (
-        <OrderForm accountId={selectedAccount.id} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
+        <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
       ) : (
         <div className="rounded-lg border p-4 text-sm text-muted-foreground">
           {isActive ? "Đang tải thông tin giao dịch…" : "Giai đoạn đã đóng — chỉ xem."}
@@ -160,6 +168,7 @@ function TradeWorkspace({
   return (
     <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
       <TicketColumn
+        kind={kind}
         symbol={symbol}
         onSymbolChange={onSymbolChange}
         selectedAccount={selectedAccount}
@@ -174,7 +183,7 @@ function TradeWorkspace({
         ) : detail?.kind === "base" ? (
           <Portfolio account={detail} />
         ) : null}
-        <OrderBook accountId={selectedAccount.id} orders={ordersQuery.data ?? []} canCancel={isActive} />
+        <OrderBook accountId={selectedAccount.id} accountKind={kind} orders={ordersQuery.data ?? []} canCancel={isActive} />
       </div>
     </div>
   );
@@ -205,7 +214,15 @@ export function TradePage({ initialSymbol }: TradePageProperties) {
   const { me } = useMe();
   useOrderEvents(me?.id);
   const [kind, setKind] = useState<AccountKind>("base");
-  const [symbol, setSymbol] = useState(initialSymbol ?? DEFAULT_BASE_SYMBOL);
+  const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>({
+    base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
+    derivatives: DEFAULT_DERIVATIVES_SYMBOL,
+  });
+  const symbol = symbols[kind];
+  const setSymbol = useCallback(
+    (nextSymbol: string) => setSymbols((previous) => ({ ...previous, [kind]: nextSymbol })),
+    [kind],
+  );
   const { accountsQuery, kindAccounts, selectedAccount, selectPeriod } = useAccountSelection(kind);
   const detailQuery = useAccountDetail(selectedAccount?.id);
   const infoQuery = useTradingInfo(symbol);
