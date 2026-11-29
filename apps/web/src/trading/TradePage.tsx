@@ -1,5 +1,7 @@
 import type { AccountDetail, AccountKind, AccountSummary, TradingInfo } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { ApiError } from "../api/client";
+import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
@@ -11,6 +13,8 @@ import { useAccountDetail, useAccounts, useOrderEvents, useOrders, useTradingInf
 
 export interface TradePageProperties {
   readonly initialSymbol?: string;
+  /** Called when the user picks another base symbol, so the route can keep `?symbol=` in sync. */
+  readonly onBaseSymbolChange?: (symbol: string) => void;
 }
 
 const DEFAULT_BASE_SYMBOL = "FPT";
@@ -22,6 +26,12 @@ function buildTicketContext(detail: AccountDetail, info: TradingInfo, symbol: st
   }
   const position = detail.positions.find((item) => item.symbol === symbol);
   return { info, cashAvailable: detail.cash.available, position };
+}
+
+function tradingInfoErrorMessage(error: Error, symbol: string): string {
+  return error instanceof ApiError && error.code === "INSTRUMENT_NOT_FOUND"
+    ? `Không tìm thấy thông tin giao dịch cho mã ${symbol}.`
+    : messageForError(error);
 }
 
 function KindToggle({
@@ -143,7 +153,7 @@ function TicketColumn({
   readonly selectedAccount: AccountSummary;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
-  readonly infoError: boolean;
+  readonly infoError: Error | null;
 }) {
   const isActive = selectedAccount.status === "active";
   const ticketContext = useMemo(
@@ -160,7 +170,7 @@ function TicketColumn({
         <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
       ) : isActive && infoError ? (
         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
-          Không tìm thấy thông tin giao dịch cho mã {symbol}.
+          {tradingInfoErrorMessage(infoError, symbol)}
         </div>
       ) : (
         <div className="rounded-lg border p-4 text-sm text-muted-foreground">
@@ -186,7 +196,7 @@ function TradeWorkspace({
   readonly selectedAccount: AccountSummary;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
-  readonly infoError: boolean;
+  readonly infoError: Error | null;
 }) {
   const ordersQuery = useOrders(selectedAccount.id);
   const isActive = selectedAccount.status === "active";
@@ -237,10 +247,11 @@ function useAccountSelection(kind: AccountKind) {
   return { accountsQuery, kindAccounts, selectedAccount, selectPeriod };
 }
 
-export function TradePage({ initialSymbol }: TradePageProperties) {
-  const { me } = useMe();
-  useOrderEvents(me?.id);
-  const [kind, setKind] = useState<AccountKind>("base");
+/** One ticket symbol per account kind; the base one follows (and writes back) `?symbol=`. */
+function useTicketSymbol(
+  kind: AccountKind,
+  { initialSymbol, onBaseSymbolChange }: TradePageProperties,
+): readonly [string, (nextSymbol: string) => void] {
   const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>({
     base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
     derivatives: DEFAULT_DERIVATIVES_SYMBOL,
@@ -249,11 +260,21 @@ export function TradePage({ initialSymbol }: TradePageProperties) {
     if (!initialSymbol) return;
     setSymbols((previous) => (previous.base === initialSymbol ? previous : { ...previous, base: initialSymbol }));
   }, [initialSymbol]);
-  const symbol = symbols[kind];
   const setSymbol = useCallback(
-    (nextSymbol: string) => setSymbols((previous) => ({ ...previous, [kind]: nextSymbol })),
-    [kind],
+    (nextSymbol: string) => {
+      setSymbols((previous) => ({ ...previous, [kind]: nextSymbol }));
+      if (kind === "base") onBaseSymbolChange?.(nextSymbol);
+    },
+    [kind, onBaseSymbolChange],
   );
+  return [symbols[kind], setSymbol];
+}
+
+export function TradePage(properties: TradePageProperties) {
+  const { me } = useMe();
+  useOrderEvents(me?.id);
+  const [kind, setKind] = useState<AccountKind>("base");
+  const [symbol, setSymbol] = useTicketSymbol(kind, properties);
   const { accountsQuery, kindAccounts, selectedAccount, selectPeriod } = useAccountSelection(kind);
   const detailQuery = useAccountDetail(selectedAccount?.id);
   const infoQuery = useTradingInfo(symbol);
@@ -283,7 +304,7 @@ export function TradePage({ initialSymbol }: TradePageProperties) {
         selectedAccount={selectedAccount}
         detail={detailQuery.data}
         info={infoQuery.data}
-        infoError={infoQuery.isError}
+        infoError={infoQuery.error}
       />
     </main>
   );

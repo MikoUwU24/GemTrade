@@ -121,6 +121,7 @@ function makeFakeWs(): { readonly client: WsClient; readonly emit: (event: strin
 function renderTradePage(
   accounts: AccountSummary[] = [BASE_SUMMARY, DERIV_SUMMARY],
   extraRoutes: ReturnType<typeof route>[] = [],
+  onBaseSymbolChange: (symbol: string) => void = () => undefined,
 ) {
   const ws = makeFakeWs();
   const store = createMarketStore();
@@ -144,7 +145,7 @@ function renderTradePage(
       <QueryClientProvider client={queryClient}>
         <RealtimeProvider client={ws.client} store={store}>
           <ToastProvider>
-            <TradePage initialSymbol={symbol} />
+            <TradePage initialSymbol={symbol} onBaseSymbolChange={onBaseSymbolChange} />
           </ToastProvider>
         </RealtimeProvider>
       </QueryClientProvider>
@@ -334,5 +335,40 @@ describe("TradePage session phase (cleanup I2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Đặt lệnh" }));
     await waitFor(() => expect(posted).toBe(1));
     expect(screen.queryByText("Thị trường hiện đang đóng cửa.")).toBeNull();
+  });
+});
+
+describe("TradePage symbol picker (review M-12)", () => {
+  async function submitSymbol(nextSymbol: string): Promise<void> {
+    const input = await screen.findByLabelText("Mã CK");
+    fireEvent.change(input, { target: { value: nextSymbol } });
+    fireEvent.submit(input.closest("form")!);
+  }
+
+  it("an unknown symbol (404) says the symbol was not found", async () => {
+    renderTradePage([BASE_SUMMARY], [
+      route("GET", "/instruments/MISSING/trading-info", () => new ApiError({ status: 404, code: "INSTRUMENT_NOT_FOUND" })),
+    ]);
+    await submitSymbol("MISSING");
+    expect((await screen.findByRole("alert")).textContent).toBe("Không tìm thấy thông tin giao dịch cho mã MISSING.");
+  });
+
+  it("a server or network error is not reported as an unknown symbol", async () => {
+    renderTradePage([BASE_SUMMARY], [
+      route("GET", "/instruments/VNM/trading-info", () => new ApiError({ status: 500, code: "INTERNAL" })),
+    ]);
+    await submitSymbol("VNM");
+    expect((await screen.findByRole("alert")).textContent).toBe("Đã có lỗi xảy ra, vui lòng thử lại.");
+  });
+
+  it("a base symbol change is written back for the ?symbol= search param", async () => {
+    const written: string[] = [];
+    renderTradePage(
+      [BASE_SUMMARY],
+      [route("GET", "/instruments/VNM/trading-info", () => ({ ...FPT_INFO, symbol: "VNM" }))],
+      (symbol) => written.push(symbol),
+    );
+    await submitSymbol("VNM");
+    await waitFor(() => expect(written).toEqual(["VNM"]));
   });
 });

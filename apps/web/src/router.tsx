@@ -152,9 +152,14 @@ const tradeRoute = createRoute({
   validateSearch: tradeSearchSchema,
   component: function TradeRoute() {
     const { symbol } = tradeRoute.useSearch();
+    const navigate = tradeRoute.useNavigate();
+    const handleBaseSymbolChange = useCallback(
+      (nextSymbol: string) => void navigate({ search: { symbol: nextSymbol }, replace: true }),
+      [navigate],
+    );
     return (
       <RequireAuth>
-        <TradePage initialSymbol={symbol} />
+        <TradePage initialSymbol={symbol} onBaseSymbolChange={handleBaseSymbolChange} />
       </RequireAuth>
     );
   },
