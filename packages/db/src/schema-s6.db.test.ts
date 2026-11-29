@@ -338,4 +338,28 @@ describe("S6 futures balances & rule seeds", () => {
       .execute();
     expect(rows.map((row) => row.scope).sort()).toEqual(["CORPORATE", "VN30F"]);
   });
+
+  it("ledger_postings rejects fut.* on base accounts and cash/sec on derivatives accounts (M5)", async () => {
+    await expect(
+      insertSimpleJournal(
+        baseAccountId,
+        { kind: "order_hold", refType: "account", refId: baseAccountId },
+        [
+          { accountId: baseAccountId, bucket: FUT_CASH_BUCKET, unit: VND_UNIT, amount: 1000 },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.mtm", unit: VND_UNIT, amount: -1000 },
+        ],
+      ),
+    ).rejects.toThrow(/only valid on derivatives accounts/);
+
+    await expect(
+      insertSimpleJournal(
+        derivAccountId,
+        { kind: "order_hold", refType: "account", refId: derivAccountId },
+        [
+          { accountId: derivAccountId, bucket: "cash.available", unit: VND_UNIT, amount: 1000 },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.capital", unit: VND_UNIT, amount: -1000 },
+        ],
+      ),
+    ).rejects.toThrow(/only valid on base accounts/);
+  });
 });

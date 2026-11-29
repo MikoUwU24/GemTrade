@@ -45,6 +45,32 @@ $$;
 
 
 --
+-- Name: ledger_assert_posting_account_kind(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.ledger_assert_posting_account_kind() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE acct_kind text;
+BEGIN
+  IF NEW.bucket LIKE 'sys.%' THEN
+    RETURN NEW;
+  END IF;
+  SELECT kind INTO acct_kind FROM paper_accounts WHERE id = NEW.account_id;
+  IF NEW.bucket LIKE 'fut.%' AND acct_kind IS DISTINCT FROM 'derivatives' THEN
+    RAISE EXCEPTION 'bucket % is only valid on derivatives accounts (account % is %)',
+      NEW.bucket, NEW.account_id, acct_kind USING ERRCODE = 'check_violation';
+  END IF;
+  IF NEW.bucket IN ('cash.available', 'cash.held', 'sec.available', 'sec.held', 'sec.pending')
+     AND acct_kind IS DISTINCT FROM 'base' THEN
+    RAISE EXCEPTION 'bucket % is only valid on base accounts (account % is %)',
+      NEW.bucket, NEW.account_id, acct_kind USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$;
+
+
+--
 -- Name: ledger_assert_journal_balanced(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -1588,6 +1614,9 @@ CREATE CONSTRAINT TRIGGER ledger_journals_not_empty AFTER INSERT ON public.ledge
 CREATE TRIGGER ledger_postings_append_only BEFORE DELETE OR UPDATE ON public.ledger_postings FOR EACH ROW EXECUTE FUNCTION public.ledger_forbid_rewrite();
 
 
+CREATE TRIGGER ledger_postings_account_kind_guard BEFORE INSERT ON public.ledger_postings FOR EACH ROW EXECUTE FUNCTION public.ledger_assert_posting_account_kind();
+
+
 --
 -- Name: ledger_postings ledger_postings_balanced; Type: TRIGGER; Schema: public; Owner: -
 --
@@ -1920,4 +1949,5 @@ INSERT INTO public.schema_migrations (version) VALUES
     ('20270201000002'),
     ('20270201000003'),
     ('20270201000004'),
-    ('20270201000005');
+    ('20270201000005'),
+    ('20270201000006');
