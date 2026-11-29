@@ -40,6 +40,15 @@ const BAR_1006_MS = Date.parse("2026-11-23T10:06:00+07:00");
 const BAR_1007_MS = Date.parse("2026-11-23T10:07:00+07:00");
 const CASH_AFTER_OPEN = 499_968_950;
 const CASH_AFTER_CLOSE = 500_937_815;
+// Buy 2 @ 13,000 costs 2 x (20,000 fee + 11,050 tax). Selling 3 @ 13,050 realizes
+// 2 x 50 x 10,000 = 1,000,000 and pays 60,000 fee + ceil(391,500,000 x 5 x 1,700 / 1e8) = 33,278 tax.
+const CASH_AFTER_FLIP = 500_844_622;
+// MKT buy: last 13,010 slipped by 10 bps = ceil(13,023.01) = 13,024; tax ceil(11,070.4) = 11,071.
+const MKT_FILL_PRICE = 13_024;
+const MKT_FILL_FEE = 20_000;
+const MKT_FILL_TAX = 11_071;
+const FLIP_FILL_TAX = 33_278;
+const CASH_AFTER_MKT = 499_968_929;
 const TEST_BLOCK_MS = 50;
 
 const db = createDb(TEST_DATABASE_URL);
@@ -207,12 +216,11 @@ describe("worker futures position flip & expiry", () => {
     expect(await futuresPosition(derivatives.id, FUT_SYM)).toMatchObject({ net_qty: -1, avg_price: 13_050 });
     const flipFill = await db
       .selectFrom("fills")
-      .select(["price", "fee"])
+      .select(["price", "qty", "fee", "tax"])
       .where("order_id", "=", flipId)
       .executeTakeFirstOrThrow();
-    expect(flipFill).toEqual({ price: 13_050, fee: 60_000 });
-    const INITIAL_FUT_CASH = 500_000_000;
-    expect(await futuresCash(derivatives.id)).toBeGreaterThan(INITIAL_FUT_CASH);
+    expect(flipFill).toEqual({ price: 13_050, qty: 3, fee: 60_000, tax: FLIP_FILL_TAX });
+    expect(await futuresCash(derivatives.id)).toBe(CASH_AFTER_FLIP);
     expect(await reconcileAccount(db, derivatives.id)).toEqual([]);
   });
 });
@@ -367,6 +375,14 @@ describe("worker futures MKT & base parity", () => {
     });
 
     await fillFuturesMktViaRunner(mktId);
+    const mktFill = await db
+      .selectFrom("fills")
+      .select(["price", "qty", "fee", "tax"])
+      .where("order_id", "=", mktId)
+      .executeTakeFirstOrThrow();
+    expect(mktFill).toEqual({ price: MKT_FILL_PRICE, qty: 1, fee: MKT_FILL_FEE, tax: MKT_FILL_TAX });
+    expect(await futuresCash(derivatives.id)).toBe(CASH_AFTER_MKT);
+    expect(await futuresPosition(derivatives.id, FUT_SYM)).toMatchObject({ net_qty: 1, avg_price: MKT_FILL_PRICE });
     expect(
       await applyBarFill(deps, {
         orderId: baseId,
