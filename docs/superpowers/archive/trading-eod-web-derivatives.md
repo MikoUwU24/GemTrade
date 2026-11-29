@@ -37,7 +37,7 @@
 
 ## Architecture / File map
 
-- **Migrations:** `db/migrations/20270201000001_market_rule_scopes_s6.sql`, `db/migrations/20270201000002_ledger_s6.sql`, `db/migrations/20270201000003_corporate_actions.sql`, `db/migrations/20270201000004_futures_trading.sql`.
+- **Migrations:** `db/migrations/20270201000001_market_rule_scopes_s6.sql`, `db/migrations/20270201000002_ledger_s6.sql`, `db/migrations/20270201000003_corporate_actions.sql`, `db/migrations/20270201000004_futures_trading.sql`, `db/migrations/20270201000005_ledger_journals_ref_index.sql`, `db/migrations/20270201000006_ledger_postings_kind_guard.sql`.
 - **Contracts & Core:** `packages/contracts/src/trading.ts`, `packages/contracts/src/market-rules.ts`, `packages/trading-core/src/derivatives-policy.ts`, `packages/trading-core/src/corporate-actions.ts`, `packages/trading-core/src/warrant-expiry.ts`, `packages/trading-core/src/futures.ts`, `packages/trading-core/stryker.config.mjs`.
 - **Store:** `packages/trading-store/src/corporate-actions.ts`, `packages/trading-store/src/warrant-expiry.ts`, `packages/trading-store/src/accounts.ts`, `packages/trading-store/src/futures.ts`, `packages/trading-store/src/reconcile.ts`.
 - **API & Worker:** `apps/api/src/trading/routes.ts`, `apps/api/src/trading/place-order.ts`, `apps/api/src/trading/cancel-order.ts`, `apps/api/src/trading/reset-account.ts`, `apps/api/src/trading/trading-info.ts`, `apps/worker/src/eod/server.ts`, `apps/worker/src/eod/jobs.ts`, `apps/worker/src/integration/processes.ts`.
