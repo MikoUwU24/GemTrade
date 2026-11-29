@@ -72,21 +72,21 @@ export function futuresNotional(input: {
 
 export function initialMargin(input: {
   readonly notional: number;
-  readonly rules: FuturesRuleParams;
+  readonly rules: Pick<FuturesRuleParams, "initialMarginBps">;
 }): number {
   return ceilBps(input.notional, input.rules.initialMarginBps);
 }
 
 export function futuresFee(input: {
   readonly quantity: number;
-  readonly rules: FuturesRuleParams;
+  readonly rules: Pick<FuturesRuleParams, "feePerContract">;
 }): number {
   return assertSafeInt(input.quantity * input.rules.feePerContract, "futuresFee");
 }
 
 export function futuresTax(input: {
   readonly notional: number;
-  readonly rules: FuturesRuleParams;
+  readonly rules: Pick<FuturesRuleParams, "taxBps" | "initialMarginBps">;
 }): number {
   const numerator = assertSafeInt(
     input.notional * input.rules.taxBps * input.rules.initialMarginBps,

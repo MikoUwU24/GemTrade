@@ -81,22 +81,14 @@ export function estimateTicket(ticket: OrderTicket, context: TicketContext): Tic
   if (price === null || price <= 0) return null;
 
   if (info.futures !== null) {
-    const futuresRules = {
-      lotSize: info.lotSize,
-      tickSizes: [],
-      bandBps: 0,
-      feePerContract: info.futures.feePerContract,
-      taxBps: info.futures.taxBps,
-      initialMarginBps: info.futures.initialMarginBps,
-    };
     const value = futuresNotional({
       quantity: ticket.quantity,
       price,
       vndPerPriceUnit: info.futures.vndPerPriceUnit,
     });
-    const fee = futuresFee({ quantity: ticket.quantity, rules: futuresRules });
-    const tax = futuresTax({ notional: value, rules: futuresRules });
-    const total = initialMargin({ notional: value, rules: futuresRules });
+    const fee = futuresFee({ quantity: ticket.quantity, rules: info.futures });
+    const tax = futuresTax({ notional: value, rules: info.futures });
+    const total = initialMargin({ notional: value, rules: info.futures });
     return { value, fee, tax, total };
   }
 
