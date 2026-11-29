@@ -51,7 +51,7 @@
   },
   "pnpm": {
     "overrides": {
-      "qs": ">=6.16.1"
+      "qs": "^6.16.1"
     }
   },
   "packageManager": "pnpm@9.15.4"
