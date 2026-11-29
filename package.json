@@ -14,6 +14,7 @@
     "knip:check": "node scripts/knip-check.mjs",
     "knip:baseline": "node scripts/knip-check.mjs --update",
     "licenses:check": "node scripts/check-licenses.mjs",
+    "test:scripts": "node --test scripts/",
     "clean": "turbo clean",
     "contracts:gen": "pnpm --filter @gemtrade/contracts build && node packages/contracts/scripts/gen.mjs",
     "contracts:check": "pnpm contracts:gen && git diff --exit-code -- packages/contracts/generated data/src/gemtrade_data/contracts && git status --porcelain -- packages/contracts/generated data/src/gemtrade_data/contracts | (! grep .)",

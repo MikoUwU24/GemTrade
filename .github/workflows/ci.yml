@@ -188,7 +188,9 @@ jobs:
           pnpm knip:check
 
       - name: Production licenses
-        run: pnpm licenses:check
+        run: |
+          pnpm test:scripts
+          pnpm licenses:check
 
       - name: Gitleaks secret scan
         run: |
