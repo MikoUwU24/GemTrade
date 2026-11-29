@@ -2,6 +2,7 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { createVerifiedUser, signInPage } from "./support/users";
+import { foreignSubscribers } from "./support/subscribers";
 import { valkeyCommands } from "./support/valkey";
 
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
@@ -33,6 +34,19 @@ async function waitForSessionSubscribers(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, PUBSUB_POLL_MS));
   }
   throw new Error("Timed out waiting for >= 2 subscribers on sys:session");
+}
+
+// The suite publishes a 2030 replay clock and order events; any subscriber outside db 13
+// (a dev api/worker/processor, another worktree's stack) would receive them too.
+async function assertNoForeignSubscribers(): Promise<void> {
+  const clients = await valkeyCommands([["CLIENT", "LIST"]], { db: VALKEY_DB });
+  const foreign = foreignSubscribers(clients, VALKEY_DB);
+  if (foreign.length > 0) {
+    throw new Error(
+      `Valkey pub/sub has subscribers outside db ${String(VALKEY_DB)}: ${foreign.join("; ")}. ` +
+        "Stop the dev api/worker/processor (pub/sub is shared by every db) and rerun.",
+    );
+  }
 }
 
 test.beforeAll(async () => {
@@ -77,6 +91,7 @@ test.beforeAll(async () => {
     { db: VALKEY_DB },
   );
   await waitForSessionSubscribers();
+  await assertNoForeignSubscribers();
   await valkeyCommands(
     [["PUBLISH", "sys:session", JSON.stringify({ v: 1, kind: "clock", ts: Date.parse(CLOCK_TS) })]],
     { db: VALKEY_DB },
