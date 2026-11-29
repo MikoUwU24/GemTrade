@@ -5,7 +5,8 @@ import { loadPriceLimits, loadTradableInstrument, type OrderRow } from "@gemtrad
 
 import { publishOrderChanged } from "../publish.js";
 import { parseJsonMessage } from "../safe-json.js";
-import { commitFillTransaction, type FillResult, type MatcherDeps } from "./apply-bar-fill.js";
+import { commitFillTransaction } from "./apply-bar-fill.js";
+import type { FillResult, MatcherDeps } from "./matcher-deps.js";
 import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 
 async function loadMarketInputs(

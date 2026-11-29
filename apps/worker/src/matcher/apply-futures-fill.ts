@@ -14,7 +14,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
-import type { FillResult, MatcherDeps } from "./apply-bar-fill.js";
+import type { FillResult, MatcherDeps } from "./matcher-deps.js";
 
 /**
  * A listed future without `future_details` cannot be valued; the order stays open and the

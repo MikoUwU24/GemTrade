@@ -1,6 +1,6 @@
 import { listOpenOrderIdsOnInactiveInstruments } from "@gemtrade/trading-store";
 
-import type { MatcherDeps } from "../matcher/apply-bar-fill.js";
+import type { MatcherDeps } from "../matcher/matcher-deps.js";
 import { expireOrder } from "../matcher/expiry.js";
 
 export async function expireInactiveInstrumentOrders(deps: MatcherDeps): Promise<number> {

@@ -7,7 +7,7 @@ import {
 } from "@gemtrade/trading-store";
 
 import { publishOrderChanged } from "../publish.js";
-import type { MatcherDeps } from "./apply-bar-fill.js";
+import type { MatcherDeps } from "./matcher-deps.js";
 
 export const EXPIRY_GRACE_MS = 15_000;
 

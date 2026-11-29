@@ -1,6 +1,7 @@
 import { compile } from "@fastify/proxy-addr";
 
-import type { TrustProxySetting } from "./config.js";
+/** `false`, or a comma-separated list of trusted proxy IPs/CIDRs (Fastify `trustProxy`). */
+export type TrustProxySetting = false | string;
 
 const CF_CONNECTING_IP_HEADER = "cf-connecting-ip";
 const MAX_IP_LENGTH = 64;

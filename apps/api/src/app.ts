@@ -15,7 +15,7 @@ import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
 import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
-import type { TrustProxySetting } from "./config.js";
+import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";

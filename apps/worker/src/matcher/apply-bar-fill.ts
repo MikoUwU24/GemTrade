@@ -24,23 +24,12 @@ import {
   postJournal,
   recordFillOnOrder,
 } from "@gemtrade/trading-store";
-import type { Redis } from "ioredis";
-import type { Kysely, Transaction } from "kysely";
+import type { Transaction } from "kysely";
 
-import { publishOrderChanged, type WorkerLogger } from "../publish.js";
+import { publishOrderChanged } from "../publish.js";
 import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 import { expireOrder } from "./expiry.js";
-
-export type FillResult = "filled" | "no_match" | "duplicate" | "closed" | "expired";
-
-export interface MatcherDeps {
-  readonly db: Kysely<DB>;
-  readonly redis: Redis;
-  readonly rules: (tradingDate: string) => Promise<RuleSet>;
-  readonly now: () => Date;
-  readonly log: WorkerLogger;
-  readonly channels: { readonly tradeOrders: string };
-}
+import type { FillResult, MatcherDeps } from "./matcher-deps.js";
 
 export async function updateBuyAverageCost(
   trx: Transaction<DB>,

@@ -6,7 +6,7 @@ import {
   settleMaturedWarrants,
 } from "@gemtrade/trading-store";
 
-import type { MatcherDeps } from "../matcher/apply-bar-fill.js";
+import type { MatcherDeps } from "../matcher/matcher-deps.js";
 import { expireInactiveInstrumentOrders } from "./expire-instruments.js";
 
 export type EodJob = (tradingDate: string) => Promise<InternalJobResult>;

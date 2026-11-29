@@ -14,7 +14,8 @@ import {
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { applyBarFill, type MatcherDeps } from "./apply-bar-fill.js";
+import { applyBarFill } from "./apply-bar-fill.js";
+import type { MatcherDeps } from "./matcher-deps.js";
 import { runMatcher } from "./matcher.js";
 import {
   placeTestFuturesOrder,
