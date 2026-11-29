@@ -273,7 +273,8 @@ export async function resetAccount(
     if (availableAt === null || current.kind === "system" || current.userId === null) {
       throw new AccountNotResettable(input.accountId);
     }
-    if (availableAt.getTime() > input.wallNow.getTime()) {
+    // Period 1 has no cooldown; its created_at is DB now(), a different clock from wallNow.
+    if (current.periodNo > 1 && availableAt.getTime() > input.wallNow.getTime()) {
       throw new AccountResetTooSoon(availableAt);
     }
 
@@ -294,6 +295,8 @@ export async function resetAccount(
         period_no: current.periodNo + 1,
         initial_cash: initialCash,
         status: "active",
+        // Same clock as the cooldown check above; DB now() would skew resetAvailableAt.
+        created_at: input.wallNow,
       })
       .returning(ACCOUNT_COLUMNS)
       .executeTakeFirstOrThrow();

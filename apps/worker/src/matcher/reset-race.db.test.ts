@@ -29,7 +29,6 @@ const STOCK_SYM = `${PREFIX}S1`;
 const TRADE_DATE = "2026-11-23";
 const PLACED_AT = new Date("2026-11-23T03:03:30.000Z");
 const BAR_MS = Date.parse("2026-11-23T10:05:00+07:00");
-const CLOCK_SKEW_MS = 10_000;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -75,7 +74,7 @@ describe("reset racing a fill (Review Focus 3)", () => {
     });
 
     const [resetResult] = await Promise.all([
-      resetAccount(db, { accountId: base.id, now: new Date(BAR_MS), wallNow: new Date(Date.now() + CLOCK_SKEW_MS) }),
+      resetAccount(db, { accountId: base.id, now: new Date(BAR_MS), wallNow: new Date() }),
       applyBarFill(
         {
           db,

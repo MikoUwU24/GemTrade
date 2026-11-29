@@ -35,7 +35,6 @@ const PLACED_MS = Date.parse("2026-11-23T03:05:30.000Z");
 const DAYS_PER_WEEK = 7;
 const MS_PER_DAY = 86_400_000;
 const SEVEN_DAYS_MS = DAYS_PER_WEEK * MS_PER_DAY;
-const CLOCK_SKEW_MS = 10_000;
 const SUB_WAIT_RETRIES = 50;
 const SUB_WAIT_POLL_MS = 20;
 const EXPECTED_ACCOUNTS_COUNT = 2;
@@ -44,7 +43,7 @@ const HTTP = { ok: 200, created: 201, conflict: 409, unprocessable: 422, tooMany
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
 let app: FastifyInstance;
-let wallNowMs = Date.now() + CLOCK_SKEW_MS;
+let wallNowMs = Date.now();
 let marketNowMs = PLACED_MS;
 
 async function call(
@@ -112,7 +111,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  wallNowMs = Date.now() + CLOCK_SKEW_MS;
+  wallNowMs = Date.now();
   marketNowMs = PLACED_MS;
   await redis.select(TEST_VALKEY_DB);
   await redis.flushdb();

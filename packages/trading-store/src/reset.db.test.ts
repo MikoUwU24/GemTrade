@@ -172,6 +172,22 @@ describe("resetAccount", () => {
   });
 });
 
+describe("resetAccount cooldown clock", () => {
+  it("the new period starts at the reset's wall clock, so the cooldown is measured on one clock (review M1)", async () => {
+    const userId = await createVerifiedTestUser(db, `r5@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    const { account: p2 } = await resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 });
+
+    expect(p2.createdAt).toEqual(T0);
+    await expect(
+      resetAccount(db, { accountId: p2.id, now: NOW, wallNow: addMs(T0, RESET_COOLDOWN_MS - 1) }),
+    ).rejects.toBeInstanceOf(AccountResetTooSoon);
+    await expect(
+      resetAccount(db, { accountId: p2.id, now: NOW, wallNow: addMs(T0, RESET_COOLDOWN_MS) }),
+    ).resolves.toMatchObject({ account: { periodNo: PERIOD_3 } });
+  });
+});
+
 describe("resetAccount edge cases", () => {
   it("resetting a closed account throws AccountNotResettable", async () => {
     const userId = await createVerifiedTestUser(db, `r3@${DOMAIN}`);
