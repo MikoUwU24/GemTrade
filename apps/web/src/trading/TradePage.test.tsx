@@ -6,6 +6,7 @@ import { ApiError } from "../api/client";
 import { ApiProvider } from "../api/context";
 import { createFakeClient, route, SAMPLE_ME } from "../auth/test-utils";
 import { ToastProvider } from "../components/Toaster";
+import { createMarketStore } from "../realtime/market-store";
 import { RealtimeProvider } from "../realtime/RealtimeProvider";
 import type { WsClient } from "../realtime/ws-client";
 import { TradePage } from "./TradePage";
@@ -122,6 +123,7 @@ function renderTradePage(
   extraRoutes: ReturnType<typeof route>[] = [],
 ) {
   const ws = makeFakeWs();
+  const store = createMarketStore();
   const fake = createFakeClient([
     ...extraRoutes,
     route("GET", "/auth/me", () => SAMPLE_ME),
@@ -140,7 +142,7 @@ function renderTradePage(
   const wrap = (symbol: string) => (
     <ApiProvider client={fake.client}>
       <QueryClientProvider client={queryClient}>
-        <RealtimeProvider client={ws.client}>
+        <RealtimeProvider client={ws.client} store={store}>
           <ToastProvider>
             <TradePage initialSymbol={symbol} />
           </ToastProvider>
@@ -152,6 +154,7 @@ function renderTradePage(
   return {
     ...fake,
     ws,
+    store,
     queryClient,
     rerenderSymbol: (symbol: string) => view.rerender(wrap(symbol)),
   };
@@ -297,5 +300,39 @@ describe("TradePage review minors", () => {
     expect(input.value).toBe("FPT");
     rerenderSymbol("VNM");
     await waitFor(() => expect(input.value).toBe("VNM"));
+  });
+});
+
+describe("TradePage session phase (cleanup I2)", () => {
+  it("a tab opened during the lunch break accepts an order once CONT arrives, without a refocus", async () => {
+    let phase: TradingInfo["phase"] = "BREAK";
+    let posted = 0;
+    let infoCalls = 0;
+    const { store, queryClient } = renderTradePage([BASE_SUMMARY], [
+      route("GET", "/instruments/FPT/trading-info", () => {
+        infoCalls += 1;
+        return { ...FPT_INFO, phase };
+      }),
+      route("POST", `/accounts/${ACCOUNT_ID}/orders`, () => {
+        posted += 1;
+        return makeOrder();
+      }),
+    ]);
+    store.applySession({ phase: "BREAK" });
+    fireEvent.change(await screen.findByLabelText("Khối lượng"), { target: { value: "100" } });
+    fireEvent.change(screen.getByLabelText("Giá"), { target: { value: "44.500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Đặt lệnh" }));
+    expect(await screen.findByText("Thị trường hiện đang đóng cửa.")).toBeTruthy();
+    expect(posted).toBe(0);
+
+    phase = "CONT";
+    store.applySession({ phase: "CONT" });
+    await waitFor(() => expect(infoCalls).toBeGreaterThanOrEqual(MIN_REFETCH_CALLS));
+    await waitFor(() =>
+      expect(queryClient.getQueryData<TradingInfo>(["trading", "info", "FPT"])?.phase).toBe("CONT"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Đặt lệnh" }));
+    await waitFor(() => expect(posted).toBe(1));
+    expect(screen.queryByText("Thị trường hiện đang đóng cửa.")).toBeNull();
   });
 });

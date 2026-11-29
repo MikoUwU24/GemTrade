@@ -1,4 +1,5 @@
-import type { OrderPlaceBody } from "@gemtrade/contracts";
+import type { OrderPlaceBody, TradingInfo } from "@gemtrade/contracts";
+import { phaseRejection } from "@gemtrade/trading-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { messageForError } from "../auth/error-messages";
@@ -13,6 +14,7 @@ const TRADING_QUERY_KEYS = {
   ordersRoot: ["trading", "orders"],
   account: (id: string) => ["trading", "account", id],
   orders: (id: string) => ["trading", "orders", id],
+  infoRoot: ["trading", "info"],
   info: (symbol: string) => ["trading", "info", symbol],
 } as const;
 
@@ -42,12 +44,48 @@ export function useOrders(accountId: string | undefined, tradingDate?: string) {
   });
 }
 
+// Only the HOSE board session reaches the socket; HNX and derivatives switch phase at
+// other times (VN30F opens at 08:45), so a closed ticket also re-polls the server phase.
+const CLOSED_PHASE_REFETCH_MS = 60_000;
+
+export function tradingInfoRefetchInterval(query: { readonly state: { readonly data?: TradingInfo } }): number | false {
+  const phase = query.state.data?.phase;
+  return phase !== undefined && phaseRejection(phase, "LO") === "ORDER_SESSION_CLOSED"
+    ? CLOSED_PHASE_REFETCH_MS
+    : false;
+}
+
+/** The trading-info phase gates the ticket; refetch it whenever the live session moves. */
+function useTradingInfoSessionRefresh(): void {
+  const queryClient = useQueryClient();
+  const { client, store } = useRealtime();
+  useEffect(() => {
+    let lastPhase = store.getSession().phase;
+    const invalidateInfo = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.infoRoot });
+    };
+    const unsubSession = store.subscribeSession(() => {
+      const { phase } = store.getSession();
+      if (phase === lastPhase) return;
+      lastPhase = phase;
+      invalidateInfo();
+    });
+    const unsubReconnect = client?.onReconnect(invalidateInfo);
+    return () => {
+      unsubSession();
+      unsubReconnect?.();
+    };
+  }, [client, queryClient, store]);
+}
+
 export function useTradingInfo(symbol: string | undefined) {
   const api = useTradingApi();
+  useTradingInfoSessionRefresh();
   return useQuery({
     queryKey: TRADING_QUERY_KEYS.info(symbol ?? ""),
     queryFn: () => api.getTradingInfo(symbol!),
     enabled: Boolean(symbol),
+    refetchInterval: tradingInfoRefetchInterval,
   });
 }
 
