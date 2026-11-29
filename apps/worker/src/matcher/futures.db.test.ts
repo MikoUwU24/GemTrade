@@ -36,7 +36,6 @@ const PLACED_AT = new Date("2026-11-23T03:03:30.000Z"); // 10:03:30 VN -> eligib
 const BAR_1005_MS = Date.parse("2026-11-23T10:05:00+07:00");
 const BAR_1006_MS = Date.parse("2026-11-23T10:06:00+07:00");
 const BAR_1007_MS = Date.parse("2026-11-23T10:07:00+07:00");
-const DRAIN_WAIT_MS = 250;
 const CASH_AFTER_OPEN = 499_968_950;
 const CASH_AFTER_CLOSE = 500_937_815;
 const TEST_BLOCK_MS = 50;
@@ -318,7 +317,8 @@ async function fillFuturesMktViaRunner(mktId: string): Promise<void> {
     const row = await db.selectFrom("orders").select("status").where("id", "=", mktId).executeTakeFirst();
     return row?.status === "filled";
   }, "futures MKT order filled");
-  await new Promise((resolve) => setTimeout(resolve, DRAIN_WAIT_MS));
+  // The fill commits with its status, so polling the status is enough; abort then waits for
+  // the runner to drain its in-flight work.
   controller.abort();
   await runner;
 }

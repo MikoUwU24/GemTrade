@@ -161,13 +161,17 @@ describe("reconcileAllAccounts", () => {
     const userId = await createVerifiedTestUser(db, `f3@${DOMAIN}`);
     const { derivatives } = await ensurePersonalAccounts(db, { userId, now: NOW });
     await sql`UPDATE futures_balances SET cash = cash + 1 WHERE account_id = ${derivatives.id}`.execute(db);
-    const result = await reconcileAllAccounts(db);
-    expect(result.mismatches).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ accountId: derivatives.id, bucket: "fut.cash", unit: "VND" }),
-      ]),
-    );
-    await sql`UPDATE futures_balances SET cash = cash - 1 WHERE account_id = ${derivatives.id}`.execute(db);
+    try {
+      const result = await reconcileAllAccounts(db);
+      expect(result.mismatches).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ accountId: derivatives.id, bucket: "fut.cash", unit: "VND" }),
+        ]),
+      );
+    } finally {
+      // A leftover tampered row would fail reconcile-ledger in every later suite.
+      await sql`UPDATE futures_balances SET cash = cash - 1 WHERE account_id = ${derivatives.id}`.execute(db);
+    }
   });
 });
 
