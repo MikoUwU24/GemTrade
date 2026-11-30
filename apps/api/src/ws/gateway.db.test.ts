@@ -412,6 +412,24 @@ describe("WS gateway user channel and session expiry", () => {
   });
 });
 
+describe("WS gateway notification events", () => {
+  it("forwards notification user events on user:{id} as evt frames", async () => {
+    const { userId, cookie } = await createVerifiedUser("ws-notif-evt");
+    const userClient = await connectClient({ cookie });
+    await userClient.nextMessage("notif-hello", (message) => message["t"] === "hello");
+    userClient.send({ op: "sub", ch: [`user:${userId}`] });
+    await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
+
+    const notifId = "33333333-3333-4333-8333-333333333333";
+    await redis.publish(
+      `user:${userId}`,
+      JSON.stringify({ evt: "notification", id: notifId, type: "margin_warning" }),
+    );
+    const frame = await userClient.nextMessage("notif-evt", (message) => message["t"] === "evt");
+    expect(frame).toEqual({ t: "evt", kind: "notification", id: notifId });
+  });
+});
+
 describe("WS gateway backpressure and idle timeout", () => {
   it("closes a slow client with code 4008 after 10 s over 4 MB while healthy clients keep receiving (Review Focus 1)", async () => {
     const slow = await connectClient();

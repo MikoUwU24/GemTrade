@@ -222,6 +222,16 @@ export interface MarketRuleSets {
   scope: string;
 }
 
+export interface Notifications {
+  created_at: Timestamp;
+  dedupe_key: string | null;
+  id: Generated<string>;
+  payload: Json;
+  read_at: Timestamp | null;
+  type: string;
+  user_id: string;
+}
+
 export interface Ohlcv15m {
   close: number | null;
   high: number | null;
@@ -410,6 +420,7 @@ export interface DB {
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
+  notifications: Notifications;
   ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;

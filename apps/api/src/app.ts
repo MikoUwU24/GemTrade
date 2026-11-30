@@ -18,6 +18,7 @@ import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
 import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "./mail/mailer.js";
 import { marketRoutes } from "./market/routes.js";
+import { notificationsRoutes } from "./notifications/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { tradingRoutes } from "./trading/routes.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
@@ -106,6 +107,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   });
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(notificationsRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(tradingRoutes, {
     prefix: API_PREFIX,

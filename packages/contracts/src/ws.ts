@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { bar1mSchema, sessionPhaseSchema } from "./market-data.js";
+import { notificationTypeSchema } from "./notifications.js";
 import { orderStatusSchema } from "./trading.js";
 
 export const MAX_CHANNELS_PER_CONNECTION = 200;
@@ -53,6 +54,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
 export const userEventSchema = z.discriminatedUnion("evt", [
   z.object({ evt: z.literal("watchlist_changed"), id: z.uuid(), version: z.int().positive() }),
   z.object({ evt: z.literal("order_changed"), id: z.uuid(), status: orderStatusSchema }),
+  z.object({ evt: z.literal("notification"), id: z.uuid(), type: notificationTypeSchema }),
 ]);
 
 export type UserEvent = z.infer<typeof userEventSchema>;
