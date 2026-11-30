@@ -1,6 +1,6 @@
 # GemTrade — Ma trận truy vết
 
-> **Cập nhật lần cuối:** 2026-11-29 · nhánh `feat/p3-s6` (S6: job EOD HTTP + Dagster, cổ tức/đáo hạn CW/hủy niêm yết, đặt lại tài khoản, `/trade` web UI + E2E, replay toàn ngày P3.8, lõi phái sinh 500 triệu + `DerivativesPolicy` + `VN30F1M`, công cụ chất lượng CI); trước đó `feat/p3-s5`. P2.0b (DNSE live) và đồng bộ sự kiện quyền live chưa chạy trong worktree.
+> **Cập nhật lần cuối:** 2026-11-30 · nhánh `fix/dagster-corporate-job-name` (kết quả phiên live 30/11); trước đó 2026-11-29 · nhánh `feat/p3-s6` (S6: job EOD HTTP + Dagster, cổ tức/đáo hạn CW/hủy niêm yết, đặt lại tài khoản, `/trade` web UI + E2E, replay toàn ngày P3.8, lõi phái sinh 500 triệu + `DerivativesPolicy` + `VN30F1M`, công cụ chất lượng CI); trước đó `feat/p3-s5`. Phiên live 30/11/2026 (P2.0b, AT-S5-11, AT-S6-02, AT-S6-16) đã chạy; lịch Dagster sáng chưa chạy được (sửa ở `fix/dagster-corporate-job-name`).
 > **Quy tắc:** skill `archive-before-push` bắt buộc cập nhật file này (trạng thái, archive doc, test của các `F/BR` đã đụng) trong cùng commit `docs:` với archive. Đường dẫn đã kiểm bằng `git ls-files`/grep; ô "—" nghĩa là chưa tìm thấy code hoặc test thi hành, không phải đã đạt.
 > **Chú giải:** ✅ đã có · 🟡 một phần · ⬜ chưa. Chỉ mục tài liệu: [`README.md`](README.md).
 
@@ -82,8 +82,8 @@ Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/t
 ## 3. Chưa có / còn treo
 
 **Kiểm chứng DNSE live (S5, P2.0b)** (`RP`, notes `p2-dnse-stream.md`)
-- Chạy lại spike live: `side`, độ trễ `ts`, `VOLUME_UNIT`, đơn vị chỉ số, bảng pha phiên (kể cả HNX/UPCoM 14:45), mất kết nối giữa phiên, độ tươi của `rest_poll`; sau đó thêm mục ATC vào notes.
-- Chạy `seed-reference --date <ngày>` trước 09:07 (hoặc lịch Dagster 06:00).
+- Phiên live 30/11/2026 đã chạy (notes mục "Live session 2026-11-30"): `side`, độ trễ `ts`, `VOLUME_UNIT`, đơn vị chỉ số, bảng pha phiên, mất tick đã kiểm; FPS `/board` 60.
+- Còn treo: đối chiếu với bảng giá công khai; độ trễ nguồn → trình duyệt trên dữ liệu live; mất kết nối giữa phiên (không xảy ra); HNX phiên PLO 14:45–15:00 bị ánh xạ `CONT`; stream bị từ chối auth do lệch giờ thì source `dnse` dừng hẳn; lịch Dagster 05:30/06:00 chưa chạy được một sáng nào (AT-S6-02).
 
 **P8 (triển khai & observability)** (`AW`, `RP`, `GP`)
 - Telemetry đo độ trễ nguồn → trình duyệt p95 ≤ 1,5 s trên Prometheus/Grafana (architecture §5.7.5).

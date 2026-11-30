@@ -187,9 +187,19 @@ Behaviour under a real mid-session disconnect (data loss, reconnect time): **pen
 - **VN30 constituents: yes**, `/market/instruments?indexName=VN30` returns 30 rows with `indexName: ["VN100","VN30"]` (ACB BID BSR CTG FPT GAS GVR HDB HPG LPB MBB MCH MSN MWG SAB SHB SSB SSI STB TCB TCX VCB VHM VIB VIC VJC VNM VPB VPL VRE). `indexName=HNX30` works too.
 - Other useful REST: `/price/{index}/market-index?from&to` (same-day window only; `from and to must be in the same date`), `/price/{symbol}/expected-price?from&to`, `/market/working-dates` (future trading days).
 
-## ATC (pending)
+## Live session 2026-11-30
 
-To be appended by the follow-up after 14:50 ICT: `session` events around 14:30/14:45, `expected_price` during ATC, the ATC prints on the stream vs REST, lag of `time` vs `recv_ms`, and whether the recorder saw any disconnect. If 2026-11-24 never trades, the follow-up should rerun the recorder on the next trading day (2026-11-25 per `/market/working-dates`) and fill every **pending live** item.
+Full-day run on `main` (`1173f60`), ingestor `--primary dnse --standby rest_poll`, 444 symbols on 3 connections, 08:47 → after the close. Evidence (logs, board probe JSON, replay parquet) stays in the gitignored live-day folder `docs/superpowers/plans/2026-11-30-live-day/`.
+
+- **Units confirmed:** stock `px` in VND (FPT 44,750 at 10:03), futures × 10 (`41I1GC000` 17,514 = 1,751.4), indices × 100 (VNINDEX 165,137). `seq × VOLUME_UNIT 10` = sum of 1m volume for HOSE stocks (357,791,500 vs 357,770,200, 0.006% short) and ETFs (exact); futures `seq × 1` 0.11% short (244,465 vs 244,196 on `41I1GC000`).
+- **Against the DNSE daily REST bars** (391 HOSE stock+ETF symbols): volume 0.0058% short, 0 symbols missing, 0 high/low and 0 close mismatches. This checks the stream against DNSE's own REST, not against an independent public board.
+- **Side:** `B` and `S` in continuous trading; indices always `U`. `seq_backwards = 0` for every group.
+- **Lag `time` → XADD** (5 min at 10:03, 7,305 ticks): p50 15 ms, p95 60 ms, p99 128 ms; indices p50 66 ms, p95 312 ms.
+- **Session events** (`sys:session`): HOSE ATO 09:00:01, CONT 09:15:03, BREAK 11:30:00, CONT 13:00:00, ATC 14:30:01, CLOSED 14:45:01. HNX and derivatives CONT 09:00, BREAK 11:30, CONT 13:00, ATC 14:30, CLOSED 14:45. UPCoM CONT 09:00:02 → CLOSED 15:00:01 with no ATC. **HNX goes CLOSED 14:45 → CONT 14:55 → CLOSED 15:00**: the post-close (PLO) session is mapped to `CONT`.
+- **No disconnect and no source switch during the session.** The ingestor skipped 251 ticks as `bad_cumulative_volume` and 6 session events over the day. The `rest_poll` standby hit the shared DNSE trades budget at 09:58, 10:59 and 13:59 (no failover was needed).
+- **After the close:** a network loss at 18:07 (DNS failures), then at 18:53 the stream rejected auth (`AUTH_FAILED: timestamp outside valid window (±5 minutes)`) and the `dnse` source stayed crashed until the stop. A clock-skew auth failure is fatal today; it should retry once the clock settles or exit so the container restarts.
+- **Price board:** `/board?group=HOSE`, 434 rows, 20 tabs: 60 FPS steady and scrolling at minutes 3, 14 and 28, p95 frame 16.7–16.8 ms, 0 long frames, 0 socket closes.
+- **Still open:** comparison against a public board (ref/ceil/floor, cumulative volume), `expected_price` during ATC, whether the server batches above 100 messages/s at ATC, source → browser latency on live data, a real mid-session disconnect, `rest_poll` freshness.
 
 ## Decisions
 
