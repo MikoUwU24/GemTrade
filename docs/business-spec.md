@@ -56,17 +56,19 @@
 | **F-17** | Backtest chiến lược theo tín hiệu | S | P7 |
 | **F-18** | Bảng xếp hạng và thi đấu theo mùa | C | P7 |
 | **F-19** | Quản trị: người dùng, job, chất lượng dữ liệu, mùa thi đấu, cấu hình luật | M | xuyên suốt |
-| *F-20* | *Đề xuất:* Công cụ biểu đồ nâng cao: vẽ, lưu cấu hình, loại biểu đồ, so sánh mã | S | chờ duyệt (§17) |
-| *F-21* | *Đề xuất:* Lệnh, vị thế và sự kiện doanh nghiệp hiển thị trên biểu đồ | S | chờ duyệt (§17) |
-| *F-22* | *Đề xuất:* Tổng quan thị trường: độ rộng, top mã, mã ảnh hưởng chỉ số, heatmap | S | chờ duyệt (§17) |
-| *F-23* | *Đề xuất:* Khối ngoại và chi tiết khớp lệnh (time & sales) | C | chờ duyệt (§17) |
-| *F-24* | *Đề xuất:* Lịch sự kiện (GDKHQ, đáo hạn CW/HĐTL) | C | chờ duyệt (§17) |
-| *F-25* | *Đề xuất:* Phân tích cơ bản mở rộng: BCTC nhiều kỳ, so sánh cùng ngành, hồ sơ DN | C | chờ duyệt (§17) |
-| *F-26* | *Đề xuất:* Lệnh điều kiện: cắt lỗ, chốt lời, OCO | S | chờ duyệt (§17) |
-| *F-27* | *Đề xuất:* Nhật ký giao dịch, thống kê theo lệnh, xuất CSV | S | chờ duyệt (§17) |
-| *F-28* | *Đề xuất:* Tiện ích giao diện: giao diện tối, phím tắt, tùy chỉnh bảng giá, PWA, hướng dẫn | C | chờ duyệt (§17) |
+| **F-20** | Công cụ biểu đồ nâng cao: vẽ, lưu cấu hình, loại biểu đồ, so sánh mã | S | P6 |
+| **F-21** | Lệnh, vị thế và sự kiện doanh nghiệp hiển thị trên biểu đồ | S | P6 |
+| **F-22** | Trang chủ và tổng quan thị trường: độ rộng, top mã, mã ảnh hưởng chỉ số, heatmap | S | P6 |
+| **F-23** | Khối ngoại và chi tiết khớp lệnh (time & sales) | C | P7 (sau spike nguồn) |
+| **F-24** | Lịch sự kiện (GDKHQ, đáo hạn CW/HĐTL) | C | P5 |
+| **F-25** | Phân tích cơ bản mở rộng: BCTC nhiều kỳ, so sánh cùng ngành, hồ sơ DN | C | P7 (sau spike nguồn) |
+| **F-26** | Lệnh điều kiện: cắt lỗ, chốt lời, OCO | S | P5 |
+| **F-27** | Nhật ký giao dịch, thống kê theo lệnh, xuất CSV | S | P6 |
+| **F-28** | Tiện ích giao diện: giao diện tối, phím tắt, tùy chỉnh bảng giá, PWA, hướng dẫn | C | P5 (PWA), P8 (còn lại) |
+| **F-29** | Tin tức tài chính tổng hợp (tiêu đề + liên kết), gắn mã | S | P6 |
+| **F-30** | Blog: bài viết do admin soạn (hướng dẫn, kiến thức, nhận định học tập, cập nhật sản phẩm) | S | P7 |
 
-F-20…F-28 (in nghiêng) là đề xuất bổ sung sau khi so sánh với TradingView và các trang tài chính trong nước, **chưa được duyệt**, chưa có phase. Chi tiết và câu hỏi cần chốt ở §17.
+F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingView và các trang tài chính trong nước. Chi tiết và các quyết định ở §17.
 
 ---
 
@@ -155,7 +157,7 @@ F-20…F-28 (in nghiêng) là đề xuất bổ sung sau khi so sánh với Trad
 | Mã | Luật |
 |---|---|
 | BR-33 | Loại lệnh: **LO** (giới hạn), **MP/MTL** (thị trường — HOSE gọi MP, HNX gọi MTL/MOK/MAK; giả lập gộp thành "lệnh thị trường"), **ATO**, **ATC**. Lệnh có hiệu lực trong ngày; hết phiên chưa khớp → hết hiệu lực. |
-| BR-34 | Chỉ nhận lệnh trong giờ giao dịch của sàn tương ứng. Ngoài giờ: từ chối với lý do "ngoài phiên" (không có lệnh đặt trước ở giai đoạn đầu). |
+| BR-34 | Chỉ nhận lệnh trong giờ giao dịch của sàn tương ứng. Ngoài giờ: từ chối với lý do "ngoài phiên" (không có lệnh đặt trước ở giai đoạn đầu). **Ngoại lệ:** lệnh điều kiện F-26 được tồn tại qua đêm nhưng chỉ kích hoạt trong phiên (BR-136). |
 | BR-35 | ATO chỉ được đặt trong phiên ATO, ATC chỉ trong phiên ATC; lệnh thị trường không đặt được trong phiên ATO/ATC. |
 | BR-36 | Giá LO phải đúng bước giá và nằm trong biên độ trần–sàn của ngày. |
 | BR-37 | Khi đặt lệnh mua: phong tỏa tiền = giá × khối lượng + phí ước tính (lệnh thị trường dùng giá trần). Khi đặt lệnh bán: phong tỏa chứng khoán khả dụng. Hủy/hết hiệu lực → giải tỏa. |
@@ -361,6 +363,12 @@ F-20…F-28 (in nghiêng) là đề xuất bổ sung sau khi so sánh với Trad
 | Reset tài khoản cá nhân | 1 lần/7 ngày |
 | Kết nối realtime | 5 kết nối, 200 kênh/kết nối |
 | Đổi nickname | 1 lần/30 ngày |
+| Hình vẽ biểu đồ | 200/mã, 50 mã (BR-111) |
+| Mã so sánh trên biểu đồ | 3 |
+| Lệnh điều kiện đang chờ | 50/tài khoản, hiệu lực ≤ 30 ngày giao dịch (BR-137) |
+| Xuất CSV giao dịch | 10 lần/ngày (BR-142) |
+| Ghi chú nhật ký | 2.000 ký tự/lệnh (BR-141) |
+| Tin tức lưu trữ | 90 ngày (BR-152) |
 
 ---
 
@@ -388,7 +396,13 @@ F-20…F-28 (in nghiêng) là đề xuất bổ sung sau khi so sánh với Trad
 | P7 | Backtest + thi đấu | 18–19 |
 | P8 | Hoàn thiện vận hành (giám sát, load test, sao lưu, triển khai) | 20 |
 
-**Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-13 Web Push → F-10 phái sinh → F-17 backtest. Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
+**Bổ sung cho F-20…F-30 (2026-11-30):**
+- Worker `matcher` thêm bộ kích hoạt lệnh điều kiện (F-26) trên `md:bars:1m`, dùng chung cơ chế "đúng một lần" với cảnh báo (BR-65, BR-138).
+- Bảng lưu cấu hình biểu đồ + hình vẽ (F-20), ghi chú lệnh (F-27), tin tức (F-29), bài blog (F-30).
+- Job Dagster lấy RSS tin tức mỗi 15 phút (F-29).
+- Trang chủ, tin tức, blog phải đọc được bởi máy tìm kiếm: `apps/web` là SPA nên cần prerender hoặc render phía server cho các route công khai này. Chốt cách làm ở technical-design trước P6.
+
+**Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest. F-23 và F-25 tự bỏ nếu spike đầu P7 cho thấy nguồn không có dữ liệu (BR-125, BR-130). Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
 
 ---
 
@@ -400,6 +414,8 @@ F-20…F-28 (in nghiêng) là đề xuất bổ sung sau khi so sánh với Trad
 | Luật thị trường thay đổi (lô, biên độ, T+…) | Mọi thông số trong cấu hình có ngày hiệu lực (F-19) |
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
+| Bản quyền tin tức (F-29) | Chỉ dùng nguồn có RSS công khai, chỉ hiển thị tiêu đề + tóm tắt do nguồn cung cấp + liên kết; gỡ nguồn ngay khi có yêu cầu |
+| Bài blog nhận định bị hiểu là khuyến nghị (F-30) | Cảnh báo BR-158 trên mọi bài nhận định; không có bài "nên mua/bán mã X" |
 
 ---
 
@@ -413,13 +429,13 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 
 ---
 
-## 17. Đề xuất bổ sung (chờ duyệt, 2026-11-30)
+## 17. Chức năng bổ sung F-20…F-30 (duyệt 2026-11-30)
 
 **Nguồn:** so sánh với TradingView (biểu đồ), SSI iBoard, FireAnt, Vietstock, CafeF, Simplize, 24HMoney (dữ liệu thị trường, phân tích cơ bản, trải nghiệm giao dịch). Chỉ giữ chức năng **phụ** chưa có trong F-01…F-19 và không vi phạm non-goals ở §0.
 
 **Tiêu chí chọn:** (1) tận dụng dữ liệu đã có (`ohlcv_1m`, `quote:*`, `adjustment_events`, sổ cái giao dịch); (2) tăng giá trị riêng cho sản phẩm *giả lập học tập*; (3) không thêm nguồn dữ liệu trả phí.
 
-Mọi mục dưới đây là **đề xuất**. Sau khi duyệt mới gán phase, chuyển giới hạn vào §13 và thêm vào thứ tự cắt ở §14.
+Đã duyệt ngày 2026-11-30 (quyết định ở §17.12). Phase ở §2, giới hạn ở §13, thứ tự cắt ở §14.
 
 ### 17.1 F-20 — Công cụ biểu đồ nâng cao
 
@@ -449,9 +465,16 @@ Mọi mục dưới đây là **đề xuất**. Sau khi duyệt mới gán phase
 | BR-116 | Kéo đường lệnh chờ để đổi giá = hủy + đặt lại (BR-38), phải qua cùng kiểm tra BR-36/BR-37; không có bước xác nhận thì không gửi. |
 | BR-117 | Giá vốn hiển thị dùng đúng công thức trong sổ cái (BR-32), đã gồm phí. |
 
-### 17.3 F-22 — Tổng quan thị trường
+### 17.3 F-22 — Trang chủ và tổng quan thị trường
 
-Trang `/market` (khách xem được) và nguồn dữ liệu cho widget F-16:
+**Trang chủ `/`** thay cho trang tìm mã hiện tại. Khách thấy theo thứ tự: chỉ số chính (VN-Index, VN30, HNX-Index, UPCoM-Index) → tổng quan thị trường bên dưới → tin mới (F-29) → bài blog mới (F-30) → lời mời đăng ký. Ô tìm mã vẫn nằm trên thanh điều hướng.
+
+| Mã | Luật |
+|---|---|
+| BR-118 | Người dùng đã đăng nhập thấy cùng trang chủ cho tới khi có F-16; từ đó mặc định mở dashboard, có thể chọn lại trang chủ trong cài đặt. |
+| BR-119 | Khối nào chưa có dữ liệu (ví dụ F-30 chưa có bài) thì ẩn, không hiển thị khung trống. |
+
+**Tổng quan thị trường** (trên trang chủ, trang đầy đủ ở `/market`, đồng thời là nguồn dữ liệu cho widget F-16):
 - **Độ rộng:** số mã tăng / giảm / đứng giá / trần / sàn theo sàn.
 - **Top mã:** tăng, giảm mạnh nhất; giá trị giao dịch lớn nhất; **khối lượng đột biến** (KL phiên ≥ k × Volume MA(20) ở cùng thời điểm trong ngày).
 - **Mã ảnh hưởng chỉ số:** đóng góp điểm vào VN-Index/VN30.
@@ -470,7 +493,7 @@ Trang `/market` (khách xem được) và nguồn dữ liệu cho widget F-16:
 
 | Mã | Luật |
 |---|---|
-| BR-125 | Chỉ làm khi nguồn DNSE trả dữ liệu khối ngoại; không có thì F-23 ở trạng thái "không khả dụng", không lấy nguồn khác chỉ cho mục này. |
+| BR-125 | Chỉ làm khi nguồn DNSE trả dữ liệu khối ngoại; không có thì **bỏ F-23**, không lấy nguồn khác chỉ cho mục này. Xác định bằng spike khi bắt đầu làm (đầu P7). |
 | BR-126 | Mua/bán chủ động lấy theo cờ của nguồn nếu có; nếu không, suy ra từ so sánh giá khớp với giá mua/bán tốt nhất ngay trước đó và **ghi chú là ước lượng**. |
 | BR-127 | Time & sales giữ **phiên hiện tại + 1 phiên trước**, tối đa 500 dòng hiển thị; không lưu lâu dài ngoài bronze Parquet. |
 
@@ -489,11 +512,11 @@ Trang `/market` (khách xem được) và nguồn dữ liệu cho widget F-16:
 - **BCTC nhiều kỳ:** KQKD, CĐKT, LCTT theo quý và năm (tối đa 5 năm), biểu đồ xu hướng doanh thu, lợi nhuận, biên lợi nhuận.
 - **So sánh cùng ngành:** bảng P/E, P/B, ROE, tăng trưởng của các mã cùng ngành, trung vị ngành.
 - **Hồ sơ DN:** cổ đông lớn, lịch sử chia cổ tức.
-- **Tin tức:** chỉ hiển thị **tiêu đề + liên kết** tới nguồn gốc, không sao chép nội dung.
+- Tin tức theo mã: lấy từ F-29 (§17.10).
 
 | Mã | Luật |
 |---|---|
-| BR-130 | Phụ thuộc nguồn dữ liệu cơ bản miễn phí và điều khoản "phi thương mại" (D1). Chưa có nguồn đủ tin cậy thì không làm. |
+| BR-130 | Phụ thuộc nguồn dữ liệu cơ bản miễn phí và điều khoản "phi thương mại" (D1). Spike đầu P7 không tìm được nguồn đủ tin cậy thì **bỏ F-25**. |
 | BR-131 | Mọi số liệu ghi rõ **kỳ báo cáo** và **nguồn**; trung vị ngành chỉ tính khi ngành có ≥ 5 mã có dữ liệu. |
 
 ### 17.7 F-26 — Lệnh điều kiện
@@ -535,24 +558,41 @@ Trang `/market` (khách xem được) và nguồn dữ liệu cho widget F-16:
 |---|---|
 | BR-145 | PWA **không** hỗ trợ đặt lệnh khi offline; mất kết nối thì hiển thị trạng thái như F-02. |
 
-### 17.10 Giới hạn đề xuất (gộp vào §13 khi duyệt)
+### 17.10 F-29 — Tin tức tài chính tổng hợp
 
-| Hạng mục | Giới hạn |
+- Trang `/news`: dòng tin mới nhất từ các báo tài chính trong nước, lọc theo nguồn, theo mã, theo watchlist.
+- Mỗi tin: tiêu đề, tóm tắt ngắn do nguồn cung cấp, tên nguồn, thời gian, các mã được nhắc, **liên kết mở bài gốc ở tab mới**.
+- Khối "Tin liên quan" trên trang chi tiết mã (F-03) và trên trang chủ (F-22).
+
+| Mã | Luật |
 |---|---|
-| Hình vẽ biểu đồ | 200/mã, 50 mã |
-| Mã so sánh trên biểu đồ | 3 |
-| Lệnh điều kiện đang chờ | 50/tài khoản, hiệu lực ≤ 30 ngày giao dịch |
-| Xuất CSV giao dịch | 10 lần/ngày |
-| Ghi chú nhật ký | 2.000 ký tự/lệnh |
+| BR-150 | Chỉ lấy từ nguồn có **RSS công khai** và điều khoản cho phép dẫn lại tiêu đề ⚠. Danh sách nguồn nằm trong cấu hình, admin bật/tắt được (F-19). Không cào HTML, không sao chép toàn văn. |
+| BR-151 | Cập nhật mỗi **15 phút**; trùng tin (cùng URL gốc hoặc cùng tiêu đề trong 24 giờ) chỉ giữ một bản. |
+| BR-152 | Giữ tin **90 ngày**, sau đó xóa. |
+| BR-153 | Gắn mã tự động: một mã được gắn khi xuất hiện dạng chữ in hoa đứng riêng trong tiêu đề/tóm tắt và có trong `instruments`. Có danh sách loại trừ cho các mã trùng từ thông dụng (cấu hình). Gắn sai thì admin gỡ. |
+| BR-154 | Tin chỉ để tham khảo; không tạo cảnh báo hay tín hiệu giao dịch từ tin. |
 
-### 17.11 Ưu tiên đề xuất và câu hỏi cần chốt
+### 17.11 F-30 — Blog
 
-**Thứ tự đề xuất** (giá trị cao, chi phí thấp trước): F-21 → F-20 (vẽ + lưu cấu hình) → F-22 → F-26 → F-27 → F-28 → F-24 → F-23 → F-25.
+- Trang `/blog`: danh sách bài theo chuyên mục: **Hướng dẫn sử dụng**, **Kiến thức đầu tư** (dùng chung với trang giải thích luật F-28), **Nhận định thị trường** (mục đích học tập), **Cập nhật sản phẩm**.
+- Mỗi bài: tiêu đề, ảnh bìa, tác giả, ngày đăng, chuyên mục, mã liên quan, nội dung. Bài gắn mã hiện ở trang chi tiết mã.
+- Admin soạn bài bằng Markdown, có xem trước; trạng thái nháp → lên lịch → đã đăng → ẩn.
 
-**Câu hỏi cần chốt:**
-1. Có nhận thêm F-20…F-28 trong lộ trình 20 tuần hiện tại không, hay để sau P8? Nếu nhận, mục nào thay chỗ cho mục nào trong thứ tự cắt ở §14?
-2. F-26 có chấp nhận ngoại lệ BR-34 (lệnh tồn tại qua đêm) như BR-136 không?
-3. F-23, F-25: cần spike kiểm tra DNSE có trả khối ngoại, free-float, BCTC không. Nếu không có thì bỏ hẳn?
-4. F-22 trang `/market` có thay trang chủ hiện tại cho khách không?
+| Mã | Luật |
+|---|---|
+| BR-155 | Chỉ **admin** viết và đăng bài. Không có bình luận, lượt thích hay chia sẻ nội bộ (giữ non-goal mạng xã hội ở §0). |
+| BR-156 | Bài lên lịch tự đăng đúng giờ; sửa bài đã đăng ghi lại ngày cập nhật. |
+| BR-157 | Ảnh tải lên ≤ 2 MB/ảnh, chỉ định dạng JPEG/PNG/WebP. |
+| BR-158 | Bài chuyên mục Nhận định thị trường luôn có cảnh báo: *"Nội dung mang tính học tập, không phải khuyến nghị đầu tư."* (cùng tinh thần BR-07, BR-106). |
+| BR-159 | Trang chủ, `/news`, `/blog` và từng bài có tiêu đề, mô tả, ảnh chia sẻ, và có thể truy cập không cần đăng nhập. |
 
-**Không đề xuất** (giữ non-goals §0): chia sẻ ý tưởng/mạng xã hội, ngôn ngữ viết chỉ báo riêng (kiểu Pine Script), AI dự báo/khuyến nghị, nội dung tin tức sao chép toàn văn, đa ngôn ngữ.
+### 17.12 Quyết định (2026-11-30)
+
+1. **Nhận F-20…F-30 vào lộ trình hiện tại.** Khi trễ, **F-26 lệnh điều kiện** được cắt ngay sau F-18 (§14).
+2. **Chấp nhận ngoại lệ BR-34** cho lệnh điều kiện (BR-136): lệnh nằm chờ qua đêm, chỉ kích hoạt trong phiên liên tục.
+3. **F-23, F-25:** spike nguồn khi bắt đầu làm (đầu P7). Nguồn không có dữ liệu thì bỏ chức năng.
+4. **Trang chủ cho khách** thay bằng tổng quan thị trường (F-22), kèm hai mục mới là **tin tức (F-29)** và **blog (F-30)**.
+
+**Thứ tự làm trong phase:** P5: F-26 → F-24 → F-28 (PWA). P6: F-21 → F-20 → F-22 → F-29 → F-27. P7: F-30 → spike rồi F-23 / F-25. P8: phần còn lại của F-28.
+
+**Không làm** (giữ non-goals §0): chia sẻ ý tưởng/mạng xã hội, bình luận, ngôn ngữ viết chỉ báo riêng (kiểu Pine Script), AI dự báo/khuyến nghị, sao chép toàn văn tin tức, đa ngôn ngữ.

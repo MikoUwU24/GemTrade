@@ -11,7 +11,7 @@
 - **Cuối sprint (thứ Sáu tuần 2):** demo trên **replay** (không phụ thuộc giờ giao dịch thật); ghi retro 3 dòng (tốt / chưa tốt / thay đổi) vào cuối file này.
 - **Definition of Done của một hạng mục:** test xanh (unit + tích hợp với Postgres thật) · CI xanh · chạy được trên replay · archive cập nhật trước khi push (`archive-before-push`).
 - **Nhánh:** mỗi phase một nhánh `feat/pN-<tên>`, merge vào `main` khi demo phase đạt.
-- **Khi trễ:** cắt theo thứ tự F-18 thi đấu → F-13 Web Push → F-10 phái sinh → F-17 backtest. Không cắt test, data quality, chức năng M.
+- **Khi trễ:** cắt theo thứ tự F-18 thi đấu → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest (business-spec §14). Không cắt test, data quality, chức năng M.
 - **Mã hạng mục:** `P1.3` = task 3 của phase P1 (danh sách task theo roadmap, tóm tắt ở cột Backlog).
 
 ## Lịch tổng

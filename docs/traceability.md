@@ -8,7 +8,7 @@ SRS: cột cuối trỏ tới file [`srs/`](srs/README.md) mô tả hiện trạ
 
 Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/trading-eod-web-derivatives.md) · `TC` = [trading-core](superpowers/archive/trading-core.md) · `GP` = [gateway-and-price-board](superpowers/archive/gateway-and-price-board.md) · `AW` = [accounts-and-watchlists](superpowers/archive/accounts-and-watchlists.md) · `RP` = [realtime-pipeline](superpowers/archive/realtime-pipeline.md) · `RF` = [realtime-foundation](superpowers/archive/realtime-foundation.md) · `HI` = [history-and-indicators](superpowers/archive/history-and-indicators.md) · `CO` = [charts-and-orchestration](superpowers/archive/charts-and-orchestration.md) · `DF` = [data-foundation](superpowers/archive/data-foundation.md).
 
-## 1. Chức năng F-01…F-19
+## 1. Chức năng F-01…F-30
 
 ### Tài khoản, thị trường, watchlist (§3–§4)
 
@@ -38,6 +38,17 @@ Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/t
 | F-17 | Backtest | P7 / S9–S10 | ⬜ | — | — | BR-102 còn câu hỏi mở (`HI`) | — |
 | F-18 | Xếp hạng, thi đấu | P7 / S10 | ⬜ | — | — | Cắt đầu tiên khi trễ | — |
 | F-19 | Quản trị | xuyên suốt | ⬜ | DF, CO | — | Mới có `job_runs` và Dagster UI; chưa có giao diện quản trị người dùng/luật | — |
+| F-20 | Công cụ biểu đồ nâng cao | P6 | ⬜ | — | — |  | — |
+| F-21 | Lệnh, vị thế, sự kiện trên biểu đồ | P6 | ⬜ | — | — |  | — |
+| F-22 | Trang chủ, tổng quan thị trường | P6 | ⬜ | — | — | Thay `LandingPage` ở `/` (BR-118, BR-119) | — |
+| F-23 | Khối ngoại, time & sales | P7 | ⬜ | — | — | Bỏ nếu spike nguồn không có dữ liệu (BR-125) | — |
+| F-24 | Lịch sự kiện | P5 | ⬜ | — | — |  | — |
+| F-25 | Phân tích cơ bản mở rộng | P7 | ⬜ | — | — | Bỏ nếu spike nguồn không có dữ liệu (BR-130) | — |
+| F-26 | Lệnh điều kiện | P5 | ⬜ | — | — | Ngoại lệ BR-34 (BR-136); cắt sau F-18 khi trễ | — |
+| F-27 | Nhật ký giao dịch, thống kê theo lệnh | P6 | ⬜ | — | — |  | — |
+| F-28 | Tiện ích giao diện | P5, P8 | ⬜ | — | — |  | — |
+| F-29 | Tin tức tổng hợp | P6 | ⬜ | — | — |  | — |
+| F-30 | Blog | P7 | ⬜ | — | — |  | — |
 
 ## 2. Luật BR đã trong phạm vi (P0 → S4 phần 1)
 
