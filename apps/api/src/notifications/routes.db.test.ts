@@ -212,3 +212,63 @@ describe("GET /api/v1/notifications pagination and auth", () => {
     expect(response.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
   });
 });
+
+describe("GET /api/v1/notifications tie-breaker", () => {
+  it("breaks ties by id DESC when notifications share identical createdAt", async () => {
+    const user = await createUser("notif-tie", true);
+    const sameTime = new Date("2030-01-09T08:00:00.000Z");
+    const idA = await seedNotification({ userId: user.userId, type: "alert_fired", seq: 1, createdAt: sameTime });
+    const idB = await seedNotification({ userId: user.userId, type: "alert_fired", seq: 2, createdAt: sameTime });
+    const expectedOrder = [idA, idB].sort().reverse();
+
+    const page1 = await getNotifications("/notifications?limit=1", user.cookie);
+    const data1 = page1.json<NotificationListDto>();
+    expect(data1.items.map((item) => item.id)).toEqual([expectedOrder[0]]);
+    expect(data1.nextCursor).toBe(`${sameTime.toISOString()}|${expectedOrder[0]}`);
+
+    const page2 = await getNotifications(
+      `/notifications?limit=1&cursor=${encodeURIComponent(data1.nextCursor!)}`,
+      user.cookie,
+    );
+    const data2 = page2.json<NotificationListDto>();
+    expect(data2.items.map((item) => item.id)).toEqual([expectedOrder[1]]);
+
+    const page3 = await getNotifications(
+      `/notifications?limit=1&cursor=${encodeURIComponent(data2.nextCursor!)}`,
+      user.cookie,
+    );
+    expect(page3.json<NotificationListDto>()).toEqual({ items: [], nextCursor: null });
+  });
+});
+
+describe("GET /api/v1/notifications default limit", () => {
+  it("defaults limit to 20 when limit is omitted", async () => {
+    const DEFAULT_LIMIT = 20;
+    const TOTAL_ROWS = 21;
+    const MINUTE_MS = 60_000;
+    const user = await createUser("notif-default-limit", true);
+    const startMs = new Date("2030-01-10T08:00:00.000Z").getTime();
+
+    for (let index = 0; index < TOTAL_ROWS; index += 1) {
+      await seedNotification({
+        userId: user.userId,
+        type: "alert_fired",
+        seq: index,
+        createdAt: new Date(startMs + index * MINUTE_MS),
+      });
+    }
+
+    const page1 = await getNotifications("/notifications", user.cookie);
+    const data1 = page1.json<NotificationListDto>();
+    expect(data1.items).toHaveLength(DEFAULT_LIMIT);
+    expect(data1.nextCursor).not.toBeNull();
+
+    const page2 = await getNotifications(
+      `/notifications?cursor=${encodeURIComponent(data1.nextCursor!)}`,
+      user.cookie,
+    );
+    const data2 = page2.json<NotificationListDto>();
+    expect(data2.items).toHaveLength(TOTAL_ROWS - DEFAULT_LIMIT);
+    expect(data2.nextCursor).toBeNull();
+  });
+});

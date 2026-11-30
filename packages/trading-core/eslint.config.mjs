@@ -12,7 +12,14 @@ export default defineConfig([
       "no-restricted-imports": [
         "error",
         {
-          paths: ["kysely", "pg", "ioredis", "@gemtrade/db"],
+          paths: [
+            "kysely",
+            "pg",
+            "ioredis",
+            "@gemtrade/db",
+            "@gemtrade/trading-store",
+            "@gemtrade/notification-store",
+          ],
           patterns: ["node:*"],
         },
       ],
