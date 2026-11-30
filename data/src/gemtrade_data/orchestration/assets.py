@@ -198,7 +198,12 @@ def corporate_actions_postcheck(context: AssetExecutionContext, gemtrade: Gemtra
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-@asset(group_name=EOD_GROUP)
+@asset(group_name=EOD_GROUP, deps=[futures_daily_bars])
+def trading_mark_to_market(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "mark-to-market")
+
+
+@asset(group_name=EOD_GROUP, deps=[trading_mark_to_market])
 def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     _run_trading_job(context, gemtrade, "reconcile-ledger")
 
@@ -212,6 +217,7 @@ EOD_ASSETS = [
     futures_daily_bars,
     indicators_daily,
     corporate_actions_postcheck,
+    trading_mark_to_market,
     trading_ledger_reconcile,
 ]
 

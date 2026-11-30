@@ -1,14 +1,19 @@
 import { closeDb, createDb } from "@gemtrade/db";
-import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import { derivativesPolicy, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
+  createTestFutureContract,
   createTestInstrument,
   createTestWarrant,
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
+  loadFuturesContract,
   loadRuleSet,
+  lockAccount,
+  lockFuturesPosition,
   postJournal,
+  saveFuturesPositionPrices,
 } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -216,5 +221,54 @@ describe("eod jobs expiry & reconcile", () => {
     } finally {
       await db.updateTable("cash_balances").set({ available: 1_000_000_000 }).where("account_id", "=", base.id).execute();
     }
+  });
+});
+
+describe("eod jobs mark-to-market", () => {
+  it("mark-to-market returns partial with missingPrices", async () => {
+    const futSym = `${PREFIX}FUT`;
+    await createTestFutureContract(db, { symbol: futSym, lastTradingDate: "2030-03-21" });
+    const userId = await createVerifiedTestUser(db, `eod5@${DOMAIN}`);
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+    const contract = (await loadFuturesContract(db, futSym))!;
+    const rules = (await loadRuleSet(db, BUY_DATE)).futures;
+
+    await db.transaction().execute(async (trx) => {
+      await lockAccount(trx, derivatives.id);
+      const pos = await lockFuturesPosition(trx, { accountId: derivatives.id, symbol: futSym });
+      const outcome = derivativesPolicy.fillPostings({
+        accountId: derivatives.id,
+        symbol: futSym,
+        side: "buy",
+        fill: { quantity: 1, price: 13_000 },
+        position: pos,
+        contract,
+        rules,
+      });
+      await postJournal(trx, {
+        accountId: derivatives.id,
+        kind: "order_fill",
+        refType: "account",
+        refId: derivatives.id,
+        tradingDate: BUY_DATE,
+        occurredAt: NOW_AT,
+        idempotencyKey: `eod-mtm-open:${derivatives.id}`,
+        postings: outcome.postings,
+      });
+      await saveFuturesPositionPrices(trx, {
+        accountId: derivatives.id,
+        symbol: futSym,
+        position: outcome.next,
+      });
+    });
+
+    const result = await makeJobs()["mark-to-market"](PAY_DATE);
+    expect(result).toMatchObject({
+      job: "mark-to-market",
+      tradingDate: PAY_DATE,
+      status: "partial",
+      rows: 0,
+      detail: { missingPrices: [futSym] },
+    });
   });
 });

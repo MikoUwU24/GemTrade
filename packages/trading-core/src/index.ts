@@ -10,6 +10,7 @@ export {
 } from "./corporate-actions.js";
 export {
   derivativesPolicy,
+  markToMarketPostings,
   type DerivativesPolicy,
   type FuturesFillInput,
   type FuturesFillOutcome,

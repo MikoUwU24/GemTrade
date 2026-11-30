@@ -248,6 +248,7 @@ class Job(StrEnum):
     settle_t2 = "settle-t2"
     apply_corporate_actions = "apply-corporate-actions"
     expire_instruments = "expire-instruments"
+    mark_to_market = "mark-to-market"
     reconcile_ledger = "reconcile-ledger"
 
 

@@ -62,7 +62,9 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `reference_prices` | `preopen` | | `seed_reference` |
 | `corporate_actions_sync` | `preopen` | | job `corporate_actions` (05:30 VN) |
 | `trading_settle_t2`, `trading_corporate_actions`, `trading_instrument_expiry` | `preopen` | `corporate_actions_sync` | `POST /internal/jobs/{settle-t2,apply-corporate-actions,expire-instruments}` |
-| `corporate_actions_postcheck`, `trading_ledger_reconcile` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck`, `POST /internal/jobs/reconcile-ledger` |
+| `corporate_actions_postcheck` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck` |
+| `trading_mark_to_market` | `eod` | `futures_daily_bars` | `POST /internal/jobs/mark-to-market` |
+| `trading_ledger_reconcile` | `eod` | `trading_mark_to_market` | `POST /internal/jobs/reconcile-ledger` |
 
 Asset check (`orchestration/checks.py`): `ohlc_valid` (trên `ohlcv_1d`), `no_bars_on_non_trading_days` (trên `trading_calendar`), `rows_match_ohlcv` (trên `indicators_daily`). `run_recorded` ghi `job_runs` như CLI; `partial` coi là thành công, `failed` thành `Failure`.
 

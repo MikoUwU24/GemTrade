@@ -32,6 +32,7 @@ EOD_ASSETS = {
     "futures_daily_bars",
     "indicators_daily",
     "corporate_actions_postcheck",
+    "trading_mark_to_market",
     "trading_ledger_reconcile",
     *CATALOG_ASSETS,
 }
@@ -177,6 +178,16 @@ def test_futures_daily_bars_runs_after_ohlcv_1d() -> None:
     assert AssetKey("futures_daily_bars") in indicators.dependency_keys
 
 
+def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
+    """trading_mark_to_market runs after futures_daily_bars and before trading_ledger_reconcile."""
+    mtm = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_mark_to_market"))
+    reconcile = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_ledger_reconcile")
+    )
+    assert AssetKey("futures_daily_bars") in mtm.dependency_keys
+    assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
+
+
 def test_definitions_load() -> None:
     job = defs.resolve_job_def("nightly_eod")
     schedule = defs.resolve_schedule_def("nightly_eod_schedule")
@@ -298,6 +309,8 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     assert jobs.index("refresh_daily") < jobs.index("futures_daily_bars")
     assert jobs.index("build_calendar") < jobs.index("futures_daily_bars")
     assert jobs.index("futures_daily_bars") < jobs.index("compute_indicators")
+    assert jobs.index("futures_daily_bars") < jobs.index("trading_mark_to_market")
+    assert jobs.index("trading_mark_to_market") < jobs.index("trading_reconcile_ledger")
     assert set(jobs) == {
         "seed_instruments",
         "seed_derivatives",
@@ -307,6 +320,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "futures_daily_bars",
         "compute_indicators",
         "corporate_actions_postcheck",
+        "trading_mark_to_market",
         "trading_reconcile_ledger",
     }
     assert all(
@@ -349,7 +363,7 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     assert AssetKey("indicators_daily") not in {
         event.asset_key for event in result.get_asset_materialization_events()
     }
@@ -370,7 +384,7 @@ def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_p
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     [failure] = result.get_step_failure_events()
     user_failure = failure.step_failure_data.user_failure_data
     assert user_failure is not None
@@ -401,9 +415,7 @@ def test_eod_checks_stay_green_with_futures_rows_in_dagster(
     db_conn: psycopg.Connection, tmp_path: Path
 ) -> None:
     future_symbol = "S7DA"
-    upsert_instruments(
-        db_conn, [InstrumentInfo(future_symbol, "HNX", "VN30 Future", "future", 1)]
-    )
+    upsert_instruments(db_conn, [InstrumentInfo(future_symbol, "HNX", "VN30 Future", "future", 1)])
     db_conn.execute(
         """
         INSERT INTO ohlcv_1m (symbol, ts, open, high, low, close, volume)

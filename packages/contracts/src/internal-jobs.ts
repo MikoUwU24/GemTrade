@@ -4,6 +4,7 @@ export const INTERNAL_JOB_NAMES = [
   "settle-t2",
   "apply-corporate-actions",
   "expire-instruments",
+  "mark-to-market",
   "reconcile-ledger",
 ] as const;
 

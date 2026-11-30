@@ -1,6 +1,7 @@
 import type { InternalJobName, InternalJobResult } from "@gemtrade/contracts";
 import {
   applyCorporateActions,
+  markFuturesToMarket,
   reconcileAllAccounts,
   settleDueSecurities,
   settleMaturedWarrants,
@@ -57,6 +58,21 @@ async function runExpireInstruments(deps: MatcherDeps, tradingDate: string): Pro
   };
 }
 
+async function runMarkToMarket(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
+  const result = await markFuturesToMarket(deps.db, { tradingDate, now: deps.now() });
+  return {
+    job: "mark-to-market",
+    tradingDate,
+    status: result.missingPrices.length > 0 ? "partial" : "success",
+    rows: result.journals,
+    detail: {
+      accounts: result.accounts,
+      journals: result.journals,
+      missingPrices: [...result.missingPrices],
+    },
+  };
+}
+
 async function runReconcileLedger(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
   const result = await reconcileAllAccounts(deps.db);
   const mismatchCount = result.mismatches.length;
@@ -78,6 +94,7 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["settle-t2"]: (tradingDate) => runSettleT2(deps, tradingDate),
     ["apply-corporate-actions"]: (tradingDate) => runCorporateActions(deps, tradingDate),
     ["expire-instruments"]: (tradingDate) => runExpireInstruments(deps, tradingDate),
+    ["mark-to-market"]: (tradingDate) => runMarkToMarket(deps, tradingDate),
     ["reconcile-ledger"]: (tradingDate) => runReconcileLedger(deps, tradingDate),
   };
 }
