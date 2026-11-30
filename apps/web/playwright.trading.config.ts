@@ -12,6 +12,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@l
 const INTERNAL_JOBS_TOKEN = "e2e-trading-internal-jobs-token-40-chars-ok";
 
 export default defineConfig({
+  globalSetup: "./e2e/support/seed.ts",
   testDir: "e2e",
   testMatch: /trading\.spec\.ts/,
   workers: 1,
