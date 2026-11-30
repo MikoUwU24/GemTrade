@@ -52,6 +52,16 @@ Chuyển nguồn phát `SourceSwitchEvent` (`kind: "source_switch"`) qua `sys:se
 
 Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve qua `continuous_futures` bằng `AliasResolver` (`realtime/alias_resolver.py`) lúc khởi động và tự động làm mới mỗi khi ngày giao dịch của đồng hồ đổi (`run_ingestor` gọi `refresh()`, gọi `unsubscribe`/`subscribe` trên `DnseStreamSource` và `RestPollSource`, và ghi log INFO `alias roll <ALIAS>: <old> -> <new>`; lỗi đọc giữ nguyên danh sách hiện tại và ghi cảnh báo; mã hợp đồng thật yêu cầu trực tiếp không bao giờ bị unsubscribe khi alias đảo).
 
+### Quy trình vận hành ngày giao dịch (laptop live)
+
+Cho tới khi kiểm tra ngâm bộ nhớ nhiều ngày (F5 memory soak) đạt hoặc triển khai trên VPS, quy trình vận hành cho mỗi ngày giao dịch live trên laptop là **khởi động lại các dịch vụ realtime trước 08:30 giờ VN** (trước phiên ATO phái sinh 08:45):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile realtime restart ingestor processor archiver
+```
+
+(hoặc dừng rồi chạy lại `pnpm realtime:up`). Việc khởi động lại trước phiên đảm bảo bộ nhớ sạch, tải lại `reference_prices` và `continuous_futures` cho ngày mới, và xoá các `quote:*` tồn đọng từ ngày cũ.
+
 ### `rest_poll` và hạn mức (`rest_poll.py`, `dnse_budget.py`)
 
 | Hạn mức DNSE (mỗi khoá) | Giá trị |
