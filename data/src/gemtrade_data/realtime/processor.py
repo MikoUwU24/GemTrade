@@ -351,8 +351,50 @@ class Processor:
         self._restored_quotes = []
         self._trading_date = today
         self._write_opening_quotes(skip={quote.sym for quote in resumed})
+        self._clear_stale_quotes(today)
         priced = sum(1 for value in limits.values() if value.ref)
         logger.info("trading date %s: %d reference prices loaded", today, priced)
+
+    def _clear_stale_quotes(self, today: datetime.date) -> None:
+        """Delete quote:* keys for non-listed symbols whose quote is from a prior VN trading date.
+
+        Listed instruments are already overwritten by _write_opening_quotes (or resumed today).
+        Non-listed keys (expired contracts, replay leftovers, prior-day crypto) would otherwise
+        linger in Valkey across trading dates.
+        """
+        listed = {sym for sym, meta in self._instruments.items() if meta.status == LISTED}
+        stale_keys: list[str] = []
+        stale_syms: list[str] = []
+        for raw_key in self._valkey.scan_iter(match="quote:*"):
+            key = _text(raw_key)
+            sym = key.removeprefix("quote:")
+            if sym in listed:
+                continue
+            stored = self._read_hash(key)
+            raw_json = stored.get(JSON_FIELD)
+            if raw_json is not None:
+                try:
+                    quote = Quote.model_validate_json(raw_json)
+                    if _vn_date(quote.ts) >= today:
+                        continue
+                except (ValueError, pydantic.ValidationError):
+                    pass
+            stale_keys.append(key)
+            stale_syms.append(sym)
+        if not stale_keys:
+            return
+        pipe = self._valkey.pipeline(transaction=False)
+        for key in stale_keys:
+            pipe.delete(key)
+        pipe.execute()
+        for sym in stale_syms:
+            self._last_ids.pop(sym, None)
+        logger.info(
+            "trading date %s: cleared %d stale quote keys (%s)",
+            today,
+            len(stale_keys),
+            ", ".join(stale_syms[:5]),
+        )
 
     def _reload_limits(self) -> None:
         now = self._deps.monotonic()
