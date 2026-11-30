@@ -13,6 +13,12 @@ from gemtrade_data.db.job_runs import JobOutcome, JobStatus
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
 from gemtrade_data.domain import Exchange, InstrumentInfo, InstrumentKind
 from gemtrade_data.jobs.calendar import build_calendar
+from gemtrade_data.jobs.futures_daily_bars import (
+    build_futures_daily_bars,
+)
+from gemtrade_data.jobs.futures_daily_bars import (
+    to_outcome as futures_daily_to_outcome,
+)
 from gemtrade_data.jobs.indicators_daily import compute_indicators_daily, to_outcome
 from gemtrade_data.jobs.ingest_daily import IngestReport
 from gemtrade_data.jobs.refresh_daily import RefreshReport, refresh_daily
@@ -148,6 +154,10 @@ def compute_indicators(
     conn: psycopg.Connection, *, symbols: Sequence[str] | None = None
 ) -> JobOutcome:
     return to_outcome(compute_indicators_daily(conn, symbols))
+
+
+def futures_daily_bars(conn: psycopg.Connection, *, trading_date: date) -> JobOutcome:
+    return futures_daily_to_outcome(build_futures_daily_bars(conn, trading_date=trading_date))
 
 
 def check_ohlcv_quality(conn: psycopg.Connection) -> QualityCounts:

@@ -35,6 +35,7 @@ from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
+    futures_daily_bars,
     load_selected_instruments,
     rebuild_calendar,
     refresh_outcome,
@@ -147,6 +148,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+
+    futures_daily = commands.add_parser(
+        "futures-daily-bars",
+        help="aggregate futures 1m bars into ohlcv_1d for a VN trading date",
+    )
+    futures_daily.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
 
     ingest_live = commands.add_parser(
         "ingest", help="realtime ingestor with active-standby failover"
@@ -709,6 +718,18 @@ def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> J
     )
 
 
+def _futures_daily_bars(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        "futures_daily_bars",
+        trading_date.isoformat(),
+        lambda: futures_daily_bars(conn, trading_date=trading_date),
+    )
+    print(f"futures-daily-bars: {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -765,6 +786,9 @@ def _run(
         if args.command == "compute-indicators":
             # Reads only the database, so no source credentials are required.
             return _compute_indicators(conn, args)
+        if args.command == "futures-daily-bars":
+            # Reads only the database, so no source credentials are required.
+            return _futures_daily_bars(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
