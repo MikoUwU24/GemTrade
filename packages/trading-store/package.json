@@ -22,6 +22,7 @@
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/db": "workspace:*",
+    "@gemtrade/notification-store": "workspace:*",
     "@gemtrade/trading-core": "workspace:*",
     "kysely": "^0.29.9"
   },

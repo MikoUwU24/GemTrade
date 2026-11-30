@@ -451,6 +451,9 @@ importers:
       '@gemtrade/db':
         specifier: workspace:*
         version: link:../db
+      '@gemtrade/notification-store':
+        specifier: workspace:*
+        version: link:../notification-store
       '@gemtrade/trading-core':
         specifier: workspace:*
         version: link:../trading-core

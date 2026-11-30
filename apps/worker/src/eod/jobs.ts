@@ -1,9 +1,11 @@
 import type { InternalJobName, InternalJobResult } from "@gemtrade/contracts";
+import { publishNotification } from "@gemtrade/notification-store";
 import {
   applyCorporateActions,
   markFuturesToMarket,
   reconcileAllAccounts,
   settleDueSecurities,
+  settleExpiredFutures,
   settleMaturedWarrants,
 } from "@gemtrade/trading-store";
 
@@ -42,18 +44,26 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
 }
 
 async function runExpireInstruments(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
+  const now = deps.now();
+  const warrants = await settleMaturedWarrants(deps.db, { tradingDate, now, rules: deps.rules });
+  const futures = await settleExpiredFutures(deps.db, { tradingDate, now });
+  for (const notification of futures.notifications) {
+    await publishNotification(deps.redis, notification);
+  }
   const ordersExpired = await expireInactiveInstrumentOrders(deps);
-  const warrants = await settleMaturedWarrants(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
+  const missingPrices = [...warrants.missingPrices, ...futures.missingPrices];
   return {
     job: "expire-instruments",
     tradingDate,
-    status: warrants.missingPrices.length > 0 ? "partial" : "success",
-    rows: ordersExpired + warrants.journalsPosted,
+    status: missingPrices.length > 0 ? "partial" : "success",
+    rows: ordersExpired + warrants.journalsPosted + futures.accounts,
     detail: {
       ordersExpired,
       warrantsSettled: warrants.warrantsSettled,
       journalsPosted: warrants.journalsPosted,
-      missingPrices: [...warrants.missingPrices],
+      futuresContracts: [...futures.contracts],
+      futuresAccounts: futures.accounts,
+      missingPrices,
     },
   };
 }
