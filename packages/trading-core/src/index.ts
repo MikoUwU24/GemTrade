@@ -21,11 +21,13 @@ export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
 export {
   applyFuturesFill,
+  finalSettlementPnl,
   futuresFee,
   futuresNotional,
   futuresTax,
   initialMargin,
   marginSnapshot,
+  markToMarket,
   openingQuantity,
   vndPerPriceUnit,
   type FuturesAccountState,
@@ -69,8 +71,21 @@ export {
   tradingDateOf,
   type MarketClock,
 } from "./market-clock.js";
-export { assertSafeInt, BPS_DENOMINATOR, ceilBps, floorBps } from "./money.js";
+export {
+  assertSafeInt,
+  BPS_DENOMINATOR,
+  ceilBps,
+  floorBps,
+  floorRatioBps,
+} from "./money.js";
 export { computePriceLimits, isWithinLimits, type PriceLimits } from "./price-limits.js";
+export {
+  assessMarginRisk,
+  marginUtilizationBps,
+  planLiquidation,
+  type LiquidationStep,
+  type MarginRiskLevel,
+} from "./risk.js";
 export {
   buildRuleSet,
   instrumentRules,

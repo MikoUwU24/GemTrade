@@ -42,6 +42,8 @@ const VN30F_RULES = {
   initialMarginBps: 1700,
   feePerContract: 20_000,
   taxBps: 5,
+  marginWarnBps: 8000,
+  marginLiquidateBps: 9000,
 };
 
 const db = createDb(TEST_DATABASE_URL);
