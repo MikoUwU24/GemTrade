@@ -78,7 +78,7 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
 | `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
-| `POST /internal/jobs/:name` (worker `eod`) | Bearer `INTERNAL_JOBS_TOKEN` | `?date=YYYY-MM-DD` | 200 kết quả job (`settle-t2`, `corporate-actions`, `expire-instruments`, `reconcile-ledger`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
+| `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
 
 ## 3. Mã lỗi problem+json
 
@@ -185,6 +185,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
 | `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
+| `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
 | `notifications.ts` | `NOTIFICATION_TYPES`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
