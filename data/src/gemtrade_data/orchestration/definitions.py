@@ -49,13 +49,14 @@ preopen_reference_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
-corporate_actions_sync_job = define_asset_job(
-    "corporate_actions_sync", selection=AssetSelection.groups(CORPORATE_GROUP)
+# Not "corporate_actions_sync": a job may not share its name with an asset.
+corporate_actions_job = define_asset_job(
+    "corporate_actions", selection=AssetSelection.groups(CORPORATE_GROUP)
 )
 
 corporate_actions_sync_schedule = ScheduleDefinition(
     name="corporate_actions_sync_schedule",
-    job=corporate_actions_sync_job,
+    job=corporate_actions_job,
     cron_schedule="30 5 * * 1-5",
     execution_timezone="Asia/Ho_Chi_Minh",
 )
@@ -63,7 +64,7 @@ corporate_actions_sync_schedule = ScheduleDefinition(
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
-    jobs=[nightly_eod, preopen_reference, corporate_actions_sync_job],
+    jobs=[nightly_eod, preopen_reference, corporate_actions_job],
     schedules=[nightly_eod_schedule, preopen_reference_schedule, corporate_actions_sync_schedule],
     resources={
         "gemtrade": GemtradeResource(

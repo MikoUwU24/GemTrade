@@ -57,7 +57,7 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `trading_calendar` | `eod` | `ohlcv_1d` | `build_calendar` từ 1/1 năm hiện tại |
 | `indicators_daily` | `eod` | `ohlcv_1d` | `compute_indicators` |
 | `reference_prices` | `preopen` | | `seed_reference` |
-| `corporate_actions_sync` | `preopen` | | `corporate_actions_sync` (05:30 VN) |
+| `corporate_actions_sync` | `preopen` | | job `corporate_actions` (05:30 VN) |
 | `trading_settle_t2`, `trading_corporate_actions`, `trading_instrument_expiry` | `preopen` | `corporate_actions_sync` | `POST /internal/jobs/{settle-t2,apply-corporate-actions,expire-instruments}` |
 | `corporate_actions_postcheck`, `trading_ledger_reconcile` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck`, `POST /internal/jobs/reconcile-ledger` |
 
