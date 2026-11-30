@@ -191,7 +191,12 @@ def test_definitions_load() -> None:
     corp_sync = defs.resolve_schedule_def("corporate_actions_sync_schedule")
     assert corp_sync.cron_schedule == "30 5 * * 1-5"
     assert corp_sync.execution_timezone == "Asia/Ho_Chi_Minh"
-    defs.get_repository_def()
+    corp_job = defs.resolve_job_def("corporate_actions")
+    assert {key.to_user_string() for key in corp_job.asset_layer.executable_asset_keys} == {
+        "corporate_actions_sync"
+    }
+    # The code server loads every job; a job named like one of its assets only fails here.
+    defs.get_repository_def().load_all_definitions()
 
 
 class FakeTradingJobs:
