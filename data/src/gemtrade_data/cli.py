@@ -401,6 +401,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
     client = build_dnse_client(settings)
     sessions = DnseSessionSnapshot(client, clock=vn.clock, budget=vn.sessions)
     market = vn.market
+
     def reload_instruments() -> dict[str, InstrumentMeta]:
         return _load_instruments(Settings.from_env())
 

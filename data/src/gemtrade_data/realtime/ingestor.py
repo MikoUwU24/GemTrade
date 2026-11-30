@@ -203,9 +203,7 @@ async def _consume(source: TickSource, ingestor: _Ingestor) -> None:
     ingestor.lost(source.name)
 
 
-async def _refresh_aliases(
-    resolver: AliasResolver, sources: Sequence[TickSource]
-) -> None:
+async def _refresh_aliases(resolver: AliasResolver, sources: Sequence[TickSource]) -> None:
     change = await asyncio.to_thread(resolver.refresh)
     if change is None:
         return
