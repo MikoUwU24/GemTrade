@@ -51,6 +51,7 @@ from gemtrade_data.jobs.ingest_daily import (
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
+from gemtrade_data.logging_setup import configure_logging
 from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import (
@@ -264,6 +265,7 @@ def _run_md(args: argparse.Namespace) -> int:
         count = run_record(args.symbols, args.minutes, args.out)
         print(f"recorded {count} ticks to {args.out}")
         return EXIT_SUCCESS
+    configure_logging()
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
     if args.md_command == "replay":
         return _run_replay(args, TickBus(client))
@@ -484,6 +486,7 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
 
 
 def _run_ingest(args: argparse.Namespace) -> int:
+    configure_logging()
     specs = _ingest_specs(args)
     standby = specs[1][1] if len(specs) > 1 else None
 
@@ -535,6 +538,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
 
 
 def _run_process(args: argparse.Namespace) -> int:
+    configure_logging()
     settings = Settings.from_env()
     # The processor reads stream fields and hashes as text.
     client = redis.Redis.from_url(
@@ -561,6 +565,7 @@ def _bronze_ticks_dir(bronze_uri: str) -> Path:
 
 
 def _run_archive(args: argparse.Namespace) -> int:
+    configure_logging()
     # Not Settings.from_env(): the archiver needs no database, so DATABASE_URL stays optional.
     archiver = TickArchiver(_bronze_ticks_dir(os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI))
     archiver.remove_stale_tmp()
