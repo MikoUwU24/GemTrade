@@ -20,7 +20,7 @@ Quy ước: **[agent]** là việc của agent code, **[plan]** là việc của
 - [ ] **[agent]** Không `sleep` cố định. Dùng `waitUntil` (poll, tối đa ~10 s). Trước khi publish pub/sub, chờ `PUBSUB NUMSUB <kênh> > 0`. (S5: CI chậm hơn máy, sự kiện bị mất trước khi worker subscribe.)
 - [ ] **[agent]** Cô lập dữ liệu test:
   - Valkey db riêng cho mỗi bộ test: api 15, worker 14, tích hợp P3.8 là 12, E2E 13. Test api `FLUSHDB` db 15.
-  - **Pub/sub dùng chung cho mọi db**: tắt dev stack (api, worker, processor) trước khi chạy test redis, hoặc dùng tên kênh ngẫu nhiên.
+  - **Pub/sub dùng chung cho mọi db Valkey**: không chạy bất kỳ tiến trình live nào (api, worker, processor, ingestor) trong lúc chạy test, hoặc dùng tên kênh ngẫu nhiên; chọn db riêng vẫn nhận nhầm message pub/sub từ tiến trình live.
   - Mã, tài khoản, user riêng cho mỗi test; ngày giả lập riêng (năm 2030) để không đụng dữ liệu dev.
   - Dọn dữ liệu trong `finally`/`afterAll`, kể cả khi test hỏng. Không assert số đếm toàn cục.
   - (S5: api xóa Valkey của worker; S6: test data để lại 30 mã `S00`–`S29` làm hỏng test api.)
@@ -36,12 +36,14 @@ Quy ước: **[agent]** là việc của agent code, **[plan]** là việc của
 - [ ] **[agent]** Mốc thời gian phải đúng nghiệp vụ: "5 phiên trước **ngày đáo hạn**", không phải trước ngày chạy job; kiểm tra sau theo **ngày GDKHQ**, không theo ngày áp. (S6: CW đáo hạn, post-check cổ tức.)
 - [ ] **[agent]** Không default im lặng trên trạng thái không thể xảy ra (`?? 0`, `?? '0/1'`). Log rồi throw, hoặc bỏ qua có cảnh báo.
 - [ ] **[agent]** Bỏ qua phải có log: một lệnh/mã thiếu dữ liệu thì log mức warn kèm id, không lặng lẽ bỏ qua.
+- [ ] **[agent]** Tên job và tên asset Dagster phải **duy nhất trên toàn code location** (không được trùng tên giữa job và asset), và bộ test orchestration bắt buộc gọi `defs.get_repository_def().load_all_definitions()` để bắt lỗi tải code location ngay trong CI. (S6/S7: job `corporate_actions_sync` trùng tên asset làm Dagster không load được lịch chạy sáng.)
 
 ## D. Dữ liệu ngoài và thư viện
 
 - [ ] **[agent]** Spike/kiểm chéo phải dùng **nguồn độc lập thật**. Nếu chỉ có một nguồn, ghi rõ là không có kiểm chéo. (S6: "nguồn thứ hai" vnstock thật ra gọi lại DNSE.)
 - [ ] **[agent]** Trước khi thêm thư viện: kiểm giấy phép (MIT/Apache/BSD/ISC; cấm GPL/AGPL/SSPL/Commons Clause trong code chạy thật), mã nguồn mở hay đóng, có cần index riêng không (cấm index ưu tiên toàn cục), có chạy chung môi trường với secret không. (S6: vnstock là gói đóng, cài từ index riêng, chạy cùng key DNSE.)
 - [ ] **[agent]** CI không bao giờ gọi API thật (DNSE, SSI, nguồn ngoài). Test dùng fixture thu sẵn; test gọi thật đánh dấu `live`.
+- [ ] **[agent]** Không bao giờ giả định một nguồn dữ liệu bao phủ loại công cụ nào — luôn kiểm tra trực tiếp trong DB trước khi viết job phụ thuộc nó. (S7 Ruling 9: `ohlcv_1d` từ nguồn ngày không phủ HĐTL VN30, nên phải tổng hợp nến ngày phái sinh từ `ohlcv_1m`.)
 
 ## E. Cổng chất lượng
 
