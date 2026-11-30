@@ -3,6 +3,8 @@ import contextlib
 import datetime
 from collections.abc import AsyncIterator, Callable, Sequence
 
+import pytest
+
 from gemtrade_data.contracts._generated import (
     ClockEvent,
     Phase,
@@ -11,6 +13,7 @@ from gemtrade_data.contracts._generated import (
     SourceSwitchEvent,
     Tick,
 )
+from gemtrade_data.realtime.dnse_stream import DnseStreamAuthError
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMark, SeqMarks
@@ -283,3 +286,35 @@ def test_ingestor_ignores_hnx_post_close_plo_cont_on_same_vn_date() -> None:
         (e.phase, e.ts) for e in bus.sys if isinstance(e, SessionEvent) and e.market == "HNX"
     ]
     assert hnx_phases == [(Phase.CLOSED, closed_ts), (Phase.CONT, next_open_ts)]
+
+
+def test_fatal_auth_error_propagates_out_of_run_ingestor() -> None:
+    """F8: non-skew auth rejection must fail fast instead of running half-alive on standby."""
+
+    class FailingAuthSource:
+        name = "primary"
+        authoritative_sessions = True
+        seq_dedupe = True
+
+        async def stream(self) -> AsyncIterator[SourceItem]:
+            raise DnseStreamAuthError("DNSE stream rejected auth (AUTH_FAILED: invalid signature)")
+            yield DISCONNECTED  # pragma: no cover
+
+    standby = Scripted("standby", [0.05, tick("standby", 1)])
+    bus = SpyBus()
+
+    async def go() -> None:
+        await asyncio.wait_for(
+            run_ingestor(
+                [FailingAuthSource(), standby],
+                FailoverController("primary", "standby"),
+                bus,
+                StepClock(),
+                session=lambda _now: True,
+                check_interval_s=0.01,
+            ),
+            timeout=1.0,
+        )
+
+    with pytest.raises(DnseStreamAuthError, match="invalid signature"):
+        asyncio.run(go())

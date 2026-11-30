@@ -73,6 +73,17 @@ class DnseStreamAuthError(SourceAuthError):
     """The stream refused our credentials; reconnecting will not fix it."""
 
 
+class _StreamClockSkewError(ConnectionError):
+    """Auth rejected due to host-vs-exchange clock skew; transient, retry with backoff."""
+
+
+def _is_clock_skew_rejection(message: object) -> bool:
+    if not isinstance(message, str):
+        return False
+    lowered = message.lower()
+    return "timestamp" in lowered and "window" in lowered
+
+
 class _StreamProtocolError(ConnectionError):
     """The server broke the handshake order; treated like a dropped connection."""
 
@@ -373,6 +384,7 @@ class DnseStreamSource:
         rollover_delays = self._new_delays()
         last_rollover: float | None = None
         connected_before = False
+        clock_skew_logged = False
         while True:
             shard = self._shards[shard_index]
             while not outbound.empty():
@@ -381,12 +393,24 @@ class DnseStreamSource:
                 async with self._connect(self._options.url) as socket:
                     await self._open(socket, shard)
                     delays = self._new_delays()
+                    clock_skew_logged = False
                     if shard.has_session_channels:
                         await self._seed_sessions(bridge)
                     if connected_before or self._resume is not None:
                         await self._backfill(shard, bridge)
                     connected_before = True
                     await self._pump(socket, bridge, outbound)
+            except _StreamClockSkewError as exc:
+                if not clock_skew_logged:
+                    logger.warning(
+                        "dnse stream auth rejected on clock skew (%s); "
+                        "check host NTP/system clock vs exchange time — retrying with backoff",
+                        exc,
+                    )
+                    clock_skew_logged = True
+                bridge.offer_disconnect()
+                await self._sleep(next(delays))
+                continue
             except (OSError, TimeoutError, websockets.WebSocketException) as exc:
                 logger.warning(
                     "dnse stream connection lost (%r); skipped so far %s", exc, self._feed.skipped
@@ -410,10 +434,15 @@ class DnseStreamSource:
         reply = await self._recv_control(socket)
         if reply.get("action") != "auth_success":
             # Never log the whole reply: auth_success carries an account-derived user_id.
-            raise DnseStreamAuthError(
-                f"DNSE stream rejected auth ({reply.get('code')}: {reply.get('message')}); "
+            code = reply.get("code")
+            message = reply.get("message")
+            detail = (
+                f"DNSE stream rejected auth ({code}: {message}); "
                 "check DNSE_API_KEY / DNSE_API_SECRET and that the clock is within 5 minutes"
             )
+            if _is_clock_skew_rejection(message):
+                raise _StreamClockSkewError(detail)
+            raise DnseStreamAuthError(detail)
         self.authenticated_connections += 1
         await self._send(socket, shard.subscribe_message(self._options.encoding, self._dropped))
         logger.info(

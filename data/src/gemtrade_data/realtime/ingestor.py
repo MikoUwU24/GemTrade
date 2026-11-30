@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from gemtrade_data.adapters.base import SourceAuthError
 from gemtrade_data.contracts._generated import (
     ClockEvent,
     SessionEvent,
@@ -195,6 +196,11 @@ async def _consume(source: TickSource, ingestor: _Ingestor) -> None:
         except StopAsyncIteration:
             logger.warning("source %s ended", source.name)
             break
+        except SourceAuthError:
+            # Fatal auth failure (e.g. bad API key/signature): exit non-zero so the
+            # container restart policy applies instead of leaving a half-alive ingestor.
+            logger.error("source %s fatal auth failure; stopping ingestor", source.name)
+            raise
         except Exception:
             # A crashing feed is a failover trigger, not a reason to stop the other one.
             logger.exception("source %s crashed", source.name)
