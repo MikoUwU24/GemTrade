@@ -13,6 +13,7 @@ const INTERNAL_JOBS_TOKEN = "e2e-trading-internal-jobs-token-40-chars-ok";
 
 export default defineConfig({
   globalSetup: "./e2e/support/seed.ts",
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   testDir: "e2e",
   testMatch: /trading\.spec\.ts/,
   workers: 1,

@@ -13,6 +13,7 @@ const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtra
 
 export default defineConfig({
   globalSetup: "./e2e/support/seed.ts",
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   testDir: "e2e",
   testIgnore: [/trading\.spec\.ts/, /support\//],
   workers: 1,
