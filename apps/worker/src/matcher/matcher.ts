@@ -4,9 +4,11 @@ import {
   type SessionEvent,
 } from "@gemtrade/contracts";
 import { type BarInput, ReplayMarketClock, tradingDateOf } from "@gemtrade/trading-core";
-import { listOpenOrderIds, listUnfilledMarketOrderIds } from "@gemtrade/trading-store";
+import { listOpenOrderIds, listUnfilledMarketOrderIds, loadTradableInstrument } from "@gemtrade/trading-store";
 import type { Redis } from "ioredis";
 
+import { FuturesMarkBook } from "../risk/futures-mark-book.js";
+import { readDerivativesPhase, runRiskCheck } from "../risk/risk-check.js";
 import { parseJsonMessage } from "../safe-json.js";
 import { SETTLEMENT_CHECK_INTERVAL_MS, SettlementTrigger } from "../settlement.js";
 import { startSettlementTimer } from "../settlement-timer.js";
@@ -36,6 +38,7 @@ const AUCTION_SETTLE_MS = ONE_MINUTE_MS + EXPIRY_GRACE_MS;
 export interface MatcherRuntime extends MatcherDeps {
   readonly subscriber: Redis;
   readonly marketClockMode: "live" | "replay";
+  readonly marks?: FuturesMarkBook;
   readonly stream?: string;
   readonly group?: string;
   readonly consumer?: string;
@@ -51,6 +54,7 @@ export interface MatcherRuntime extends MatcherDeps {
 
 interface LoopContext {
   readonly runtime: MatcherRuntime;
+  readonly marks: FuturesMarkBook;
   readonly settlement: SettlementTrigger;
   readonly streamOptions: BarStreamOptions;
   readonly ack: (ids: readonly string[]) => Promise<void>;
@@ -74,11 +78,21 @@ async function fillOrderOnBar(context: LoopContext, input: { readonly orderId: s
 async function processBarEntry(context: LoopContext, entry: BarEntry): Promise<void> {
   const { bar } = entry;
   if (bar === null) return;
-  await context.settlement.onMarketTime(new Date(bar.startMs));
-  const tradingDate = tradingDateOf(new Date(bar.startMs));
+  const barTs = new Date(bar.startMs);
+  await context.settlement.onMarketTime(barTs);
+  const tradingDate = tradingDateOf(barTs);
   const orderIds = await listOpenOrderIds(context.runtime.db, { symbol: entry.symbol, tradingDate });
   for (const orderId of orderIds) {
     await fillOrderOnBar(context, { orderId, bar });
+  }
+  const instrument = await loadTradableInstrument(context.runtime.db, entry.symbol);
+  if (instrument?.kind === "future") {
+    context.marks.update(entry.symbol, bar.close);
+    const phase = await readDerivativesPhase(context.runtime.redis, context.runtime.log);
+    await runRiskCheck(
+      { ...context.runtime, marks: context.marks },
+      { symbol: entry.symbol, barTs, phase },
+    );
   }
 }
 
@@ -250,6 +264,7 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
   const settlement = new SettlementTrigger({ db: runtime.db, log: runtime.log });
   const context: LoopContext = {
     runtime: effectiveDeps,
+    marks: runtime.marks ?? new FuturesMarkBook(),
     settlement,
     streamOptions,
     ack,

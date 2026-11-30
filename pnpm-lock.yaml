@@ -232,6 +232,9 @@ importers:
       '@gemtrade/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@gemtrade/notification-store':
+        specifier: workspace:*
+        version: link:../../packages/notification-store
       '@gemtrade/trading-core':
         specifier: workspace:*
         version: link:../../packages/trading-core

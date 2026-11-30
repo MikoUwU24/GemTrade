@@ -6,9 +6,13 @@ import {
   type FuturesExposure,
   type FuturesOpenOrder,
   type FuturesPositionState,
+  type LiquidationStep,
   vndPerPriceUnit,
 } from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
+
+import { closeOrder } from "./lifecycle.js";
+import { lockAccountOrder } from "./orders.js";
 
 const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
 const INSTRUMENTS_SYMBOL_COL = "instruments.symbol" as const;
@@ -184,4 +188,85 @@ export async function resolveFuturesAlias(
     return null;
   }
   return { contract: row.symbol, alias: input.symbol };
+}
+
+export async function listAccountsWithPosition(
+  db: Kysely<DB>,
+  symbol: string,
+): Promise<{ readonly accountId: string; readonly userId: string }[]> {
+  const rows = await db
+    .selectFrom("futures_positions")
+    .innerJoin("paper_accounts", "paper_accounts.id", "futures_positions.account_id")
+    .select(["futures_positions.account_id", "paper_accounts.user_id"])
+    .where("futures_positions.symbol", "=", symbol)
+    .where("futures_positions.net_qty", "<>", 0)
+    .where("paper_accounts.status", "=", "active")
+    .where("paper_accounts.user_id", "is not", null)
+    .orderBy("futures_positions.account_id", "asc")
+    .execute();
+
+  return rows.map((row) => ({
+    accountId: row.account_id,
+    userId: row.user_id!,
+  }));
+}
+
+export async function listOpenLiquidationSteps(
+  db: Kysely<DB>,
+  accountId: string,
+): Promise<LiquidationStep[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .select(["symbol", "side", "qty", "filled_qty"])
+    .where("account_id", "=", accountId)
+    .where("origin", "=", "liquidation")
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+
+  return rows
+    .filter((row) => row.qty > row.filled_qty)
+    .map((row) => ({
+      symbol: row.symbol,
+      side: orderSideSchema.parse(row.side),
+      quantity: row.qty - row.filled_qty,
+    }));
+}
+
+export async function freezeAccount(trx: Transaction<DB>, accountId: string): Promise<void> {
+  await trx
+    .updateTable("paper_accounts")
+    .set({ status: "frozen" })
+    .where("id", "=", accountId)
+    .where("status", "=", "active")
+    .execute();
+}
+
+export async function cancelOpenUserFuturesOrders(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly now: Date },
+): Promise<string[]> {
+  const openOrders = await trx
+    .selectFrom("orders")
+    .select("id")
+    .where("account_id", "=", input.accountId)
+    .where("market", "=", "DERIVATIVES")
+    .where("origin", "=", "user")
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+
+  const cancelledOrderIds: string[] = [];
+  for (const openRow of openOrders) {
+    const lockedOrder = await lockAccountOrder(trx, {
+      accountId: input.accountId,
+      orderId: openRow.id,
+    });
+    if (
+      lockedOrder !== undefined &&
+      (lockedOrder.status === "open" || lockedOrder.status === "partially_filled")
+    ) {
+      await closeOrder(trx, { order: lockedOrder, status: "cancelled", now: input.now });
+      cancelledOrderIds.push(lockedOrder.id);
+    }
+  }
+  return cancelledOrderIds;
 }

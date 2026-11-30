@@ -9,6 +9,7 @@ import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
 import type { WorkerLogger } from "./publish.js";
+import { seedFuturesMarkBook } from "./risk/futures-mark-book.js";
 import { createRulesMemo } from "./rules-memo.js";
 
 const log: WorkerLogger = {
@@ -51,8 +52,9 @@ try {
     log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
   }
   if (config.roles.includes("matcher")) {
+    const marks = await seedFuturesMarkBook(db);
     await runMatcher(
-      { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL } },
+      { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
       controller.signal,
     );
   } else {

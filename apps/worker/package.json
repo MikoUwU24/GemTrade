@@ -14,6 +14,7 @@
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/db": "workspace:*",
+    "@gemtrade/notification-store": "workspace:*",
     "@gemtrade/trading-core": "workspace:*",
     "@gemtrade/trading-store": "workspace:*",
     "fastify": "^5",

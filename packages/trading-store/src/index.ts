@@ -20,6 +20,10 @@ export {
   type CorporateActionRun,
 } from "./corporate-actions.js";
 export {
+  cancelOpenUserFuturesOrders,
+  freezeAccount,
+  listAccountsWithPosition,
+  listOpenLiquidationSteps,
   loadFuturesContract,
   lockFuturesPosition,
   readFuturesAccountState,
