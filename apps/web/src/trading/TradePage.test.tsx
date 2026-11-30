@@ -216,7 +216,8 @@ describe("TradePage derivatives (Ruling 16)", () => {
 
     expect(await screen.findByText("Hợp đồng: VN30F1M → 41I1GC000")).toBeTruthy();
     expect(screen.getByRole("button", { name: "VN30F2M" })).toBeTruthy();
-    expect(screen.getByText("Danh mục phái sinh và ký quỹ: sắp có (S7)")).toBeTruthy();
+    expect(await screen.findByText("Danh mục phái sinh")).toBeTruthy();
+    expect(screen.getByText("Chưa có vị thế")).toBeTruthy();
     expect(derivativesOrderCalls).toBeGreaterThan(0);
     expect(screen.queryByText("Danh mục")).toBeNull();
     expect(screen.queryByRole("button", { name: "Đặt lại tài khoản" })).toBeNull();
