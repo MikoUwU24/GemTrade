@@ -13,11 +13,18 @@ from gemtrade_data.contracts._generated import (
     Tick,
 )
 from gemtrade_data.marketdata.clock import MarketClock
+from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMarks
 from gemtrade_data.realtime.session_hours import LivePhases, SessionPolicy
-from gemtrade_data.realtime.sources import Disconnected, Heartbeat, SourceItem, TickSource
+from gemtrade_data.realtime.sources import (
+    Disconnected,
+    Heartbeat,
+    SourceItem,
+    SubscribableSource,
+    TickSource,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -196,10 +203,38 @@ async def _consume(source: TickSource, ingestor: _Ingestor) -> None:
     ingestor.lost(source.name)
 
 
-async def _check_forever(ingestor: _Ingestor, interval_s: float) -> None:
+async def _refresh_aliases(
+    resolver: AliasResolver, sources: Sequence[TickSource]
+) -> None:
+    change = await asyncio.to_thread(resolver.refresh)
+    if change is None:
+        return
+    for source in sources:
+        if isinstance(source, SubscribableSource):
+            if change.removed:
+                source.unsubscribe(change.removed)
+            if change.added:
+                source.subscribe(change.added)
+
+
+async def _check_forever(
+    ingestor: _Ingestor,
+    interval_s: float,
+    *,
+    clock: MarketClock,
+    sources: Sequence[TickSource],
+    alias_resolver: AliasResolver | None,
+    last_date: datetime.date,
+) -> None:
+    current_date = last_date
     while True:
         await asyncio.sleep(interval_s)
         ingestor.check()
+        if alias_resolver is not None:
+            today = clock.trading_date()
+            if today != current_date:
+                current_date = today
+                await _refresh_aliases(alias_resolver, sources)
 
 
 async def _flush_forever(ingestor: _Ingestor, interval_s: float) -> None:
@@ -221,13 +256,15 @@ async def run_ingestor(
     flush_interval_s: float = FLUSH_INTERVAL_S,
     phases: LivePhases | None = None,
     seq_marks: SeqHighWater | None = None,
+    alias_resolver: AliasResolver | None = None,
 ) -> None:
     """Run every source side by side and publish only what `controller.active` produces.
 
     Returns when all sources have ended; any other failure (e.g. a full Valkey) cancels every
     task and is re-raised. `phases` receives every forwarded phase; a live ATO/CONT/ATC on
     HOSE counts as in session whatever `session` says. `seq_marks` carries the DNSE seq
-    high-water marks a previous process persisted.
+    high-water marks a previous process persisted. `alias_resolver`, when given, refreshes
+    continuous-futures aliases at start and whenever `clock.trading_date()` advances.
     """
     authoritative = frozenset(
         source.name for source in sources if getattr(source, "authoritative_sessions", False)
@@ -240,10 +277,22 @@ async def run_ingestor(
         ),
     )
     ingestor = _Ingestor(controller, bus, clock, session, dedupe, authoritative, phases)
+    start_date = clock.trading_date()
+    if alias_resolver is not None:
+        await _refresh_aliases(alias_resolver, sources)
     bus.set_active_source(controller.active, _to_ms(clock.now()))
     try:
         async with asyncio.TaskGroup() as group:
-            checker = group.create_task(_check_forever(ingestor, check_interval_s))
+            checker = group.create_task(
+                _check_forever(
+                    ingestor,
+                    check_interval_s,
+                    clock=clock,
+                    sources=sources,
+                    alias_resolver=alias_resolver,
+                    last_date=start_date,
+                )
+            )
             flusher = group.create_task(_flush_forever(ingestor, flush_interval_s))
             consumers = [group.create_task(_consume(source, ingestor)) for source in sources]
             await asyncio.wait(consumers)

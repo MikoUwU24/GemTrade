@@ -31,6 +31,7 @@ from gemtrade_data.realtime.dnse_messages import (
     SESSION_MARKETS,
     DnseFeedState,
     Instruments,
+    PricedInstrument,
 )
 from gemtrade_data.realtime.dnse_sessions import SessionSnapshot
 from gemtrade_data.realtime.dnse_trades import TradeHistory
@@ -236,27 +237,31 @@ class DnseStreamSource:
         rng: random.Random | None = None,
         sessions: SessionSnapshot | None = None,
         resume: BackfillResume | None = None,
+        reload_instruments: Callable[[], Instruments] | None = None,
     ) -> None:
         self._credentials = credentials
         self._resume = resume
         self._sessions = sessions
         self._dropped: set[str] = set()
         self._options = options or DnseStreamOptions()
-        if LIVENESS_INDEX in instruments and LIVENESS_INDEX not in symbols:
+        self._instruments: dict[str, PricedInstrument] = dict(instruments)
+        self._reload_instruments = reload_instruments
+        if LIVENESS_INDEX in self._instruments and LIVENESS_INDEX not in symbols:
             symbols = [*symbols, LIVENESS_INDEX]
         self._shards = plan_shards(
             symbols,
-            instruments,
+            self._instruments,
             max_pairs=self._options.max_pairs_per_connection,
             max_connections=self._options.max_connections,
             encoding=self._options.encoding,
         )
+        self._outbound: list[asyncio.Queue[dict[str, object]]] = []
         self._history = history
         self._clock = clock
         self._connect = connect
         self._sleep = sleep
         self._rng = rng or random.Random()
-        self._feed = DnseFeedState(instruments, src=SOURCE_NAME)
+        self._feed = DnseFeedState(self._instruments, src=SOURCE_NAME)
         self._started_ms = 0
         self.authenticated_connections = 0
 
@@ -268,11 +273,75 @@ class DnseStreamSource:
     def shards(self) -> tuple[Shard, ...]:
         return tuple(self._shards)
 
+    def subscribe(self, symbols: Sequence[str]) -> None:
+        """Add trade symbols to live shards and queue subscribe frames on open sockets."""
+        existing = {sym for shard in self._shards for sym in shard.trade_symbols}
+        pending = [sym for sym in dict.fromkeys(symbols) if sym not in existing]
+        if not pending:
+            return
+        if any(sym not in self._instruments for sym in pending) and self._reload_instruments:
+            try:
+                self._instruments.update(self._reload_instruments())
+            except Exception as exc:
+                logger.warning("dnse stream failed to reload instruments (%r)", exc)
+        added_per_shard: dict[int, list[str]] = {}
+        for symbol in pending:
+            meta = self._instruments.get(symbol)
+            if meta is None or meta.kind == "index":
+                logger.warning(
+                    "dnse stream ignores dynamic subscribe for unknown/index symbol %s", symbol
+                )
+                continue
+            self._dropped.discard(symbol)
+            target = next(
+                (
+                    idx
+                    for idx, shard in enumerate(self._shards)
+                    if shard.pairs < self._options.max_pairs_per_connection
+                ),
+                None,
+            )
+            if target is None:
+                logger.warning("dnse stream shards full; cannot subscribe %s", symbol)
+                continue
+            shard = self._shards[target]
+            self._shards[target] = Shard(
+                trade_symbols=(*shard.trade_symbols, symbol), channels=shard.channels
+            )
+            added_per_shard.setdefault(target, []).append(symbol)
+        channel = f"{TRADE_CHANNEL}.{BOARD}.{self._options.encoding}"
+        for idx, batch in added_per_shard.items():
+            if idx < len(self._outbound):
+                self._outbound[idx].put_nowait(
+                    {"action": "subscribe", "channels": [{"name": channel, "symbols": batch}]}
+                )
+
+    def unsubscribe(self, symbols: Sequence[str]) -> None:
+        """Remove trade symbols from shards and queue unsubscribe frames on open sockets."""
+        removing = set(symbols)
+        if not removing:
+            return
+        channel = f"{TRADE_CHANNEL}.{BOARD}.{self._options.encoding}"
+        for idx, shard in enumerate(self._shards):
+            dropped = [sym for sym in shard.trade_symbols if sym in removing]
+            if not dropped:
+                continue
+            kept = tuple(sym for sym in shard.trade_symbols if sym not in removing)
+            self._shards[idx] = Shard(trade_symbols=kept, channels=shard.channels)
+            if idx < len(self._outbound):
+                self._outbound[idx].put_nowait(
+                    {"action": "unsubscribe", "channels": [{"name": channel, "symbols": dropped}]}
+                )
+
     async def stream(self) -> AsyncIterator[SourceItem]:
         self._started_ms = self._now_ms()
         queue: asyncio.Queue[SourceItem] = asyncio.Queue(maxsize=self._options.queue_limit)
         bridge = QueueBridge(queue, self.name)
-        tasks = [asyncio.create_task(self._run_shard(shard, bridge)) for shard in self._shards]
+        self._outbound = [asyncio.Queue() for _ in self._shards]
+        tasks = [
+            asyncio.create_task(self._run_shard(index, bridge))
+            for index in range(len(self._shards))
+        ]
         try:
             while True:
                 while not queue.empty():
@@ -290,19 +359,24 @@ class DnseStreamSource:
                 # ingestor treat it as a final disconnect instead of spinning here.
                 return
         finally:
+            self._outbound = []
             for task in tasks:
                 task.cancel()
             for task in tasks:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
 
-    async def _run_shard(self, shard: Shard, bridge: QueueBridge) -> None:
+    async def _run_shard(self, shard_index: int, bridge: QueueBridge) -> None:
         loop = asyncio.get_running_loop()
+        outbound = self._outbound[shard_index]
         delays = self._new_delays()
         rollover_delays = self._new_delays()
         last_rollover: float | None = None
         connected_before = False
         while True:
+            shard = self._shards[shard_index]
+            while not outbound.empty():
+                outbound.get_nowait()
             try:
                 async with self._connect(self._options.url) as socket:
                     await self._open(socket, shard)
@@ -312,7 +386,7 @@ class DnseStreamSource:
                     if connected_before or self._resume is not None:
                         await self._backfill(shard, bridge)
                     connected_before = True
-                    await self._pump(socket, bridge)
+                    await self._pump(socket, bridge, outbound)
             except (OSError, TimeoutError, websockets.WebSocketException) as exc:
                 logger.warning(
                     "dnse stream connection lost (%r); skipped so far %s", exc, self._feed.skipped
@@ -358,37 +432,58 @@ class DnseStreamSource:
             raise _StreamProtocolError("handshake frame is not an object")
         return message
 
-    async def _pump(self, socket: Any, bridge: QueueBridge) -> None:
+    async def _pump(
+        self,
+        socket: Any,
+        bridge: QueueBridge,
+        outbound: asyncio.Queue[dict[str, object]],
+    ) -> None:
         """Read until the connection should roll over (returns) or dies (raises)."""
         options = self._options
         loop = asyncio.get_running_loop()
         opened = last_frame = loop.time()
         next_ping = opened + options.ping_interval_s
-        while True:
-            now = loop.time()
-            if now - opened >= options.max_connection_age_s:
-                logger.info("dnse stream connection reached its age cap; rolling over")
-                return
-            if now - last_frame >= options.liveness_timeout_s:
-                raise _LivenessTimeoutError(
-                    f"no frame from DNSE for {options.liveness_timeout_s:.0f}s"
+        recv_task: asyncio.Task[Any] = asyncio.create_task(socket.recv())
+        send_task: asyncio.Task[dict[str, object]] = asyncio.create_task(outbound.get())
+        try:
+            while True:
+                now = loop.time()
+                if now - opened >= options.max_connection_age_s:
+                    logger.info("dnse stream connection reached its age cap; rolling over")
+                    return
+                if now - last_frame >= options.liveness_timeout_s:
+                    raise _LivenessTimeoutError(
+                        f"no frame from DNSE for {options.liveness_timeout_s:.0f}s"
+                    )
+                if now >= next_ping:
+                    await self._send(socket, {"action": "ping"})
+                    next_ping = now + options.ping_interval_s
+                wait = min(
+                    next_ping,
+                    last_frame + options.liveness_timeout_s,
+                    opened + options.max_connection_age_s,
                 )
-            if now >= next_ping:
-                await self._send(socket, {"action": "ping"})
-                next_ping = now + options.ping_interval_s
-            wait = min(
-                next_ping,
-                last_frame + options.liveness_timeout_s,
-                opened + options.max_connection_age_s,
-            )
-            try:
-                raw = await asyncio.wait_for(socket.recv(), timeout=max(wait - now, 0.0))
-            except TimeoutError:
-                continue
-            last_frame = loop.time()
-            if not await self._handle_frame(socket, raw, bridge):
-                logger.info("dnse stream connection expired by the server; rolling over")
-                return
+                done, _ = await asyncio.wait(
+                    {recv_task, send_task},
+                    timeout=max(wait - now, 0.0),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if send_task in done:
+                    await self._send(socket, send_task.result())
+                    send_task = asyncio.create_task(outbound.get())
+                if recv_task in done:
+                    raw = recv_task.result()
+                    last_frame = loop.time()
+                    if not await self._handle_frame(socket, raw, bridge):
+                        logger.info("dnse stream connection expired by the server; rolling over")
+                        return
+                    recv_task = asyncio.create_task(socket.recv())
+        finally:
+            for task in (recv_task, send_task):
+                task.cancel()
+            for task in (recv_task, send_task):
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
 
     async def _handle_frame(self, socket: Any, raw: object, bridge: QueueBridge) -> bool:
         """Process one frame; False when the server announced the connection's end."""
@@ -469,6 +564,7 @@ def build_dnse_stream_source(
     clock: MarketClock,
     sessions: SessionSnapshot | None = None,
     resume: BackfillResume | None = None,
+    reload_instruments: Callable[[], Instruments] | None = None,
 ) -> DnseStreamSource:
     api_key, api_secret = dnse_credentials(settings)
     return DnseStreamSource(
@@ -480,4 +576,5 @@ def build_dnse_stream_source(
         options=DnseStreamOptions(url=settings.dnse_stream_url),
         sessions=sessions,
         resume=resume,
+        reload_instruments=reload_instruments,
     )

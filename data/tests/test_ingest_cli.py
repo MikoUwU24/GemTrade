@@ -71,14 +71,14 @@ def test_auto_session_for_vn_sources_is_the_hose_policy() -> None:
     assert resolve_session_mode("auto", markets) == "hose"
 
 
-def test_alias_resolution_is_announced_with_the_restart_caveat(
+def test_alias_resolution_announces_daily_roll(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     resolved = resolve_aliases(["FPT", "VN30F1M"], {"VN30F1M": "41I1GC000"})
     assert resolved == ["FPT", "41I1GC000"]
     err = capsys.readouterr().err
     assert "VN30F1M -> 41I1GC000" in err
-    assert "restart" in err
+    assert "daily" in err
 
 
 def test_replay_standby_behind_a_live_feed_needs_the_dev_flag(tmp_path: Path) -> None:

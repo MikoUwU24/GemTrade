@@ -13,7 +13,7 @@ from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, Sour
 from gemtrade_data.contracts._generated import SessionEvent
 from gemtrade_data.marketdata.clock import MarketClock
 from gemtrade_data.realtime.dnse_budget import POLL_SHARE, TRADES_DAILY_LIMIT, TRADES_HOURLY_LIMIT
-from gemtrade_data.realtime.dnse_messages import DnseFeedState, Instruments
+from gemtrade_data.realtime.dnse_messages import DnseFeedState, Instruments, PricedInstrument
 from gemtrade_data.realtime.dnse_sessions import SessionSnapshot
 from gemtrade_data.realtime.dnse_trades import TradeHistory
 from gemtrade_data.realtime.session_hours import SESSIONS, SessionPolicy
@@ -72,9 +72,12 @@ class RestPollSource:
         sessions: SessionSnapshot | None = None,
         interval_s: float | None = None,
         sleep: Sleep = asyncio.sleep,
+        reload_instruments: Callable[[], Instruments] | None = None,
     ) -> None:
-        traded = [symbol for symbol in dict.fromkeys(symbols) if symbol in instruments]
-        self._symbols = [symbol for symbol in traded if instruments[symbol].kind != "index"]
+        self._instruments: dict[str, PricedInstrument] = dict(instruments)
+        self._reload_instruments = reload_instruments
+        traded = [symbol for symbol in dict.fromkeys(symbols) if symbol in self._instruments]
+        self._symbols = [symbol for symbol in traded if self._instruments[symbol].kind != "index"]
         skipped = sorted(set(symbols) - set(self._symbols))
         if skipped:
             logger.warning(
@@ -92,8 +95,35 @@ class RestPollSource:
         self._session = session
         self._sessions = sessions
         self._sleep = sleep
-        self._feed = DnseFeedState(instruments, src=SOURCE_NAME)
+        self._feed = DnseFeedState(self._instruments, src=SOURCE_NAME)
         self._failing = False
+
+    def subscribe(self, symbols: Sequence[str]) -> None:
+        """Add symbols to the polling list and adjust the interval floor if needed."""
+        pending = [sym for sym in dict.fromkeys(symbols) if sym not in self._symbols]
+        if not pending:
+            return
+        if any(sym not in self._instruments for sym in pending) and self._reload_instruments:
+            try:
+                self._instruments.update(self._reload_instruments())
+            except Exception as exc:
+                logger.warning("rest_poll failed to reload instruments (%r)", exc)
+        for symbol in pending:
+            meta = self._instruments.get(symbol)
+            if meta is None or meta.kind == "index":
+                logger.warning(
+                    "rest_poll ignores dynamic subscribe for unknown/index symbol %s", symbol
+                )
+                continue
+            self._symbols.append(symbol)
+        self._interval_s = max(self._interval_s, poll_interval_s(len(self._symbols)))
+
+    def unsubscribe(self, symbols: Sequence[str]) -> None:
+        """Remove symbols from the polling list."""
+        removing = set(symbols)
+        if not removing:
+            return
+        self._symbols = [sym for sym in self._symbols if sym not in removing]
 
     async def stream(self) -> AsyncIterator[SourceItem]:
         started_ms = self._now_ms()

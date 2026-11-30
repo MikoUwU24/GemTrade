@@ -61,6 +61,7 @@ from gemtrade_data.marketdata.replay import (
     run_replay,
 )
 from gemtrade_data.marketdata.runner import run_live, run_record
+from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
 from gemtrade_data.realtime.dnse_budget import (
     POLL_SHARE,
@@ -325,20 +326,39 @@ def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> lis
         target = aliases.get(symbol, symbol)
         if target != symbol:
             print(
-                f"ingest: {symbol} -> {target} (resolved once at start; restart the ingestor "
-                "after the monthly futures roll)",
+                f"ingest: {symbol} -> {target} (re-resolved daily at trading-date roll)",
                 file=sys.stderr,
             )
         resolved.append(target)
     return resolved
 
 
-def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
+def load_continuous_futures(settings: Settings) -> dict[str, str]:
+    with connect(settings) as conn:
+        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+    return {str(row[0]): str(row[1]) for row in rows}
+
+
+def _load_instruments(settings: Settings) -> dict[str, InstrumentMeta]:
+    with connect(settings) as conn:
+        return load_instruments(conn)
+
+
+def load_vn_market(
+    settings: Settings,
+    requested: Sequence[str],
+    alias_resolver: AliasResolver | None = None,
+) -> VnMarket:
     with connect(settings) as conn:
         instruments = load_instruments(conn)
-        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
-    aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
-    market = VnMarket(resolve_aliases(requested, aliases), instruments)
+        if alias_resolver is None:
+            rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+            aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
+            symbols = resolve_aliases(requested, aliases)
+        else:
+            symbols = alias_resolver.resolve(requested)
+            resolve_aliases(requested, alias_resolver.aliases)
+    market = VnMarket(symbols, instruments)
     seed_missing_references(settings, market.symbols)
     return market
 
@@ -381,6 +401,9 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
     client = build_dnse_client(settings)
     sessions = DnseSessionSnapshot(client, clock=vn.clock, budget=vn.sessions)
     market = vn.market
+    def reload_instruments() -> dict[str, InstrumentMeta]:
+        return _load_instruments(Settings.from_env())
+
     if kind == "dnse":
         return build_dnse_stream_source(
             settings,
@@ -390,6 +413,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
             clock=vn.clock,
             sessions=sessions,
             resume=vn.resume,
+            reload_instruments=reload_instruments,
         )
     return RestPollSource(
         DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
@@ -399,6 +423,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
         session=vn.session,
         sessions=sessions,
         interval_s=args.poll_interval,
+        reload_instruments=reload_instruments,
     )
 
 
@@ -478,7 +503,16 @@ def _run_ingest(args: argparse.Namespace) -> int:
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
     today = LiveClock().trading_date()
     marks = load_seq_marks(client, today)
-    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session, marks)
+    alias_resolver = (
+        AliasResolver(lambda: load_continuous_futures(Settings.from_env()))
+        if any(kind in VN_SOURCES for kind, _, _ in specs)
+        else None
+    )
+    vn = VnContext(
+        lambda symbols: load_vn_market(Settings.from_env(), symbols, alias_resolver),
+        session,
+        marks,
+    )
     sources = build_ingest_sources(args, specs, vn)
     ingest = run_ingestor(
         sources,
@@ -488,6 +522,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
         session=session,
         phases=phases,
         seq_marks=SeqHighWater({today: marks}),
+        alias_resolver=alias_resolver,
     )
     try:
         asyncio.run(ingest)

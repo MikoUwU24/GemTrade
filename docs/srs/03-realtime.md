@@ -50,7 +50,7 @@ Chuyển nguồn phát `SourceSwitchEvent` (`kind: "source_switch"`) qua `sys:se
 | Ánh xạ pha | `AA1`→ATO; `AB1`,`BB1`,`AW9`→CONT; `AW8`→BREAK; `BC1`→ATC; `AC2`,`AB2`→CLOSED; `tradingSessionId` 10/40/30/99 → ATO/CONT/ATC/CLOSED (`SESSION_PHASES`, `TRADING_SESSION_PHASES`). Chưa kiểm với phiên live |
 | Side | `BUY/SELL/UNSPECIFIED` hoặc 1/2/0 → `B/S/U` (số nguyên giả định, chưa kiểm live) |
 
-Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve **một lần lúc khởi động** qua `continuous_futures`; khởi động lại ingestor sau kỳ đáo hạn.
+Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve qua `continuous_futures` bằng `AliasResolver` (`realtime/alias_resolver.py`) lúc khởi động và tự động làm mới mỗi khi ngày giao dịch của đồng hồ đổi (`run_ingestor` gọi `refresh()`, gọi `unsubscribe`/`subscribe` trên `DnseStreamSource` và `RestPollSource`, và ghi log INFO `alias roll <ALIAS>: <old> -> <new>`; lỗi đọc giữ nguyên danh sách hiện tại và ghi cảnh báo; mã hợp đồng thật yêu cầu trực tiếp không bao giờ bị unsubscribe khi alias đảo).
 
 ### `rest_poll` và hạn mức (`rest_poll.py`, `dnse_budget.py`)
 
