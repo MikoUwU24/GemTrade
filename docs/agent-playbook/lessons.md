@@ -19,7 +19,7 @@ Quy ước: **[agent]** là việc của agent code, **[plan]** là việc của
 - [ ] **[agent]** Tên test phải khớp phép kiểm. Test tên "kiểm X" phải có assertion về X. (S6: test reset/429/P&L live không kiểm điều tên nói.)
 - [ ] **[agent]** Không `sleep` cố định. Dùng `waitUntil` (poll, tối đa ~10 s). Trước khi publish pub/sub, chờ `PUBSUB NUMSUB <kênh> > 0`. (S5: CI chậm hơn máy, sự kiện bị mất trước khi worker subscribe.)
 - [ ] **[agent]** Cô lập dữ liệu test:
-  - Valkey db riêng cho mỗi bộ test: api 15, worker 14, tích hợp P3.8 là 12, E2E 13. Test api `FLUSHDB` db 15.
+  - Valkey db riêng cho mỗi bộ test: api 15, worker 14, E2E 13, tích hợp P3.8 là 12, test alert phía data là 11. Test api `FLUSHDB` db 15.
   - **Pub/sub dùng chung cho mọi db Valkey**: không chạy bất kỳ tiến trình live nào (api, worker, processor, ingestor) trong lúc chạy test, hoặc dùng tên kênh ngẫu nhiên; chọn db riêng vẫn nhận nhầm message pub/sub từ tiến trình live.
   - Mã, tài khoản, user riêng cho mỗi test; ngày giả lập riêng (năm 2030) để không đụng dữ liệu dev.
   - Dọn dữ liệu trong `finally`/`afterAll`, kể cả khi test hỏng. Không assert số đếm toàn cục.
