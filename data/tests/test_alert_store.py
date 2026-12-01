@@ -13,7 +13,8 @@ import pytest
 import redis
 
 from gemtrade_data.alerts.engine import AlertEngine
-from gemtrade_data.alerts.store import Firing, PgAlertStore
+from gemtrade_data.alerts.store import Firing, FiringOutcome, PgAlertStore
+from gemtrade_data.contracts import ALERTS_CHANGED_CHANNEL
 from gemtrade_data.contracts._generated import Side, Tick
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
@@ -21,8 +22,8 @@ from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.bars_repo import Bar1mRow, load_recent_bars_1m, upsert_bars_1m
 from gemtrade_data.realtime.processor import (
-    ALERTS_CHANGED_CHANNEL,
     GROUP,
+    PENDING_FIRINGS_KEY,
     PgProcessorStore,
     Processor,
     ProcessorDeps,
@@ -90,7 +91,7 @@ def _insert_alert(
 
 
 @pytest.mark.db
-def test_record_firing_twice_for_same_bar_returns_none_and_leaves_one_event_and_notification(
+def test_record_firing_twice_for_same_bar_is_a_duplicate_with_one_event_and_notification(
     db_conn: psycopg.Connection, alert_user: str
 ) -> None:
     alert_id = _insert_alert(db_conn, alert_user, mode="every_bar")
@@ -104,11 +105,11 @@ def test_record_firing_twice_for_same_bar_returns_none_and_leaves_one_event_and_
         fires_once=False,
     )
 
-    first_id = store.record_firing(firing, now=T0_DT, fires_once=False)
-    second_id = store.record_firing(firing, now=T0_DT, fires_once=False)
+    first = store.record_firing(firing, now=T0_DT, fires_once=False)
+    second = store.record_firing(firing, now=T0_DT, fires_once=False)
 
-    assert first_id is not None
-    assert second_id is None
+    assert first.status == "recorded" and first.notification_id is not None
+    assert second == FiringOutcome("duplicate")
 
     event_count = db_conn.execute(
         "SELECT count(*) FROM alert_events WHERE alert_id = %s", (alert_id,)
@@ -134,8 +135,8 @@ def test_once_alert_becomes_fired(db_conn: psycopg.Connection, alert_user: str) 
         fires_once=True,
     )
 
-    notif_id = store.record_firing(firing, now=T0_DT, fires_once=True)
-    assert notif_id is not None
+    outcome = store.record_firing(firing, now=T0_DT, fires_once=True)
+    assert outcome.notification_id is not None
 
     row = db_conn.execute(
         "SELECT status, last_fired_at, last_fired_bar_ts FROM alerts WHERE id = %s",
@@ -229,15 +230,66 @@ def test_processor_publishes_notification_after_commit_and_handles_alerts_change
     assert int(valkey.xpending("md:ticks", GROUP)["pending"]) == 0
 
 
+def _firing(alert_id: str, user_id: str, *, fires_once: bool) -> Firing:
+    return Firing(
+        alert_id=alert_id,
+        user_id=user_id,
+        symbol="FPT",
+        bar_ts_ms=T0,
+        payload={"alertId": alert_id, "symbol": "FPT", "price": 125_000},
+        fires_once=fires_once,
+    )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("fires_once", [True, False])
+def test_record_firing_on_a_paused_alert_writes_nothing_and_keeps_it_paused(
+    db_conn: psycopg.Connection, alert_user: str, fires_once: bool
+) -> None:
+    alert_id = _insert_alert(db_conn, alert_user, mode="once" if fires_once else "every_bar")
+    db_conn.execute("UPDATE alerts SET status = 'paused' WHERE id = %s", (alert_id,))
+    db_conn.commit()
+    store = PgAlertStore(lambda: db_conn)
+
+    outcome = store.record_firing(
+        _firing(alert_id, alert_user, fires_once=fires_once), now=T0_DT, fires_once=fires_once
+    )
+
+    assert outcome == FiringOutcome("inactive")
+    status = db_conn.execute("SELECT status FROM alerts WHERE id = %s", (alert_id,)).fetchone()
+    events = db_conn.execute(
+        "SELECT count(*) FROM alert_events WHERE alert_id = %s", (alert_id,)
+    ).fetchone()
+    assert status == ("paused",)
+    assert events == (0,)
+
+
+@pytest.mark.db
+def test_record_firing_on_a_deleted_alert_is_inactive_not_a_foreign_key_error(
+    db_conn: psycopg.Connection, alert_user: str
+) -> None:
+    alert_id = _insert_alert(db_conn, alert_user, mode="every_bar")
+    db_conn.execute("DELETE FROM alerts WHERE id = %s", (alert_id,))
+    db_conn.commit()
+    store = PgAlertStore(lambda: db_conn)
+
+    outcome = store.record_firing(
+        _firing(alert_id, alert_user, fires_once=False), now=T0_DT, fires_once=False
+    )
+
+    assert outcome == FiringOutcome("inactive")
+
+
 @pytest.mark.db
 @pytest.mark.redis
-def test_processor_does_not_ack_batch_when_record_firing_fails(
+def test_processor_keeps_quotes_flowing_and_retries_firing_after_db_outage(
     db_conn: psycopg.Connection, valkey: redis.Redis, alert_user: str
 ) -> None:
     alert_id = _insert_alert(db_conn, alert_user, mode="once", threshold=125_000)
     real_store = PgAlertStore(lambda: db_conn)
+    outage = {"down": True}
 
-    class FailingRecordStore:
+    class FlakyRecordStore:
         def load_active(self, timeframe: str):  # type: ignore[no-untyped-def]
             return real_store.load_active(timeframe)
 
@@ -248,30 +300,104 @@ def test_processor_does_not_ack_batch_when_record_firing_fails(
             return real_store.load_recent_bars_1m(symbols, limit=limit)
 
         def record_firing(self, firing: Firing, *, now: datetime.datetime, fires_once: bool):  # type: ignore[no-untyped-def]
-            raise psycopg.OperationalError("simulated DB outage during record_firing")
+            if outage["down"]:
+                raise psycopg.OperationalError("simulated DB outage during record_firing")
+            return real_store.record_firing(firing, now=now, fires_once=fires_once)
 
     clock = ReplayClock()
-    engine = AlertEngine(FailingRecordStore(), clock)
+    seconds = itertools.count(step=10)
     proc_store = PgProcessorStore(lambda: db_conn)
-    seconds = itertools.count()
-    deps = ProcessorDeps(
-        valkey, proc_store, clock, monotonic=lambda: float(next(seconds)), alerts=engine
-    )
-    processor = Processor(
-        deps, ProcessorOptions(consumer="alert-fail", batch_size=10, block_ms=None)
-    )
+
+    def make_processor() -> Processor:
+        engine = AlertEngine(FlakyRecordStore(), clock)
+        deps = ProcessorDeps(
+            valkey, proc_store, clock, monotonic=lambda: float(next(seconds)), alerts=engine
+        )
+        return Processor(
+            deps, ProcessorOptions(consumer="alert-fail", batch_size=10, block_ms=None)
+        )
+
+    bus = TickBus(valkey, approximate=False)
+    processor = make_processor()
     processor.start()
     try:
-        bus = TickBus(valkey, approximate=False)
         bus.publish_tick(
             Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=125_500, vol=10, side=Side.B)
         )
-
-        with pytest.raises(psycopg.OperationalError, match="simulated DB outage"):
-            processor.step()
+        processor.step()
     finally:
         processor.close()
 
-    # Batch MUST remain pending (unacked) so it will be redelivered safely
-    assert int(valkey.xpending("md:ticks", GROUP)["pending"]) == 1
-    assert alert_id is not None
+    # The tick is acked and its quote written; the firing waits in Valkey for Postgres.
+    assert int(valkey.xpending("md:ticks", GROUP)["pending"]) == 0
+    assert valkey.hexists("quote:FPT", "json")
+    assert valkey.hlen(PENDING_FIRINGS_KEY) == 1
+
+    # A restarted processor picks the queued firing up once Postgres is back.
+    outage["down"] = False
+    restarted = make_processor()
+    restarted.start()
+    try:
+        restarted.step()
+    finally:
+        restarted.close()
+
+    assert valkey.hlen(PENDING_FIRINGS_KEY) == 0
+    status = db_conn.execute("SELECT status FROM alerts WHERE id = %s", (alert_id,)).fetchone()
+    events = db_conn.execute(
+        "SELECT count(*) FROM alert_events WHERE alert_id = %s", (alert_id,)
+    ).fetchone()
+    assert status == ("fired",)
+    assert events == (1,)
+
+
+@pytest.mark.db
+@pytest.mark.redis
+def test_processor_starts_without_postgres_for_alerts_and_loads_them_later(
+    db_conn: psycopg.Connection, valkey: redis.Redis, alert_user: str
+) -> None:
+    _insert_alert(db_conn, alert_user, mode="once", threshold=125_000)
+    real_store = PgAlertStore(lambda: db_conn)
+    outage = {"down": True}
+
+    class LateStore:
+        def load_active(self, timeframe: str):  # type: ignore[no-untyped-def]
+            if outage["down"]:
+                raise psycopg.OperationalError("simulated DB outage at processor start")
+            return real_store.load_active(timeframe)
+
+        def load_one(self, aid: str):  # type: ignore[no-untyped-def]
+            return real_store.load_one(aid)
+
+        def load_recent_bars_1m(self, symbols, limit: int = 600):  # type: ignore[no-untyped-def]
+            return real_store.load_recent_bars_1m(symbols, limit=limit)
+
+        def record_firing(self, firing: Firing, *, now: datetime.datetime, fires_once: bool):  # type: ignore[no-untyped-def]
+            return real_store.record_firing(firing, now=now, fires_once=fires_once)
+
+    clock = ReplayClock()
+    engine = AlertEngine(LateStore(), clock)
+    seconds = itertools.count(step=10)
+    deps = ProcessorDeps(
+        valkey,
+        PgProcessorStore(lambda: db_conn),
+        clock,
+        monotonic=lambda: float(next(seconds)),
+        alerts=engine,
+    )
+    processor = Processor(deps, ProcessorOptions(consumer="alert-late", block_ms=None))
+    bus = TickBus(valkey, approximate=False)
+    processor.start()
+    try:
+        assert not engine.is_loaded
+        bus.publish_tick(
+            Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=124_000, vol=10, side=Side.B)
+        )
+        processor.step()
+        assert valkey.hexists("quote:FPT", "json")
+
+        outage["down"] = False
+        processor.step()
+        assert engine.is_loaded
+    finally:
+        processor.close()

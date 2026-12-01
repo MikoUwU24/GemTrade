@@ -6,7 +6,7 @@ import datetime
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import psycopg
 
@@ -20,7 +20,7 @@ _SELECT_ALERT_COLUMNS = """
 SELECT
   id, user_id, symbol, timeframe, condition, mode,
   cooldown_sec, tick_price, status, note, expires_at,
-  last_fired_at, last_fired_bar_ts
+  last_fired_at, last_fired_bar_ts, updated_at
 FROM alerts
 """
 
@@ -41,16 +41,19 @@ ON CONFLICT (user_id, dedupe_key) DO NOTHING
 RETURNING id
 """
 
+# The processor's in-memory status can lag a pause/delete, so the row itself decides.
 _UPDATE_ALERT_FIRED_SQL = """
 UPDATE alerts
 SET last_fired_at = %s, last_fired_bar_ts = %s, updated_at = %s
-WHERE id = %s
+WHERE id = %s AND status = 'active'
+RETURNING id
 """
 
 _UPDATE_ALERT_FIRED_ONCE_SQL = """
 UPDATE alerts
 SET last_fired_at = %s, last_fired_bar_ts = %s, status = 'fired', updated_at = %s
-WHERE id = %s
+WHERE id = %s AND status = 'active'
+RETURNING id
 """
 
 
@@ -71,6 +74,7 @@ class AlertRow:
     expires_at: datetime.datetime
     last_fired_at: datetime.datetime | None
     last_fired_bar_ts: datetime.datetime | None
+    updated_at: datetime.datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +89,22 @@ class Firing:
     fires_once: bool
 
 
+FiringStatus = Literal["recorded", "duplicate", "inactive"]
+
+
+@dataclass(frozen=True, slots=True)
+class FiringOutcome:
+    """Result of `record_firing`: `inactive` means the alert is no longer active (or gone)."""
+
+    status: FiringStatus
+    notification_id: str | None = None
+
+
+RECORDED_WITHOUT_NOTIFICATION = FiringOutcome("recorded")
+DUPLICATE_FIRING = FiringOutcome("duplicate")
+INACTIVE_ALERT = FiringOutcome("inactive")
+
+
 class AlertStore(Protocol):
     def load_active(self, timeframe: str) -> list[AlertRow]: ...
 
@@ -96,7 +116,7 @@ class AlertStore(Protocol):
 
     def record_firing(
         self, firing: Firing, *, now: datetime.datetime, fires_once: bool
-    ) -> str | None: ...
+    ) -> FiringOutcome: ...
 
 
 def _parse_alert_row(row: tuple[Any, ...]) -> AlertRow:
@@ -115,6 +135,7 @@ def _parse_alert_row(row: tuple[Any, ...]) -> AlertRow:
         expires_at=row[10],
         last_fired_at=row[11],
         last_fired_bar_ts=row[12],
+        updated_at=row[13],
     )
 
 
@@ -149,35 +170,41 @@ class PgAlertStore:
 
     def record_firing(
         self, firing: Firing, *, now: datetime.datetime, fires_once: bool
-    ) -> str | None:
+    ) -> FiringOutcome:
         conn = self._connection()
         bar_ts = datetime.datetime.fromtimestamp(firing.bar_ts_ms / MS_PER_SECOND, tz=datetime.UTC)
         payload_json = json.dumps(firing.payload)
         dedupe_key = f"alert:{firing.alert_id}:{firing.bar_ts_ms}"
+        update_sql = _UPDATE_ALERT_FIRED_ONCE_SQL if fires_once else _UPDATE_ALERT_FIRED_SQL
         try:
             with conn.cursor() as cur:
+                # Update first: it locks the row and refuses a paused or deleted alert before
+                # any alert_events insert could hit the foreign key.
+                cur.execute(update_sql, (now, bar_ts, now, firing.alert_id))
+                if cur.fetchone() is None:
+                    self._discard_transaction(conn)
+                    return INACTIVE_ALERT
+
                 cur.execute(
                     _INSERT_EVENT_SQL,
                     (firing.alert_id, bar_ts, payload_json, now),
                 )
                 if cur.fetchone() is None:
                     self._discard_transaction(conn)
-                    return None
+                    return DUPLICATE_FIRING
 
                 cur.execute(
                     _INSERT_NOTIFICATION_SQL,
                     (firing.user_id, payload_json, dedupe_key, now),
                 )
                 notif_row = cur.fetchone()
-                notif_id = str(notif_row[0]) if notif_row is not None else None
-
-                update_sql = _UPDATE_ALERT_FIRED_ONCE_SQL if fires_once else _UPDATE_ALERT_FIRED_SQL
-                cur.execute(update_sql, (now, bar_ts, now, firing.alert_id))
             conn.commit()
-            return notif_id
         except Exception:
             self._discard_transaction(conn)
             raise
+        if notif_row is None:
+            return RECORDED_WITHOUT_NOTIFICATION
+        return FiringOutcome("recorded", str(notif_row[0]))
 
     def _read[T](self, query: Callable[[psycopg.Connection], T]) -> T:
         conn = self._connection()

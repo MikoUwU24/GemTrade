@@ -163,6 +163,14 @@ def _compile_condition(condition: Condition) -> tuple[_CompiledClause, ...]:
     )
 
 
+def _same_evaluation(old: AlertRow, new: AlertRow) -> bool:
+    return (
+        old.symbol == new.symbol
+        and old.tick_price == new.tick_price
+        and old.condition == new.condition
+    )
+
+
 @dataclass(slots=True)
 class _ActiveAlert:
     row: AlertRow
@@ -225,10 +233,9 @@ class AlertEngine:
         self._store = store
         self._clock = clock
         self._warmup_limit = warmup_limit
+        self._loaded = False
         self._alerts_by_id: dict[str, _ActiveAlert] = {}
-        self._tick_symbols: set[str] = set()
         self._price_index: dict[str, _PriceIndex] = {}
-        self._last_tick_price: dict[str, int] = {}
         self._bar_symbols: set[str] = set()
         self._bar_alerts: dict[str, list[_ActiveAlert]] = {}
         self._banks: dict[str, IndicatorBank] = {}
@@ -238,10 +245,9 @@ class AlertEngine:
 
     def load(self) -> None:
         """Load all active 1m alerts and warm up indicator banks from recent 1m bars."""
+        self._loaded = False
         self._alerts_by_id.clear()
-        self._tick_symbols.clear()
         self._price_index.clear()
-        self._last_tick_price.clear()
         self._bar_symbols.clear()
         self._bar_alerts.clear()
         self._banks.clear()
@@ -268,15 +274,63 @@ class AlertEngine:
             bars_by_sym = self._store.load_recent_bars_1m(bar_symbols, limit=self._warmup_limit)
             for sym in bar_symbols:
                 self._init_symbol_bank(sym, bars_by_sym.get(sym, ()))
+        self._loaded = True
+
+    @property
+    def is_loaded(self) -> bool:
+        """False until a `load()` succeeds; firings cannot be judged before that."""
+        return self._loaded
 
     def apply_change(self, alert_id: str, op: str) -> None:
         """Apply a live CRUD change from `alerts:changed` (`upsert` or `delete`)."""
-        self._remove_alert(alert_id)
         if op == "delete":
+            self._remove_alert(alert_id)
             return
+        # Read before removing: a failed read keeps the old state until the next resync.
         row = self._store.load_one(alert_id)
         if row is None or row.status != "active" or row.timeframe != TIMEFRAME_1M:
+            self._remove_alert(alert_id)
             return
+        self._upsert(row)
+
+    def resync(self) -> None:
+        """Reconcile memory with Postgres so a missed `alerts:changed` message heals."""
+        if not self._loaded:
+            self.load()
+            return
+        rows = {
+            row.id: row
+            for row in self._store.load_active(TIMEFRAME_1M)
+            if row.status == "active" and row.timeframe == TIMEFRAME_1M
+        }
+        for alert_id in [aid for aid in self._alerts_by_id if aid not in rows]:
+            self._remove_alert(alert_id)
+        for row in rows.values():
+            existing = self._alerts_by_id.get(row.id)
+            if existing is not None and existing.row.updated_at == row.updated_at:
+                continue
+            self._upsert(row)
+
+    def reset_symbol(self, symbol: str) -> None:
+        """Forget `symbol`'s bar history after a replay rewinds to an earlier time."""
+        if symbol not in self._bar_symbols:
+            return
+        self._init_symbol_bank(symbol, ())
+        self._last_closed_ms.pop(symbol, None)
+
+    def _upsert(self, row: AlertRow) -> None:
+        existing = self._alerts_by_id.get(row.id)
+        if existing is not None and _same_evaluation(existing.row, row):
+            # In place: removing the symbol's last alert would drop its warmed indicator bank.
+            refreshed = self._make_active(row)
+            existing.row = refreshed.row
+            existing.state = refreshed.state
+            existing.expires_at_ms = refreshed.expires_at_ms
+            return
+        self._remove_alert(row.id)
+        self._install(row)
+
+    def _install(self, row: AlertRow) -> None:
         active = self._make_active(row)
         self._alerts_by_id[row.id] = active
         if row.tick_price:
@@ -296,47 +350,19 @@ class AlertEngine:
                 self._init_symbol_bank(sym, list(self._recent_bars.get(sym, ())))
 
     def on_tick(self, symbol: str, price: int, ts_ms: int) -> list[Firing]:
-        """Evaluate tick-price alerts for `symbol` using bisect over crossed thresholds."""
-        if symbol not in self._tick_symbols:
-            return []
+        """Evaluate tick-price alerts whose `price >= X` / `price <= X` holds at this tick.
 
-        prev = self._last_tick_price.get(symbol)
-        if prev == price:
+        The condition is a level, not a crossing (BR-61): an alert created while the price
+        is already past X, or one whose cooldown just ended, fires on the next tick.
+        """
+        index = self._price_index.get(symbol)
+        if index is None:
             return []
-        self._last_tick_price[symbol] = price
-        index = self._price_index[symbol]
-
-        if prev is not None:
-            if price > prev:
-                thresholds = index.gte_thresholds
-                if not thresholds:
-                    return []
-                lo = bisect_right(thresholds, prev)
-                hi = bisect_right(thresholds, price)
-                if lo >= hi:
-                    return []
-                candidates = index.gte_alerts[lo:hi]
-            else:
-                thresholds = index.lte_thresholds
-                if not thresholds:
-                    return []
-                lo = bisect_left(thresholds, price)
-                hi = bisect_left(thresholds, prev)
-                if lo >= hi:
-                    return []
-                candidates = index.lte_alerts[lo:hi]
-        else:
-            candidates = []
-            if index.gte_thresholds:
-                hi = bisect_right(index.gte_thresholds, price)
-                if hi > 0:
-                    candidates.extend(index.gte_alerts[:hi])
-            if index.lte_thresholds:
-                lo = bisect_left(index.lte_thresholds, price)
-                if lo < len(index.lte_alerts):
-                    candidates.extend(index.lte_alerts[lo:])
-            if not candidates:
-                return []
+        gte_hi = bisect_right(index.gte_thresholds, price)
+        lte_lo = bisect_left(index.lte_thresholds, price)
+        candidates = index.gte_alerts[:gte_hi] + index.lte_alerts[lte_lo:]
+        if not candidates:
+            return []
 
         now_ms = _to_ms(self._clock.now())
         trading_date = self._clock.trading_date()
@@ -436,9 +462,12 @@ class AlertEngine:
             trading_date=trading_date,
         ):
             return None
-        notif_id = self._store.record_firing(firing, now=now, fires_once=firing.fires_once)
+        outcome = self._store.record_firing(firing, now=now, fires_once=firing.fires_once)
+        if outcome.status == "inactive":
+            self._remove_alert(firing.alert_id)
+            return None
         self.mark_fired(firing, now_ms=now_ms, trading_date=trading_date)
-        return notif_id
+        return outcome.notification_id
 
     def mark_fired(
         self,
@@ -484,7 +513,6 @@ class AlertEngine:
         sym = active.row.symbol
         index = self._price_index.setdefault(sym, _PriceIndex.empty())
         index.add(active)
-        self._tick_symbols.add(sym)
 
     def _init_symbol_bank(self, sym: str, bars: list[BarInput] | tuple[BarInput, ...]) -> None:
         bank = IndicatorBank()
@@ -515,8 +543,6 @@ class AlertEngine:
                 index.remove(alert_id)
                 if index.is_empty():
                     del self._price_index[sym]
-                    self._tick_symbols.discard(sym)
-                    self._last_tick_price.pop(sym, None)
             return
 
         alerts = self._bar_alerts.get(sym)

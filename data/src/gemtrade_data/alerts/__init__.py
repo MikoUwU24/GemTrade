@@ -9,7 +9,13 @@ from gemtrade_data.alerts.evaluator import (
 from gemtrade_data.alerts.firing_policy import may_fire
 from gemtrade_data.alerts.indicator_bank import IndicatorBank, indicator_key
 from gemtrade_data.alerts.model import AlertState, BarInput
-from gemtrade_data.alerts.store import AlertRow, AlertStore, Firing, PgAlertStore
+from gemtrade_data.alerts.store import (
+    AlertRow,
+    AlertStore,
+    Firing,
+    FiringOutcome,
+    PgAlertStore,
+)
 
 __all__ = [
     "AlertEngine",
@@ -18,6 +24,7 @@ __all__ = [
     "AlertStore",
     "BarInput",
     "Firing",
+    "FiringOutcome",
     "IndicatorBank",
     "PgAlertStore",
     "SeriesSnapshot",

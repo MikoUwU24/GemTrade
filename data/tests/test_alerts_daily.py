@@ -12,7 +12,7 @@ import psycopg
 import pytest
 
 from gemtrade_data.alerts.model import BarInput
-from gemtrade_data.alerts.store import AlertRow, Firing, PgAlertStore
+from gemtrade_data.alerts.store import AlertRow, Firing, FiringOutcome, PgAlertStore
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.jobs.alerts_daily import (
@@ -228,7 +228,7 @@ class _FailOnSecondFiringStore:
 
     def record_firing(
         self, firing: Firing, *, now: datetime.datetime, fires_once: bool
-    ) -> str | None:
+    ) -> FiringOutcome:
         self._calls += 1
         if self._calls == 2:
             raise RuntimeError("simulated crash after first alert")
@@ -516,3 +516,70 @@ def test_1d_alert_on_futures_contract_uses_bar_from_futures_daily_bars(
     assert event is not None
     assert event[0]["close"] == 13_120
     assert event[0]["volume"] == 350
+
+
+@pytest.mark.db
+def test_housekeeping_expires_a_paused_alert_past_its_expiry(
+    db_conn: psycopg.Connection, alert_user: str
+) -> None:
+    symbol = "S7DE"
+    _seed_stock(db_conn, symbol)
+    paused_id = _insert_alert(
+        db_conn,
+        alert_user,
+        symbol,
+        _price_gte_condition(10_000),
+        status="paused",
+        expires_at=RUN_NOW - datetime.timedelta(minutes=1),
+    )
+    notified: list[tuple[str, str, str]] = []
+
+    report = run_alert_housekeeping(
+        db_conn,
+        now=RUN_NOW,
+        publish=lambda _aid, _op: None,
+        publish_notification=lambda uid, nid, ntype: notified.append((uid, nid, ntype)),
+    )
+
+    assert report == HousekeepingReport(expired=1, inactive=0, notifications=1)
+    status = db_conn.execute("SELECT status FROM alerts WHERE id = %s", (paused_id,)).fetchone()
+    assert status == ("expired",)
+    assert [ntype for _uid, _nid, ntype in notified] == ["alert_expired"]
+
+
+@pytest.mark.db
+def test_price_crosses_above_ema_200_on_1d_fires(
+    db_conn: psycopg.Connection, alert_user: str
+) -> None:
+    """EMA(200) warms up over 600 bars, so the cross needs at least 602 of them."""
+    symbol = "S7DF"
+    _seed_stock(db_conn, symbol)
+    total = 700
+    bars = [
+        DailyBar(
+            symbol,
+            TRADING_DATE - datetime.timedelta(days=total - 1 - idx),
+            *([20_000] * 4 if idx == total - 1 else [10_000] * 4),
+            1000,
+            "test",
+        )
+        for idx in range(total)
+    ]
+    upsert_daily_bars(db_conn, bars)
+    db_conn.commit()
+    condition = {
+        "all": [
+            {
+                "left": {"kind": "price"},
+                "op": "crosses_above",
+                "right": {"kind": "indicator", "params": {"id": "ema", "n": 200}},
+            }
+        ]
+    }
+    _insert_alert(db_conn, alert_user, symbol, condition, mode="once")
+
+    report = evaluate_daily_alerts(
+        db_conn, trading_date=TRADING_DATE, now=RUN_NOW, store=PgAlertStore(lambda: db_conn)
+    )
+
+    assert report.fired == 1

@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import json
 import logging
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +17,14 @@ from gemtrade_data.alerts.firing_policy import may_fire
 from gemtrade_data.alerts.indicator_bank import IndicatorBank
 from gemtrade_data.alerts.model import AlertState, BarInput
 from gemtrade_data.alerts.store import AlertRow, AlertStore, Firing
-from gemtrade_data.contracts._generated import Condition, IndicatorOperand, IndicatorParams
+from gemtrade_data.contracts import ALERTS_CHANGED_CHANNEL
+from gemtrade_data.contracts._generated import (
+    AlertChangeEvent,
+    AlertChangeOp,
+    Condition,
+    IndicatorOperand,
+    IndicatorParams,
+)
 from gemtrade_data.db.job_runs import JobOutcome
 from gemtrade_data.indicators.compute import warmup_bars
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
@@ -24,7 +32,6 @@ from gemtrade_data.marketdata.clock import VIETNAM_TZ
 logger = logging.getLogger(__name__)
 
 TIMEFRAME_1D = "1D"
-ALERTS_CHANGED_CHANNEL = "alerts:changed"
 MAX_DAILY_BARS = 600
 MIN_DAILY_BARS = 3
 WARMUP_MULTIPLIER = 3
@@ -41,7 +48,7 @@ LIMIT %s
 _EXPIRE_ALERTS_SQL = """
 UPDATE alerts
 SET status = 'expired', updated_at = %s
-WHERE status = 'active' AND expires_at <= %s
+WHERE status IN ('active', 'paused') AND expires_at <= %s
 RETURNING id, user_id, symbol, timeframe
 """
 
@@ -133,8 +140,10 @@ def _bars_limit_for(alerts: list[AlertRow]) -> int:
         ),
         default=0,
     )
-    needed = max(MIN_DAILY_BARS, WARMUP_MULTIPLIER * max_warmup, max_warmup + 2)
-    return min(MAX_DAILY_BARS, needed)
+    # A cross needs the previous value too, so warmup + 2 bars is a floor the cap never cuts.
+    crossable = max(MIN_DAILY_BARS, max_warmup + 2)
+    preferred = max(crossable, WARMUP_MULTIPLIER * max_warmup)
+    return max(crossable, min(MAX_DAILY_BARS, preferred))
 
 
 def _load_daily_bars(
@@ -285,10 +294,14 @@ def evaluate_daily_alerts(
             if not evaluate_condition(alert.condition, bank, current, previous):
                 continue
             firing = _build_firing(alert, current, bar_ts_ms)
-            notif_id = store.record_firing(firing, now=now, fires_once=firing.fires_once)
-            if notif_id is not None:
-                fired += 1
-                _safe_publish_notification(publish, alert.user_id, notif_id, "alert_fired")
+            outcome = store.record_firing(firing, now=now, fires_once=firing.fires_once)
+            if outcome.status != "recorded":
+                continue
+            fired += 1
+            if outcome.notification_id is not None:
+                _safe_publish_notification(
+                    publish, alert.user_id, outcome.notification_id, "alert_fired"
+                )
 
     return AlertRunReport(
         alerts=len(alerts),
@@ -377,10 +390,8 @@ def build_alert_change_publisher(valkey: Any) -> Callable[[str, str], None]:
     """Return a callback publishing alert CRUD/status changes to `alerts:changed`."""
 
     def _publish(alert_id: str, op: str) -> None:
-        valkey.publish(
-            ALERTS_CHANGED_CHANNEL,
-            json.dumps({"id": alert_id, "op": op}),
-        )
+        event = AlertChangeEvent(id=uuid.UUID(alert_id), op=AlertChangeOp(op))
+        valkey.publish(ALERTS_CHANGED_CHANNEL, event.model_dump_json())
 
     return _publish
 

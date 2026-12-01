@@ -12,7 +12,7 @@ import pytest
 
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.model import BarInput
-from gemtrade_data.alerts.store import AlertRow, Firing
+from gemtrade_data.alerts.store import AlertRow, Firing, FiringOutcome
 from gemtrade_data.contracts._generated import Condition
 from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.bars_repo import Bar1mRow
@@ -149,8 +149,8 @@ class _FakeAlertStore:
 
     def record_firing(
         self, firing: Firing, *, now: datetime.datetime, fires_once: bool
-    ) -> str | None:
-        return "notif-perf"
+    ) -> FiringOutcome:
+        return FiringOutcome("recorded", "notif-perf")
 
 
 def _build_symbols() -> list[str]:

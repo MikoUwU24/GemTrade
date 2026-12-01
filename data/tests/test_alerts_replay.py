@@ -20,7 +20,7 @@ from conftest import handle_valkey_unreachable
 
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.model import BarInput
-from gemtrade_data.alerts.store import AlertRow, Firing, PgAlertStore
+from gemtrade_data.alerts.store import AlertRow, Firing, FiringOutcome, PgAlertStore
 from gemtrade_data.contracts._generated import Tick
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
@@ -80,15 +80,15 @@ class _CrashAfterNFiringsStore:
 
     def record_firing(
         self, firing: Firing, *, now: datetime.datetime, fires_once: bool
-    ) -> str | None:
-        notif_id = self._inner.record_firing(firing, now=now, fires_once=fires_once)
-        if notif_id is not None:
+    ) -> FiringOutcome:
+        outcome = self._inner.record_firing(firing, now=now, fires_once=fires_once)
+        if outcome.status == "recorded":
             self.recorded_count += 1
             if self.recorded_count >= self._crash_after:
                 raise _SimulatedCrashAfterRecordError(
                     f"simulated crash after committing firing #{self.recorded_count} before xack"
                 )
-        return notif_id
+        return outcome
 
 
 def _wait_until(
