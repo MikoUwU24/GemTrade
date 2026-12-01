@@ -422,13 +422,21 @@ class AlertEngine:
 
     def commit_firing(self, firing: Firing) -> str | None:
         """Persist `firing` via the store and update in-memory state only after commit."""
+        active = self._alerts_by_id.get(firing.alert_id)
+        if active is None:
+            return None
         now = self._clock.now()
+        now_ms = _to_ms(now)
+        trading_date = self._clock.trading_date()
+        if not may_fire(
+            active.state,
+            bar_ts_ms=firing.bar_ts_ms,
+            now_ms=now_ms,
+            trading_date=trading_date,
+        ):
+            return None
         notif_id = self._store.record_firing(firing, now=now, fires_once=firing.fires_once)
-        self.mark_fired(
-            firing,
-            now_ms=_to_ms(now),
-            trading_date=now.astimezone(VIETNAM_TZ).date(),
-        )
+        self.mark_fired(firing, now_ms=now_ms, trading_date=trading_date)
         return notif_id
 
     def mark_fired(

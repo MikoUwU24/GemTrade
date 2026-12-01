@@ -190,36 +190,37 @@ def test_processor_publishes_notification_after_commit_and_handles_alerts_change
         deps, ProcessorOptions(consumer="alert-test", batch_size=10, block_ms=None)
     )
     processor.start()
-
     user_sub = valkey.pubsub()
-    user_sub.subscribe(f"user:{alert_user}")
-    # Wait for subscription ack
-    user_sub.get_message(timeout=1.0)
+    try:
+        user_sub.subscribe(f"user:{alert_user}")
+        # Wait for subscription ack
+        user_sub.get_message(timeout=1.0)
 
-    # Create alert AFTER processor started and notify via alerts:changed
-    alert_id = _insert_alert(db_conn, alert_user, mode="once", threshold=125_000)
-    # Wait until processor's pubsub subscription is registered on alerts:changed
-    assert valkey.pubsub_numsub(ALERTS_CHANGED_CHANNEL)[0][1] >= 1
-    valkey.publish(ALERTS_CHANGED_CHANNEL, json.dumps({"id": alert_id, "op": "upsert"}))
-    # Drain alerts:changed before publishing ticks so the alert is loaded deterministically
-    processor.step()
+        # Create alert AFTER processor started and notify via alerts:changed
+        alert_id = _insert_alert(db_conn, alert_user, mode="once", threshold=125_000)
+        # Wait until processor's pubsub subscription is registered on alerts:changed
+        assert valkey.pubsub_numsub(ALERTS_CHANGED_CHANNEL)[0][1] >= 1
+        valkey.publish(ALERTS_CHANGED_CHANNEL, json.dumps({"id": alert_id, "op": "upsert"}))
+        # Drain alerts:changed before publishing ticks so the alert is loaded deterministically
+        processor.step()
 
-    bus = TickBus(valkey, approximate=False)
-    bus.publish_tick(
-        Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=124_000, vol=10, side=Side.B)
-    )
-    bus.publish_tick(
-        Tick(v=1, src="replay", sym="FPT", ts=T0 + 2_000, px=125_500, vol=10, side=Side.B)
-    )
-    processor.step()
-    processor.step()
+        bus = TickBus(valkey, approximate=False)
+        bus.publish_tick(
+            Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=124_000, vol=10, side=Side.B)
+        )
+        bus.publish_tick(
+            Tick(v=1, src="replay", sym="FPT", ts=T0 + 2_000, px=125_500, vol=10, side=Side.B)
+        )
+        processor.step()
+        processor.step()
 
-    received: list[dict[str, object]] = []
-    while (msg := user_sub.get_message(timeout=0.2)) is not None:
-        if msg["type"] == "message":
-            received.append(json.loads(str(msg["data"])))
-    user_sub.close()
-    processor.close()
+        received: list[dict[str, object]] = []
+        while (msg := user_sub.get_message(timeout=0.2)) is not None:
+            if msg["type"] == "message":
+                received.append(json.loads(str(msg["data"])))
+    finally:
+        user_sub.close()
+        processor.close()
 
     assert len(received) == 1
     assert received[0]["evt"] == "notification"
@@ -260,15 +261,16 @@ def test_processor_does_not_ack_batch_when_record_firing_fails(
         deps, ProcessorOptions(consumer="alert-fail", batch_size=10, block_ms=None)
     )
     processor.start()
+    try:
+        bus = TickBus(valkey, approximate=False)
+        bus.publish_tick(
+            Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=125_500, vol=10, side=Side.B)
+        )
 
-    bus = TickBus(valkey, approximate=False)
-    bus.publish_tick(
-        Tick(v=1, src="replay", sym="FPT", ts=T0 + 1_000, px=125_500, vol=10, side=Side.B)
-    )
-
-    with pytest.raises(psycopg.OperationalError, match="simulated DB outage"):
-        processor.step()
-    processor.close()
+        with pytest.raises(psycopg.OperationalError, match="simulated DB outage"):
+            processor.step()
+    finally:
+        processor.close()
 
     # Batch MUST remain pending (unacked) so it will be redelivered safely
     assert int(valkey.xpending("md:ticks", GROUP)["pending"]) == 1

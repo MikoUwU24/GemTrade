@@ -295,3 +295,34 @@ def test_deleted_alert_is_removed_from_the_price_index() -> None:
 
     clock.ts_ms = T0 + 2_000
     assert engine.on_tick("FPT", 119_000, T0 + 2_000) == []
+
+
+def test_commit_firing_rechecks_state_across_minute_boundary_in_same_batch() -> None:
+    """Two firings for the same alert queued in one batch across a minute boundary commit once."""
+    once_alert = _price_alert("a-once", "FPT", ">=", 125_000, mode="once")
+    cool_alert = _price_alert("a-cool", "VNM", ">=", 60_000, mode="every_bar", cooldown_sec=300)
+    store = FakeAlertStore([once_alert, cool_alert])
+    clock = FakeClock(T0 + 59_000)
+    engine = AlertEngine(store, clock)
+    engine.load()
+
+    # Batch spans minute 0 -> minute 1: both alerts cross in minute 0, dip, and cross again in min 1
+    firings: list[Firing] = []
+    firings.extend(engine.on_tick("FPT", 124_000, T0 + 58_000))
+    firings.extend(engine.on_tick("FPT", 125_000, T0 + 59_000))
+    firings.extend(engine.on_tick("VNM", 59_000, T0 + 58_000))
+    firings.extend(engine.on_tick("VNM", 60_000, T0 + 59_000))
+
+    clock.ts_ms = T0 + MINUTE_MS + 1_000
+    firings.extend(engine.on_tick("FPT", 124_000, T0 + MINUTE_MS))
+    firings.extend(engine.on_tick("FPT", 125_500, T0 + MINUTE_MS + 1_000))
+    firings.extend(engine.on_tick("VNM", 59_000, T0 + MINUTE_MS))
+    firings.extend(engine.on_tick("VNM", 60_500, T0 + MINUTE_MS + 1_000))
+
+    # Before commit, both minute 0 and minute 1 firings were enqueued for each alert
+    assert [f.alert_id for f in firings] == ["a-once", "a-cool", "a-once", "a-cool"]
+
+    # Committing the batch must only persist the first firing of each alert
+    committed = [engine.commit_firing(f) for f in firings]
+    assert committed == ["notif-1", "notif-2", None, None]
+    assert [rec[0].alert_id for rec in store.recorded] == ["a-once", "a-cool"]
