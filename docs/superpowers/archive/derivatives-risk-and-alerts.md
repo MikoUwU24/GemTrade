@@ -136,7 +136,7 @@
   - Tick-price alerts use a sorted threshold index + `bisect` so mid-minute ticks fire immediately without waiting for bar close (`AT-S7-07`).
   - Revised closed bars (`bar.start_ms <= _last_closed_ms[symbol]`) are ignored so indicators are never double-pushed.
   - `AlertEngine.commit_firing` re-checks active state and `may_fire` before calling `PgAlertStore.record_firing` **before** `pipe.execute()` (XACK), ensuring DB errors do not ack the stream batch; `user:{userId}` `{"evt":"notification","id":…,"type":"alert_fired"}` is published **after** `pipe.execute()`.
-- **Verification:** `data/tests/test_alert_store.py`, `data/tests/test_alert_engine.py`, and slow perf benchmark `data/tests/test_alert_engine_perf.py` (**+5.3% p95 overhead** with 200 active alerts, well within the ≤ 20% budget).
+- **Verification:** `data/tests/test_alert_store.py`, `data/tests/test_alert_engine.py`, and slow perf benchmark `data/tests/test_alert_engine_perf.py` (**+5.3% p95 overhead** with 1,000 active alerts — 500 tick-price + 500 bar across 50 symbols and 5,000 ticks, well within the ≤ 20% budget).
 
 ### 5. Replay demo test across processor restart (P5 Task 5, `P5.2`, `AT-S7-06`, `BR-65`)
 
@@ -165,7 +165,7 @@
 ## Key gotchas, Measurements & Minor Findings
 
 - **Stryker mutation score (`packages/trading-core`):** **77.71%** after P4 Task 4 (up from 76.85% in S6; threshold `break: 73`).
-- **Alert engine overhead (`data/tests/test_alert_engine_perf.py`):** **+5.3% p95 overhead** on `Processor` with 200 active alerts (budget `≤ 20%`).
+- **Alert engine overhead (`data/tests/test_alert_engine_perf.py`):** **+5.3% p95 overhead** on `Processor` with 1,000 active alerts (500 tick-price + 500 bar across 50 symbols, 5,000 ticks; budget `≤ 20%`).
 - **Valkey test DB isolation (`lessons.md` §B):** data alert tests use Valkey **db 11** (api 15, worker 14, E2E 13, P3.8 integration 12).
 - **Valkey soak headroom:** At 256 MiB `maxmemory`, full `md:ticks` + `md:bars:1m` streams plateaued at 234.6 MiB (~22 MiB headroom). Increase `maxmemory` to `>= 512mb` on VPS (P8).
 - **Live-only verification still pending:** `AT-S7-13` (live alias roll on `2026-12-18` after `41I1GC000` expires on `2026-12-17`) is unit-tested only; real-day roll is user-only.

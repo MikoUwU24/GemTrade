@@ -11,6 +11,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
@@ -106,10 +107,21 @@ def _wait_until(
     raise TimeoutError(f"Timed out after {timeout_s:.1f}s waiting for {description}")
 
 
+def _alert_valkey_url() -> str:
+    explicit = os.environ.get("TEST_ALERT_VALKEY_URL")
+    if explicit:
+        return explicit
+    base = os.environ.get("TEST_VALKEY_URL")
+    if base:
+        parts = urlsplit(base)
+        return urlunsplit((parts.scheme, parts.netloc, f"/{SAFE_ALERT_VALKEY_DB}", parts.query, ""))
+    return DEFAULT_TEST_ALERT_VALKEY_URL
+
+
 @pytest.fixture
 def alert_valkey() -> Iterator[redis.Redis]:
     """Isolated Valkey db 11 for alert replay tests; flushed on setup and teardown."""
-    url = os.environ.get("TEST_ALERT_VALKEY_URL", DEFAULT_TEST_ALERT_VALKEY_URL)
+    url = _alert_valkey_url()
     client = redis.Redis.from_url(url, decode_responses=True, socket_connect_timeout=3)
     try:
         client.ping()

@@ -39,8 +39,9 @@ def _to_alert_state(row: AlertRow) -> AlertState:
     last_fired_bar_ts_ms = (
         _to_ms(row.last_fired_bar_ts) if row.last_fired_bar_ts is not None else None
     )
+    fired_ts = row.last_fired_bar_ts or row.last_fired_at
     last_fired_trading_date = (
-        row.last_fired_at.astimezone(VIETNAM_TZ).date() if row.last_fired_at is not None else None
+        fired_ts.astimezone(VIETNAM_TZ).date() if fired_ts is not None else None
     )
     return AlertState(
         id=row.id,
