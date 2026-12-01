@@ -209,8 +209,10 @@ async def _consume(source: TickSource, ingestor: _Ingestor) -> None:
     ingestor.lost(source.name)
 
 
-async def _refresh_aliases(resolver: AliasResolver, sources: Sequence[TickSource]) -> None:
-    change = await asyncio.to_thread(resolver.refresh)
+async def _refresh_aliases(
+    resolver: AliasResolver, sources: Sequence[TickSource], trading_date: datetime.date
+) -> None:
+    change = await asyncio.to_thread(resolver.refresh, trading_date)
     if change is None:
         return
     for source in sources:
@@ -238,7 +240,7 @@ async def _check_forever(
             today = clock.trading_date()
             if today != current_date:
                 current_date = today
-                await _refresh_aliases(alias_resolver, sources)
+                await _refresh_aliases(alias_resolver, sources, today)
 
 
 async def _flush_forever(ingestor: _Ingestor, interval_s: float) -> None:
@@ -283,7 +285,7 @@ async def run_ingestor(
     ingestor = _Ingestor(controller, bus, clock, session, dedupe, authoritative, phases)
     start_date = clock.trading_date()
     if alias_resolver is not None:
-        await _refresh_aliases(alias_resolver, sources)
+        await _refresh_aliases(alias_resolver, sources, start_date)
     bus.set_active_source(controller.active, _to_ms(clock.now()))
     try:
         async with asyncio.TaskGroup() as group:

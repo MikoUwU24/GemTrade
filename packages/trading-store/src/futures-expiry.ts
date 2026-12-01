@@ -50,6 +50,7 @@ async function listExpiredUnsettledFutures(
     .selectFrom("future_details")
     .innerJoin("instruments as contract", "contract.symbol", "future_details.symbol")
     .innerJoin("instruments as underlying", "underlying.symbol", "future_details.underlying_index")
+    .leftJoin("instrument_settlements", "instrument_settlements.symbol", "contract.symbol")
     .select([
       "future_details.symbol",
       "future_details.underlying_index",
@@ -59,7 +60,21 @@ async function listExpiredUnsettledFutures(
       "underlying.price_scale as index_price_scale",
     ])
     .where("future_details.last_trading_date", "<", tradingDate)
-    .where("contract.status", "<>", "expired")
+    .where("instrument_settlements.symbol", "is", null)
+    .where((eb) =>
+      eb.or([
+        eb("contract.status", "<>", "expired"),
+        eb.exists(
+          eb
+            .selectFrom("futures_positions as fp")
+            .innerJoin("paper_accounts as pa", "pa.id", "fp.account_id")
+            .select("fp.account_id")
+            .whereRef("fp.symbol", "=", "contract.symbol")
+            .where("fp.net_qty", "<>", 0)
+            .where("pa.status", "in", ["active", "frozen"]),
+        ),
+      ]),
+    )
     .orderBy("future_details.symbol", "asc")
     .execute();
 

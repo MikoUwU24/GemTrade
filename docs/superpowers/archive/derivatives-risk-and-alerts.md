@@ -37,7 +37,7 @@
 
 ### 1. Notifications foundation (P4 Task 1)
 
-- **Schema:** `db/migrations/20270222000001_notifications.sql` creates `notifications(id, user_id, type, payload, dedupe_key, created_at, read_at)` with `UNIQUE (user_id, dedupe_key)` and index `notifications_user_created_idx` on `(user_id, created_at DESC, id DESC)`.
+- **Schema:** `db/migrations/20270222000001_notifications.sql` creates `notifications(id, user_id, type, payload, dedupe_key, created_at, read_at)` with `UNIQUE (user_id, dedupe_key)` and index `notifications_user_created_idx` on `(user_id, created_at DESC)`.
 - **Contracts & Store:** `packages/contracts/src/notifications.ts` (`NOTIFICATION_TYPES`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100`) and `packages/contracts/src/ws.ts` (`userEventSchema` extended with `{ evt: "notification", id, type }`). `packages/notification-store/src/notifications.ts` exports `insertNotification` (transactional, `ON CONFLICT (user_id, dedupe_key) DO NOTHING`), `publishNotification` (`user:{userId}`), and `listNotifications` (keyset pagination).
 - **API:** `apps/api/src/notifications/routes.ts` (`notificationsRoutes`) exposes `GET /api/v1/notifications` behind `requireVerifiedUser`.
 

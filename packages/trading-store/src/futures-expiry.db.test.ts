@@ -273,6 +273,35 @@ describe("settleExpiredFutures", () => {
   });
 });
 
+describe("settleExpiredFutures pre-expired instruments", () => {
+  it("settles open positions even when instruments.status is already expired", async () => {
+    const { userId, accountId, cashBeforeExpiry } = await openAndMarkPosition({
+      email: `futx-pre-expired@${DOMAIN}`,
+      symbol: CONTRACT_A,
+      side: "buy",
+      quantity: 1,
+      openPrice: OPEN_PRICE,
+      lastSettlePrice: LAST_SETTLE_PRICE,
+      key: `futx-open-pre-expired:${LAST_TRADING_DATE}`,
+    });
+    await seedOhlcvBar(UNDERLYING_INDEX, LAST_TRADING_DATE, VN30_CLOSE_LAST_DAY);
+    await db
+      .updateTable("instruments")
+      .set({ status: "expired" })
+      .where("symbol", "=", CONTRACT_A)
+      .execute();
+
+    const run = await settleExpiredFutures(db, { tradingDate: RUN_DATE, now: RUN_NOW });
+    expect(run).toMatchObject({ contracts: [CONTRACT_A], accounts: 1, missingPrices: [] });
+    expect(run.notifications).toHaveLength(1);
+    expect(run.notifications[0]).toMatchObject({ userId, type: "futures_settled" });
+
+    await assertSettledLongState({ userId, accountId, cashBeforeExpiry });
+    expect(await countSettlementJournals(accountId)).toBe(1);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
 describe("settleExpiredFutures idempotency", () => {
   it("rerun is idempotent", async () => {
     const { userId, accountId, cashBeforeExpiry } = await openAndMarkPosition({

@@ -121,6 +121,29 @@ function buildPositionEntry(input: {
   };
 }
 
+function computeServerPositionMargin(input: {
+  readonly detail: DerivativesAccountDetail;
+  readonly contracts: ReadonlyMap<string, ContractSpec>;
+  readonly rules: FuturesRuleParams;
+}): number {
+  const exposures: FuturesExposure[] = input.detail.positions.map((position) => ({
+    symbol: position.symbol,
+    netQuantity: position.netQuantity,
+    avgPrice: position.avgPrice,
+    lastSettlePrice: position.lastSettlePrice,
+    markPrice: position.markPrice,
+    vndPerPriceUnit: requireContractSpec(input.contracts, position.symbol).vndPerPriceUnit,
+  }));
+  return marginSnapshot({
+    account: {
+      cash: input.detail.cash.balance,
+      positions: exposures,
+      openOrders: [],
+    },
+    rules: input.rules,
+  }).marginInUse;
+}
+
 export function buildDerivativesView(input: DerivativesViewInput): DerivativesView {
   const { detail, liveMarks, vn30, rules, contracts } = input;
   const entries = detail.positions.map((position) =>
@@ -132,7 +155,10 @@ export function buildDerivativesView(input: DerivativesViewInput): DerivativesVi
     }),
   );
 
-  const snapshot = marginSnapshot({
+  const serverPositionMargin = computeServerPositionMargin({ detail, contracts, rules });
+  const openOrderMargin = Math.max(0, detail.margin.marginInUse - serverPositionMargin);
+
+  const liveSnapshot = marginSnapshot({
     account: {
       cash: detail.cash.balance,
       positions: entries.map((entry) => entry.exposure),
@@ -141,14 +167,18 @@ export function buildDerivativesView(input: DerivativesViewInput): DerivativesVi
     rules,
   });
 
+  const marginInUse = liveSnapshot.marginInUse + openOrderMargin;
+  const marginAvailable = liveSnapshot.netAsset - marginInUse;
+  const totalSnapshot = { netAsset: liveSnapshot.netAsset, marginInUse };
+
   return {
     rows: entries.map((entry) => entry.row),
     summary: {
-      netAsset: snapshot.netAsset,
-      marginInUse: snapshot.marginInUse,
-      marginAvailable: snapshot.marginAvailable,
-      utilizationBps: marginUtilizationBps(snapshot),
-      level: assessMarginRisk({ snapshot, rules }),
+      netAsset: liveSnapshot.netAsset,
+      marginInUse,
+      marginAvailable,
+      utilizationBps: marginUtilizationBps(totalSnapshot),
+      level: assessMarginRisk({ snapshot: totalSnapshot, rules }),
     },
   };
 }

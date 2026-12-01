@@ -131,15 +131,19 @@ def _run_with_resolver(
 
 def test_roll_on_new_trading_date_swaps_subscription(caplog: pytest.LogCaptureFixture) -> None:
     """D: VN30F1M->S7OLD; D+1: ->S7NEW => unsubscribe S7OLD, subscribe S7NEW on both sources."""
-    mapping: dict[str, str] = {"VN30F1M": "S7OLD"}
-    resolver = AliasResolver(lambda: dict(mapping))
-    initial = resolver.resolve(["FPT", "VN30F1M"])
+    seen_dates: list[datetime.date] = []
+
+    def load(trading_date: datetime.date) -> Mapping[str, str]:
+        seen_dates.append(trading_date)
+        return {"VN30F1M": "S7NEW" if trading_date >= DAY_2.date() else "S7OLD"}
+
+    resolver = AliasResolver(load)
+    initial = resolver.resolve(["FPT", "VN30F1M"], DAY_1.date())
     assert initial == ["FPT", "S7OLD"]
 
     clock = MutableClock(DAY_1)
 
     def advance_day() -> None:
-        mapping["VN30F1M"] = "S7NEW"
         clock.set(DAY_2)
 
     primary = FakeSubscribableSource("dnse", initial, steps=[0.04, advance_day])
@@ -147,6 +151,8 @@ def test_roll_on_new_trading_date_swaps_subscription(caplog: pytest.LogCaptureFi
 
     with caplog.at_level(logging.INFO):
         _run_with_resolver([primary, standby], clock, resolver)
+
+    assert seen_dates == [DAY_1.date(), DAY_1.date(), DAY_2.date()]
 
     for source in (primary, standby):
         assert source.unsubscribed == [["S7OLD"]]
@@ -163,8 +169,8 @@ def test_roll_on_new_trading_date_swaps_subscription(caplog: pytest.LogCaptureFi
 
 def test_same_mapping_on_new_date_changes_nothing(caplog: pytest.LogCaptureFixture) -> None:
     mapping: dict[str, str] = {"VN30F1M": "S7OLD"}
-    resolver = AliasResolver(lambda: dict(mapping))
-    initial = resolver.resolve(["FPT", "VN30F1M"])
+    resolver = AliasResolver(lambda _day: dict(mapping))
+    initial = resolver.resolve(["FPT", "VN30F1M"], DAY_1.date())
 
     clock = MutableClock(DAY_1)
     primary = FakeSubscribableSource("dnse", initial, steps=[0.04, lambda: clock.set(DAY_2)])
@@ -186,13 +192,13 @@ def test_refresh_failure_keeps_current_subscription_and_logs_warning(
 ) -> None:
     should_fail = False
 
-    def load() -> Mapping[str, str]:
+    def load(_day: datetime.date) -> Mapping[str, str]:
         if should_fail:
             raise RuntimeError("continuous_futures unavailable")
         return {"VN30F1M": "S7OLD"}
 
     resolver = AliasResolver(load)
-    initial = resolver.resolve(["FPT", "VN30F1M"])
+    initial = resolver.resolve(["FPT", "VN30F1M"], DAY_1.date())
 
     clock = MutableClock(DAY_1)
 
@@ -220,8 +226,8 @@ def test_explicitly_requested_real_contract_is_never_unsubscribed_by_roll(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     mapping: dict[str, str] = {"VN30F1M": "S7OLD"}
-    resolver = AliasResolver(lambda: dict(mapping))
-    initial = resolver.resolve(["S7OLD", "VN30F1M"])
+    resolver = AliasResolver(lambda _day: dict(mapping))
+    initial = resolver.resolve(["S7OLD", "VN30F1M"], DAY_1.date())
     assert initial == ["S7OLD"]
 
     clock = MutableClock(DAY_1)
@@ -250,14 +256,19 @@ def test_explicitly_requested_real_contract_is_never_unsubscribed_by_roll(
 
 
 def test_alias_resolver_direct_refresh_returns_change_or_none() -> None:
-    mapping = {"VN30F1M": "S7OLD"}
-    resolver = AliasResolver(lambda: dict(mapping))
-    assert resolver.resolve(["FPT", "VN30F1M"]) == ["FPT", "S7OLD"]
-    assert resolver.refresh() is None
+    seen_dates: list[datetime.date] = []
 
-    mapping["VN30F1M"] = "S7NEW"
-    assert resolver.refresh() == AliasChange(added=["S7NEW"], removed=["S7OLD"])
-    assert resolver.refresh() is None
+    def load(trading_date: datetime.date) -> Mapping[str, str]:
+        seen_dates.append(trading_date)
+        return {"VN30F1M": "S7NEW" if trading_date >= DAY_2.date() else "S7OLD"}
+
+    resolver = AliasResolver(load)
+    assert resolver.resolve(["FPT", "VN30F1M"], DAY_1.date()) == ["FPT", "S7OLD"]
+    assert resolver.refresh(DAY_1.date()) is None
+
+    assert resolver.refresh(DAY_2.date()) == AliasChange(added=["S7NEW"], removed=["S7OLD"])
+    assert resolver.refresh(DAY_2.date()) is None
+    assert seen_dates == [DAY_1.date(), DAY_1.date(), DAY_2.date(), DAY_2.date()]
 
 
 def test_rest_poll_source_swaps_polled_symbols_on_roll() -> None:

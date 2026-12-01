@@ -147,7 +147,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id}` (hiện chỉ `kind: "watchlist_changed"`) |
+| `evt` | `{kind, id}` (`watchlist_changed`, `order_changed`, `notification`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |

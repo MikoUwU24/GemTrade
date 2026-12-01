@@ -335,9 +335,11 @@ def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> lis
     return resolved
 
 
-def load_continuous_futures(settings: Settings) -> dict[str, str]:
+def load_continuous_futures(settings: Settings, trading_date: date) -> dict[str, str]:
     with connect(settings) as conn:
-        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+        rows = conn.execute(
+            "SELECT alias, symbol FROM continuous_futures_on(%s)", (trading_date,)
+        ).fetchall()
     return {str(row[0]): str(row[1]) for row in rows}
 
 
@@ -350,15 +352,19 @@ def load_vn_market(
     settings: Settings,
     requested: Sequence[str],
     alias_resolver: AliasResolver | None = None,
+    trading_date: date | None = None,
 ) -> VnMarket:
+    day = trading_date or vn_today()
     with connect(settings) as conn:
         instruments = load_instruments(conn)
         if alias_resolver is None:
-            rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
+            rows = conn.execute(
+                "SELECT alias, symbol FROM continuous_futures_on(%s)", (day,)
+            ).fetchall()
             aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
             symbols = resolve_aliases(requested, aliases)
         else:
-            symbols = alias_resolver.resolve(requested)
+            symbols = alias_resolver.resolve(requested, day)
             resolve_aliases(requested, alias_resolver.aliases)
     market = VnMarket(symbols, instruments)
     seed_missing_references(settings, market.symbols)
@@ -505,15 +511,16 @@ def _run_ingest(args: argparse.Namespace) -> int:
         else session_with_live_phases(hose_policy(CachedTradingCalendar(load_day)), phases)
     )
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
-    today = LiveClock().trading_date()
+    clock = LiveClock()
+    today = clock.trading_date()
     marks = load_seq_marks(client, today)
     alias_resolver = (
-        AliasResolver(lambda: load_continuous_futures(Settings.from_env()))
+        AliasResolver(lambda day: load_continuous_futures(Settings.from_env(), day))
         if any(kind in VN_SOURCES for kind, _, _ in specs)
         else None
     )
     vn = VnContext(
-        lambda symbols: load_vn_market(Settings.from_env(), symbols, alias_resolver),
+        lambda symbols: load_vn_market(Settings.from_env(), symbols, alias_resolver, today),
         session,
         marks,
     )
@@ -522,7 +529,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
         sources,
         FailoverController(specs[0][1], standby),
         TickBus(client),
-        LiveClock(),
+        clock,
         session=session,
         phases=phases,
         seq_marks=SeqHighWater({today: marks}),

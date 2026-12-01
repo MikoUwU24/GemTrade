@@ -48,7 +48,14 @@ async function runExpireInstruments(deps: MatcherDeps, tradingDate: string): Pro
   const warrants = await settleMaturedWarrants(deps.db, { tradingDate, now, rules: deps.rules });
   const futures = await settleExpiredFutures(deps.db, { tradingDate, now });
   for (const notification of futures.notifications) {
-    await publishNotification(deps.redis, notification);
+    try {
+      await publishNotification(deps.redis, notification);
+    } catch (error) {
+      deps.log.warn(
+        { err: error, notificationId: notification.id, userId: notification.userId },
+        "failed to publish futures_settled notification",
+      );
+    }
   }
   const ordersExpired = await expireInactiveInstrumentOrders(deps);
   const missingPrices = [...warrants.missingPrices, ...futures.missingPrices];

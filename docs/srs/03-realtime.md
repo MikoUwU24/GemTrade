@@ -121,7 +121,8 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
-| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
+| `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |
 | `resend_verify:{userId}` | string | api auth | api auth | `SET NX EX 60` |

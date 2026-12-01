@@ -163,7 +163,17 @@ describe("DerivativesPanel long & empty states", () => {
   });
 
   it("renders empty state when there are no positions", () => {
-    renderPanel(makeDetail({ positions: [] }));
+    renderPanel(
+      makeDetail({
+        positions: [],
+        margin: {
+          netAsset: AT_S7_02_CASH,
+          unrealizedPnl: 0,
+          marginInUse: 0,
+          marginAvailable: AT_S7_02_CASH,
+        },
+      }),
+    );
 
     expect(screen.getByText("Chưa có vị thế")).toBeTruthy();
     const badge = screen.getByTestId("margin-utilization-badge");

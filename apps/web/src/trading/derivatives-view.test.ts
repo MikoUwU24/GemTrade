@@ -153,10 +153,20 @@ describe("buildDerivativesView settlement & empty positions", () => {
       basis: EXPECTED_BASIS_POINTS,
     });
   });
+});
 
+describe("buildDerivativesView empty positions", () => {
   it("returns empty rows and ok summary when there are no positions", () => {
     const view = buildDerivativesView({
-      detail: makeDetail({ positions: [] }),
+      detail: makeDetail({
+        positions: [],
+        margin: {
+          netAsset: AT_S7_02_CASH,
+          unrealizedPnl: 0,
+          marginInUse: 0,
+          marginAvailable: AT_S7_02_CASH,
+        },
+      }),
       liveMarks: new Map(),
       vn30: VN30_INDEX,
       rules: VN30F_RULES,
@@ -170,6 +180,72 @@ describe("buildDerivativesView settlement & empty positions", () => {
       marginAvailable: AT_S7_02_CASH,
       utilizationBps: 0,
       level: "ok",
+    });
+  });
+});
+
+describe("buildDerivativesView open-order margin (empty positions)", () => {
+  it("preserves open-order margin when there are no open positions", () => {
+    const openOrderMargin = 22_100_000;
+    const expectedAvailable = AT_S7_02_CASH - openOrderMargin;
+    const expectedUtilBps = 3_683;
+    const view = buildDerivativesView({
+      detail: makeDetail({
+        positions: [],
+        margin: {
+          netAsset: AT_S7_02_CASH,
+          unrealizedPnl: 0,
+          marginInUse: openOrderMargin,
+          marginAvailable: expectedAvailable,
+        },
+      }),
+      liveMarks: new Map(),
+      vn30: VN30_INDEX,
+      rules: VN30F_RULES,
+      contracts: CONTRACTS,
+    });
+
+    expect(view.rows).toEqual([]);
+    expect(view.summary).toEqual({
+      netAsset: AT_S7_02_CASH,
+      marginInUse: openOrderMargin,
+      marginAvailable: expectedAvailable,
+      utilizationBps: expectedUtilBps,
+      level: "ok",
+    });
+  });
+});
+
+describe("buildDerivativesView open-order margin (with positions)", () => {
+  it("recomputes position margin and netAsset from live marks while preserving open-order margin", () => {
+    const serverPositionMargin = 44_200_000;
+    const openOrderMargin = 22_100_000;
+    const serverTotalMargin = serverPositionMargin + openOrderMargin;
+    const expectedTotalLiveMargin = EXPECTED_WARN_MARGIN_IN_USE + openOrderMargin;
+    const expectedAvailable = EXPECTED_WARN_NET_ASSET - expectedTotalLiveMargin;
+    const expectedUtilBps = 11_960;
+
+    const view = buildDerivativesView({
+      detail: makeDetail({
+        margin: {
+          netAsset: AT_S7_02_CASH,
+          unrealizedPnl: 0,
+          marginInUse: serverTotalMargin,
+          marginAvailable: AT_S7_02_CASH - serverTotalMargin,
+        },
+      }),
+      liveMarks: new Map([[CONTRACT_SYMBOL, LIVE_MARK_WARN]]),
+      vn30: VN30_INDEX,
+      rules: VN30F_RULES,
+      contracts: CONTRACTS,
+    });
+
+    expect(view.summary).toEqual({
+      netAsset: EXPECTED_WARN_NET_ASSET,
+      marginInUse: expectedTotalLiveMargin,
+      marginAvailable: expectedAvailable,
+      utilizationBps: expectedUtilBps,
+      level: "liquidate",
     });
   });
 });

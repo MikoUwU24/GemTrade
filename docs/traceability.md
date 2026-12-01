@@ -86,7 +86,7 @@ Viết tắt archive: `DR` = [derivatives-risk-and-alerts](superpowers/archive/d
 
 **Kiểm chứng DNSE live (S5, P2.0b)** (`RP`, notes `p2-dnse-stream.md`)
 - Phiên live 30/11/2026 đã chạy (notes mục "Live session 2026-11-30"): `side`, độ trễ `ts`, `VOLUME_UNIT`, đơn vị chỉ số, bảng pha phiên, mất tick đã kiểm; FPS `/board` 60.
-- Còn treo: đối chiếu với bảng giá công khai; độ trễ nguồn → trình duyệt trên dữ liệu live; mất kết nối giữa phiên (không xảy ra); HNX phiên PLO 14:45–15:00 bị ánh xạ `CONT`; stream bị từ chối auth do lệch giờ thì source `dnse` dừng hẳn; lịch Dagster 05:30/06:00 chưa chạy được một sáng nào (AT-S6-02).
+- Còn treo: đối chiếu với bảng giá công khai; độ trễ nguồn → trình duyệt trên dữ liệu live; mất kết nối giữa phiên (không xảy ra); lịch Dagster 05:30/06:00 chưa chạy được một sáng nào (AT-S6-02).
 
 **P8 (triển khai & observability)** (`AW`, `RP`, `GP`)
 - Telemetry đo độ trễ nguồn → trình duyệt p95 ≤ 1,5 s trên Prometheus/Grafana (architecture §5.7.5).
