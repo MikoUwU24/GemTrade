@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import (
     BaseModel,
@@ -357,6 +358,19 @@ class Condition(BaseModel):
         extra="forbid",
     )
     all: list[Clause] = Field(..., max_length=3, min_length=1)
+
+
+class AlertChangeOp(StrEnum):
+    upsert = "upsert"
+    delete = "delete"
+
+
+class AlertChangeEvent(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    op: AlertChangeOp
 
 
 class Model(RootModel[IndicatorParams]):

@@ -4,6 +4,7 @@
 `packages/contracts`; never edit them by hand. CI fails when they drift.
 """
 
+import json
 from collections.abc import Mapping
 from importlib.resources import files
 
@@ -12,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from gemtrade_data.contracts._generated import IndicatorParams, MacdParams
 
 CATALOG_RESOURCE = "indicator_catalog.json"
+CHANNELS_RESOURCE = "channels.json"
 
 
 class ParameterSpec(BaseModel):
@@ -59,7 +61,13 @@ INDICATOR_OUTPUTS: dict[str, tuple[str, ...]] = {
     spec.id: spec.outputs for spec in load_indicator_catalog()
 }
 
+_CHANNELS: dict[str, str] = json.loads(
+    files(__package__).joinpath(CHANNELS_RESOURCE).read_text(encoding="utf-8")
+)
+ALERTS_CHANGED_CHANNEL = _CHANNELS["alertsChanged"]
+
 __all__ = [
+    "ALERTS_CHANGED_CHANNEL",
     "INDICATOR_OUTPUTS",
     "IndicatorParams",
     "IndicatorSpec",

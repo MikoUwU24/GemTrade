@@ -39,6 +39,15 @@ const MULTI_OUTPUT_THRESHOLD = 1;
 export const alertOperatorSchema = z.enum(ALERT_OPERATORS).meta({ title: "AlertOperator" });
 export const alertTimeframeSchema = z.enum(ALERT_TIMEFRAMES).meta({ title: "AlertTimeframe" });
 export const alertModeSchema = z.enum(ALERT_MODES).meta({ title: "AlertMode" });
+
+// Valkey pub/sub: the API (CRUD) and housekeeping publish, the processor applies.
+export const ALERTS_CHANGED_CHANNEL = "alerts:changed";
+export const ALERT_CHANGE_OPS = ["upsert", "delete"] as const;
+export const alertChangeOpSchema = z.enum(ALERT_CHANGE_OPS).meta({ title: "AlertChangeOp" });
+export const alertChangeEventSchema = z
+  .object({ id: z.uuid(), op: alertChangeOpSchema })
+  .meta({ title: "AlertChangeEvent" });
+export type AlertChangeEvent = z.infer<typeof alertChangeEventSchema>;
 export const alertStatusSchema = z.enum(ALERT_STATUSES).meta({ title: "AlertStatus" });
 
 export const priceOperandSchema = z

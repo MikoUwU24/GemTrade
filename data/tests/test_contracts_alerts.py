@@ -74,3 +74,16 @@ def test_condition_rejects_extra_fields() -> None:
                 ]
             }
         )
+
+
+def test_alert_change_channel_and_event_come_from_contracts() -> None:
+    from gemtrade_data.contracts import ALERTS_CHANGED_CHANNEL
+    from gemtrade_data.contracts._generated import AlertChangeEvent
+
+    assert ALERTS_CHANGED_CHANNEL == "alerts:changed"
+    event = AlertChangeEvent.model_validate_json(
+        '{"id": "6f1c2f9e-9a4b-4c1e-8d7a-0b1e2c3d4e5f", "op": "delete"}'
+    )
+    assert event.op.value == "delete"
+    with pytest.raises(ValidationError):
+        AlertChangeEvent.model_validate_json('{"id": "a-1", "op": "upsert"}')

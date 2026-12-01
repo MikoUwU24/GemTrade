@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { API_PREFIX, buildApp } from "../app.js";
 import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
-import { ALERTS_CHANGED_CHANNEL } from "./publish.js";
+import { ALERTS_CHANGED_CHANNEL } from "@gemtrade/contracts";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??

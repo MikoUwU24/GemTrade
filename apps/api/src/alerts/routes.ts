@@ -7,6 +7,7 @@ import {
   updateAlertRequestSchema,
   validateCondition,
   type Alert,
+  type AlertChangeEvent,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { FastifyRequest } from "fastify";
@@ -17,7 +18,7 @@ import { z } from "zod";
 
 import { requireAuth, requireVerifiedUser } from "../auth/session.js";
 import { AlertConditionInvalidError, ProblemError } from "../problem.js";
-import { publishAlertChange, type AlertChangeEvent } from "./publish.js";
+import { publishAlertChange } from "./publish.js";
 import {
   createAlert,
   deleteAlert,
@@ -124,7 +125,7 @@ async function announceChange(redis: Redis, request: FastifyRequest, event: Aler
   try {
     await withTimeout(publishAlertChange(redis, event), PUBLISH_TIMEOUT_MS);
   } catch (error) {
-    request.log.warn({ err: error, event }, "alert change publish failed; evaluators will sync on next reload");
+    request.log.warn({ err: error, event }, "alert change publish failed; the processor resyncs within 60 s");
   }
 }
 

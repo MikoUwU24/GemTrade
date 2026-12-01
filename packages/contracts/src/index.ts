@@ -234,6 +234,7 @@ export {
   type NotificationType,
 } from "./notifications.js";
 export {
+  ALERT_CHANGE_OPS,
   ALERT_COOLDOWN_DEFAULT_SEC,
   ALERT_COOLDOWN_MAX_SEC,
   ALERT_COOLDOWN_MIN_SEC,
@@ -245,6 +246,9 @@ export {
   ALERT_STATUSES,
   ALERT_TIMEFRAMES,
   ALERT_UPDATE_STATUSES,
+  ALERTS_CHANGED_CHANNEL,
+  alertChangeEventSchema,
+  alertChangeOpSchema,
   alertListSchema,
   alertModeSchema,
   alertOperatorSchema,
@@ -264,6 +268,7 @@ export {
   validateCondition,
   volumeOperandSchema,
   type Alert,
+  type AlertChangeEvent,
   type AlertIssue,
   type AlertIssueCode,
   type AlertList,

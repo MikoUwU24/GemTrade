@@ -13,6 +13,8 @@ import {
   ALERT_OPERATORS,
   ALERT_STATUSES,
   ALERT_TIMEFRAMES,
+  ALERTS_CHANGED_CHANNEL,
+  alertChangeEventSchema,
   alertListSchema,
   alertSchema,
   conditionSchema,
@@ -225,5 +227,15 @@ describe("alert update and response schemas", () => {
       createdAt: "2026-12-01T00:00:00.000Z",
     });
     expect(alertListSchema.parse({ alerts: [alert] }).alerts).toHaveLength(1);
+  });
+});
+
+describe("alertChangeEventSchema", () => {
+  it("accepts upsert and delete for an alert id and rejects other ops", () => {
+    const id = "6f1c2f9e-9a4b-4c1e-8d7a-0b1e2c3d4e5f";
+    expect(ALERTS_CHANGED_CHANNEL).toBe("alerts:changed");
+    expect(alertChangeEventSchema.parse({ id, op: "upsert" })).toEqual({ id, op: "upsert" });
+    expect(alertChangeEventSchema.safeParse({ id, op: "pause" }).success).toBe(false);
+    expect(alertChangeEventSchema.safeParse({ id: "a-1", op: "delete" }).success).toBe(false);
   });
 });
