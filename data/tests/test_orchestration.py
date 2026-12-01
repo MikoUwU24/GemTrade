@@ -31,6 +31,7 @@ EOD_ASSETS = {
     "trading_calendar",
     "futures_daily_bars",
     "indicators_daily",
+    "alerts_1d",
     "corporate_actions_postcheck",
     "trading_mark_to_market",
     "trading_ledger_reconcile",
@@ -108,6 +109,12 @@ class FakeGemtrade:
 
     def corporate_sources(self) -> list[CorporateEventSource]:
         return []
+
+    def publish_notification(self, user_id: str, notif_id: str, notif_type: str) -> None:
+        return None
+
+    def publish_alert_changed(self, alert_id: str, op: str) -> None:
+        return None
 
 
 class FakeSecdefs:
@@ -188,6 +195,21 @@ def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
     assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
 
 
+def test_alerts_1d_depends_on_indicators_daily_and_futures_daily_bars() -> None:
+    alerts = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("alerts_1d"))
+    assert AssetKey("indicators_daily") in alerts.dependency_keys
+    assert AssetKey("futures_daily_bars") in alerts.dependency_keys
+
+
+def test_alerts_housekeeping_is_in_preopen_job() -> None:
+    housekeeping = next(
+        asset for asset in PREOPEN_ASSETS if asset.key == AssetKey("alerts_housekeeping")
+    )
+    assert AssetKey("trading_instrument_expiry") in housekeeping.dependency_keys
+    preopen_job = defs.resolve_job_def("preopen_reference")
+    assert AssetKey("alerts_housekeeping") in preopen_job.asset_layer.executable_asset_keys
+
+
 def test_definitions_load() -> None:
     job = defs.resolve_job_def("nightly_eod")
     schedule = defs.resolve_schedule_def("nightly_eod_schedule")
@@ -209,6 +231,7 @@ def test_definitions_load() -> None:
         "trading_settle_t2",
         "trading_corporate_actions",
         "trading_instrument_expiry",
+        "alerts_housekeeping",
     }
     corp_sync = defs.resolve_schedule_def("corporate_actions_sync_schedule")
     assert corp_sync.cron_schedule == "30 5 * * 1-5"
@@ -319,6 +342,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "build_calendar",
         "futures_daily_bars",
         "compute_indicators",
+        "alerts_1d",
         "corporate_actions_postcheck",
         "trading_mark_to_market",
         "trading_reconcile_ledger",
