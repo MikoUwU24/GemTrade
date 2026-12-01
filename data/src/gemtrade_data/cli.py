@@ -20,6 +20,8 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
+from gemtrade_data.alerts.engine import AlertEngine
+from gemtrade_data.alerts.store import PgAlertStore
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
@@ -552,7 +554,8 @@ def _run_process(args: argparse.Namespace) -> int:
         os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
     )
     clock = ReplayClock() if args.clock == "replay" else LiveClock()
-    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock)
+    alerts = AlertEngine(PgAlertStore(lambda: connect(settings)), clock)
+    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock, alerts=alerts)
     try:
         run_processor(deps, ProcessorOptions(consumer=args.consumer))
     except KeyboardInterrupt:

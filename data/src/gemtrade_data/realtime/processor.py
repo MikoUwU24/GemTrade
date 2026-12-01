@@ -10,6 +10,9 @@ import psycopg
 import pydantic
 import redis
 
+from gemtrade_data.alerts.engine import AlertEngine
+from gemtrade_data.alerts.model import BarInput
+from gemtrade_data.alerts.store import Firing
 from gemtrade_data.contracts._generated import (
     BarEvent,
     ClockEvent,
@@ -45,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 GROUP = "processor"
 BARS_STREAM = "md:bars:1m"
+ALERTS_CHANGED_CHANNEL = "alerts:changed"
 BARS_STREAM_MAXLEN = 1_000_000
 # Processor-private keys: closed bars not yet in ohlcv_1m, and the last phase per market.
 PENDING_BARS_KEY = "proc:ohlcv_1m:pending"
@@ -137,6 +141,7 @@ class ProcessorDeps:
     clock: MarketClock
     # Paces ohlcv_1m flushes; not market time, so it is not the MarketClock.
     monotonic: Callable[[], float] = time.monotonic
+    alerts: AlertEngine | None = None
 
 
 # Per channel (q:, idx:, forming bar:). The gateway adds its own 1 Hz batching per socket; two
@@ -162,6 +167,7 @@ class _Batch:
     ack_ids: list[str] = field(default_factory=list)
     quotes: dict[str, tuple[Quote, str]] = field(default_factory=dict)
     bar_updates: list[BarUpdate] = field(default_factory=list)
+    firings: list[Firing] = field(default_factory=list)
 
 
 def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
@@ -211,6 +217,7 @@ class Processor:
         self._options = options or ProcessorOptions()
         self._valkey = deps.valkey
         self._clock = deps.clock
+        self._alerts = deps.alerts
         self._bars = BarBuilder(late_ms=self._options.late_ms)
         self._quotes = QuoteBook(session_of=self._session_of)
         self._coalescer = Coalescer(min_interval_ms=self._options.publish_interval_ms)
@@ -229,7 +236,11 @@ class Processor:
 
     def start(self) -> None:
         ensure_group(self._valkey, GROUP)
-        self._pubsub.subscribe(SYS_CHANNEL)
+        if self._alerts is not None:
+            self._pubsub.subscribe(SYS_CHANNEL, ALERTS_CHANGED_CHANNEL)
+            self._alerts.load()
+        else:
+            self._pubsub.subscribe(SYS_CHANNEL)
         self._instruments = self._deps.store.load_instruments()
         self._restore_sessions()
         self._restore_quotes()
@@ -247,7 +258,10 @@ class Processor:
         for entry_id, fields in entries:
             self._handle_entry(entry_id, fields, batch)
         self._roll_day_by_clock()
-        batch.bar_updates.extend(self._bars.close_due(self._now_ms()))
+        due_updates = self._bars.close_due(self._now_ms())
+        batch.bar_updates.extend(due_updates)
+        if self._alerts is not None and due_updates:
+            self._evaluate_closed_bars(due_updates, batch)
         self._write(batch)
         self._flush_bars()
         self._reload_limits()
@@ -298,7 +312,14 @@ class Processor:
         if is_replay:
             self._reset_if_rewound(tick.sym, tick.ts)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
-        batch.bar_updates.extend(self._bars.add(tick))
+        updates = self._bars.add(tick)
+        batch.bar_updates.extend(updates)
+        if self._alerts is not None:
+            tick_firings = self._alerts.on_tick(tick.sym, tick.px, tick.ts)
+            if tick_firings:
+                batch.firings.extend(tick_firings)
+            if len(updates) > 1 or (updates and updates[0].closed):
+                self._evaluate_closed_bars(updates, batch)
         self._last_ids[tick.sym] = key
 
     def _reset_if_rewound(self, sym: str, tick_ts: int) -> None:
@@ -448,7 +469,47 @@ class Processor:
     def _drain_system_messages(self) -> None:
         while (message := self._pubsub.get_message(timeout=0.0)) is not None:
             if message.get("type") == "message":
-                self._handle_system_message(str(message["data"]))
+                channel = _text(message["channel"])
+                data = _text(message["data"])
+                if channel == ALERTS_CHANGED_CHANNEL:
+                    self._handle_alert_change(data)
+                else:
+                    self._handle_system_message(data)
+
+    def _handle_alert_change(self, raw: str) -> None:
+        if self._alerts is None:
+            return
+        try:
+            payload = json.loads(raw)
+            alert_id = payload["id"]
+            op = payload["op"]
+            if not isinstance(alert_id, str) or not isinstance(op, str):
+                raise ValueError("id and op must be strings")
+        except (ValueError, KeyError, TypeError):
+            logger.exception("malformed %s message ignored: %s", ALERTS_CHANGED_CHANNEL, raw)
+            return
+        try:
+            self._alerts.apply_change(alert_id, op)
+        except Exception:
+            logger.exception("failed to apply %s for %s (%s)", ALERTS_CHANGED_CHANNEL, alert_id, op)
+
+    def _evaluate_closed_bars(self, updates: Sequence[BarUpdate], batch: _Batch) -> None:
+        assert self._alerts is not None
+        for update in updates:
+            if not update.closed:
+                continue
+            bar = BarInput(
+                start_ms=update.bar.start_ms,
+                open=update.bar.open,
+                high=update.bar.high,
+                low=update.bar.low,
+                close=update.bar.close,
+                volume=update.bar.volume,
+                reference=self._quotes.reference_of(update.sym),
+            )
+            firings = self._alerts.on_bar_closed(update.sym, bar)
+            if firings:
+                batch.firings.extend(firings)
 
     def _handle_system_message(self, raw: str) -> None:
         try:
@@ -472,7 +533,10 @@ class Processor:
         closing = [sym for sym in self._instruments if self._session_of(sym) is Session.CLOSED]
         updates = self._bars.close_symbols(closing)
         if updates:
-            self._write(_Batch(bar_updates=updates))
+            close_batch = _Batch(bar_updates=updates)
+            if self._alerts is not None:
+                self._evaluate_closed_bars(updates, close_batch)
+            self._write(close_batch)
 
     def _rewrite_quote_sessions(self, symbols: Sequence[str]) -> None:
         """Snapshot-only: the gateway gets the phase from sys:session itself, so a burst of
@@ -492,6 +556,13 @@ class Processor:
         writes.execute()
 
     def _write(self, batch: _Batch) -> None:
+        notifications: list[tuple[str, str]] = []
+        if batch.firings and self._alerts is not None:
+            for firing in batch.firings:
+                notif_id = self._alerts.commit_firing(firing)
+                if notif_id is not None:
+                    notifications.append((firing.user_id, notif_id))
+
         now_ms = self._now_ms()
         pipe = self._valkey.pipeline(transaction=True)
         for sym, (quote, last_id) in batch.quotes.items():
@@ -507,6 +578,15 @@ class Processor:
         if batch.ack_ids:
             pipe.xack(TICK_STREAM, GROUP, *batch.ack_ids)
         pipe.execute()
+
+        if notifications:
+            notify_pipe = self._valkey.pipeline(transaction=False)
+            for user_id, notif_id in notifications:
+                notify_pipe.publish(
+                    f"user:{user_id}",
+                    json.dumps({"evt": "notification", "id": notif_id, "type": "alert_fired"}),
+                )
+            notify_pipe.execute()
 
     def _write_bar(self, pipe: Any, update: BarUpdate, now_ms: int) -> None:
         payload = bar_event(update.sym, update.bar, closed=update.closed).model_dump_json()
