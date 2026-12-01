@@ -173,6 +173,12 @@ export const problemCodeSchema = z.enum([
   "ACCOUNT_RESET_TOO_SOON",
   "ACCOUNT_LOCK_TIMEOUT",
   "JOB_ALREADY_RUNNING",
+  "ALERT_LIMIT",
+  "ALERT_NOT_FOUND",
+  "ALERT_INSTRUMENT_INACTIVE",
+  "ALERT_CONDITION_INVALID",
+  "ALERT_EXPIRED",
+  "ALERT_STATUS_CONFLICT",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
@@ -184,6 +190,8 @@ export const problemSchema = z.object({
   code: problemCodeSchema,
   /** Only on 412 WATCHLIST_VERSION_CONFLICT: the version the client must reload. */
   currentVersion: z.int().positive().optional(),
+  /** Only on 400 ALERT_CONDITION_INVALID: semantic validation issues in the condition. */
+  issues: z.array(z.object({ path: z.string(), code: z.string() })).optional(),
 });
 
 export type Timeframe = z.infer<typeof timeframeSchema>;
