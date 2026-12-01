@@ -269,5 +269,95 @@ class InternalJobResult(BaseModel):
     detail: dict[StrictStr, Any]
 
 
+class AlertOperator(StrEnum):
+    field_ = ">"
+    field__1 = "<"
+    field__ = ">="
+    field___1 = "<="
+    crosses_above = "crosses_above"
+    crosses_below = "crosses_below"
+
+
+class AlertTimeframe(StrEnum):
+    field_1m = "1m"
+    field_1D = "1D"
+
+
+class AlertMode(StrEnum):
+    once = "once"
+    every_bar = "every_bar"
+    once_per_day = "once_per_day"
+
+
+class AlertStatus(StrEnum):
+    active = "active"
+    paused = "paused"
+    fired = "fired"
+    expired = "expired"
+    instrument_inactive = "instrument_inactive"
+
+
+class PriceOperand(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["price"]
+
+
+class VolumeOperand(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["volume"]
+
+
+class ChangePctOperand(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["changePct"]
+
+
+class IndicatorOperand(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["indicator"]
+    params: IndicatorParams
+    output: StrictStr | None = Field(None, min_length=1)
+
+
+class ConstOperand(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["const"]
+    value: StrictFloat
+
+
+class Operand(
+    RootModel[PriceOperand | VolumeOperand | ChangePctOperand | IndicatorOperand | ConstOperand]
+):
+    root: PriceOperand | VolumeOperand | ChangePctOperand | IndicatorOperand | ConstOperand = Field(
+        ..., title="Operand"
+    )
+
+
+class Clause(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    left: Operand
+    op: AlertOperator
+    right: Operand
+
+
+class Condition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    all: list[Clause] = Field(..., max_length=3, min_length=1)
+
+
 class Model(RootModel[IndicatorParams]):
     root: IndicatorParams

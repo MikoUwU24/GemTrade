@@ -1,0 +1,76 @@
+import json
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from gemtrade_data.contracts._generated import (
+    AlertMode,
+    AlertOperator,
+    AlertStatus,
+    AlertTimeframe,
+    Clause,
+    Condition,
+)
+
+FIXTURE_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "packages"
+    / "contracts"
+    / "fixtures"
+    / "alerts"
+    / "conditions.json"
+)
+FIXTURES: list[dict[str, object]] = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+VALID_CASES = [case for case in FIXTURES if case["valid"] is True]
+SCHEMA_ERROR_CASES = [case for case in FIXTURES if case["valid"] is False and case["issues"] == []]
+
+
+@pytest.mark.parametrize("case", VALID_CASES, ids=[str(c["name"]) for c in VALID_CASES])
+def test_valid_fixture_parses_with_generated_condition(case: dict[str, object]) -> None:
+    parsed = Condition.model_validate(case["condition"])
+    assert len(parsed.all) >= 1
+    assert isinstance(parsed.all[0], Clause)
+
+
+@pytest.mark.parametrize(
+    "case", SCHEMA_ERROR_CASES, ids=[str(c["name"]) for c in SCHEMA_ERROR_CASES]
+)
+def test_schema_error_fixture_rejected_by_generated_condition(case: dict[str, object]) -> None:
+    with pytest.raises(ValidationError):
+        Condition.model_validate(case["condition"])
+
+
+def test_generated_alert_enums_match_contract() -> None:
+    assert [op.value for op in AlertOperator] == [
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "crosses_above",
+        "crosses_below",
+    ]
+    assert [tf.value for tf in AlertTimeframe] == ["1m", "1D"]
+    assert [mode.value for mode in AlertMode] == ["once", "every_bar", "once_per_day"]
+    assert [status.value for status in AlertStatus] == [
+        "active",
+        "paused",
+        "fired",
+        "expired",
+        "instrument_inactive",
+    ]
+
+
+def test_condition_rejects_extra_fields() -> None:
+    with pytest.raises(ValidationError):
+        Condition.model_validate(
+            {
+                "all": [
+                    {
+                        "left": {"kind": "price", "extra": 1},
+                        "op": ">=",
+                        "right": {"kind": "const", "value": 44500},
+                    }
+                ]
+            }
+        )
