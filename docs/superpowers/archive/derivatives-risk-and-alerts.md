@@ -1,6 +1,18 @@
 # Derivatives Risk, MTM, Expiry, E2E CI, Live Follow-ups & Alerts — S7 (merged spec + plan)
 
-**Status:** Code-complete and verified locally on `feat/p4-s7` → `feat/p5-s7` (2026-12-01, awaiting CI after push) — Section P4 (Tasks 1–7), Task E, Task F, and Section P5 (Tasks 1–7) are all implemented and locally verified. Verify against `packages/contracts/`, `packages/notification-store/`, `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/notifications/`, `apps/api/src/alerts/`, `apps/worker/src/risk/`, `apps/worker/src/eod/`, `apps/web/src/trading/`, `apps/web/e2e/`, `data/src/gemtrade_data/`, `db/migrations/`, and `.github/workflows/ci.yml` before relying on it.
+**Status:** Code-complete and verified locally on `feat/p4-s7` → `feat/p5-s7` → `feat/sprint_7` (2026-12-02, P5 review fixes `a83f009`, `dacbe73`; awaiting CI after push) — Section P4 (Tasks 1–7), Task E, Task F, and Section P5 (Tasks 1–7) are all implemented and locally verified. Verify against `packages/contracts/`, `packages/notification-store/`, `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/notifications/`, `apps/api/src/alerts/`, `apps/worker/src/risk/`, `apps/worker/src/eod/`, `apps/web/src/trading/`, `apps/web/e2e/`, `data/src/gemtrade_data/`, `db/migrations/`, and `.github/workflows/ci.yml` before relying on it.
+
+## Drift since first write
+
+- **2026-12-02 — P5 whole-branch review fixes on `feat/sprint_7` (`a83f009`, `dacbe73`, `7d5b888`):**
+  - `PgAlertStore.record_firing` runs `UPDATE alerts … WHERE id = %s AND status = 'active' RETURNING id` **first** and returns `FiringOutcome` (`recorded` / `duplicate` / `inactive`). Before, a pause the processor had not seen yet was overwritten with `fired`, and a deleted alert raised a `ForeignKeyViolation` that stopped the processor. `AlertEngine.commit_firing` drops an `inactive` alert from memory (`BR-63`, `BR-65`).
+  - Tick-price alerts are **level** conditions (`BR-61`: "giá ≥ X đánh giá theo từng tick"). `on_tick` checks every threshold the current price satisfies; it no longer checks only the thresholds crossed since the previous tick. Before, a new alert already past X stayed silent on symbols that had other tick alerts, `once_per_day` never fired again while the price stayed past X, and a crossing during cooldown was lost. `_last_tick_price` is gone.
+  - `AlertEngine.resync()` (every `alerts_resync_s = 60` s, compared by `updated_at`) heals a missed `alerts:changed` message. The API publish has a 1 s timeout and no retry. `apply_change` reads the row before removing the old entry, and an unchanged alert is refreshed in place (`_upsert`) so its symbol's warmed `IndicatorBank` survives.
+  - A Postgres error no longer stops quotes and bars. A `psycopg.Error` from `commit_firing` keeps the firing in `proc:alerts:pending` (written in the same MULTI as the XACK) and retries it after `alerts_retry_s = 5` s. `alert_events` dedupes retries. A failed `AlertEngine.load()` at start is logged and retried. This replaces the old "DB error leaves the batch unacked" design, which crashed the processor and then failed again in `load()` at every restart.
+  - A replay rewind calls `AlertEngine.reset_symbol` so 1m bar alerts keep firing after a looped replay.
+  - `run_alert_housekeeping` expires `active` **and** `paused` alerts past `expires_at` (`BR-64`).
+  - `_bars_limit_for` never drops below `warmup + 2` bars, so a 1D `crosses_*` on `ema(200)` (warmup 600 = `MAX_DAILY_BARS`) can fire.
+  - `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS` and `alertChangeEventSchema` moved to `packages/contracts`. `contracts:gen` emits the pydantic models `AlertChangeEvent` / `AlertChangeOp` and `channels.json`, which `gemtrade_data.contracts` reads for the data plane.
 
 **Source files merged:** `docs/business-spec.md` §6.5, §7 (`F-10`, `F-11`, `BR-53`…`BR-55`, `BR-60`…`BR-66`), `docs/technical-design.md` §4.4, §4.6, `TD-01`, `TD-05`…`TD-07`, `TD-11`, `docs/superpowers/plans/2026-11-30-s7-overview.md`, `docs/superpowers/plans/2026-11-30-p4-s7-derivatives-risk.md`, `docs/superpowers/plans/2026-11-30-p5-s7-alerts.md`.
 
@@ -132,10 +144,10 @@
 
 - **Store (`data/src/gemtrade_data/alerts/store.py`):** `AlertStore` protocol and `PgAlertStore` (`load_active`, `load_one`, `load_recent_bars_1m` via `realtime/bars_repo.py`, `record_firing`). `record_firing` atomically inserts `alert_events` (`ON CONFLICT (alert_id, bar_ts) DO NOTHING`), updates `alerts` (`last_fired_at`, `last_fired_bar_ts`, and `status = 'fired'` when `once`), and inserts `notifications` (`type = 'alert_fired'`, `dedupe_key = alert:{alert_id}:{bar_ts_ms}`) in one Postgres transaction.
 - **Engine (`data/src/gemtrade_data/alerts/engine.py`) & `Processor` (`realtime/processor.py`, `cli.py`):**
-  - `Processor` subscribes to `alerts:changed` (`ALERTS_CHANGED_CHANNEL`) alongside `sys:session`, dynamically reloads alerts on `upsert`/`delete`, and warms up `IndicatorBank` from `load_recent_bars_1m` (up to 600 bars).
-  - Tick-price alerts use a sorted threshold index + `bisect` so mid-minute ticks fire immediately without waiting for bar close (`AT-S7-07`).
+  - `Processor` subscribes to `alerts:changed` (`ALERTS_CHANGED_CHANNEL` from contracts, `AlertChangeEvent` payload) alongside `sys:session`, applies `upsert`/`delete`, resyncs with Postgres every 60 s, and warms up `IndicatorBank` from `load_recent_bars_1m` (up to 600 bars).
+  - Tick-price alerts use a sorted threshold index + `bisect` and fire on any tick where `price >= X` / `price <= X` holds (a level, not a crossing), mid-minute without waiting for bar close (`AT-S7-07`).
   - Revised closed bars (`bar.start_ms <= _last_closed_ms[symbol]`) are ignored so indicators are never double-pushed.
-  - `AlertEngine.commit_firing` re-checks active state and `may_fire` before calling `PgAlertStore.record_firing` **before** `pipe.execute()` (XACK), ensuring DB errors do not ack the stream batch; `user:{userId}` `{"evt":"notification","id":…,"type":"alert_fired"}` is published **after** `pipe.execute()`.
+  - `AlertEngine.commit_firing` re-checks active state and `may_fire` before calling `PgAlertStore.record_firing` **before** `pipe.execute()` (XACK). A DB error parks the firing in `proc:alerts:pending` in the same MULTI as the XACK and retries it later (see Drift 2026-12-02). `user:{userId}` `{"evt":"notification","id":…,"type":"alert_fired"}` is published **after** `pipe.execute()`.
 - **Verification:** `data/tests/test_alert_store.py`, `data/tests/test_alert_engine.py`, and slow perf benchmark `data/tests/test_alert_engine_perf.py` (**+5.3% p95 overhead** with 1,000 active alerts — 500 tick-price + 500 bar across 50 symbols and 5,000 ticks, well within the ≤ 20% budget).
 
 ### 5. Replay demo test across processor restart (P5 Task 5, `P5.2`, `AT-S7-06`, `BR-65`)
@@ -167,6 +179,7 @@
 - **Stryker mutation score (`packages/trading-core`):** **77.71%** after P4 Task 4 (up from 76.85% in S6; threshold `break: 73`).
 - **Alert engine overhead (`data/tests/test_alert_engine_perf.py`):** **+5.3% p95 overhead** on `Processor` with 1,000 active alerts (500 tick-price + 500 bar across 50 symbols, 5,000 ticks; budget `≤ 20%`).
 - **Valkey test DB isolation (`lessons.md` §B):** data alert tests use Valkey **db 11** (api 15, worker 14, E2E 13, P3.8 integration 12).
+- **Alert firing durability:** firings that could not reach Postgres live only in `proc:alerts:pending` until committed; never `FLUSHDB` the realtime Valkey db while Postgres is down.
 - **Valkey soak headroom:** At 256 MiB `maxmemory`, full `md:ticks` + `md:bars:1m` streams plateaued at 234.6 MiB (~22 MiB headroom). Increase `maxmemory` to `>= 512mb` on VPS (P8).
 - **Live-only verification still pending:** `AT-S7-13` (live alias roll on `2026-12-18` after `41I1GC000` expires on `2026-12-17`) is unit-tested only; real-day roll is user-only.
 - **Minor non-blocking review notes deferred:**
