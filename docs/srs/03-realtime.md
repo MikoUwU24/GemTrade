@@ -142,3 +142,12 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
 ## 6. Bảng DB do realtime sở hữu
 
 `ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 30 ngày, `db/migrations/20270118000005_ohlcv_cagg_refresh_window.sql`; `20270118000006..8` làm mới toàn bộ một lần). Policy chỉ tổng hợp lại bucket bị vô hiệu, nên nến 1m ghi muộn (replay ngày cũ, backfill, processor ngừng) vào được view trong ≤ 1 phút. Dưới watermark, phần real-time của view không đọc `ohlcv_1m` thô, nên nến 1m **cũ hơn 30 ngày** ghi sau đó không hiện ở 5m/15m/1h cho tới khi chạy tay `CALL refresh_continuous_aggregate('ohlcv_5m', from, to)` (và `ohlcv_15m`, `ohlcv_1h`; mỗi lệnh một câu, ngoài transaction; xem `README.md`); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).
+
+## 7. Giới hạn vận hành & kiểm thử sức bền bộ nhớ (S7 Task F5)
+
+- **Kiểm thử replay 2 giờ (2026-12-01, `docs/superpowers/notes/s7-memory-soak.md`)**: phát lại `dnse-2026-11-30.parquet` ở tốc độ `×60` (~20 phiên mô phỏng trong 122 phút, lấy mẫu `docker stats --no-stream` mỗi 60 s). Độ dốc RSS sau 30 phút làm nóng (phút 30–122):
+  - `ingestor`: **+0,16 MiB/h** (ổn định 657,5–659,2 MiB; nền cao do nạp Parquet vào RAM ở chế độ replay).
+  - `processor`: **+0,05 MiB/h** (ổn định 57,6–58,9 MiB).
+  - `archiver`: **+2,83 MiB/h** (dao động 152,9–171,5 MiB theo chu kỳ xả 50.000 dòng).
+  - `valkey`: phẳng quanh **234,6 MiB** dưới trần 256 MiB (`noeviction`, 0 OOM) khi `md:ticks` và `md:bars:1m` chạm `MAXLEN`.
+- Cả ba tiến trình Python đều đạt ngưỡng `< 5 MiB/h`; với VPS chạy nhiều ngày liên tục nên đặt `valkey` `maxmemory >= 512mb` để có dư địa khi cả hai stream đầy.
