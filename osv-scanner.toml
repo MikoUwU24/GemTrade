@@ -27,3 +27,8 @@ ignoreUntil = 2027-02-20
 id = "GHSA-g3hv-75wg-m249"
 reason = "Dev-only minimatch 10.x transitive under eslint; v11 is a major bump."
 ignoreUntil = 2027-02-20
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "Dev-only minimatch 10.x transitive under eslint (minimatch.escape); the fix is v11, a major bump."
+ignoreUntil = 2027-03-02
