@@ -11,6 +11,7 @@ import {
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
+import { alertRoutes } from "./alerts/routes.js";
 import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
@@ -107,6 +108,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   });
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(notificationsRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(tradingRoutes, {

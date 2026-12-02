@@ -88,6 +88,7 @@ Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECOND
 | Kênh quote | `idx:{sym}` nếu `kind = index`, ngược lại `q:{sym}` (`quote_channel`) |
 | Crypto | `BINANCE:*` chỉ ở Valkey, không ghi `ohlcv_1m` |
 | Mã lạ | Log một lần, ack, bỏ qua |
+| Cảnh báo 1m & tick-price (`alerts/engine.py`, `alerts/store.py`) | Khi có `AlertEngine`, `Processor` đăng ký thêm kênh `alerts:changed` (`ALERTS_CHANGED_CHANNEL`), nạp cảnh báo `1m` đang hoạt động và làm nóng `IndicatorBank` từ `load_recent_bars_1m` (`bars_repo.py`, tối đa 600 nến); tick-price dùng chỉ mục ngưỡng sắp thứ tự + `bisect`; nến đóng sửa lại (`bar.start_ms <= _last_closed_ms`) bị bỏ qua để không đẩy chỉ báo hay bắn lại; `AlertEngine.commit_firing` kiểm tra lại `may_fire` rồi gọi `PgAlertStore.record_firing` ghi `alert_events` + `notifications` + cập nhật `alerts` trong một transaction Postgres **trước** `pipe.execute()` (lỗi DB sẽ không XACK batch để đọc lại an toàn), rồi publish `user:{userId}` `{"evt":"notification","id":…,"type":"alert_fired"}` **sau** `pipe.execute()` |
 
 **Độ trễ đo được** (AT-S4-10, `docs/superpowers/notes/p2-latency.md`): từ `XADD md:ticks` tới trình duyệt nhận dòng `q` đầu tiên chứa tick, replay ×1, 20 tab, processor 250 ms: p50 0,76 s, **p95 1,24 s** (SLO kiến trúc p95 ≤ 1,5 s đạt), p99 1,55 s. Riêng tới `PUBLISH q:{sym}`: p50 0,25 s, p95 0,9 s (với `--clock replay` đồng hồ của `Coalescer` chỉ tiến khi có tick); phần còn lại là `FrameBatcher` của gateway (kiểm mỗi 250 ms, gửi khi đã ≥ 1 s từ khung `q` trước); gateway → trình duyệt vài ms. Valkey ~10 PUBLISH/s trong lần đo. Đo lại bằng `apps/web/e2e/latency-probe.mjs`.
 
@@ -119,9 +120,10 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/250 ms, nến đóng publish ngay |
 | `md:bars:1m` | stream | processor | worker (group `matcher`) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
 | `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
+| `alerts:changed` | pub/sub | api (alerts) | processor | `{"id", "op": "upsert" \| "delete"}` cập nhật động `AlertEngine` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
-| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
 | `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |

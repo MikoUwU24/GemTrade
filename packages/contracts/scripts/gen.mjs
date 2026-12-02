@@ -6,12 +6,19 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import {
+  alertModeSchema,
+  alertOperatorSchema,
+  alertStatusSchema,
+  alertTimeframeSchema,
   barEventSchema,
+  clauseSchema,
   clockEventSchema,
+  conditionSchema,
   INDICATOR_CATALOG,
   indicatorParamsSchema,
   internalJobRequestSchema,
   internalJobResultSchema,
+  operandSchema,
   quoteSchema,
   sessionEventSchema,
   sourceSwitchEventSchema,
@@ -52,6 +59,32 @@ const SCHEMA_BUNDLE_MEMBERS = {
   BarEvent: barEventSchema,
   InternalJobRequest: internalJobRequestSchema,
   InternalJobResult: internalJobResultSchema,
+  AlertOperator: alertOperatorSchema,
+  AlertTimeframe: alertTimeframeSchema,
+  AlertMode: alertModeSchema,
+  AlertStatus: alertStatusSchema,
+  Operand: operandSchema,
+  Clause: clauseSchema,
+  Condition: conditionSchema,
+};
+
+const BUNDLE_MEMBER_NAMES = new Set(Object.keys(SCHEMA_BUNDLE_MEMBERS));
+
+// Replace nested copies of bundle members with $ref so datamodel-codegen reuses
+// the canonical Pydantic class instead of emitting numbered duplicates.
+const deduplicateBundleReferences = (node, isRoot = false) => {
+  if (Array.isArray(node)) {
+    return node.map((item) => deduplicateBundleReferences(item));
+  }
+  if (node === null || typeof node !== "object") {
+    return node;
+  }
+  if (!isRoot && typeof node.title === "string" && BUNDLE_MEMBER_NAMES.has(node.title)) {
+    return { $ref: `#/$defs/${node.title}` };
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, deduplicateBundleReferences(value)]),
+  );
 };
 
 const buildSchemaBundle = () => {
@@ -59,7 +92,7 @@ const buildSchemaBundle = () => {
     Object.entries(SCHEMA_BUNDLE_MEMBERS).map(([name, schema]) => {
       const definition = { ...z.toJSONSchema(schema), title: name };
       delete definition.$schema;
-      return [name, definition];
+      return [name, deduplicateBundleReferences(definition, true)];
     }),
   );
   return {

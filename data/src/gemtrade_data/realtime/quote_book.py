@@ -73,6 +73,10 @@ class QuoteBook:
         state = self._states.get(sym)
         return state.ts if state is not None else None
 
+    def reference_of(self, sym: str) -> int | None:
+        ref = self._limits.get(sym, NO_LIMITS).ref
+        return ref if ref > 0 else None
+
     def reset(self, sym: str) -> None:
         """Drop accumulated state for `sym` (e.g. when a replay feed rewinds)."""
         self._states.pop(sym, None)

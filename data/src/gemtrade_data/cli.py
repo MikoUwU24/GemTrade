@@ -20,11 +20,14 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
+from gemtrade_data.alerts.engine import AlertEngine
+from gemtrade_data.alerts.store import PgAlertStore
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.corporate_actions import (
     read_corporate_actions,
     reconcile_corporate_actions,
@@ -35,6 +38,7 @@ from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
+    evaluate_alerts_1d,
     futures_daily_bars,
     load_selected_instruments,
     rebuild_calendar,
@@ -156,6 +160,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="aggregate futures 1m bars into ohlcv_1d for a VN trading date",
     )
     futures_daily.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    eval_alerts = commands.add_parser(
+        "evaluate-alerts",
+        help="evaluate active 1D alerts against ohlcv_1d for a VN trading date",
+    )
+    eval_alerts.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
     )
 
@@ -552,7 +564,8 @@ def _run_process(args: argparse.Namespace) -> int:
         os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
     )
     clock = ReplayClock() if args.clock == "replay" else LiveClock()
-    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock)
+    alerts = AlertEngine(PgAlertStore(lambda: connect(settings)), clock)
+    deps = ProcessorDeps(client, PgProcessorStore(lambda: connect(settings)), clock, alerts=alerts)
     try:
         run_processor(deps, ProcessorOptions(consumer=args.consumer))
     except KeyboardInterrupt:
@@ -778,6 +791,30 @@ def _futures_daily_bars(conn: psycopg.Connection, args: argparse.Namespace) -> J
     return outcome
 
 
+def _evaluate_alerts(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    now = datetime.now(VN_TIMEZONE)
+    trading_date = args.date or now.date()
+    client = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    try:
+        outcome = run_job(
+            conn,
+            "alerts_1d",
+            trading_date.isoformat(),
+            lambda: evaluate_alerts_1d(
+                conn,
+                trading_date=trading_date,
+                now=now,
+                publish=build_user_notifier(client),
+            ),
+        )
+    finally:
+        client.close()
+    print(f"evaluate-alerts: {outcome.rows} fired, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -837,6 +874,9 @@ def _run(
         if args.command == "futures-daily-bars":
             # Reads only the database, so no source credentials are required.
             return _futures_daily_bars(conn, args)
+        if args.command == "evaluate-alerts":
+            # Reads only the database, so no source credentials are required.
+            return _evaluate_alerts(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

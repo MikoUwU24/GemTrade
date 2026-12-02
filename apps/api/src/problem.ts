@@ -1,11 +1,12 @@
 import { STATUS_CODES } from "node:http";
 
-import type { Problem, ProblemCode } from "@gemtrade/contracts";
+import type { AlertIssue, Problem, ProblemCode } from "@gemtrade/contracts";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
 // RFC 9457 §4.2.1: with type "about:blank" the title must be the HTTP status phrase.
 const ABOUT_BLANK = "about:blank";
+const BAD_REQUEST = 400;
 const CLIENT_ERROR_MIN = 400;
 const CLIENT_ERROR_MAX = 499;
 const PRECONDITION_FAILED = 412;
@@ -20,7 +21,10 @@ export class InstrumentNotFound extends Error {
 /** An expected outcome a route answers with a problem+json body, e.g. 429 LOGIN_LOCKED. */
 export class ProblemError extends Error {
   /** Extra problem+json members; subclasses override it. */
-  readonly extensions: { readonly currentVersion?: number } = {};
+  readonly extensions: {
+    readonly currentVersion?: number;
+    readonly issues?: AlertIssue[];
+  } = {};
 
   constructor(
     readonly status: number,
@@ -121,5 +125,19 @@ export class VersionConflictError extends ProblemError {
   constructor(currentVersion: number) {
     super(PRECONDITION_FAILED, "WATCHLIST_VERSION_CONFLICT", "The watchlist changed elsewhere; reload it and retry.");
     this.extensions = { currentVersion };
+  }
+}
+
+/** 400 for an alert condition that passed JSON schema but failed semantic checks. */
+export class AlertConditionInvalidError extends ProblemError {
+  override readonly extensions: { readonly issues: AlertIssue[] };
+
+  constructor(issues: readonly AlertIssue[]) {
+    super(
+      BAD_REQUEST,
+      "ALERT_CONDITION_INVALID",
+      "Alert condition failed semantic validation; inspect issues for details.",
+    );
+    this.extensions = { issues: [...issues] };
   }
 }

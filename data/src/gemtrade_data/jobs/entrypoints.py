@@ -7,11 +7,18 @@ from datetime import date, datetime
 import psycopg
 
 from gemtrade_data.adapters.base import HistoricalSource
+from gemtrade_data.alerts.store import PgAlertStore
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import Settings
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus
 from gemtrade_data.db.repo import list_instruments, upsert_instruments
 from gemtrade_data.domain import Exchange, InstrumentInfo, InstrumentKind
+from gemtrade_data.jobs.alerts_daily import (
+    alerts_to_outcome,
+    evaluate_daily_alerts,
+    housekeeping_to_outcome,
+    run_alert_housekeeping,
+)
 from gemtrade_data.jobs.calendar import build_calendar
 from gemtrade_data.jobs.futures_daily_bars import (
     build_futures_daily_bars,
@@ -158,6 +165,39 @@ def compute_indicators(
 
 def futures_daily_bars(conn: psycopg.Connection, *, trading_date: date) -> JobOutcome:
     return futures_daily_to_outcome(build_futures_daily_bars(conn, trading_date=trading_date))
+
+
+def evaluate_alerts_1d(
+    conn: psycopg.Connection,
+    *,
+    trading_date: date,
+    now: datetime,
+    publish: Callable[[str, str, str], None] | None = None,
+) -> JobOutcome:
+    report = evaluate_daily_alerts(
+        conn,
+        trading_date=trading_date,
+        now=now,
+        store=PgAlertStore(lambda: conn),
+        publish=publish,
+    )
+    return alerts_to_outcome(report)
+
+
+def alert_housekeeping(
+    conn: psycopg.Connection,
+    *,
+    now: datetime,
+    publish: Callable[[str, str], None],
+    publish_notification: Callable[[str, str, str], None] | None = None,
+) -> JobOutcome:
+    report = run_alert_housekeeping(
+        conn,
+        now=now,
+        publish=publish,
+        publish_notification=publish_notification,
+    )
+    return housekeeping_to_outcome(report)
 
 
 def check_ohlcv_quality(conn: psycopg.Connection) -> QualityCounts:

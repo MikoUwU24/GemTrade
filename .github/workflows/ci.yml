@@ -97,6 +97,7 @@ jobs:
     env:
       TEST_DATABASE_URL: postgres://gemtrade:gemtrade@localhost:5432/gemtrade_test?sslmode=disable
       TEST_VALKEY_URL: redis://localhost:6379/15
+      TEST_ALERT_VALKEY_URL: redis://localhost:6379/11
       REQUIRE_VALKEY: "1"
 
     steps:

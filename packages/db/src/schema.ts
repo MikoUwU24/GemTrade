@@ -35,6 +35,32 @@ export interface AdjustmentEvents {
   symbol: string;
 }
 
+export interface AlertEvents {
+  alert_id: string;
+  bar_ts: Timestamp;
+  created_at: Timestamp;
+  id: Generated<number>;
+  payload: Json;
+}
+
+export interface Alerts {
+  condition: Json;
+  cooldown_sec: number;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  last_fired_at: Timestamp | null;
+  last_fired_bar_ts: Timestamp | null;
+  mode: string;
+  note: string | null;
+  status: Generated<string>;
+  symbol: string;
+  tick_price: boolean;
+  timeframe: string;
+  updated_at: Timestamp;
+  user_id: string;
+}
+
 export interface AuthTokens {
   expires_at: Timestamp;
   purpose: string;
@@ -402,6 +428,8 @@ export interface Watchlists {
 
 export interface DB {
   adjustment_events: AdjustmentEvents;
+  alert_events: AlertEvents;
+  alerts: Alerts;
   auth_tokens: AuthTokens;
   cash_balances: CashBalances;
   continuous_futures: ContinuousFutures;
