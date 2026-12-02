@@ -48,6 +48,12 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   ACCOUNT_RESET_TOO_SOON: "Tài khoản chỉ được đặt lại 1 lần trong 7 ngày.",
   ACCOUNT_LOCK_TIMEOUT: "Hệ thống đang bận, vui lòng thử lại sau vài giây.",
   JOB_ALREADY_RUNNING: GENERIC_ERROR_MESSAGE,
+  ALERT_LIMIT: "Đã đạt giới hạn 50 cảnh báo đang hoạt động.",
+  ALERT_NOT_FOUND: "Không tìm thấy cảnh báo.",
+  ALERT_INSTRUMENT_INACTIVE: "Mã chứng khoán không còn ở trạng thái niêm yết.",
+  ALERT_CONDITION_INVALID: "Điều kiện cảnh báo không hợp lệ.",
+  ALERT_EXPIRED: "Cảnh báo đã hết hạn.",
+  ALERT_STATUS_CONFLICT: "Không thể thay đổi trạng thái của cảnh báo này.",
 };
 
 export function messageForError(error: unknown): string {

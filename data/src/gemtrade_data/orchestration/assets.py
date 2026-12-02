@@ -18,7 +18,9 @@ from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_a
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
+    alert_housekeeping,
     compute_indicators,
+    evaluate_alerts_1d,
     rebuild_calendar,
     refresh_market,
     seed_instruments,
@@ -38,6 +40,8 @@ DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
 FUTURES_DAILY_METADATA_KEYS = ("contracts", "without_bars")
+ALERTS_1D_METADATA_KEYS = ("alerts", "fired", "skipped_missing_bar")
+ALERTS_HOUSEKEEPING_METADATA_KEYS = ("expired", "inactive", "notifications")
 
 Gemtrade = ResourceParam[EodServices]
 MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
@@ -168,6 +172,25 @@ def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
+@asset(group_name=EOD_GROUP, deps=[indicators_daily, futures_daily_bars])
+def alerts_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    now = gemtrade.now()
+    trading_date = now.date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "alerts_1d",
+            trading_date.isoformat(),
+            lambda: evaluate_alerts_1d(
+                conn,
+                trading_date=trading_date,
+                now=now,
+                publish=gemtrade.publish_notification,
+            ),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, ALERTS_1D_METADATA_KEYS))
+
+
 def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_name: str) -> None:
     trading_date = gemtrade.now().date()
     recorded_name = f"trading_{job_name.replace('-', '_')}"
@@ -216,6 +239,7 @@ EOD_ASSETS = [
     trading_calendar,
     futures_daily_bars,
     indicators_daily,
+    alerts_1d,
     corporate_actions_postcheck,
     trading_mark_to_market,
     trading_ledger_reconcile,
@@ -269,9 +293,28 @@ def trading_instrument_expiry(context: AssetExecutionContext, gemtrade: Gemtrade
     _run_trading_job(context, gemtrade, "expire-instruments")
 
 
+@asset(group_name=PREOPEN_GROUP, deps=[trading_instrument_expiry])
+def alerts_housekeeping(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    now = gemtrade.now()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "alerts_housekeeping",
+            now.date().isoformat(),
+            lambda: alert_housekeeping(
+                conn,
+                now=now,
+                publish=gemtrade.publish_alert_changed,
+                publish_notification=gemtrade.publish_notification,
+            ),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, ALERTS_HOUSEKEEPING_METADATA_KEYS))
+
+
 PREOPEN_ASSETS = [
     reference_prices,
     trading_settle_t2,
     trading_corporate_actions,
     trading_instrument_expiry,
+    alerts_housekeeping,
 ]

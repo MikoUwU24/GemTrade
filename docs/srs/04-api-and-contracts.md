@@ -6,7 +6,7 @@
 
 | Mục | Giá trị |
 |---|---|
-| Lỗi | RFC 9457 `application/problem+json`: `{ type: "about:blank", title, status, detail?, code, currentVersion? }` (`apps/api/src/problem.ts`, `problemSchema`); không có `requestId` trong body |
+| Lỗi | RFC 9457 `application/problem+json`: `{ type: "about:blank", title, status, detail?, code, currentVersion?, issues? }` (`apps/api/src/problem.ts`, `problemSchema`); không có `requestId` trong body |
 | Thành công | Thân JSON trực tiếp theo schema (không bọc `data`); `204` không thân cho đăng xuất, xoá |
 | Giá | Số nguyên; chia `10^priceScale` để hiển thị |
 | Tài liệu máy | `GET /api/v1/openapi.json` (`@fastify/swagger`) |
@@ -55,6 +55,16 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | Route | Auth | Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
 | `GET /notifications` | V | `cursor` (`<createdAt>\|<id>`), `limit` 1–100 (mặc định 20) | 200 `{items[], nextCursor}` mới nhất trước | 400 `VALIDATION_FAILED`, 401, 403 |
+
+### Cảnh báo (`apps/api/src/alerts/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /alerts` | V | | 200 `{alerts[]}` mới nhất trước | 401, 403 |
+| `GET /alerts/:id` | V | | 200 `Alert` | 404 `ALERT_NOT_FOUND` |
+| `POST /alerts` | V | `CreateAlertRequest` (`symbol`, `timeframe`, `condition`, `mode`, `cooldownSec?`, `note?`) | 201 `Alert` (hết hạn sau 90 ngày; phát `alerts:changed`) | 400 `ALERT_CONDITION_INVALID` (+`issues`), 422 `ALERT_LIMIT` (≤ 50 hoạt động)/`ALERT_INSTRUMENT_INACTIVE` |
+| `PATCH /alerts/:id` | V | `{status: "active"\|"paused"}` | 200 `Alert` (phát `alerts:changed`) | 404 `ALERT_NOT_FOUND`, 409 `ALERT_EXPIRED`/`ALERT_INSTRUMENT_INACTIVE`/`ALERT_STATUS_CONFLICT`, 422 `ALERT_LIMIT` |
+| `DELETE /alerts/:id` | V | | 204 (phát `alerts:changed` `delete`) | 404 `ALERT_NOT_FOUND` |
 
 ### Watchlist (`apps/api/src/watchlist/routes.ts`, hook `requireVerifiedUser`)
 
@@ -114,6 +124,10 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `JOB_ALREADY_RUNNING` | 409 | job EOD trùng lịch trên worker (`POST /internal/jobs/:name`) |
 | `ORDER_STATUS_NOT_CANCELLABLE`, `ORDER_IDEMPOTENCY_KEY_REUSED`, `ACCOUNT_STATUS_INACTIVE` | 409 | hủy lệnh, trùng `clientOrderId`, tài khoản không hoạt động |
 | `ACCOUNT_LOCK_TIMEOUT` | 503 | hết thời gian chờ khóa hàng `paper_accounts` (`lock_timeout = 5s`) |
+| `ALERT_CONDITION_INVALID` | 400 | `AlertConditionInvalidError`, kèm `issues` (`POST /alerts`) |
+| `ALERT_NOT_FOUND` | 404 | cảnh báo không tồn tại hoặc thuộc tài khoản khác |
+| `ALERT_EXPIRED`, `ALERT_STATUS_CONFLICT` | 409 | bật lại cảnh báo đã hết hạn hoặc ở trạng thái kết thúc (`PATCH /alerts/:id`) |
+| `ALERT_LIMIT`, `ALERT_INSTRUMENT_INACTIVE` | 422 (và 409 khi `PATCH` cảnh báo `instrument_inactive`) | quá 50 cảnh báo hoạt động hoặc mã không ở trạng thái `listed` |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
 
@@ -187,6 +201,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
 | `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
 | `notifications.ts` | `NOTIFICATION_TYPES`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
+| `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -207,5 +222,6 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
 | API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
 | API / Worker, notifications | `notifications` (`UNIQUE (user_id, dedupe_key)`, index `(user_id, created_at DESC)`) | `20270222000001_notifications.sql` |
+| API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

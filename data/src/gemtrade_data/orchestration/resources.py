@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Protocol
 
 import psycopg
+import redis
 from dagster import ConfigurableResource
 
 from gemtrade_data.adapters.base import HistoricalSource
@@ -14,6 +15,10 @@ from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.config import Settings
 from gemtrade_data.db.connection import connect
+from gemtrade_data.jobs.alerts_daily import (
+    build_alert_change_publisher,
+    build_user_notifier,
+)
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
 from gemtrade_data.jobs.seed_reference import SecurityDefinitions, build_secdefs
 from gemtrade_data.orchestration.trading_jobs import (
@@ -41,6 +46,10 @@ class EodServices(Protocol):
     def trading_jobs(self) -> TradingJobs: ...
 
     def corporate_sources(self) -> Sequence[CorporateEventSource]: ...
+
+    def publish_notification(self, user_id: str, notif_id: str, notif_type: str) -> None: ...
+
+    def publish_alert_changed(self, alert_id: str, op: str) -> None: ...
 
 
 class GemtradeResource(ConfigurableResource["GemtradeResource"]):
@@ -75,3 +84,19 @@ class GemtradeResource(ConfigurableResource["GemtradeResource"]):
 
     def corporate_sources(self) -> Sequence[CorporateEventSource]:
         return [DnseEvents(build_dnse_client(self.settings()))]
+
+    def publish_notification(self, user_id: str, notif_id: str, notif_type: str) -> None:
+        url = os.environ.get("VALKEY_URL", "redis://localhost:6380/0")
+        client = redis.Redis.from_url(url, decode_responses=True)
+        try:
+            build_user_notifier(client)(user_id, notif_id, notif_type)
+        finally:
+            client.close()
+
+    def publish_alert_changed(self, alert_id: str, op: str) -> None:
+        url = os.environ.get("VALKEY_URL", "redis://localhost:6380/0")
+        client = redis.Redis.from_url(url, decode_responses=True)
+        try:
+            build_alert_change_publisher(client)(alert_id, op)
+        finally:
+            client.close()

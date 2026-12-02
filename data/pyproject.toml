@@ -45,6 +45,7 @@ markers = [
   "db: cần TEST_DATABASE_URL (gemtrade_test)",
   "live: gọi nguồn dữ liệu thật",
   "redis: cần Valkey (TEST_VALKEY_URL, db 15)",
+  "slow: kiểm thử hiệu năng / chạy lâu",
 ]
 addopts = "-m 'not live'"
 
