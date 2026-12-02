@@ -23,6 +23,9 @@ from gemtrade_data.jobs.entrypoints import (
     refresh_market,
     seed_instruments,
 )
+from gemtrade_data.jobs.entrypoints import (
+    futures_daily_bars as run_futures_daily_bars,
+)
 from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
 from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
@@ -34,6 +37,7 @@ REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
+FUTURES_DAILY_METADATA_KEYS = ("contracts", "without_bars")
 
 Gemtrade = ResourceParam[EodServices]
 MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
@@ -144,7 +148,20 @@ def trading_calendar(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d, trading_calendar])
+def futures_daily_bars(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    trading_date = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "futures_daily_bars",
+            trading_date.isoformat(),
+            lambda: run_futures_daily_bars(conn, trading_date=trading_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, FUTURES_DAILY_METADATA_KEYS))
+
+
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d, futures_daily_bars])
 def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     with gemtrade.connect() as conn:
         outcome = run_recorded(conn, "compute_indicators", "all", lambda: compute_indicators(conn))
@@ -181,7 +198,12 @@ def corporate_actions_postcheck(context: AssetExecutionContext, gemtrade: Gemtra
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-@asset(group_name=EOD_GROUP)
+@asset(group_name=EOD_GROUP, deps=[futures_daily_bars])
+def trading_mark_to_market(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "mark-to-market")
+
+
+@asset(group_name=EOD_GROUP, deps=[trading_mark_to_market])
 def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     _run_trading_job(context, gemtrade, "reconcile-ledger")
 
@@ -192,8 +214,10 @@ EOD_ASSETS = [
     instrument_groups,
     ohlcv_1d,
     trading_calendar,
+    futures_daily_bars,
     indicators_daily,
     corporate_actions_postcheck,
+    trading_mark_to_market,
     trading_ledger_reconcile,
 ]
 

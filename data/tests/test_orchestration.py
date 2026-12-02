@@ -29,8 +29,10 @@ EOD_ASSETS = {
     "instruments",
     "ohlcv_1d",
     "trading_calendar",
+    "futures_daily_bars",
     "indicators_daily",
     "corporate_actions_postcheck",
+    "trading_mark_to_market",
     "trading_ledger_reconcile",
     *CATALOG_ASSETS,
 }
@@ -166,6 +168,26 @@ def test_eod_postcheck_depends_on_ohlcv_1d() -> None:
     assert AssetKey("ohlcv_1d") in postcheck.dependency_keys
 
 
+def test_futures_daily_bars_runs_after_ohlcv_1d() -> None:
+    futures = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("futures_daily_bars"))
+    indicators = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("indicators_daily")
+    )
+    assert AssetKey("ohlcv_1d") in futures.dependency_keys
+    assert AssetKey("trading_calendar") in futures.dependency_keys
+    assert AssetKey("futures_daily_bars") in indicators.dependency_keys
+
+
+def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
+    """trading_mark_to_market runs after futures_daily_bars and before trading_ledger_reconcile."""
+    mtm = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_mark_to_market"))
+    reconcile = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_ledger_reconcile")
+    )
+    assert AssetKey("futures_daily_bars") in mtm.dependency_keys
+    assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
+
+
 def test_definitions_load() -> None:
     job = defs.resolve_job_def("nightly_eod")
     schedule = defs.resolve_schedule_def("nightly_eod_schedule")
@@ -284,14 +306,21 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     jobs = [row[0] for row in db_conn.execute("SELECT job FROM job_runs ORDER BY id")]
     assert jobs[0] == "seed_instruments"
     assert jobs.index("seed_derivatives") < jobs.index("seed_groups")
+    assert jobs.index("refresh_daily") < jobs.index("futures_daily_bars")
+    assert jobs.index("build_calendar") < jobs.index("futures_daily_bars")
+    assert jobs.index("futures_daily_bars") < jobs.index("compute_indicators")
+    assert jobs.index("futures_daily_bars") < jobs.index("trading_mark_to_market")
+    assert jobs.index("trading_mark_to_market") < jobs.index("trading_reconcile_ledger")
     assert set(jobs) == {
         "seed_instruments",
         "seed_derivatives",
         "seed_groups",
         "refresh_daily",
         "build_calendar",
+        "futures_daily_bars",
         "compute_indicators",
         "corporate_actions_postcheck",
+        "trading_mark_to_market",
         "trading_reconcile_ledger",
     }
     assert all(
@@ -334,7 +363,7 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     assert AssetKey("indicators_daily") not in {
         event.asset_key for event in result.get_asset_materialization_events()
     }
@@ -355,7 +384,7 @@ def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_p
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     [failure] = result.get_step_failure_events()
     user_failure = failure.step_failure_data.user_failure_data
     assert user_failure is not None
@@ -379,3 +408,46 @@ def test_quality_check_fails_on_bad_bar(db_conn: psycopg.Connection, tmp_path: P
     assert _check_passed(result, "no_bars_on_non_trading_days") is False
     row = db_conn.execute("SELECT count(*) FROM ohlcv_1d WHERE date = %s", (HOLIDAY,)).fetchone()
     assert row is not None and row[0] == 1
+
+
+@pytest.mark.db
+def test_eod_checks_stay_green_with_futures_rows_in_dagster(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    future_symbol = "S7DA"
+    upsert_instruments(db_conn, [InstrumentInfo(future_symbol, "HNX", "VN30 Future", "future", 1)])
+    db_conn.execute(
+        """
+        INSERT INTO ohlcv_1m (symbol, ts, open, high, low, close, volume)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            future_symbol,
+            datetime.datetime.combine(RUN_TIME.date(), datetime.time(14, 45), tzinfo=VN_TIMEZONE),
+            13000,
+            13100,
+            12950,
+            13050,
+            250,
+        ),
+    )
+    db_conn.commit()
+    source = RangedFakeSource({"FPT": _records()}, instruments=[_stock("FPT")])
+
+    result = _materialize(source, tmp_path)
+
+    assert result.success
+    assert all(
+        _check_passed(result, name)
+        for name in ("ohlc_valid", "no_bars_on_non_trading_days", "rows_match_ohlcv")
+    )
+    bar = db_conn.execute(
+        "SELECT open, high, low, close, volume FROM ohlcv_1d WHERE symbol = %s AND date = %s",
+        (future_symbol, RUN_TIME.date()),
+    ).fetchone()
+    assert bar == (13000, 13100, 12950, 13050, 250)
+    ind = db_conn.execute(
+        "SELECT count(*) FROM indicators_daily WHERE symbol = %s AND date = %s",
+        (future_symbol, RUN_TIME.date()),
+    ).fetchone()
+    assert ind == (1,)

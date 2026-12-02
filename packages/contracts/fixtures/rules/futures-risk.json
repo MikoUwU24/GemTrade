@@ -1,0 +1,173 @@
+{
+  "cases": [
+    {
+      "name": "warn",
+      "account": {
+        "cash": 60000000,
+        "positions": [
+          {
+            "symbol": "41I1GC000",
+            "netQuantity": -2,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 13200,
+            "vndPerPriceUnit": 10000
+          }
+        ],
+        "openOrders": []
+      },
+      "pendingLiquidations": [],
+      "expected": {
+        "snapshot": {
+          "netAsset": 56000000,
+          "marginInUse": 44880000
+        },
+        "utilizationBps": 8014,
+        "level": "warn",
+        "plan": []
+      }
+    },
+    {
+      "name": "liquidate",
+      "account": {
+        "cash": 60000000,
+        "positions": [
+          {
+            "symbol": "41I1GC000",
+            "netQuantity": -2,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 14000,
+            "vndPerPriceUnit": 10000
+          }
+        ],
+        "openOrders": []
+      },
+      "pendingLiquidations": [],
+      "expected": {
+        "snapshot": {
+          "netAsset": 40000000,
+          "marginInUse": 47600000
+        },
+        "utilizationBps": 11900,
+        "level": "liquidate",
+        "plan": [
+          { "symbol": "41I1GC000", "side": "buy", "quantity": 1 }
+        ]
+      }
+    },
+    {
+      "name": "pending-counts",
+      "account": {
+        "cash": 60000000,
+        "positions": [
+          {
+            "symbol": "41I1GC000",
+            "netQuantity": -2,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 14000,
+            "vndPerPriceUnit": 10000
+          }
+        ],
+        "openOrders": []
+      },
+      "pendingLiquidations": [
+        { "symbol": "41I1GC000", "side": "buy", "quantity": 1 }
+      ],
+      "expected": {
+        "snapshot": {
+          "netAsset": 40000000,
+          "marginInUse": 47600000
+        },
+        "utilizationBps": 11900,
+        "level": "liquidate",
+        "plan": []
+      }
+    },
+    {
+      "name": "insolvent",
+      "account": {
+        "cash": 10000000,
+        "positions": [
+          {
+            "symbol": "41I1GC000",
+            "netQuantity": -2,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 14000,
+            "vndPerPriceUnit": 10000
+          }
+        ],
+        "openOrders": []
+      },
+      "pendingLiquidations": [],
+      "expected": {
+        "snapshot": {
+          "netAsset": -10000000,
+          "marginInUse": 47600000
+        },
+        "utilizationBps": null,
+        "level": "insolvent",
+        "plan": [
+          { "symbol": "41I1GC000", "side": "buy", "quantity": 2 }
+        ]
+      }
+    },
+    {
+      "name": "worst-first",
+      "account": {
+        "cash": 90000000,
+        "positions": [
+          {
+            "symbol": "41I1G1000",
+            "netQuantity": -1,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 13500,
+            "vndPerPriceUnit": 10000
+          },
+          {
+            "symbol": "41I1G2000",
+            "netQuantity": -2,
+            "avgPrice": 13000,
+            "lastSettlePrice": null,
+            "markPrice": 14000,
+            "vndPerPriceUnit": 10000
+          }
+        ],
+        "openOrders": []
+      },
+      "pendingLiquidations": [],
+      "expected": {
+        "snapshot": {
+          "netAsset": 65000000,
+          "marginInUse": 70550000
+        },
+        "utilizationBps": 10853,
+        "level": "liquidate",
+        "plan": [
+          { "symbol": "41I1G2000", "side": "buy", "quantity": 1 }
+        ]
+      }
+    },
+    {
+      "name": "ok",
+      "account": {
+        "cash": 60000000,
+        "positions": [],
+        "openOrders": []
+      },
+      "pendingLiquidations": [],
+      "expected": {
+        "snapshot": {
+          "netAsset": 60000000,
+          "marginInUse": 0
+        },
+        "utilizationBps": 0,
+        "level": "ok",
+        "plan": []
+      }
+    }
+  ]
+}

@@ -202,6 +202,29 @@ function fillPostings(input: FuturesFillInput): FuturesFillOutcome {
   };
 }
 
+export function markToMarketPostings(input: {
+  readonly accountId: string;
+  readonly symbol: string;
+  readonly pnl: number;
+}): readonly PostingDraft[] {
+  return nonZeroPostings([
+    {
+      accountId: input.accountId,
+      bucket: "fut.cash",
+      unit: CASH_UNIT,
+      amount: input.pnl,
+      availableOn: null,
+    },
+    {
+      accountId: SYSTEM_ACCOUNT_ID,
+      bucket: "sys.mtm",
+      unit: CASH_UNIT,
+      amount: -input.pnl,
+      availableOn: null,
+    },
+  ]);
+}
+
 export const derivativesPolicy: DerivativesPolicy = {
   kind: "derivatives",
   allowsInstrument: (kind) => kind === "future",

@@ -3,7 +3,7 @@ import contextlib
 import logging
 from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import websockets
 
@@ -53,6 +53,15 @@ class TickSource(Protocol):
     name: str
 
     def stream(self) -> AsyncIterator[SourceItem]: ...
+
+
+@runtime_checkable
+class SubscribableSource(Protocol):
+    """A source whose symbol subscription can be updated while running (e.g. futures alias roll)."""
+
+    def subscribe(self, symbols: Sequence[str]) -> None: ...
+
+    def unsubscribe(self, symbols: Sequence[str]) -> None: ...
 
 
 class QueueBridge:

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
 import { PeriodSelect } from "./PeriodSelect";
@@ -214,9 +215,9 @@ function TradeWorkspace({
       />
       <div className="flex flex-col gap-4">
         {kind === "derivatives" ? (
-          <div className="rounded-lg border p-4 text-sm text-muted-foreground">
-            Danh mục phái sinh và ký quỹ: sắp có (S7)
-          </div>
+          detail?.kind === "derivatives" ? (
+            <DerivativesPanel account={detail} />
+          ) : null
         ) : detail?.kind === "base" ? (
           <Portfolio account={detail} />
         ) : null}

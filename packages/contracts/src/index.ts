@@ -220,3 +220,16 @@ export {
   type InternalJobRequest,
   type InternalJobResult,
 } from "./internal-jobs.js";
+export {
+  DEFAULT_NOTIFICATIONS_LIMIT,
+  MAX_NOTIFICATIONS_LIMIT,
+  NOTIFICATION_TYPES,
+  notificationListSchema,
+  notificationSchema,
+  notificationsQuerySchema,
+  notificationTypeSchema,
+  type Notification,
+  type NotificationList,
+  type NotificationsQuery,
+  type NotificationType,
+} from "./notifications.js";

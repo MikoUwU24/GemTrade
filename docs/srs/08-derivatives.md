@@ -1,6 +1,6 @@
-# 08. Giao dịch phái sinh HĐTL VN30 (S6 Core)
+# 08. Giao dịch phái sinh HĐTL VN30
 
-Lõi tài khoản, đặt lệnh và khớp lệnh hợp đồng tương lai VN30: `packages/trading-core/src/derivatives-policy.ts`, `packages/trading-core/src/futures.ts`, `packages/trading-store/src/futures.ts`, `apps/api/src/trading/place-futures-order.ts`, `apps/api/src/trading/marks.ts`, `apps/worker/src/matcher/apply-futures-fill.ts`, `db/migrations/20270201000004_futures_trading.sql`. Giám sát ký quỹ realtime (`riskCheck` 80%/90%), MTM cuối ngày, đáo hạn HĐTL và UI danh mục phái sinh thuộc **S7** (`P4.3`–`P4.5`).
+Toàn bộ vòng đời giao dịch hợp đồng tương lai VN30: tài khoản, đặt/khớp lệnh, giám sát ký quỹ & thanh lý cưỡng bức, nến ngày phái sinh, MTM cuối ngày, đáo hạn tiền mặt, roll alias realtime và giao diện danh mục trên `/trade`. Các module chính: `packages/trading-core/src/derivatives-policy.ts`, `packages/trading-core/src/futures.ts`, `packages/trading-core/src/risk.ts`, `packages/trading-store/src/futures.ts`, `packages/trading-store/src/futures-mtm.ts`, `packages/trading-store/src/futures-expiry.ts`, `apps/api/src/trading/place-futures-order.ts`, `apps/api/src/trading/marks.ts`, `apps/worker/src/matcher/apply-futures-fill.ts`, `apps/worker/src/risk/risk-check.ts`, `apps/worker/src/risk/liquidate.ts`, `apps/worker/src/risk/futures-mark-book.ts`, `data/src/gemtrade_data/jobs/futures_daily_bars.py`, `data/src/gemtrade_data/realtime/alias_resolver.py`, `apps/web/src/trading/DerivativesPanel.tsx`, `apps/web/src/trading/derivatives-view.ts`, migrations `db/migrations/20270201000004_futures_trading.sql`, `20270222000002_orders_liquidation_index.sql`, `20270222000003_ledger_kind_futures.sql`.
 
 ## 1. Tài khoản và sổ cái
 
@@ -11,7 +11,7 @@ Lõi tài khoản, đặt lệnh và khớp lệnh hợp đồng tương lai VN3
 
 ## 2. Tham số, ký quỹ, phí, thuế
 
-- Scope `VN30F` trong `market_rule_sets` (migration `20270201000001_market_rule_scopes_s6.sql`, Ruling 15): `lotSize 1`, `tickSizes [{minPrice 0, tick 1}]` (0,1 điểm), `bandBps 700`, `initialMarginBps 1700`, `feePerContract 20000`, `taxBps 5`.
+- Scope `VN30F` trong `market_rule_sets` (migration `20270201000001_market_rule_scopes_s6.sql`, Ruling 15; schema `futuresRuleParamsSchema` trong `packages/contracts/src/market-rules.ts`): `lotSize 1`, `tickSizes [{minPrice 0, tick 1}]` (0,1 điểm), `bandBps 700`, `initialMarginBps 1700`, `feePerContract 20000`, `taxBps 5`, `marginWarnBps 8000` (mặc định 80%), `marginLiquidateBps 9000` (mặc định 90%).
 - Giá lưu dạng số nguyên theo `price_scale` (VN30F: `1` ⇒ `13000` = `1.300,0` điểm). `vndPerPriceUnit = future_details.multiplier / 10^price_scale` = `100.000 / 10 = 10.000` đ.
 - Danh nghĩa `futuresNotional = qty × price × vndPerPriceUnit`; ký quỹ ban đầu `initialMargin = ⌈notional × 1700 / 10.000⌉` (1 HĐ @ `1.300,0` → `22.100.000` đ).
 - Phí `futuresFee = 20.000` đ/HĐ/chiều; thuế `futuresTax = ⌈notional × 5 × 1700 / 10^8⌉` (1 HĐ @ `1.300,0` → `11.050` đ).
@@ -26,7 +26,8 @@ Lõi tài khoản, đặt lệnh và khớp lệnh hợp đồng tương lai VN3
 - **Alias (Ruling 12):** `symbol` có thể là mã thật (`41I1GC000`) hoặc `VN30F1M`/`VN30F2M`. `resolveFuturesAlias` (`packages/trading-store/src/futures.ts`) tra `continuous_futures_on(tradingDate)` cho ngày giao dịch của lệnh, trước bước tra idempotency:
   - lệnh, khớp, vị thế dùng mã thật; `orders.requested_symbol` lưu alias, DTO trả `requestedSymbol`;
   - fingerprint tính trên mã thật: gửi lại cùng `clientOrderId` cùng ngày → `200` lệnh cũ; sau khi alias roll → `409 ORDER_IDEMPOTENCY_KEY_REUSED`;
-  - alias không còn hợp đồng → `422 ORDER_CONTRACT_UNRESOLVED` (khóa đã tồn tại → 409).
+  - alias không còn hợp đồng → `422 ORDER_CONTRACT_UNRESOLVED` (khóa đã tồn tại → 409);
+  - **Roll alias realtime (`AliasResolver` trong `data/src/gemtrade_data/realtime/alias_resolver.py`, `ingestor.py`, `cli.py`):** khi sang ngày giao dịch mới (giờ VN), ingestor resolve lại `VN30F1M`/`VN30F2M` từ `continuous_futures_on`, tự động đăng ký mã hợp đồng mới và hủy đăng ký mã cũ đã hết hạn (trừ mã thật được yêu cầu trực tiếp).
 
 ## 4. Khớp lệnh (worker)
 
@@ -34,20 +35,37 @@ Lõi tài khoản, đặt lệnh và khớp lệnh hợp đồng tương lai VN3
 - Lãi/lỗ thực hiện trên phần đóng so với `last_settle_price ?? avg_price`; đảo chiều mở phần còn lại tại giá khớp; `fut.cash` += lãi/lỗ − phí − thuế.
 - Hợp đồng thiếu dòng `future_details` → không khớp, log cảnh báo kèm `orderId` và `symbol`, lệnh vẫn mở (không bỏ qua im lặng).
 
-## 5. Reset
+## 5. Giám sát ký quỹ & thanh lý cưỡng bức (BR-54)
 
-- Server cho phép reset cả tài khoản phái sinh (Ruling 9), nhưng web chỉ hiện nút reset và chọn giai đoạn ở tài khoản cơ sở (Ruling 16): reset phái sinh trước S7 sẽ bỏ lại vị thế HĐTL mở mà không MTM/đóng.
+- Tỷ lệ sử dụng ký quỹ `marginUtilizationBps = ⌊marginInUse × 10.000 / netAsset⌋` (`null` khi `netAsset <= 0`) và phân loại `assessMarginRisk` (`ok` / `warn` / `liquidate` / `insolvent`) trong `packages/trading-core/src/risk.ts`.
+- Sau khi khớp lệnh trên mỗi nến 1m của mã `future`, worker cập nhật `FuturesMarkBook` (`apps/worker/src/risk/futures-mark-book.ts`, nạp sẵn lúc khởi động bằng `seedFuturesMarkBook`) và chạy `runRiskCheck` (`apps/worker/src/risk/risk-check.ts`) theo pha `phase:DERIVATIVES` từ `sys:state`.
+- Mỗi tài khoản `active` đang giữ vị thế mã đó (`listAccountsWithPosition`) chạy trong một giao dịch đã khóa (`lockAccount`):
+  - `warn` (≥ `marginWarnBps`, 80%) hoặc `liquidate` ngoài pha `CONT`: giới hạn tần suất bằng khóa Valkey `risk:warn:{accountId}` (`NX EX 1800`, tối đa 1 lần / 30 phút), ghi thông báo `margin_warning` (`@gemtrade/notification-store`) và phát sự kiện `user:{userId}`.
+  - `liquidate` (≥ `marginLiquidateBps`, 90%) trong `CONT` (`apps/worker/src/risk/liquidate.ts`): **thứ tự thanh lý** — (1) hủy toàn bộ lệnh mở `origin = 'user'` trước (`cancelOpenUserFuturesOrders`), đọc lại trạng thái tài khoản; (2) trừ các bước thanh lý đang mở (`listOpenLiquidationSteps`, index `orders_open_liquidation_by_account`); (3) `planLiquidation` đóng **từng 1 hợp đồng một lần** từ vị thế đang mở có **lãi/lỗ chưa thực hiện âm nhất** (hòa thì ưu tiên `|netQuantity|` lớn hơn, rồi `symbol` tăng dần) cho đến khi `assessMarginRisk` về `ok` (hoặc đóng sạch nếu `insolvent`), gộp số lượng theo mã thành lệnh `MKT` với `origin = 'liquidation'`, `client_order_id = liq_{barTsMs}_{symbol}`, `margin_price` = giá trần; (4) ghi thông báo `margin_liquidation` (`dedupe_key = liq:{accountId}:{barTsMs}`), và sau commit gọi `fillMarketOrderNow`.
+  - `insolvent` (`netAsset <= 0`): thanh lý toàn bộ vị thế khi ở `CONT` và đóng băng tài khoản (`freezeAccount`, `status = 'frozen'`).
 
-## 6. Phần còn lại thuộc S7
+## 6. Nến ngày phái sinh, MTM cuối ngày & đáo hạn HĐTL (BR-53, BR-55)
 
-- `P4.3`: `riskCheck` theo nến 1m (cảnh báo 80%, đóng bắt buộc 90%, BR-54).
-- `P4.4`: MTM cuối ngày và đáo hạn HĐTL (BR-53, BR-55).
-- `P4.5`: Danh mục phái sinh, tỷ lệ ký quỹ trên `/trade` (F-10).
+- **Nến ngày từ nến 1m (`data/src/gemtrade_data/jobs/futures_daily_bars.py`, `build_futures_daily_bars`):** nguồn lịch sử ngày không cung cấp đủ cho HĐTL, nên cuối ngày hệ thống tổng hợp `ohlcv_1m` theo ngày giao dịch giờ VN (`Asia/Ho_Chi_Minh`) của các mã `instruments.kind = 'future'` ghi vào `ohlcv_1d` (`source = 'ohlcv_1m'`). Asset Dagster `futures_daily_bars` nằm trong `nightly_eod` trước `indicators_daily` và `trading_mark_to_market`.
+- **MTM cuối ngày (BR-53):** `markToMarket` (`packages/trading-core/src/futures.ts`), `markToMarketPostings` (`packages/trading-core/src/derivatives-policy.ts`), `markFuturesToMarket` (`packages/trading-store/src/futures-mtm.ts`), chạy qua job EOD `mark-to-market` (`apps/worker/src/eod/jobs.ts`) và asset Dagster `trading_mark_to_market`. Mỗi cặp `(account, symbol)` idempotent theo `mtm:{tradingDate}:{symbol}:{accountId}` (`kind = 'futures_mtm'`, migration `20270222000003_ledger_kind_futures.sql`), cập nhật `last_settle_price` qua `saveFuturesPositionPrices`; thiếu `ohlcv_1d.close` → `missingPrices` (`partial`); tài khoản có `netAsset <= 0` sau MTM → `freezeAccount`.
+- **Đáo hạn HĐTL tiền mặt (BR-55):** `finalSettlementPnl` (`packages/trading-core/src/futures.ts`) và `settleExpiredFutures` (`packages/trading-store/src/futures-expiry.ts`), chạy trong job EOD `expire-instruments`. Các HĐTL có `future_details.last_trading_date < tradingDate` và `instruments.status <> 'expired'` được tất toán theo `ohlcv_1d.close` của `future_details.underlying_index` (`VN30`) đúng ngày `last_trading_date`, **không tính phí và không tính thuế**; ghi journal `kind = 'futures_settlement'` (`idempotency_key = futx:{symbol}:{accountId}`), đóng `fut.position` về 0, ghi thông báo `futures_settled` (`dedupe_key = futx:{symbol}:{accountId}`), ghi `instrument_settlements` và chuyển `instruments.status = 'expired'`.
 
-## 7. Bảng BR thi hành
+## 7. Danh mục phái sinh trên `/trade` (F-10)
+
+- Khi chọn tài khoản phái sinh trên `/trade` (`apps/web/src/trading/TradePage.tsx`), giao diện hiển thị `DerivativesPanel` (`apps/web/src/trading/DerivativesPanel.tsx`) dùng dữ liệu tổng hợp từ `buildDerivativesView` (`apps/web/src/trading/derivatives-view.ts`).
+- Hiển thị bảng vị thế ròng (Long/Short), giá TB, giá thanh toán gần nhất (`lastSettlePrice`), giá mark live, lãi/lỗ chưa thực hiện, độ lệch basis so với `VN30` live (`futuresBasis` trong `apps/web/src/lib/futures-basis.ts`), cùng tổng tài sản ròng, ký quỹ đang dùng, ký quỹ khả dụng và tỷ lệ sử dụng ký quỹ (`marginUtilizationBps`, `assessMarginRisk` dùng chung từ `@gemtrade/trading-core`).
+
+## 8. Reset
+
+- Server cho phép reset cả tài khoản phái sinh (Ruling 9), nhưng web chỉ hiện nút reset và chọn giai đoạn ở tài khoản cơ sở (Ruling 16).
+
+## 9. Bảng BR thi hành
 
 | BR | Nội dung | File thi hành |
 |---|---|---|
 | BR-30 | Tài khoản phái sinh 500 triệu VND, độc lập với tài khoản cơ sở | `packages/contracts/src/trading.ts` (`DERIVATIVES_INITIAL_CASH`), `packages/trading-store/src/accounts.ts` |
 | BR-51 | Long/short, T+0, vị thế ròng theo hợp đồng; lãi/lỗ thực hiện, phí, thuế khi khớp | `packages/trading-core/src/futures.ts` (`applyFuturesFill`), `packages/trading-core/src/derivatives-policy.ts` (`fillPostings`), `apps/worker/src/matcher/apply-futures-fill.ts` |
 | BR-52 | Mở vị thế mới chỉ khi tài sản ròng − ký quỹ đang dùng ≥ ký quỹ yêu cầu (tính cả lệnh đóng đang chờ) | `packages/trading-core/src/derivatives-policy.ts` (`checkOrder`), `packages/trading-core/src/futures.ts` (`openingQuantity`, `marginSnapshot`), `apps/api/src/trading/marks.ts` |
+| BR-53 | MTM cuối phiên theo `ohlcv_1d.close` (dựng từ `ohlcv_1m`), idempotent theo `mtm:{tradingDate}:{symbol}:{accountId}`, đóng băng nếu âm vốn | `packages/trading-core/src/futures.ts` (`markToMarket`), `packages/trading-core/src/derivatives-policy.ts` (`markToMarketPostings`), `packages/trading-store/src/futures-mtm.ts` (`markFuturesToMarket`), `data/src/gemtrade_data/jobs/futures_daily_bars.py` (`build_futures_daily_bars`) |
+| BR-54 | Cảnh báo ký quỹ ≥ `marginWarnBps` (80%, 1 lần / 30 phút), thanh lý cưỡng bức ≥ `marginLiquidateBps` (90%) trong `CONT`, đóng băng khi âm vốn | `packages/trading-core/src/risk.ts` (`marginUtilizationBps`, `assessMarginRisk`, `planLiquidation`), `apps/worker/src/risk/risk-check.ts` (`runRiskCheck`), `apps/worker/src/risk/liquidate.ts` (`cancelOpenUserFuturesOrders`, `liquidateLockedAccount`) |
+| BR-55 | Thanh toán tiền mặt khi HĐTL VN30 đáo hạn theo `ohlcv_1d.close` của `VN30` (không phí/thuế); roll alias `VN30F1M`/`VN30F2M` hằng ngày | `packages/trading-core/src/futures.ts` (`finalSettlementPnl`), `packages/trading-store/src/futures-expiry.ts` (`settleExpiredFutures`), `data/src/gemtrade_data/realtime/alias_resolver.py` (`AliasResolver`) |

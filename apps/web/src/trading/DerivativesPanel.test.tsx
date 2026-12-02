@@ -1,0 +1,183 @@
+import type { DerivativesAccountDetail, Quote } from "@gemtrade/contracts";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { createMarketStore } from "../realtime/market-store";
+import { RealtimeProvider } from "../realtime/RealtimeProvider";
+import type { WsClient } from "../realtime/ws-client";
+import { DerivativesPanel } from "./DerivativesPanel";
+
+const CONTRACT_SYMBOL = "41I1GC000";
+const AT_S7_02_CASH = 60_000_000;
+const AVG_PRICE = 13_000;
+const LIVE_MARK_WARN = 13_200;
+const LIVE_MARK_LIQUIDATE = 14_000;
+const VN30_INDEX = 131_234;
+const SHORT_TWO = -2;
+const LONG_TWO = 2;
+
+function makeQuote(sym: string, px: number): Quote {
+  return {
+    v: 1,
+    sym,
+    ts: 1_700_000_000_000,
+    px,
+    ref: px,
+    ceil: 0,
+    floor: 0,
+    open: px,
+    high: px,
+    low: px,
+    chg: 0,
+    chgPct: 0,
+    vol: 100,
+    bid: [],
+    ask: [],
+    session: "CONT",
+  };
+}
+
+function makeFakeWs(): { readonly client: WsClient; readonly subscribed: string[] } {
+  const subscribed: string[] = [];
+  const client = {
+    subscribe: (channels: readonly string[]) => {
+      subscribed.push(...channels);
+      return () => undefined;
+    },
+    onEvent: () => () => undefined,
+    onReconnect: () => () => undefined,
+    onTick: () => () => undefined,
+    onState: () => () => undefined,
+    reconnect: () => undefined,
+    destroy: () => undefined,
+  } as unknown as WsClient;
+  return { client, subscribed };
+}
+
+function makeDetail(
+  overrides: Partial<DerivativesAccountDetail> = {},
+): DerivativesAccountDetail {
+  return {
+    kind: "derivatives",
+    id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    status: "active",
+    periodNo: 1,
+    initialCash: 500_000_000,
+    cash: { balance: AT_S7_02_CASH },
+    margin: {
+      netAsset: AT_S7_02_CASH,
+      unrealizedPnl: 0,
+      marginInUse: 44_200_000,
+      marginAvailable: 15_800_000,
+    },
+    positions: [
+      {
+        symbol: CONTRACT_SYMBOL,
+        netQuantity: SHORT_TWO,
+        avgPrice: AVG_PRICE,
+        lastSettlePrice: null,
+        markPrice: AVG_PRICE,
+        unrealizedPnl: 0,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function renderPanel(detail: DerivativesAccountDetail, quotes: readonly Quote[] = []) {
+  const store = createMarketStore();
+  store.seedQuotes(quotes);
+  const ws = makeFakeWs();
+  render(
+    <RealtimeProvider client={ws.client} store={store}>
+      <DerivativesPanel account={detail} />
+    </RealtimeProvider>,
+  );
+  return { store, ws };
+}
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("DerivativesPanel AT-S7-02 warn & liquidate", () => {
+  it("renders vi-VN prices, short quantity, unrealized P&L, basis, and warning badge for AT-S7-02 warn case", () => {
+    const { ws } = renderPanel(makeDetail(), [
+      makeQuote(CONTRACT_SYMBOL, LIVE_MARK_WARN),
+      makeQuote("VN30", VN30_INDEX),
+    ]);
+
+    expect(ws.subscribed).toContain(`q:${CONTRACT_SYMBOL}`);
+    expect(ws.subscribed).toContain("idx:VN30");
+
+    expect(screen.getByText("Tài sản ròng")).toBeTruthy();
+    expect(screen.getByText("Ký quỹ đang dùng")).toBeTruthy();
+    expect(screen.getByText("Ký quỹ khả dụng")).toBeTruthy();
+    expect(screen.getByText("Tỷ lệ sử dụng ký quỹ")).toBeTruthy();
+
+    expect(screen.getByText("56.000.000 đ")).toBeTruthy();
+    expect(screen.getByText("44.880.000 đ")).toBeTruthy();
+    expect(screen.getByText("11.120.000 đ")).toBeTruthy();
+
+    expect(screen.getByText("−2 (Short)")).toBeTruthy();
+    expect(screen.getByText("1.300,0")).toBeTruthy();
+    expect(screen.getByText("1.320,0")).toBeTruthy();
+    expect(screen.getByText("7,7")).toBeTruthy();
+    expect(screen.getByText("−4.000.000")).toBeTruthy();
+
+    const badge = screen.getByTestId("margin-utilization-badge");
+    expect(badge.textContent).toBe("80,1%");
+    expect(badge.getAttribute("data-risk-level")).toBe("warn");
+    expect(badge.className).toContain("amber");
+  });
+
+  it("renders danger style when utilization reaches liquidate level", () => {
+    renderPanel(makeDetail(), [makeQuote(CONTRACT_SYMBOL, LIVE_MARK_LIQUIDATE)]);
+
+    const badge = screen.getByTestId("margin-utilization-badge");
+    expect(badge.textContent).toBe("119,0%");
+    expect(badge.getAttribute("data-risk-level")).toBe("liquidate");
+    expect(badge.className).toContain("rose");
+  });
+});
+
+describe("DerivativesPanel long & empty states", () => {
+  it("renders long quantity label with + sign", () => {
+    renderPanel(
+      makeDetail({
+        positions: [
+          {
+            symbol: CONTRACT_SYMBOL,
+            netQuantity: LONG_TWO,
+            avgPrice: AVG_PRICE,
+            lastSettlePrice: 13_100,
+            markPrice: LIVE_MARK_WARN,
+            unrealizedPnl: 2_000_000,
+          },
+        ],
+      }),
+    );
+
+    expect(screen.getByText("+2 (Long)")).toBeTruthy();
+    expect(screen.getByText("1.310,0")).toBeTruthy();
+    expect(screen.getByText("+2.000.000")).toBeTruthy();
+  });
+
+  it("renders empty state when there are no positions", () => {
+    renderPanel(
+      makeDetail({
+        positions: [],
+        margin: {
+          netAsset: AT_S7_02_CASH,
+          unrealizedPnl: 0,
+          marginInUse: 0,
+          marginAvailable: AT_S7_02_CASH,
+        },
+      }),
+    );
+
+    expect(screen.getByText("Chưa có vị thế")).toBeTruthy();
+    const badge = screen.getByTestId("margin-utilization-badge");
+    expect(badge.textContent).toBe("0,0%");
+    expect(badge.getAttribute("data-risk-level")).toBe("ok");
+  });
+});

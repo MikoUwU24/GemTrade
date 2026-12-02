@@ -50,7 +50,17 @@ Chuyển nguồn phát `SourceSwitchEvent` (`kind: "source_switch"`) qua `sys:se
 | Ánh xạ pha | `AA1`→ATO; `AB1`,`BB1`,`AW9`→CONT; `AW8`→BREAK; `BC1`→ATC; `AC2`,`AB2`→CLOSED; `tradingSessionId` 10/40/30/99 → ATO/CONT/ATC/CLOSED (`SESSION_PHASES`, `TRADING_SESSION_PHASES`). Chưa kiểm với phiên live |
 | Side | `BUY/SELL/UNSPECIFIED` hoặc 1/2/0 → `B/S/U` (số nguyên giả định, chưa kiểm live) |
 
-Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve **một lần lúc khởi động** qua `continuous_futures`; khởi động lại ingestor sau kỳ đáo hạn.
+Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve qua `continuous_futures` bằng `AliasResolver` (`realtime/alias_resolver.py`) lúc khởi động và tự động làm mới mỗi khi ngày giao dịch của đồng hồ đổi (`run_ingestor` gọi `refresh()`, gọi `unsubscribe`/`subscribe` trên `DnseStreamSource` và `RestPollSource`, và ghi log INFO `alias roll <ALIAS>: <old> -> <new>`; lỗi đọc giữ nguyên danh sách hiện tại và ghi cảnh báo; mã hợp đồng thật yêu cầu trực tiếp không bao giờ bị unsubscribe khi alias đảo).
+
+### Quy trình vận hành ngày giao dịch (laptop live)
+
+Cho tới khi kiểm tra ngâm bộ nhớ nhiều ngày (F5 memory soak) đạt hoặc triển khai trên VPS, quy trình vận hành cho mỗi ngày giao dịch live trên laptop là **khởi động lại các dịch vụ realtime trước 08:30 giờ VN** (trước phiên ATO phái sinh 08:45):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile realtime restart ingestor processor archiver
+```
+
+(hoặc dừng rồi chạy lại `pnpm realtime:up`). Việc khởi động lại trước phiên đảm bảo bộ nhớ sạch, tải lại `reference_prices` và `continuous_futures` cho ngày mới, và xoá các `quote:*` tồn đọng từ ngày cũ.
 
 ### `rest_poll` và hạn mức (`rest_poll.py`, `dnse_budget.py`)
 
@@ -111,7 +121,8 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
-| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
+| `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |
 | `resend_verify:{userId}` | string | api auth | api auth | `SET NX EX 60` |
@@ -132,3 +143,12 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
 ## 6. Bảng DB do realtime sở hữu
 
 `ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 30 ngày, `db/migrations/20270118000005_ohlcv_cagg_refresh_window.sql`; `20270118000006..8` làm mới toàn bộ một lần). Policy chỉ tổng hợp lại bucket bị vô hiệu, nên nến 1m ghi muộn (replay ngày cũ, backfill, processor ngừng) vào được view trong ≤ 1 phút. Dưới watermark, phần real-time của view không đọc `ohlcv_1m` thô, nên nến 1m **cũ hơn 30 ngày** ghi sau đó không hiện ở 5m/15m/1h cho tới khi chạy tay `CALL refresh_continuous_aggregate('ohlcv_5m', from, to)` (và `ohlcv_15m`, `ohlcv_1h`; mỗi lệnh một câu, ngoài transaction; xem `README.md`); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).
+
+## 7. Giới hạn vận hành & kiểm thử sức bền bộ nhớ (S7 Task F5)
+
+- **Kiểm thử replay 2 giờ (2026-12-01, `docs/superpowers/notes/s7-memory-soak.md`)**: phát lại `dnse-2026-11-30.parquet` ở tốc độ `×60` (~20 phiên mô phỏng trong 122 phút, lấy mẫu `docker stats --no-stream` mỗi 60 s). Độ dốc RSS sau 30 phút làm nóng (phút 30–122):
+  - `ingestor`: **+0,16 MiB/h** (ổn định 657,5–659,2 MiB; nền cao do nạp Parquet vào RAM ở chế độ replay).
+  - `processor`: **+0,05 MiB/h** (ổn định 57,6–58,9 MiB).
+  - `archiver`: **+2,83 MiB/h** (dao động 152,9–171,5 MiB theo chu kỳ xả 50.000 dòng).
+  - `valkey`: phẳng quanh **234,6 MiB** dưới trần 256 MiB (`noeviction`, 0 OOM) khi `md:ticks` và `md:bars:1m` chạm `MAXLEN`.
+- Cả ba tiến trình Python đều đạt ngưỡng `< 5 MiB/h`; với VPS chạy nhiều ngày liên tục nên đặt `valkey` `maxmemory >= 512mb` để có dư địa khi cả hai stream đầy.

@@ -3,6 +3,8 @@ import contextlib
 import datetime
 from collections.abc import AsyncIterator, Callable, Sequence
 
+import pytest
+
 from gemtrade_data.contracts._generated import (
     ClockEvent,
     Phase,
@@ -11,6 +13,7 @@ from gemtrade_data.contracts._generated import (
     SourceSwitchEvent,
     Tick,
 )
+from gemtrade_data.realtime.dnse_stream import DnseStreamAuthError
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMark, SeqMarks
@@ -263,3 +266,55 @@ def test_index_snapshots_keep_a_tradeless_primary_alive_in_ato() -> None:
     run([primary, standby], bus, clock, session=lambda _now: True, timeout_s=1.2)
     assert [e for e in bus.sys if isinstance(e, SourceSwitchEvent)] == []
     assert {t.src for t in bus.ticks} == {"dnse"}
+
+
+def test_ingestor_ignores_hnx_post_close_plo_cont_on_same_vn_date() -> None:
+    """F7: HNX CLOSED at 14:45 -> CONT at 14:55 (PLO) is dropped; next-day CONT is forwarded."""
+    vn_tz = datetime.timezone(datetime.timedelta(hours=7))
+    closed_ts = int(datetime.datetime(2026, 11, 30, 14, 45, tzinfo=vn_tz).timestamp() * MS)
+    plo_ts = int(datetime.datetime(2026, 11, 30, 14, 55, tzinfo=vn_tz).timestamp() * MS)
+    next_open_ts = int(datetime.datetime(2026, 12, 1, 9, 0, tzinfo=vn_tz).timestamp() * MS)
+
+    events = [
+        SessionEvent(v=1, kind="session", market="HNX", phase=Phase.CLOSED, ts=closed_ts),
+        SessionEvent(v=1, kind="session", market="HNX", phase=Phase.CONT, ts=plo_ts),
+        SessionEvent(v=1, kind="session", market="HNX", phase=Phase.CONT, ts=next_open_ts),
+    ]
+    bus = SpyBus()
+    run([Scripted("primary", events)], bus, StepClock(), session=lambda _now: False, timeout_s=0.3)
+    hnx_phases = [
+        (e.phase, e.ts) for e in bus.sys if isinstance(e, SessionEvent) and e.market == "HNX"
+    ]
+    assert hnx_phases == [(Phase.CLOSED, closed_ts), (Phase.CONT, next_open_ts)]
+
+
+def test_fatal_auth_error_propagates_out_of_run_ingestor() -> None:
+    """F8: non-skew auth rejection must fail fast instead of running half-alive on standby."""
+
+    class FailingAuthSource:
+        name = "primary"
+        authoritative_sessions = True
+        seq_dedupe = True
+
+        async def stream(self) -> AsyncIterator[SourceItem]:
+            raise DnseStreamAuthError("DNSE stream rejected auth (AUTH_FAILED: invalid signature)")
+            yield DISCONNECTED  # pragma: no cover
+
+    standby = Scripted("standby", [0.05, tick("standby", 1)])
+    bus = SpyBus()
+
+    async def go() -> None:
+        await asyncio.wait_for(
+            run_ingestor(
+                [FailingAuthSource(), standby],
+                FailoverController("primary", "standby"),
+                bus,
+                StepClock(),
+                session=lambda _now: True,
+                check_interval_s=0.01,
+            ),
+            timeout=1.0,
+        )
+
+    with pytest.raises(DnseStreamAuthError, match="invalid signature"):
+        asyncio.run(go())

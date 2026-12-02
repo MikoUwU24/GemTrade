@@ -6,6 +6,9 @@ import { checkPackage } from "./license-policy.mjs";
 
 const EXCEPTIONS_PATH = resolve(process.cwd(), "license-exceptions.json");
 const MAX_BUFFER = 32 * 1024 * 1024;
+// 6.x joins the License-Expression/License field with the classifiers ("MIT; MIT License") and
+// can inline whole license texts, which the classifier-based policy cannot normalize.
+const PIP_LICENSES = "pip-licenses==5.5.1";
 
 function loadExceptions() {
   const rows = JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf8"));
@@ -53,7 +56,7 @@ function checkPypi(exceptions, errors) {
   const productionNames = loadProductionPypiNames();
   const raw = execFileSync(
     "uv",
-    ["run", "--project", "data", "--no-dev", "--with", "pip-licenses", "pip-licenses", "--format=json"],
+    ["run", "--project", "data", "--no-dev", "--with", PIP_LICENSES, "pip-licenses", "--format=json"],
     { encoding: "utf8", maxBuffer: MAX_BUFFER, stdio: ["ignore", "pipe", "pipe"] },
   );
   const rows = JSON.parse(raw);

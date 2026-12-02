@@ -50,6 +50,12 @@ Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; 
 
 Luật chi tiết ở [05](05-accounts-watchlists.md).
 
+### Thông báo (`apps/api/src/notifications/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Auth | Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /notifications` | V | `cursor` (`<createdAt>\|<id>`), `limit` 1–100 (mặc định 20) | 200 `{items[], nextCursor}` mới nhất trước | 400 `VALIDATION_FAILED`, 401, 403 |
+
 ### Watchlist (`apps/api/src/watchlist/routes.ts`, hook `requireVerifiedUser`)
 
 | Route | Header | Thân | Thành công | Lỗi chính |
@@ -72,7 +78,7 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
 | `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
-| `POST /internal/jobs/:name` (worker `eod`) | Bearer `INTERNAL_JOBS_TOKEN` | `?date=YYYY-MM-DD` | 200 kết quả job (`settle-t2`, `corporate-actions`, `expire-instruments`, `reconcile-ledger`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
+| `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
 
 ## 3. Mã lỗi problem+json
 
@@ -141,7 +147,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id}` (hiện chỉ `kind: "watchlist_changed"`) |
+| `evt` | `{kind, id}` (`watchlist_changed`, `order_changed`, `notification`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
@@ -163,7 +169,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
 | JSON hỏng | `err bad_channel` "Malformed JSON" |
 
-Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{evt: "watchlist_changed", id, version}`).
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`).
 
 ## 6. Package contracts
 
@@ -179,6 +185,8 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{e
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
 | `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
+| `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
+| `notifications.ts` | `NOTIFICATION_TYPES`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -198,5 +206,6 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
 | API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
+| API / Worker, notifications | `notifications` (`UNIQUE (user_id, dedupe_key)`, index `(user_id, created_at DESC)`) | `20270222000001_notifications.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

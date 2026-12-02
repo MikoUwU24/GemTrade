@@ -28,7 +28,8 @@ Thoát: 0 thành công, 1 lỗi (kể cả mọi mã đều lỗi), 2 một ph�
 | `build-calendar --start [--end]` | Lịch giao dịch từ ngày có nến | `build_calendar` |
 | `ingest-daily --start [--end --symbols --exchanges --incremental]` | Backfill nến ngày; `--end` mặc định hôm nay VN | `ingest_daily`, `partition = start..end` |
 | `refresh-daily [--symbols --exchanges]` | Lệnh đêm: cửa sổ 10 ngày, phát hiện điều chỉnh | `refresh_daily`, `partition = ngày VN` |
-| `compute-indicators [--symbols]` | `indicators_daily` mặc định | `compute_indicators`, `all` hoặc danh sách mã |
+| `compute-indicators [--symbols]` | `indicators_daily` mặc định (bao gồm cả HĐTL sau khi có nến ngày) | `compute_indicators`, `all` hoặc danh sách mã |
+| `futures-daily-bars [--date]` | Tổng hợp nến ngày HĐTL vào `ohlcv_1d` từ `ohlcv_1m` (Ruling 9); `--date` mặc định hôm nay VN | `futures_daily_bars`, `partition = ngày VN` |
 | `import-corporate-actions --file CSV` | Nhập sự kiện quyền thủ công (`source=manual`) vào `corporate_actions` | `import_corporate_actions` |
 | `corporate-actions sync\|postcheck [--date]` | Đồng bộ DNSE và đối chiếu (`jobs/corporate_actions.py`): `primarySource` đọc từ dòng `market_rule_sets` scope `CORPORATE` hiệu lực tại GDKHQ (thiếu → lỗi); sự kiện đã có journal `ca:` (kể cả khi áp dụng dở, `applied_at` còn NULL) không bị ghi đè, chỉ cảnh báo `changed_after_apply`. Post-check (`jobs/corporate_actions_postcheck.py`) xét mọi sự kiện `confirmed`/`manual`/`single_source` có GDKHQ trong 30 ngày, không chờ áp dụng, nên cổ tức tiền được kiểm tra trước ngày thanh toán (đối chiếu với `adjustment_events`) | `corporate_actions_sync`, `corporate_actions_postcheck` |
 | `ingest`, `process`, `archive`, `md ...` | Realtime | xem [03](03-realtime.md) |
@@ -43,6 +44,7 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 - **`refresh-daily`** (`jobs/refresh_daily.py`): `REFRESH_LOOKBACK_DAYS = 10`; so `close` các ngày trùng, khác nhau là điều chỉnh: ghi `adjustment_events`, tải lại toàn lịch sử mã đó từ `HISTORY_START = 2012-01-01`. Trước `RAW_CAPTURE_AFTER = 15:30` VN nến ngày chạy bị bỏ qua (chỉ lưu đến hôm trước); từ 15:30 thì lưu nến ngày chạy vào `ohlcv_1d_raw`. Mã mới: tải toàn lịch sử. Cần chạy `compute-indicators` khi có mã điều chỉnh (BR-21).
 - **`seed-reference`** (`jobs/seed_reference.py`): thứ tự `SEEDED_KINDS = future, cw, etf, stock`, rồi HOSE, HNX, UPCOM; chỉ mã còn `listed` chưa có dòng của ngày; `FETCH_ATTEMPTS = 3` (lùi 2 s, 4 s, `RETRY_BASE_S = 2.0`); dùng tối đa `SEED_SHARE = 0.9` hạn mức secdef (1.000/giờ, 10.000/ngày, `realtime/dnse_budget.py`), hết thì ngủ đến giờ sau; commit từng dòng, dừng (giữ dòng đã ghi) khi lỗi auth/unavailable. Đầy đủ khoảng 2 giờ.
 - **Danh mục phái sinh** (`jobs/derivatives_catalog.py`): `last_trading_date` HĐTL = thứ Năm thứ ba của tháng hợp đồng (`THURSDAY = 3`; mã KRX `^41I1<chữ năm><tháng 1-9,A,B,C>000`, `FIRST_YEAR_LETTER_YEAR = 2020`), `multiplier = VN30_MULTIPLIER = 100000`, `VN30_SIZE = 30`; hết hạn khi `last_trading_date < hôm nay` (giữ dòng, `status = expired`); CW biến mất khỏi danh sách EW không rỗng và không có `cw_details` thì `delisted` (BR-12). Danh sách VN30 rỗng không được xoá nhóm.
+- **Nến ngày phái sinh** (`jobs/futures_daily_bars.py`, `build_futures_daily_bars`, S7 Ruling 9): tổng hợp `ohlcv_1m` (`first(open, ts)`, `max(high)`, `min(low)`, `last(close, ts)` gồm cả khớp ATC, `sum(volume)`) lọc theo `(ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = trading_date`, upsert vào `ohlcv_1d` với `source = "ohlcv_1m"`. Bỏ qua (trả 0, không ghi) nếu `trading_calendar.is_trading_day` sai hoặc không có dòng. Hợp đồng chưa hết hạn (`status != 'expired'`) không có nến 1m được ghi vào `without_bars` kèm cảnh báo.
 
 ## 3. Dagster
 
@@ -55,11 +57,14 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `instrument_groups` | `eod` | `instruments`, `derivatives_catalog` | `seed_groups` |
 | `ohlcv_1d` | `eod` | `instruments` | `refresh_daily` (`refresh_market`) |
 | `trading_calendar` | `eod` | `ohlcv_1d` | `build_calendar` từ 1/1 năm hiện tại |
-| `indicators_daily` | `eod` | `ohlcv_1d` | `compute_indicators` |
+| `futures_daily_bars` | `eod` | `ohlcv_1d`, `trading_calendar` | `futures_daily_bars` |
+| `indicators_daily` | `eod` | `ohlcv_1d`, `futures_daily_bars` | `compute_indicators` |
 | `reference_prices` | `preopen` | | `seed_reference` |
 | `corporate_actions_sync` | `preopen` | | job `corporate_actions` (05:30 VN) |
 | `trading_settle_t2`, `trading_corporate_actions`, `trading_instrument_expiry` | `preopen` | `corporate_actions_sync` | `POST /internal/jobs/{settle-t2,apply-corporate-actions,expire-instruments}` |
-| `corporate_actions_postcheck`, `trading_ledger_reconcile` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck`, `POST /internal/jobs/reconcile-ledger` |
+| `corporate_actions_postcheck` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck` |
+| `trading_mark_to_market` | `eod` | `futures_daily_bars` | `POST /internal/jobs/mark-to-market` |
+| `trading_ledger_reconcile` | `eod` | `trading_mark_to_market` | `POST /internal/jobs/reconcile-ledger` |
 
 Asset check (`orchestration/checks.py`): `ohlc_valid` (trên `ohlcv_1d`), `no_bars_on_non_trading_days` (trên `trading_calendar`), `rows_match_ohlcv` (trên `indicators_daily`). `run_recorded` ghi `job_runs` như CLI; `partial` coi là thành công, `failed` thành `Failure`.
 

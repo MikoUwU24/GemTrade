@@ -156,6 +156,12 @@ pnpm realtime:up   # builds and starts ingestor + processor + archiver (live Bin
 docker compose -f infra/docker-compose.yml --profile realtime stop ingestor processor archiver
 ```
 
+**Operating procedure for laptop live trading days:** until the multi-day memory soak (F5) passes and services move to a VPS, restart the realtime services **before 08:30 VN** (ahead of the 08:45 derivatives ATO):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile realtime restart ingestor processor archiver
+```
+
 Compose variables (shell or `infra/.env`; `.env.example` lists them):
 
 - `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Primaries: `binance`, `replay`, `dnse`; standbys: `replay`, `rest_poll`, `none`.

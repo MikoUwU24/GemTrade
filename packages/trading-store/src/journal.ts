@@ -9,7 +9,9 @@ export type JournalKind =
   | "order_release"
   | "settlement"
   | "corporate_action"
-  | "instrument_expiry";
+  | "instrument_expiry"
+  | "futures_mtm"
+  | "futures_settlement";
 
 export interface JournalDraft {
   readonly accountId: string;

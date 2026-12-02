@@ -72,6 +72,14 @@
         "src/**/*.ts"
       ]
     },
+    "packages/notification-store": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/eslint-config": {
       "entry": [
         "base.mjs",

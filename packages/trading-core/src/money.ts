@@ -17,6 +17,19 @@ export function floorBps(value: number, bps: number): number {
   return Math.floor(product / BPS_DENOMINATOR);
 }
 
+export function floorRatioBps(numerator: number, denominator: number): number {
+  if (denominator <= 0) {
+    throw new RangeError(
+      `floorRatioBps denominator must be positive (got ${String(denominator)})`,
+    );
+  }
+  const scaled = assertSafeInt(
+    numerator * BPS_DENOMINATOR,
+    labelFor("floorRatioBps", numerator, BPS_DENOMINATOR),
+  );
+  return Math.floor(scaled / denominator);
+}
+
 function labelFor(operation: string, value: number, bps: number): string {
   return `${operation}(${String(value)}, ${String(bps)})`;
 }

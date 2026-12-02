@@ -2,9 +2,9 @@ import type { CwDetail, FutureDetail, InstrumentDetail } from "@gemtrade/contrac
 import { useMemo } from "react";
 
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
+import { futuresBasis } from "../../lib/futures-basis";
 import { useQuote } from "../../realtime/use-quote";
 import { cwMoneyness } from "./cw-moneyness";
-import { futuresBasis } from "./futures-basis";
 
 const DECIMAL_BASE = 10;
 const VN30_INDEX_SCALE = 2;

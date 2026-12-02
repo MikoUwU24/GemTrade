@@ -35,6 +35,7 @@ from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
     compute_indicators,
+    futures_daily_bars,
     load_selected_instruments,
     rebuild_calendar,
     refresh_outcome,
@@ -50,6 +51,7 @@ from gemtrade_data.jobs.ingest_daily import (
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
+from gemtrade_data.logging_setup import configure_logging
 from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import (
@@ -60,6 +62,7 @@ from gemtrade_data.marketdata.replay import (
     run_replay,
 )
 from gemtrade_data.marketdata.runner import run_live, run_record
+from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_archiver
 from gemtrade_data.realtime.dnse_budget import (
     POLL_SHARE,
@@ -147,6 +150,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
 
     indicators = commands.add_parser("compute-indicators")
     indicators.add_argument("--symbols", type=lambda raw: raw.split(","), default=None)
+
+    futures_daily = commands.add_parser(
+        "futures-daily-bars",
+        help="aggregate futures 1m bars into ohlcv_1d for a VN trading date",
+    )
+    futures_daily.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
 
     ingest_live = commands.add_parser(
         "ingest", help="realtime ingestor with active-standby failover"
@@ -254,6 +265,7 @@ def _run_md(args: argparse.Namespace) -> int:
         count = run_record(args.symbols, args.minutes, args.out)
         print(f"recorded {count} ticks to {args.out}")
         return EXIT_SUCCESS
+    configure_logging()
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
     if args.md_command == "replay":
         return _run_replay(args, TickBus(client))
@@ -316,20 +328,45 @@ def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> lis
         target = aliases.get(symbol, symbol)
         if target != symbol:
             print(
-                f"ingest: {symbol} -> {target} (resolved once at start; restart the ingestor "
-                "after the monthly futures roll)",
+                f"ingest: {symbol} -> {target} (re-resolved daily at trading-date roll)",
                 file=sys.stderr,
             )
         resolved.append(target)
     return resolved
 
 
-def load_vn_market(settings: Settings, requested: Sequence[str]) -> VnMarket:
+def load_continuous_futures(settings: Settings, trading_date: date) -> dict[str, str]:
+    with connect(settings) as conn:
+        rows = conn.execute(
+            "SELECT alias, symbol FROM continuous_futures_on(%s)", (trading_date,)
+        ).fetchall()
+    return {str(row[0]): str(row[1]) for row in rows}
+
+
+def _load_instruments(settings: Settings) -> dict[str, InstrumentMeta]:
+    with connect(settings) as conn:
+        return load_instruments(conn)
+
+
+def load_vn_market(
+    settings: Settings,
+    requested: Sequence[str],
+    alias_resolver: AliasResolver | None = None,
+    trading_date: date | None = None,
+) -> VnMarket:
+    day = trading_date or vn_today()
     with connect(settings) as conn:
         instruments = load_instruments(conn)
-        rows = conn.execute("SELECT alias, symbol FROM continuous_futures").fetchall()
-    aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
-    market = VnMarket(resolve_aliases(requested, aliases), instruments)
+        if alias_resolver is None:
+            rows = conn.execute(
+                "SELECT alias, symbol FROM continuous_futures_on(%s)", (day,)
+            ).fetchall()
+            aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
+            symbols = resolve_aliases(requested, aliases)
+        else:
+            symbols = alias_resolver.resolve(requested, day)
+            resolve_aliases(requested, alias_resolver.aliases)
+    market = VnMarket(symbols, instruments)
     seed_missing_references(settings, market.symbols)
     return market
 
@@ -372,6 +409,10 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
     client = build_dnse_client(settings)
     sessions = DnseSessionSnapshot(client, clock=vn.clock, budget=vn.sessions)
     market = vn.market
+
+    def reload_instruments() -> dict[str, InstrumentMeta]:
+        return _load_instruments(Settings.from_env())
+
     if kind == "dnse":
         return build_dnse_stream_source(
             settings,
@@ -381,6 +422,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
             clock=vn.clock,
             sessions=sessions,
             resume=vn.resume,
+            reload_instruments=reload_instruments,
         )
     return RestPollSource(
         DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
@@ -390,6 +432,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
         session=vn.session,
         sessions=sessions,
         interval_s=args.poll_interval,
+        reload_instruments=reload_instruments,
     )
 
 
@@ -449,6 +492,7 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
 
 
 def _run_ingest(args: argparse.Namespace) -> int:
+    configure_logging()
     specs = _ingest_specs(args)
     standby = specs[1][1] if len(specs) > 1 else None
 
@@ -467,18 +511,29 @@ def _run_ingest(args: argparse.Namespace) -> int:
         else session_with_live_phases(hose_policy(CachedTradingCalendar(load_day)), phases)
     )
     client = redis.Redis.from_url(os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL))
-    today = LiveClock().trading_date()
+    clock = LiveClock()
+    today = clock.trading_date()
     marks = load_seq_marks(client, today)
-    vn = VnContext(lambda symbols: load_vn_market(Settings.from_env(), symbols), session, marks)
+    alias_resolver = (
+        AliasResolver(lambda day: load_continuous_futures(Settings.from_env(), day))
+        if any(kind in VN_SOURCES for kind, _, _ in specs)
+        else None
+    )
+    vn = VnContext(
+        lambda symbols: load_vn_market(Settings.from_env(), symbols, alias_resolver, today),
+        session,
+        marks,
+    )
     sources = build_ingest_sources(args, specs, vn)
     ingest = run_ingestor(
         sources,
         FailoverController(specs[0][1], standby),
         TickBus(client),
-        LiveClock(),
+        clock,
         session=session,
         phases=phases,
         seq_marks=SeqHighWater({today: marks}),
+        alias_resolver=alias_resolver,
     )
     try:
         asyncio.run(ingest)
@@ -490,6 +545,7 @@ def _run_ingest(args: argparse.Namespace) -> int:
 
 
 def _run_process(args: argparse.Namespace) -> int:
+    configure_logging()
     settings = Settings.from_env()
     # The processor reads stream fields and hashes as text.
     client = redis.Redis.from_url(
@@ -516,6 +572,7 @@ def _bronze_ticks_dir(bronze_uri: str) -> Path:
 
 
 def _run_archive(args: argparse.Namespace) -> int:
+    configure_logging()
     # Not Settings.from_env(): the archiver needs no database, so DATABASE_URL stays optional.
     archiver = TickArchiver(_bronze_ticks_dir(os.environ.get("BRONZE_URI") or DEFAULT_BRONZE_URI))
     archiver.remove_stale_tmp()
@@ -709,6 +766,18 @@ def _compute_indicators(conn: psycopg.Connection, args: argparse.Namespace) -> J
     )
 
 
+def _futures_daily_bars(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        "futures_daily_bars",
+        trading_date.isoformat(),
+        lambda: futures_daily_bars(conn, trading_date=trading_date),
+    )
+    print(f"futures-daily-bars: {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -765,6 +834,9 @@ def _run(
         if args.command == "compute-indicators":
             # Reads only the database, so no source credentials are required.
             return _compute_indicators(conn, args)
+        if args.command == "futures-daily-bars":
+            # Reads only the database, so no source credentials are required.
+            return _futures_daily_bars(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

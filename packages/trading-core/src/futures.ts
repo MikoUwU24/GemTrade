@@ -220,3 +220,58 @@ export function marginSnapshot(input: {
     marginAvailable: netAsset - marginInUse,
   };
 }
+
+export function markToMarket(input: {
+  readonly position: FuturesPositionState;
+  readonly settlePrice: number;
+  readonly vndPerPriceUnit: number;
+}): { readonly pnl: number; readonly next: FuturesPositionState } {
+  const { position, settlePrice, vndPerPriceUnit: vpu } = input;
+  const refPrice = position.lastSettlePrice ?? position.avgPrice;
+  const rawPnl =
+    position.netQuantity === 0
+      ? 0
+      : assertSafeInt((settlePrice - refPrice) * position.netQuantity * vpu, "markToMarketPnl");
+  const pnl = rawPnl === 0 ? 0 : rawPnl;
+  return {
+    pnl,
+    next: {
+      netQuantity: position.netQuantity,
+      avgPrice: position.avgPrice,
+      lastSettlePrice: settlePrice,
+    },
+  };
+}
+
+/**
+ * Final cash settlement P&L at contract expiry (BR-55). No fee and no tax are charged.
+ * Performs integer arithmetic in index units and throws RangeError if `indexPriceScale < contract.priceScale`
+ * or if the resulting VND amount is not a safe integer.
+ */
+export function finalSettlementPnl(input: {
+  readonly position: FuturesPositionState;
+  readonly indexClose: number;
+  readonly indexPriceScale: number;
+  readonly contract: { readonly priceScale: number; readonly multiplier: number };
+}): number {
+  const { position, indexClose, indexPriceScale, contract } = input;
+  if (indexPriceScale < contract.priceScale) {
+    throw new RangeError(
+      `indexPriceScale (${String(indexPriceScale)}) must be >= contract.priceScale (${String(contract.priceScale)})`,
+    );
+  }
+  if (position.netQuantity === 0) {
+    return 0;
+  }
+  const refPrice = position.lastSettlePrice ?? position.avgPrice;
+  const scaleDiffFactor = DECIMAL_BASE ** (indexPriceScale - contract.priceScale);
+  const scaledReference = assertSafeInt(refPrice * scaleDiffFactor, "finalSettlementScaledRef");
+  const diff = assertSafeInt(indexClose - scaledReference, "finalSettlementDiff");
+  const numerator = assertSafeInt(
+    diff * position.netQuantity * contract.multiplier,
+    "finalSettlementNumerator",
+  );
+  const indexScaleFactor = DECIMAL_BASE ** indexPriceScale;
+  const pnl = assertSafeInt(numerator / indexScaleFactor, "finalSettlementPnl");
+  return pnl === 0 ? 0 : pnl;
+}

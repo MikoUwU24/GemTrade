@@ -185,16 +185,39 @@ Ghi chú: `test:e2e` và `test:e2e:trading` không chạy trong CI; mọi bằng
 
 ## S7 — Phái sinh xong, cảnh báo (P4 phần 2 → P5 phần 1)
 
-| Backlog | Liên kết |
-|---|---|
-| P4.3 `riskCheck` mỗi nến 1m: cảnh báo 80%, đóng bắt buộc 90% *(khớp lệnh HĐTL và `DerivativesPolicy` đã xong ở S6)* | BR-54 |
-| P4.4 MTM cuối ngày, đáo hạn HĐTL *(lãi/lỗ thực hiện khi đóng vị thế đã xong ở S6)* | BR-53, BR-55 |
-| P4.5 Web phái sinh: tỷ lệ ký quỹ, basis *(sổ lệnh và phiếu lệnh HĐTL đã có ở `/trade` S6)* | F-10 |
-| P5.1 DSL điều kiện + validator | F-11 |
-| P5.2 Alert 1m + alert giá trong `processor` | BR-61…65 |
-| P5.3 Asset `alerts_1d` | |
+| Backlog | Liên kết | Trạng thái |
+|---|---|---|
+| P4.3 `riskCheck` mỗi nến 1m: cảnh báo 80%, đóng bắt buộc 90%, nền tảng `notifications` *(khớp lệnh HĐTL và `DerivativesPolicy` đã xong ở S6)* | BR-54 | 🟡 (xong local trên `feat/p4-s7`, chờ CI) |
+| P4.4 Nến ngày phái sinh từ `ohlcv_1m`, MTM cuối ngày, đáo hạn HĐTL tiền mặt, roll alias `VN30F1M`/`VN30F2M` hằng ngày *(lãi/lỗ thực hiện khi đóng vị thế đã xong ở S6)* | BR-53, BR-55 | 🟡 (xong local trên `feat/p4-s7`, chờ CI; roll live 18/12/2026 user-only) |
+| P4.5 Web phái sinh: vị thế, tỷ lệ ký quỹ, basis live *(sổ lệnh và phiếu lệnh HĐTL đã có ở `/trade` S6)* | F-10 | 🟡 (xong local trên `feat/p4-s7`, chờ CI) |
+| Task E Đưa Playwright E2E (`test:e2e`, `test:e2e:trading`) vào CI với DB seed idempotent | AT-S6-03, AT-S6-09 | 🟡 (xong local trên `feat/p4-s7`, chờ CI) |
+| Task F Xử lý 8 tồn đọng phiên live 30/11/2026 (F1–F8, gồm ngâm bộ nhớ replay 2h F5) | P2.0b, `s7-memory-soak.md` | 🟡 (xong local trên `feat/p4-s7`, chờ CI) |
+| P5.1 DSL điều kiện + validator | F-11 | ⬜ (chờ `feat/p5-s7`) |
+| P5.2 Alert 1m + alert giá trong `processor` | BR-61…65 | ⬜ (chờ `feat/p5-s7`) |
+| P5.3 Asset `alerts_1d` | BR-64, BR-66 | ⬜ (chờ `feat/p5-s7`) |
 
 **Demo:** AC mẫu §6.5 business-spec; "RSI(14) < 30" bắn đúng một lần trên replay.
+
+### Bảng nghiệm thu AT-S7
+
+Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7`). Quy ước (`lessons.md` §A): ✅ chỉ khi có bằng chứng chạy CI; bằng chứng local dùng 🟡 kèm lý do.
+
+| ID | Liên kết | Given / When / Then | Trạng thái | Test / bằng chứng |
+|---|---|---|---|---|
+| AT-S7-01 | BR-53 | **Given** Long 1 @ 1.300,0, giá đóng cửa hợp đồng 1.310,0. **When** chạy `mark-to-market` rồi chạy lại. **Then** hạch toán +1.000.000; tiền 500.968.950 (sau phí 20.000 + thuế 11.050); chạy lại không ghi thêm bút toán. | 🟡 | Local PASS: `packages/trading-core/src/futures.golden.test.ts`, `packages/trading-store/src/futures-mtm.db.test.ts` (48/48), `apps/worker/src/eod/jobs.db.test.ts` (45/45), `data/tests/test_orchestration.py` (12/12), Stryker 77,71% ≥ 73; chờ CI sau khi push |
+| AT-S7-02 | BR-54 | **Given** tiền 60.000.000, short 2 @ 1.300,0. **When** nến 1m đóng 1.320,0 rồi đóng 1.400,0. **Then** 1.320,0 → một `margin_warning` (giới hạn 30 phút); 1.400,0 → thanh lý 1 HĐ (`origin='liquidation'`), tỷ lệ sử dụng 59,5%, một `margin_liquidation`. | 🟡 | Local PASS: `packages/trading-core/src/risk.golden.test.ts`, `packages/trading-core/src/risk.property.test.ts`, `apps/worker/src/risk/futures-mark-book.test.ts`, `apps/worker/src/risk/risk-check.db.test.ts` (worker db 44/44), `packages/notification-store/src/notifications.db.test.ts`, `apps/api/src/notifications/routes.db.test.ts` (144/144); chờ CI sau khi push |
+| AT-S7-03 | BR-55 | **Given** vị thế mở tới ngày giao dịch cuối. **When** chạy `expire-instruments` ở preopen ngày hôm sau rồi chạy lại. **Then** thanh toán tiền mặt theo đóng cửa VN30 (không phí/thuế), vị thế về 0, hợp đồng `expired`, thông báo `futures_settled`; chạy lại idempotent. | 🟡 | Local PASS: `packages/trading-core/src/futures.golden.test.ts` (`futures-settlement.json`), `packages/trading-store/src/futures-expiry.db.test.ts` (5/5), `apps/worker/src/eod/jobs.db.test.ts` (46/46); chờ CI sau khi push |
+| AT-S7-04 | F-10 | **Given** `/trade` chọn tài khoản Phái sinh. **When** mở trang và nhận tick live. **Then** hiển thị vị thế ròng, tỷ lệ sử dụng ký quỹ (vàng ≥ 80%, đỏ ≥ 90%), basis `F − VN30` live. | 🟡 | Local PASS: `apps/web/src/trading/DerivativesPanel.test.tsx`, `apps/web/src/trading/derivatives-view.test.ts`, `apps/web/src/lib/futures-basis.test.ts`, `apps/web/src/trading/TradePage.test.tsx` (web 39 file / 251 test + build); chờ CI sau khi push |
+| AT-S7-05 | BR-60, F-11 | **Given** người dùng có 50 cảnh báo hoạt động. **When** tạo cảnh báo thứ 51, hoặc gửi 4 mệnh đề / chỉ báo lạ / tham số sai. **Then** 422 `ALERT_LIMIT` / 400. | ⬜ | Chờ P5 (`feat/p5-s7`) |
+| AT-S7-06 | BR-61, BR-62, BR-65, demo | **Given** replay FPT 2026-11-23, cảnh báo "RSI(14) < 30, 1m, once". **When** phát lại và khởi động lại `processor` giữa chừng. **Then** đúng một `alert_events` + một `alert_fired`; restart không bắn lại. | ⬜ | Chờ P5 (`feat/p5-s7`) |
+| AT-S7-07 | BR-61 | **Given** cảnh báo "Giá ≥ X". **When** tick chạm ngưỡng giữa phút. **Then** bắn ngay trên tick đó, không đợi đóng nến 1m. | ⬜ | Chờ P5 (`feat/p5-s7`) |
+| AT-S7-08 | §7 AC | **Given** cảnh báo "SMA(20) cắt lên SMA(50), 1D" trên FPT. **When** `nightly_eod` chạy. **Then** bắn đúng một lần. | ⬜ | Chờ P5 (`feat/p5-s7`) |
+| AT-S7-09 | BR-64, BR-66 | **Given** cảnh báo quá `expires_at` hoặc gắn mã hủy niêm yết/đáo hạn. **When** job chạy. **Then** chuyển `expired` + `alert_expired` / `instrument_inactive` + `alert_disabled`. | ⬜ | Chờ P5 (`feat/p5-s7`) |
+| ~~AT-S7-10~~ | architecture §5.3 | dbt `benchmark_daily`. | ⬜ | Hoãn sang S8/S9 cùng P6.0 (Ruling 8, quyết định người dùng 2026-11-30) |
+| AT-S7-11 | AT-S6-03/09 | **Given** DB trống đã migrate trong CI. **When** job `e2e` chạy `test:e2e` + `test:e2e:trading`. **Then** `globalSetup` (`seed.ts`) nạp seed idempotent và cả hai bộ Playwright xanh. | 🟡 | Local PASS: `apps/web/e2e/support/seed.ts`, `.github/workflows/ci.yml` (`e2e`), chạy đôi `test:e2e` 5/5 ×2 + `test:e2e:trading` 3/3 ×2 + HTML reporter `CI=true`; chờ CI sau khi push |
+| AT-S7-12 | BR-53, Ruling 9 | **Given** HĐTL có nến 1m ngày D. **When** `nightly_eod` chạy `futures_daily_bars` trước `trading_mark_to_market` rồi chạy lại. **Then** tạo đúng 1 dòng `ohlcv_1d` (`source='ohlcv_1m'`); chạy lại vẫn 1 dòng; HĐ không có nến 1m không ghi dòng và MTM báo `missingPrices`. | 🟡 | Local PASS: `data/tests/test_futures_daily_bars.py`, `data/tests/test_orchestration.py` (601 unit + 17 DB, mypy 0, ruff sạch); chờ CI sau khi push |
+| AT-S7-13 | BR-55, Ruling 10 | **Given** ingestor chạy qua ngày roll hợp đồng. **When** sang ngày giao dịch đầu tiên sau đáo hạn. **Then** `VN30F1M` tự resolve sang hợp đồng tháng gần mới không cần restart, nhận tick theo mã thật mới, hủy đăng ký mã hết hạn. | 🟡 | Local PASS: `data/tests/test_ingest_alias_roll.py` (7 test mới trong 630 unit); chưa kiểm live roll ngày 2026-12-18 (user-only) |
+| AT-S7-14 | Task F | **Given** 8 tồn đọng phiên live 30/11 (F1–F8). **When** chạy kiểm thử và ngâm replay ×60 trong ≥ 2 giờ. **Then** HNX giữ `CLOSED` sau 14:45; lệch giờ auth stream được retry, lỗi auth khác thoát non-zero; dịch vụ Python log INFO; không phục vụ quote `UNKNOWN` ngày cũ; `srs/04` ghi rõ `POST /internal/jobs/{name}` body `{"tradingDate"}`; 32 dòng `source_skipped` được phân loại và khóa test; độ dốc RSS sau làm nóng 30 phút < 5 MiB/h mỗi dịch vụ. | 🟡 | Local PASS F1–F8 (`data/tests/test_logging_setup.py`, `test_processor_stale_quotes.py`, `test_dnse_events.py`, `test_session_hours.py`, `test_dnse_stream.py`, `test_ingestor_session.py`, Python 640 passed; F5 ngâm 122 phút `s7-memory-soak.md`: ingestor +0,16, processor +0,05, archiver +2,83 MiB/h đều < 5 MiB/h, Valkey phẳng 234,6 MiB < 256 MiB, 0 OOM); chờ CI sau khi push |
 
 ## S8 — Thông báo, screener (P5 phần 2 → P6 phần 1)
 
