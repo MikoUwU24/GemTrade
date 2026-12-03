@@ -18,6 +18,7 @@ from gemtrade_data.cli import (
     resolve_standby_symbols,
 )
 from gemtrade_data.config import Settings
+from gemtrade_data.db.job_runs import JobOutcome
 from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.dnse_stream import DnseStreamSource
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
@@ -290,3 +291,93 @@ def test_standby_symbols_rejected_when_standby_is_none_or_replay(tmp_path: Path)
     )
     with pytest.raises(ValueError, match=r"--standby-symbols.*rest_poll"):
         _ingest_specs(replay_args)
+
+
+def test_startup_seeds_only_the_standby_subset(capsys: pytest.CaptureFixture[str]) -> None:
+    recorded_symbols: list[list[str]] = []
+
+    def fake_seed_reference(
+        _conn: object,
+        _source: object,
+        *,
+        trading_date: date,
+        symbols: Sequence[str] | None = None,
+    ) -> JobOutcome:
+        del trading_date
+        recorded_symbols.append(list(symbols) if symbols is not None else [])
+        return JobOutcome(rows=0, status="success", detail={})
+
+    @contextmanager
+    def fake_connect(_settings: Settings):  # type: ignore[no-untyped-def]
+        yield MagicMock()
+
+    resolver = AliasResolver(lambda _day: {"VN30F1M": "41I1GC000"})
+    settings = Settings.from_env()
+    with (
+        patch("gemtrade_data.cli.connect", fake_connect),
+        patch("gemtrade_data.cli.load_instruments", return_value=INSTRUMENTS),
+        patch("gemtrade_data.cli.build_secdefs", return_value=MagicMock()),
+        patch("gemtrade_data.cli.seed_reference", side_effect=fake_seed_reference),
+    ):
+        load_vn_market(
+            settings,
+            ["FPT", "HPG", "CEO", "VN30F1M"],
+            alias_resolver=resolver,
+            trading_date=date(2026, 12, 17),
+            standby_requested=["FPT", "VN30F1M"],
+        )
+
+    assert recorded_symbols == [["FPT", "41I1GC000"]]
+    err = capsys.readouterr().err
+    assert (
+        "ingest: seed-reference skipped for 2 symbols outside --standby-symbols; "
+        "the 06:00 job covers them" in err
+    )
+
+
+def test_startup_seeds_everything_without_a_subset(capsys: pytest.CaptureFixture[str]) -> None:
+    recorded_symbols: list[list[str]] = []
+
+    def fake_seed_reference(
+        _conn: object,
+        _source: object,
+        *,
+        trading_date: date,
+        symbols: Sequence[str] | None = None,
+    ) -> JobOutcome:
+        del trading_date
+        recorded_symbols.append(list(symbols) if symbols is not None else [])
+        return JobOutcome(rows=0, status="success", detail={})
+
+    @contextmanager
+    def fake_connect(_settings: Settings):  # type: ignore[no-untyped-def]
+        yield MagicMock()
+
+    resolver = AliasResolver(lambda _day: {"VN30F1M": "41I1GC000"})
+    settings = Settings.from_env()
+    with (
+        patch("gemtrade_data.cli.connect", fake_connect),
+        patch("gemtrade_data.cli.load_instruments", return_value=INSTRUMENTS),
+        patch("gemtrade_data.cli.build_secdefs", return_value=MagicMock()),
+        patch("gemtrade_data.cli.seed_reference", side_effect=fake_seed_reference),
+    ):
+        load_vn_market(
+            settings,
+            ["FPT", "HPG", "CEO", "VN30F1M"],
+            alias_resolver=resolver,
+            trading_date=date(2026, 12, 17),
+        )
+        load_vn_market(
+            settings,
+            ["FPT", "HPG", "CEO", "VN30F1M"],
+            alias_resolver=resolver,
+            trading_date=date(2026, 12, 17),
+            standby_requested=["FPT", "HPG", "CEO", "VN30F1M"],
+        )
+
+    assert recorded_symbols == [
+        ["FPT", "HPG", "CEO", "41I1GC000"],
+        ["FPT", "HPG", "CEO", "41I1GC000"],
+    ]
+    err = capsys.readouterr().err
+    assert "seed-reference skipped" not in err

@@ -433,7 +433,14 @@ def load_vn_market(
             resolve_aliases(requested, aliases)
     standby_symbols = resolve_standby_symbols(standby_requested, symbols, aliases)
     market = VnMarket(symbols, instruments, standby_symbols=standby_symbols)
-    seed_missing_references(settings, market.symbols)
+    skipped = len(market.symbols) - len(market.standby_symbols)
+    if skipped > 0:
+        print(
+            f"ingest: seed-reference skipped for {skipped} symbols outside --standby-symbols; "
+            "the 06:00 job covers them",
+            file=sys.stderr,
+        )
+    seed_missing_references(settings, market.standby_symbols)
     return market
 
 
