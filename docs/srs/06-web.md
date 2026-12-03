@@ -4,13 +4,13 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 1. Khởi tạo và provider (`src/main.tsx`)
 
-`StrictMode` > `ApiProvider` (`createApiClient`) > `QueryClientProvider` (`retry: shouldRetryRequest`) > `RealtimeProvider` > `ChartSurfaceProvider` (`createLightweightSurface`) > `RouterProvider`. Không có provider khác; client và store được tiêm qua context để test thay thế.
+`StrictMode` > `ThemeProvider` > `ApiProvider` (`createApiClient`) > `QueryClientProvider` (`retry: shouldRetryRequest`) > `RealtimeProvider` > `ChartSurfaceProvider` (`createLightweightSurface`) > `RouterProvider`. Không có provider khác; client và store được tiêm qua context để test thay thế.
 
 ## 2. Route (`src/router.tsx`)
 
 | Đường dẫn | Trang | Tham số tìm kiếm |
 |---|---|---|
-| `/` | `LandingPage` (ô `SymbolSearch`) | |
+| `/` | `HomePage` (bản đồ nhiệt, độ rộng thị trường, xếp hạng) | |
 | `/board` | `BoardPage` | `group` (mặc định `VN30`, bị bỏ khỏi URL khi bằng mặc định) |
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
 | `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn; đổi mã cơ sở trong phiếu lệnh ghi lại `?symbol=` bằng `replace`) |
@@ -21,7 +21,19 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/reset-password` | `ResetPasswordPage` | `token` |
 | `/account` | `AccountPage` (trong `RequireAuth`) | |
 
-`AppLayout`: thanh đầu có liên kết "Bảng giá" tới `/board`, "Giao dịch" tới `/trade`, ô tìm mã (ẩn ở `/`), `UserMenu`; `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+`AppLayout`: `AppHeader` (Toàn cảnh, Bảng giá, Giao dịch, ô tìm mã ở mọi trang, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+
+### 2a. Giao diện sáng/tối (`src/theme/`, `src/styles.css`)
+
+- Token màu ở `:root` và `.dark` (`styles.css`); năm màu trạng thái `ceil, up, ref, down, floor` và `buy, sell, warn` là token, không dùng màu Tailwind cố định ngoài `components/ui`. Chữ Archivo Variable tự host (OFL-1.1, có trong `license-exceptions.json`).
+- `ThemeProvider` đọc `localStorage["gemtrade:theme"]`, không có thì theo `prefers-color-scheme`; script trong `index.html` đặt class `dark` trước lần vẽ đầu và phải khớp `theme.ts`. Đổi giao diện dùng View Transition lan từ nút bấm, tắt khi `prefers-reduced-motion`.
+- `ChartSurface.setPalette` tô lại biểu đồ khi đổi giao diện (`readChartPalette` đọc token vì canvas không hiểu biến CSS).
+
+### 2b. Thành phần thị trường (`src/market/`)
+
+- `LimitRail`/`LimitScale`: vị trí giá giữa sàn và trần, mốc tham chiếu; ẩn khi mã không có biên độ ngày (chỉ số).
+- `BreadthBar`: số mã trần/tăng/đứng/giảm/sàn, bấm để lọc; `Heatmap` (`layoutTreemap`, tối đa 60 mã, diện tích theo giá trị ước tính `px × vol`); `MoverList`; `DepthLadder` (3 bước giá).
+- `useQuotesSnapshot` lấy mẫu kho mỗi 1 s cho các phép tổng hợp; mã ngoài kênh realtime được làm mới mỗi 15 s qua `useBoardRows` (`SNAPSHOT_REFRESH_MS`). `useSeedQuotes` tải quote ban đầu qua `/quotes?symbols=`.
 
 ## 3. Lấy dữ liệu
 
@@ -29,7 +41,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 - Chính sách retry (`retry-policy.ts`): lỗi 4xx là cuối cùng; lỗi mạng/5xx thử thêm tối đa `MAX_RETRIES = 2`.
 - Khoá truy vấn: `["me"]` (60 s), `["watchlists"]`, `["sessions"]`, `["quotes", group]`, `["session"]`, `["bars", symbol, tf, limit]`, `["instrument-detail", symbol]`, `["instrument", symbol]`, `["instruments", query]`.
 - `useBars`: khi chỉ `limit` đổi (cùng mã và `tf`) giữ dữ liệu cũ (`keepPreviousData`), đổi mã hoặc `tf` thì không.
-- `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng; chọn thì sang `/symbol/{mã}`.
+- `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng, phím `/` để vào ô tìm (`useSlashFocus`); chọn thì sang `/symbol/{mã}`.
 
 ## 4. Kho realtime (`src/realtime/`)
 
@@ -43,7 +55,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 5. Bảng giá `/board` (`src/pages/board/`)
 
-- `BoardPage`: các tab lọc `VN30, HOSE, HNX, UPCOM, FUT ("Phái sinh"), CW ("Chứng quyền")` (`STATIC_FILTER_OPTIONS`), thêm `watchlist:{id}` cho mỗi watchlist khi đã xác thực; `LiveSessionBadge` hiển thị pha (`SessionBadge`: ATO, Liên tục, Nghỉ trưa, ATC, Đóng cửa) và "trễ x s" khi `delayMs > 0`.
+- `BoardPage`: các tab lọc `VN30, HOSE, HNX, UPCOM, FUT ("Phái sinh"), CW ("Chứng quyền")` (`STATIC_FILTER_OPTIONS`), thêm `watchlist:{id}` cho mỗi watchlist khi đã xác thực; `BreadthBar` lọc theo trạng thái; bấm dòng mở `BoardPeek` (xem nhanh); bấm tiêu đề Mã, Khớp, +/−, %, Tổng KL để sắp xếp (`board-sort.ts`, ba nhịp); `SessionBadge` ở `IndexStrip` hiển thị pha, ẩn độ trễ khi đóng cửa (`SessionBadge`: ATO, Liên tục, Nghỉ trưa, ATC, Đóng cửa) và "trễ x s" khi `delayMs > 0`.
 - `use-watchlists.ts`: sự kiện `watchlist_changed` cũng làm mới các hàng `/board` của nhóm `watchlist:`. `useBoardRows(group)`: `GET /quotes?group=` và `GET /session`, rồi `store.seedQuotes` và `applySession`; `priceScales` cho từng mã (mặc định 0).
 - `BoardTable`: ảo hoá bằng `@tanstack/react-virtual` (`ROW_HEIGHT = 36`, `OVERSCAN = 10`) với hàng đệm trên/dưới; chỉ đăng ký kênh cho cửa sổ nhìn thấy ± `DEFAULT_BUFFER = 20` dòng (`visibleWindow`); cột: Mã, Trần, Sàn, TC, Khớp, +/−, %, Tổng KL, Mua 3..1, Bán 1..3, Cao, Thấp.
 - Màu (`price-color.ts`, `priceColor`): `ceil` tím, `floor` xanh lơ, `ref` vàng, `up` xanh lá, `down` đỏ; `QuoteCell` nháy `flash-up`/`flash-down` một khung hình khi giá đổi (bỏ qua khi giá trước hoặc sau bằng 0).
