@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import math
+import os
+import statistics
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -29,6 +31,7 @@ NUM_TICKS = 5_000
 BATCH_SIZE = 50
 MAX_P95_OVERHEAD_RATIO = 0.20
 MEASURE_ROUNDS = 10
+MS = 1_000
 
 T0 = int(datetime.datetime(2030, 6, 10, 2, 30, tzinfo=datetime.UTC).timestamp() * 1000)
 EXPIRES_AT = datetime.datetime(2030, 12, 31, 17, 0, tzinfo=datetime.UTC)
@@ -300,14 +303,24 @@ def _measure_batch_durations(
     return durations
 
 
-def _noise_floor_p95(runs: list[list[float]]) -> float:
-    """p95 over batches of each batch's fastest run.
+def _fastest_per_batch(runs: list[list[float]]) -> list[float]:
+    """Each batch's fastest run.
 
     Every run replays the same batches, so scheduler and GC pauses only ever add time to a
     sample. Without the per-batch minimum, p95 of ~99 batches is the 5th slowest sample, which
     a busy runner decides: the old median-of-runs p95 swung from -30% to +62% on 2 CPUs.
     """
-    return _p95([min(samples) for samples in zip(*runs, strict=True)])
+    return [min(samples) for samples in zip(*runs, strict=True)]
+
+
+def _describe(label: str, durations: list[float]) -> str:
+    """Separates a uniform slowdown (median) from a few expensive batches (slowest)."""
+    slowest = sorted(((seconds, i) for i, seconds in enumerate(durations)), reverse=True)[:8]
+    return (
+        f"{label}: median={statistics.median(durations) * MS:.3f}ms "
+        f"p95={_p95(durations) * MS:.3f}ms slowest="
+        + " ".join(f"#{i}:{seconds * MS:.2f}" for seconds, i in slowest)
+    )
 
 
 def test_alerts_add_at_most_20_percent_to_batch_processing_p95() -> None:
@@ -327,8 +340,13 @@ def test_alerts_add_at_most_20_percent_to_batch_processing_p95() -> None:
         base_runs.append(_measure_batch_durations(symbols, entries, alerts=None))
         alert_runs.append(_measure_batch_durations(symbols, entries, alerts=alerts))
 
-    baseline_p95 = _noise_floor_p95(base_runs)
-    alerts_p95 = _noise_floor_p95(alert_runs)
+    baseline = _fastest_per_batch(base_runs)
+    with_alerts = _fastest_per_batch(alert_runs)
+    baseline_p95 = _p95(baseline)
+    alerts_p95 = _p95(with_alerts)
+    print(f"\ncpus={os.cpu_count()} load={os.getloadavg()[0]:.1f}")
+    print(_describe("baseline", baseline))
+    print(_describe("with_alerts", with_alerts))
     overhead = (alerts_p95 - baseline_p95) / baseline_p95
     print(
         f"\nAlertEngine perf p95: baseline={baseline_p95 * 1000:.3f}ms, "
