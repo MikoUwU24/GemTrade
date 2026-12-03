@@ -27,7 +27,7 @@ Create a TodoWrite list with one item per step, then work through it.
 2. **Lint** — `pnpm lint`
    - Zero warnings allowed (`--max-warnings 0`).
 3. **Type-check** — `pnpm type-check` (`turbo type-check`)
-4. **Unit tests** — `pnpm test` (`turbo test`)
+4. **Unit tests** — `pnpm test` (`turbo test`), then `pnpm --filter @gemtrade/data test:perf` alone
 5. **Build** — `pnpm build` (`turbo build`)
 
 ## Fix loop

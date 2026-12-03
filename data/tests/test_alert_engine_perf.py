@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime
 import math
+import os
+import statistics
 import time
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -28,6 +30,8 @@ NUM_BAR_ALERTS = 500
 NUM_TICKS = 5_000
 BATCH_SIZE = 50
 MAX_P95_OVERHEAD_RATIO = 0.20
+MEASURE_ROUNDS = 10
+MS = 1_000
 
 T0 = int(datetime.datetime(2030, 6, 10, 2, 30, tzinfo=datetime.UTC).timestamp() * 1000)
 EXPIRES_AT = datetime.datetime(2030, 12, 31, 17, 0, tzinfo=datetime.UTC)
@@ -261,11 +265,11 @@ def _p95(samples: list[float]) -> float:
     return ordered[max(0, min(idx, len(ordered) - 1))]
 
 
-def _measure_batch_p95(
+def _measure_batch_durations(
     symbols: Sequence[str],
     entries: list[tuple[str, dict[str, str]]],
     alerts: list[AlertRow] | None,
-) -> float:
+) -> list[float]:
     clock = ReplayClock()
     valkey = _FakeValkey(entries)
     store = _FakeProcessorStore(symbols)
@@ -296,7 +300,27 @@ def _measure_batch_p95(
         durations.append(elapsed)
     processor.close()
     assert len(durations) >= (NUM_TICKS // BATCH_SIZE) - 2
-    return _p95(durations)
+    return durations
+
+
+def _fastest_per_batch(runs: list[list[float]]) -> list[float]:
+    """Each batch's fastest run.
+
+    Every run replays the same batches, so scheduler and GC pauses only ever add time to a
+    sample. Without the per-batch minimum, p95 of ~99 batches is the 5th slowest sample, which
+    a busy runner decides: the old median-of-runs p95 swung from -30% to +62% on 2 CPUs.
+    """
+    return [min(samples) for samples in zip(*runs, strict=True)]
+
+
+def _describe(label: str, durations: list[float]) -> str:
+    """Separates a uniform slowdown (median) from a few expensive batches (slowest)."""
+    slowest = sorted(((seconds, i) for i, seconds in enumerate(durations)), reverse=True)[:8]
+    return (
+        f"{label}: median={statistics.median(durations) * MS:.3f}ms "
+        f"p95={_p95(durations) * MS:.3f}ms slowest="
+        + " ".join(f"#{i}:{seconds * MS:.2f}" for seconds, i in slowest)
+    )
 
 
 def test_alerts_add_at_most_20_percent_to_batch_processing_p95() -> None:
@@ -306,18 +330,23 @@ def test_alerts_add_at_most_20_percent_to_batch_processing_p95() -> None:
     entries = _build_ticks(symbols)
     alerts = _build_alerts(symbols)
 
-    # Warm up interpreter / caches before taking median of 5 interleaved runs.
-    _measure_batch_p95(symbols, entries, alerts=None)
-    _measure_batch_p95(symbols, entries, alerts=alerts)
+    # Warm up interpreter / caches before the interleaved rounds.
+    _measure_batch_durations(symbols, entries, alerts=None)
+    _measure_batch_durations(symbols, entries, alerts=alerts)
 
-    base_runs: list[float] = []
-    alert_runs: list[float] = []
-    for _ in range(5):
-        base_runs.append(_measure_batch_p95(symbols, entries, alerts=None))
-        alert_runs.append(_measure_batch_p95(symbols, entries, alerts=alerts))
+    base_runs: list[list[float]] = []
+    alert_runs: list[list[float]] = []
+    for _ in range(MEASURE_ROUNDS):
+        base_runs.append(_measure_batch_durations(symbols, entries, alerts=None))
+        alert_runs.append(_measure_batch_durations(symbols, entries, alerts=alerts))
 
-    baseline_p95 = sorted(base_runs)[2]
-    alerts_p95 = sorted(alert_runs)[2]
+    baseline = _fastest_per_batch(base_runs)
+    with_alerts = _fastest_per_batch(alert_runs)
+    baseline_p95 = _p95(baseline)
+    alerts_p95 = _p95(with_alerts)
+    print(f"\ncpus={os.cpu_count()} load={os.getloadavg()[0]:.1f}")
+    print(_describe("baseline", baseline))
+    print(_describe("with_alerts", with_alerts))
     overhead = (alerts_p95 - baseline_p95) / baseline_p95
     print(
         f"\nAlertEngine perf p95: baseline={baseline_p95 * 1000:.3f}ms, "

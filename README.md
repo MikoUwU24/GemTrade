@@ -57,6 +57,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm depcruise` | Check package dependency boundaries (no IO or `@gemtrade/db`/`trading-store` in `@gemtrade/trading-core`, no server packages in the web, no app→app imports, no cycles; type-only imports count) |
 | `pnpm knip:check` | Fail on any new unused exports/files/dependencies beyond `knip-baseline.json`, and on stale baseline entries (refresh with `pnpm knip:baseline`) |
 | `pnpm licenses:check` | Check production dependency licenses against `license-exceptions.json` (GPL/AGPL always denied) |
+| `pnpm --filter @gemtrade/data test:perf` | Timing tests (`slow`), run alone and not with other suites |
 | `pnpm test:scripts` | Unit tests of `scripts/` (license policy, knip baseline keys) |
 | `pnpm --filter @gemtrade/trading-core mutation` | Run Stryker mutation testing on `packages/trading-core` (`break: 73`) |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |

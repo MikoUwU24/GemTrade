@@ -62,6 +62,10 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      # Timing thresholds need the runner to themselves; turbo runs test packages in parallel.
+      - name: Performance tests
+        run: pnpm --filter @gemtrade/data test:perf
+
       - name: Build
         run: pnpm build
 
