@@ -1,11 +1,14 @@
 import type { Quote } from "@gemtrade/contracts";
 import { getCoreRowModel, useLegacyTable, type LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, type MouseEvent } from "react";
 
+import { LimitRail } from "../../market/LimitRail";
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
 import { useRealtime } from "../../realtime/RealtimeProvider";
 import { quoteChannelFor, useQuote } from "../../realtime/use-quote";
+import type { BoardSort, SortKey } from "./board-sort";
+import { BoardTableHead } from "./BoardTableHead";
 import { visibleWindow } from "./board-filters";
 import { priceColor, priceColorClass } from "./price-color";
 import { QuoteCell } from "./QuoteCell";
@@ -26,6 +29,10 @@ export interface BoardTableProperties {
   readonly symbols: readonly string[];
   readonly priceScaleOf?: (symbol: string) => number;
   readonly visibleRange?: readonly [number, number];
+  readonly sort?: BoardSort | null;
+  readonly onSort?: (key: SortKey) => void;
+  readonly selectedSymbol?: string | null;
+  readonly onSelect?: (symbol: string) => void;
 }
 
 interface RowSymbol {
@@ -116,69 +123,59 @@ function buildFormattedQuote(quote: Quote | undefined, priceScale: number, forma
   };
 }
 
-function BoardRow({ symbol, priceScale }: { readonly symbol: string; readonly priceScale: number }) {
+interface BoardRowProperties {
+  readonly symbol: string;
+  readonly priceScale: number;
+  readonly isSelected: boolean;
+  readonly onSelect: ((symbol: string) => void) | undefined;
+}
+
+function BoardRow({ symbol, priceScale, isSelected, onSelect }: BoardRowProperties) {
   const quote = useQuote(symbol, { subscribe: false });
   const formatPrice = useMemo(() => createPriceFormatter(priceScale), [priceScale]);
   const view = buildFormattedQuote(quote, priceScale, formatPrice);
 
+  const handleClick = useCallback(
+    (event: MouseEvent<HTMLTableRowElement>) => {
+      const isLink = event.target instanceof Element && event.target.closest("a") !== null;
+      if (!isLink) onSelect?.(symbol);
+    },
+    [onSelect, symbol],
+  );
+
   return (
-    <tr data-symbol={symbol} className="border-b text-right text-xs tabular-nums">
-      <td className="p-2 text-left font-semibold">
+    <tr
+      data-symbol={symbol}
+      aria-selected={isSelected}
+      onClick={handleClick}
+      className="group figures h-9 cursor-pointer border-b text-right text-[13px] whitespace-nowrap hover:bg-accent aria-selected:bg-accent"
+    >
+      <td className="ticker sticky left-0 z-10 bg-panel px-2 text-left group-hover:bg-accent group-aria-selected:bg-accent">
         <a href={`/symbol/${encodeURIComponent(symbol)}`} className="hover:underline">
           {symbol}
         </a>
       </td>
-      <td className="p-2 text-purple-600">{view.ceil}</td>
-      <td className="p-2 text-cyan-600">{view.floor}</td>
-      <td className="p-2 text-yellow-500">{view.ref}</td>
-      <td className="p-2 font-medium">
+      <td className="px-2 text-ceil">{view.ceil}</td>
+      <td className="px-2 text-floor">{view.floor}</td>
+      <td className="px-2 text-ref">{view.ref}</td>
+      <td className="px-2 font-medium">
         <QuoteCell value={view.px} formatted={view.formattedPx} colorClass={view.colorClass} />
       </td>
-      <td className={`p-2 ${view.colorClass}`}>{view.change}</td>
-      <td className={`p-2 ${view.colorClass}`}>{view.changePct}</td>
-      <td className="p-2">{view.volume}</td>
-      <td className="p-2">{view.bid[LEVEL_THREE]}</td>
-      <td className="p-2">{view.bid[LEVEL_TWO]}</td>
-      <td className="p-2">{view.bid[LEVEL_ONE]}</td>
-      <td className="p-2">{view.ask[LEVEL_ONE]}</td>
-      <td className="p-2">{view.ask[LEVEL_TWO]}</td>
-      <td className="p-2">{view.ask[LEVEL_THREE]}</td>
-      <td className="p-2">{view.high}</td>
-      <td className="p-2">{view.low}</td>
+      <td className="px-2">
+        <span className="block w-24">{quote && <LimitRail px={quote.px} limits={quote} />}</span>
+      </td>
+      <td className={`px-2 ${view.colorClass}`}>{view.change}</td>
+      <td className={`px-2 ${view.colorClass}`}>{view.changePct}</td>
+      <td className="px-2">{view.volume}</td>
+      <td className="px-2">{view.bid[LEVEL_THREE]}</td>
+      <td className="px-2">{view.bid[LEVEL_TWO]}</td>
+      <td className="px-2">{view.bid[LEVEL_ONE]}</td>
+      <td className="px-2">{view.ask[LEVEL_ONE]}</td>
+      <td className="px-2">{view.ask[LEVEL_TWO]}</td>
+      <td className="px-2">{view.ask[LEVEL_THREE]}</td>
+      <td className="px-2">{view.high}</td>
+      <td className="px-2">{view.low}</td>
     </tr>
-  );
-}
-
-const HEADER_LABELS = [
-  "Trần",
-  "Sàn",
-  "TC",
-  "Khớp",
-  "+/−",
-  "%",
-  "Tổng KL",
-  "Mua 3",
-  "Mua 2",
-  "Mua 1",
-  "Bán 1",
-  "Bán 2",
-  "Bán 3",
-  "Cao",
-  "Thấp",
-] as const;
-
-function BoardTableHead() {
-  return (
-    <thead className="sticky top-0 bg-background text-right text-xs text-muted-foreground">
-      <tr className="border-b">
-        <th className="p-2 text-left">Mã</th>
-        {HEADER_LABELS.map((label) => (
-          <th key={label} className="p-2">
-            {label}
-          </th>
-        ))}
-      </tr>
-    </thead>
   );
 }
 
@@ -202,7 +199,7 @@ function computeSpacerHeights(
   return { topHeight, bottomHeight: remainingRows * ROW_HEIGHT };
 }
 
-function BoardTableView({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRange }: BoardTableProperties) {
+function useVirtualRows(symbols: readonly string[], visibleRange: readonly [number, number] | undefined) {
   const { client } = useRealtime();
   const scrollReference = useRef<HTMLDivElement | null>(null);
   const data = useMemo(() => symbols.map((symbol) => ({ symbol })), [symbols]);
@@ -238,10 +235,24 @@ function BoardTableView({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRa
     totalRows: rows.length,
   });
 
+  return { scrollReference, renderedRows, topHeight, bottomHeight };
+}
+
+function BoardTableView({
+  symbols,
+  priceScaleOf = defaultPriceScaleOf,
+  visibleRange,
+  sort = null,
+  onSort,
+  selectedSymbol = null,
+  onSelect,
+}: BoardTableProperties) {
+  const { scrollReference, renderedRows, topHeight, bottomHeight } = useVirtualRows(symbols, visibleRange);
+
   return (
-    <div ref={scrollReference} className="max-h-[75vh] overflow-auto rounded border">
+    <div ref={scrollReference} className="panel max-h-[calc(100vh-190px)] min-h-80 min-w-0 flex-1 overflow-auto">
       <table className="w-full border-collapse">
-        <BoardTableHead />
+        <BoardTableHead sort={sort} onSort={onSort} />
         <tbody>
           {topHeight > 0 && <tr data-spacer="top" aria-hidden style={{ height: topHeight }} />}
           {renderedRows.map((row) => (
@@ -249,6 +260,8 @@ function BoardTableView({ symbols, priceScaleOf = defaultPriceScaleOf, visibleRa
               key={row.original.symbol}
               symbol={row.original.symbol}
               priceScale={priceScaleOf(row.original.symbol)}
+              isSelected={row.original.symbol === selectedSymbol}
+              onSelect={onSelect}
             />
           ))}
           {bottomHeight > 0 && <tr data-spacer="bottom" aria-hidden style={{ height: bottomHeight }} />}

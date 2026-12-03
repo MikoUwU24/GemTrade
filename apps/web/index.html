@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GemTrade</title>
+    <script>
+      // Runs before first paint so a dark-theme reload never flashes white; mirrors src/theme/theme.ts.
+      (function () {
+        var stored = null;
+        try {
+          stored = localStorage.getItem("gemtrade:theme");
+        } catch (error) {
+          console.warn("theme preference is unreadable, using the system theme", error);
+        }
+        var isDark = stored ? stored === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.classList.toggle("dark", isDark);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

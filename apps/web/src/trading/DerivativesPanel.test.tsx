@@ -127,7 +127,7 @@ describe("DerivativesPanel AT-S7-02 warn & liquidate", () => {
     const badge = screen.getByTestId("margin-utilization-badge");
     expect(badge.textContent).toBe("80,1%");
     expect(badge.getAttribute("data-risk-level")).toBe("warn");
-    expect(badge.className).toContain("amber");
+    expect(badge.className).toContain("warn");
   });
 
   it("renders danger style when utilization reaches liquidate level", () => {
@@ -136,7 +136,7 @@ describe("DerivativesPanel AT-S7-02 warn & liquidate", () => {
     const badge = screen.getByTestId("margin-utilization-badge");
     expect(badge.textContent).toBe("119,0%");
     expect(badge.getAttribute("data-risk-level")).toBe("liquidate");
-    expect(badge.className).toContain("rose");
+    expect(badge.className).toContain("down");
   });
 });
 

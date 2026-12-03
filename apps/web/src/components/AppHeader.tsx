@@ -1,0 +1,32 @@
+import { Link } from "@tanstack/react-router";
+import { SymbolSearch } from "../search/SymbolSearch";
+import { ThemeToggle } from "../theme/ThemeToggle";
+import { UserMenu } from "./UserMenu";
+
+const NAV_CLASS =
+  "border-b-2 border-transparent px-1 py-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground data-[status=active]:border-primary data-[status=active]:font-semibold data-[status=active]:text-foreground";
+const EXACT_MATCH = { exact: true };
+
+export function AppHeader() {
+  return (
+    <header className="flex flex-wrap items-center gap-x-5 border-b bg-panel px-4">
+      <span className="ticker text-base">GemTrade</span>
+      <nav aria-label="Trang chính" className="flex gap-4">
+        <Link to="/" activeOptions={EXACT_MATCH} className={NAV_CLASS}>
+          Toàn cảnh
+        </Link>
+        <Link to="/board" className={NAV_CLASS}>
+          Bảng giá
+        </Link>
+        <Link to="/trade" className={NAV_CLASS}>
+          Giao dịch
+        </Link>
+      </nav>
+      <SymbolSearch className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0" />
+      <div className="ml-auto flex items-center gap-3 py-1.5">
+        <ThemeToggle />
+        <UserMenu />
+      </div>
+    </header>
+  );
+}

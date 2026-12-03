@@ -28,10 +28,10 @@ export function UserMenu() {
   if (me === null)
     return (
       <nav className="flex items-center gap-3 text-sm">
-        <Link to="/login" className="underline">
+        <Link to="/login" className="hover:underline">
           Đăng nhập
         </Link>
-        <Link to="/register" className="underline">
+        <Link to="/register" className="hover:underline">
           Đăng ký
         </Link>
       </nav>
@@ -43,7 +43,7 @@ export function UserMenu() {
           {LOGOUT_ERROR_MESSAGE}
         </span>
       )}
-      <Link to="/account" className="underline">
+      <Link to="/account" className="hover:underline">
         {me.nickname}
       </Link>
       <Button variant="outline" size="sm" disabled={logout.isPending} onClick={handleSignOut}>

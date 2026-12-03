@@ -147,7 +147,7 @@ test("buy fills live in the order book; selling at once shows the T+2 message", 
     .locator("tbody tr", { hasText: "FPT" });
   const pnlCell = positionRow.locator("td").last();
   await expect(pnlCell).toHaveText(/^\+[\d.]+ \(\+\d+,\d{2}%\)$/);
-  await expect(pnlCell).toHaveClass(/text-emerald-600/);
+  await expect(pnlCell).toHaveClass(/text-up/);
 
   await page.getByRole("button", { name: "Bán" }).click();
   await page.getByRole("button", { name: "LO" }).click();

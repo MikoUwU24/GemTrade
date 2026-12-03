@@ -12,7 +12,7 @@ function VerifiedWatchlist({ symbol, userId }: { readonly symbol: string; readon
   const active = watchlists.find((list) => list.id === selectedId) ?? watchlists[0];
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col gap-3">
+    <aside className="panel flex flex-col gap-3 p-3">
       <AddToWatchlistButton symbol={symbol} target={active} isLoaded={isSuccess} />
       {error && (
         <p role="alert" className="text-sm text-destructive">
