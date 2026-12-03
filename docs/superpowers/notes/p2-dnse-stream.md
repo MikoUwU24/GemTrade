@@ -201,6 +201,20 @@ Full-day run on `main` (`1173f60`), ingestor `--primary dnse --standby rest_poll
 - **Price board:** `/board?group=HOSE`, 434 rows, 20 tabs: 60 FPS steady and scrolling at minutes 3, 14 and 28, p95 frame 16.7–16.8 ms, 0 long frames, 0 socket closes.
 - **Still open:** comparison against a public board (ref/ceil/floor, cumulative volume), `expected_price` during ATC, whether the server batches above 100 messages/s at ATC, source → browser latency on live data, a real mid-session disconnect, `rest_poll` freshness.
 
+## Live session 2026-12-03
+
+Full-day run of the pre-S7 stack (`.worktrees/main-live`), ingestor `--primary dnse --standby rest_poll`, 08:40 to after the close. Local evidence stays in `docs/superpowers/plans/2026-11-30-live-day/` (gitignored).
+
+- **Against the DNSE daily REST bars** (376 HOSE stock+ETF symbols): volume 0.0014% short (418,436,100 / 418,441,800), 0 symbols missing, 0 high/low and 0 close mismatches. Worst: KSB 0.52%, CII and DXS 0.03%. Futures `seq` vs 1m volume: 0.104% short (the 0.1% limit of the script covers HOSE only). This is DNSE against DNSE, not a public board.
+- **Two interruptions.** Laptop asleep 09:49:51 to 10:06:10 (ingestor restarted 10:06:46). Docker Desktop shut down at 13:32:57 for an unknown reason; Postgres and Valkey have no restart policy, so the realtime containers crash-looped until both were started by hand (data path back at 13:36:52).
+- **Backfill covers trades, not indices:** stocks and futures have every minute of both gaps. No index bars for 09:50 to 10:05, none for 13:32 to 13:35, and 2 of 4 at 13:36.
+- **Sleep recovery:** after the lunch-break sleep (11:30 to 12:30) the `dnse` source reconnected by itself. The processor restarted once (10:12) and the archiver once (12:31), both `TimeoutError`.
+- **Valkey runs without AOF.** After the Docker stop the archiver re-read part of the stream: two bronze files start at the same id (13:27). Bronze has 427,198 rows, `md build-replay` wrote 418,531.
+- **Index volume:** 1m sums are below the daily bar (VNINDEX 5.6%, HNXINDEX 8.0%, VN30 12.3%, UPCOMINDEX 23.7%); the gaps explain part of it, the rest is not analysed.
+- **Schedules:** 05:30, 06:00 and 16:00 all fired. `refresh_daily` ended 16:27:43, later than the 16:00 of BR-23.
+- **Not captured:** session phases after 13:33 (`livecheck.py` died with Docker); ATC bars are in `ohlcv_1m` (288 symbols at 14:45).
+- **Post-check alerts:** VLP (`missing_adjustment`) is a false alarm: the event exists (1,200 to 1,050, the 150 đ dividend) with `ref_date` 2026-11-16, while the post-check looks only at the session before the ex-date; VLP had not traded in between. ABB (`ratio_mismatch`) is open: DNSE announces a 100:12 bonus (expected 14,821) but its adjusted close is 13,260, about 1.25 in total, so a second corporate action may be missing from the feed. No account held ABB.
+
 ## Decisions
 
 - **(a) DNSE adapter:** WebSocket `wss://ws-openapi.dnse.com.vn/v1/stream?encoding=msgpack`, auth `hex(HMAC-SHA256(secret, "key:ts:nonce"))`, client ping every ≤ 60 s and pong on every server ping, reconnect before the 8 h cap. Channels on board `G1`: `tick_extra` for `Tick` (side → `B`/`S`/`U`, `seq = totalVolumeTraded`, `vol = matchQtty × VOLUME_UNIT`), futures by KRX code resolved from `/market/instruments?securityGroupId=FU`; `market_index.{VNINDEX,VN30,HNX,UPCOM}` for `IndexTick`; `session.{STO,STX,UPX,FIO}.G1` for `SessionEvent`; `security_definition` (+ REST secdef at startup) for ref/ceil/floor; `top_price` only if `Book` is needed. Budget 200 (channel, symbol) pairs per connection and 10 connections per key, so the adapter shards symbols across connections and subscribes a bounded universe (VN30 + watchlists + held positions), not all ~2,000 codes. After every reconnect, backfill from REST `/price/{symbol}/trades`.

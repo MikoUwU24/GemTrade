@@ -1,6 +1,6 @@
 # Derivatives Risk, MTM, Expiry, E2E CI, Live Follow-ups & Alerts — S7 (merged spec + plan)
 
-**Status:** Code-complete and verified locally on `feat/p4-s7` → `feat/p5-s7` → `feat/sprint_7` (2026-12-02, P5 review fixes `a83f009`, `dacbe73`; awaiting CI after push) — Section P4 (Tasks 1–7), Task E, Task F, and Section P5 (Tasks 1–7) are all implemented and locally verified. Verify against `packages/contracts/`, `packages/notification-store/`, `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/notifications/`, `apps/api/src/alerts/`, `apps/worker/src/risk/`, `apps/worker/src/eod/`, `apps/web/src/trading/`, `apps/web/e2e/`, `data/src/gemtrade_data/`, `db/migrations/`, and `.github/workflows/ci.yml` before relying on it.
+**Status:** Shipped; verified locally on `feat/p4-s7` → `feat/p5-s7` → `feat/sprint_7` (2026-12-02, P5 review fixes `a83f009`, `dacbe73`; merged to `main` in PRs #13–#15, CI green on `fb2d05e`) — Section P4 (Tasks 1–7), Task E, Task F, and Section P5 (Tasks 1–7) are all implemented and locally verified. Verify against `packages/contracts/`, `packages/notification-store/`, `packages/trading-core/`, `packages/trading-store/`, `apps/api/src/notifications/`, `apps/api/src/alerts/`, `apps/worker/src/risk/`, `apps/worker/src/eod/`, `apps/web/src/trading/`, `apps/web/e2e/`, `data/src/gemtrade_data/`, `db/migrations/`, and `.github/workflows/ci.yml` before relying on it.
 
 ## Drift since first write
 
@@ -99,7 +99,7 @@
 - Created `apps/web/e2e/support/seed.ts` (`globalSetup`), wired into both `apps/web/playwright.config.ts` and `apps/web/playwright.trading.config.ts`.
 - Idempotently (`ON CONFLICT DO NOTHING`) seeds `FPT` and `VNINDEX` instruments from `data/tests/fixtures/dnse_instruments_sto_st.json`, `ohlcv_1d` from `data/tests/fixtures/dnse_ohlc_fpt.json` (plus warm-up bars), and runs `uv run gemtrade-data compute-indicators --symbols FPT`.
 - Added GitHub Actions job `e2e` in `.github/workflows/ci.yml` (`needs: [build]`, services: TimescaleDB, Valkey, Mailpit) running `pnpm --filter @gemtrade/web test:e2e` and `test:e2e:trading`, with HTML report (`apps/web/playwright-report`) uploaded on failure.
-- Verified locally with double-run idempotency (`test:e2e` 5/5 ×2, `test:e2e:trading` 3/3 ×2) and CI HTML reporter check. `AT-S7-11` remains 🟡 until green on GitHub Actions after push.
+- Verified locally with double-run idempotency (`test:e2e` 5/5 ×2, `test:e2e:trading` 3/3 ×2) and CI HTML reporter check. `AT-S7-11` ✅: both suites green on GitHub Actions (`fb2d05e`, run 46934410375).
 
 ## Section Task F — Live-session follow-ups (`F1`–`F8`, `AT-S7-14`)
 

@@ -1,6 +1,6 @@
 # GemTrade — Ma trận truy vết
 
-> **Cập nhật lần cuối:** 2026-12-02 · nhánh `feat/sprint_7` (sửa review P5: chặn bắn cảnh báo đã `paused`/xoá `BR-63`/`BR-65`, tick-price theo mức `BR-61`, resync 60 s & hàng đợi `proc:alerts:pending` khi Postgres lỗi `BR-65`, hết hạn cả cảnh báo `paused` `BR-64`, kênh `alerts:changed` trong contracts); trước đó `feat/p5-s7` (S7 phần P5: DSL & validator cảnh báo `F-11`, bảng `alerts`/`alert_events` & API CRUD `BR-60`/`BR-64`, bộ đánh giá 1m/tick-price trong `Processor` `BR-61`…`BR-65`, `alerts_1d` & `alerts_housekeeping` `BR-64`/`BR-66`); xếp chồng trên `feat/p4-s7` (S7 phần P4: nền tảng `notifications`, giám sát ký quỹ & thanh lý cưỡng bức `BR-54`, nến ngày phái sinh từ `ohlcv_1m`, MTM cuối ngày `BR-53`, đáo hạn HĐTL tiền mặt & roll alias realtime `BR-55`, danh mục phái sinh trên `/trade` `F-10`; Task E Playwright E2E CI; Task F F1–F8 gồm ngâm bộ nhớ 2h F5).
+> **Cập nhật lần cuối:** 2026-12-03 · nhánh `docs/s1-s7-acceptance` (nghiệm thu S6–S7 theo CI và phiên live 03/12); trước đó 2026-12-02 · nhánh `feat/sprint_7` (sửa review P5: chặn bắn cảnh báo đã `paused`/xoá `BR-63`/`BR-65`, tick-price theo mức `BR-61`, resync 60 s & hàng đợi `proc:alerts:pending` khi Postgres lỗi `BR-65`, hết hạn cả cảnh báo `paused` `BR-64`, kênh `alerts:changed` trong contracts); trước đó `feat/p5-s7` (S7 phần P5: DSL & validator cảnh báo `F-11`, bảng `alerts`/`alert_events` & API CRUD `BR-60`/`BR-64`, bộ đánh giá 1m/tick-price trong `Processor` `BR-61`…`BR-65`, `alerts_1d` & `alerts_housekeeping` `BR-64`/`BR-66`); xếp chồng trên `feat/p4-s7` (S7 phần P4: nền tảng `notifications`, giám sát ký quỹ & thanh lý cưỡng bức `BR-54`, nến ngày phái sinh từ `ohlcv_1m`, MTM cuối ngày `BR-53`, đáo hạn HĐTL tiền mặt & roll alias realtime `BR-55`, danh mục phái sinh trên `/trade` `F-10`; Task E Playwright E2E CI; Task F F1–F8 gồm ngâm bộ nhớ 2h F5).
 > **Quy tắc:** skill `archive-before-push` bắt buộc cập nhật file này (trạng thái, archive doc, test của các `F/BR` đã đụng) trong cùng commit `docs:` với archive. Đường dẫn đã kiểm bằng `git ls-files`/grep; ô "—" nghĩa là chưa tìm thấy code hoặc test thi hành, không phải đã đạt.
 > **Chú giải:** ✅ đã có · 🟡 một phần · ⬜ chưa. Chỉ mục tài liệu: [`README.md`](README.md).
 
@@ -93,7 +93,8 @@ Viết tắt archive: `DR` = [derivatives-risk-and-alerts](superpowers/archive/d
 
 **Kiểm chứng DNSE live (S5, P2.0b)** (`RP`, notes `p2-dnse-stream.md`)
 - Phiên live 30/11/2026 đã chạy (notes mục "Live session 2026-11-30"): `side`, độ trễ `ts`, `VOLUME_UNIT`, đơn vị chỉ số, bảng pha phiên, mất tick đã kiểm; FPS `/board` 60.
-- Còn treo: đối chiếu với bảng giá công khai; độ trễ nguồn → trình duyệt trên dữ liệu live; mất kết nối giữa phiên (không xảy ra); lịch Dagster 05:30/06:00 chưa chạy được một sáng nào (AT-S6-02).
+- Còn treo: đối chiếu với bảng giá công khai; độ trễ nguồn → trình duyệt trên dữ liệu live; nến chỉ số không được bù khi mất kết nối giữa phiên (03/12/2026: 09:50–10:05, 13:32–13:36); Postgres/Valkey trong Compose chưa có restart policy; roll `VN30F1M` thật 18/12/2026 (AT-S7-13). Lịch Dagster 05:30/06:00/16:00 đã tự chạy ngày 03/12/2026 (AT-S6-02 ✅).
+- Hậu kiểm sự kiện quyền: báo nhầm `missing_adjustment` cho mã không giao dịch phiên trước GDKHQ (VLP); ABB 03/12 lệch tỷ lệ, chưa rõ nguyên nhân.
 
 **P8 (triển khai & observability)** (`AW`, `RP`, `GP`)
 - Telemetry đo độ trễ nguồn → trình duyệt p95 ≤ 1,5 s trên Prometheus/Grafana (architecture §5.7.5).
