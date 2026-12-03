@@ -14,6 +14,9 @@
   - `_bars_limit_for` never drops below `warmup + 2` bars, so a 1D `crosses_*` on `ema(200)` (warmup 600 = `MAX_DAILY_BARS`) can fire.
   - `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS` and `alertChangeEventSchema` moved to `packages/contracts`. `contracts:gen` emits the pydantic models `AlertChangeEvent` / `AlertChangeOp` and `channels.json`, which `gemtrade_data.contracts` reads for the data plane.
 
+**Drift since first write:**
+- **2026-12-03 (`fix/alert-perf-test`):** `test_alert_engine_perf.py` (AT-S7-06 evidence) was flaky on CI (22% to 66% on 5 failed attempts): p95 of about 99 batches is the 5th slowest sample, so runner noise decided it. It now takes p95 over the per-batch minimum of 10 interleaved rounds; the 20% limit is unchanged. Measured overhead is 2–5%. The two bar-close batches (50 symbols closing together) cost about twice the baseline (1.7 ms against 0.85 ms) and stay outside p95, before and after this change.
+
 **Source files merged:** `docs/business-spec.md` §6.5, §7 (`F-10`, `F-11`, `BR-53`…`BR-55`, `BR-60`…`BR-66`), `docs/technical-design.md` §4.4, §4.6, `TD-01`, `TD-05`…`TD-07`, `TD-11`, `docs/superpowers/plans/2026-11-30-s7-overview.md`, `docs/superpowers/plans/2026-11-30-p4-s7-derivatives-risk.md`, `docs/superpowers/plans/2026-11-30-p5-s7-alerts.md`.
 
 ## Scope & Goal
