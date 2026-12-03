@@ -74,8 +74,14 @@ from gemtrade_data.realtime.dnse_budget import (
     session_budget,
     trades_budget,
 )
+from gemtrade_data.realtime.dnse_messages import SESSION_MARKETS
 from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
-from gemtrade_data.realtime.dnse_stream import BackfillResume, build_dnse_stream_source
+from gemtrade_data.realtime.dnse_stream import (
+    MAX_CONNECTIONS,
+    MAX_PAIRS_PER_CONNECTION,
+    BackfillResume,
+    build_dnse_stream_source,
+)
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
@@ -100,6 +106,13 @@ from gemtrade_data.realtime.session_hours import (
     session_with_live_phases,
 )
 from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
+from gemtrade_data.realtime.universe import (
+    CONTINUOUS_FUTURES_ALIASES,
+    EXCHANGES,
+    check_budget,
+    load_universe,
+    validate_exchanges,
+)
 
 FILE_URI_PREFIX = "file://"
 EXIT_SUCCESS = 0
@@ -223,6 +236,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "archive", help="tick archiver: md:ticks to bronze Parquet, acked after the file is on disk"
     )
     archive.add_argument("--consumer", default=ArchiverOptions.consumer)
+
+    universe = commands.add_parser(
+        "universe", help="print prioritized DNSE stream symbol list from instruments"
+    )
+    universe.add_argument(
+        "--exchanges",
+        type=lambda raw: raw.split(","),
+        default=list(EXCHANGES),
+        help=f"comma-separated exchanges (default: {','.join(EXCHANGES)})",
+    )
 
     corp_import = commands.add_parser(
         "import-corporate-actions",
@@ -606,6 +629,22 @@ def _run_archive(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def _run_universe(args: argparse.Namespace) -> int:
+    exchanges = validate_exchanges(args.exchanges)
+    settings = Settings.from_env()
+    with connect(settings) as conn:
+        symbols = load_universe(conn, exchanges)
+    connections = check_budget(
+        symbols,
+        max_pairs=MAX_PAIRS_PER_CONNECTION,
+        max_connections=MAX_CONNECTIONS,
+        session_channels=len(SESSION_MARKETS),
+    )
+    print(",".join((*CONTINUOUS_FUTURES_ALIASES, *symbols)))
+    print(f"{len(symbols)} symbols, {connections} connections", file=sys.stderr)
+    return EXIT_SUCCESS
+
+
 def _apply_source_override(settings: Settings, source: HistoricalSourceName | None) -> Settings:
     if source is None:
         return settings
@@ -918,6 +957,12 @@ def main(
             return _run_process(args)
         except Exception as exc:
             print(f"process failed: {exc!r}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "universe":
+        try:
+            return _run_universe(args)
+        except Exception as exc:
+            print(f"universe failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
