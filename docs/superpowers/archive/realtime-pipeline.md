@@ -102,7 +102,7 @@ Out of scope: WS gateway, price board, live chart, `/quotes` REST (P2d); SSI str
 
 ## Amendment — Plan B: realtime for HNX and UPCoM (F-02, 2026-12-04)
 
-**Status:** Code and synthetic scale tests complete on `feat/realtime-all-exchanges` (`4bf1b9e`, `9fd6e51`, `9f1524d`, `6a81939`); **AT "HNX/UPCoM có tick thật" remains `🟡` (chưa kiểm live)** until the operator completes one live session following [`docs/agent-playbook/live-trial-all-exchanges.md`](../../agent-playbook/live-trial-all-exchanges.md). Source plan: `docs/superpowers/plans/2026-12-04-realtime-all-exchanges.md`.
+**Status:** Code and synthetic scale tests complete on `feat/realtime-all-exchanges` (`4bf1b9e`, `9fd6e51`, `9f1524d`, `6a81939`, review follow-ups `6190091`..`3f45b51`); **AT "HNX/UPCoM có tick thật" remains `🟡` (chưa kiểm live)** until the operator completes one live session following [`docs/agent-playbook/live-trial-all-exchanges.md`](../../agent-playbook/live-trial-all-exchanges.md). Source plan: `docs/superpowers/plans/2026-12-04-realtime-all-exchanges.md`.
 
 ### Shipped code & tests
 
@@ -122,3 +122,10 @@ Out of scope: WS gateway, price board, live chart, `/quotes` REST (P2d); SSI str
 | 4 | Without `--standby-symbols`, ingestor behavior is identical to before. | **Kept & shipped** (`VnMarket.standby_symbols` defaults to `symbols`; verified by `test_standby_defaults_to_all_symbols` and `test_startup_seeds_everything_without_a_subset`). |
 | 5 | Symbols outside `--standby-symbols` receive no new ticks during failover to `rest_poll` until `dnse` primary reconnects and backfills them; accepted and documented in SRS. | **Kept & documented** (`docs/srs/03-realtime.md`). |
 | 6 | No live execution, no starting/stopping the live stack, and no edits to `docs/superpowers/plans/2026-11-30-live-day/`; the operator runs one live trial. | **Kept** (runbook in `docs/agent-playbook/live-trial-all-exchanges.md`; AT "HNX/UPCoM có tick thật" stays `🟡` chưa kiểm live). |
+
+### Review follow-ups (2026-12-04)
+
+- **Indices limited to what DNSE serves (`6190091`):** `load_universe` selects only `kind = 'index'` rows whose symbol is a key of `INDEX_SYMBOLS` (`adapters/dnse_source.py`), so a new index row in `instruments` cannot subscribe a channel DNSE does not serve. Test: `test_excludes_unknown_listed_index` in `data/tests/test_universe.py`.
+- **One symbol parser (`861dabe`):** `--symbols` and `--standby-symbols` both go through `_parse_symbols` in `cli.py` (strip, uppercase, drop empty items), so lowercase input no longer trips the subset check. Binance pairs stay valid because `BinanceSource` lowercases them for its stream URL. Tests: `test_symbols_and_standby_symbols_share_normaliser`, `test_binance_symbols_normalised_without_breaking_stream_url`.
+- **A single shard dropping does not fail over (`3c981a2`):** with 8 shards, the other shards' messages clear the primary's disconnect flag, so only the dropped shard's symbols go quiet until it reconnects and backfills. Pinned at controller level by `test_single_shard_disconnect_does_not_failover_while_other_shards_deliver_messages` in `data/tests/test_failover.py`. Not exercised end to end; the runbook asks the operator to watch for it.
+- **Runbook prerequisite (`3f45b51`):** the trial needs the stack upgraded first (merge, `pnpm db:migrate` for S7, one HOSE-only session on the new code), because the S6 ingestor in `.worktrees/main-live` rejects `--standby-symbols` at startup. Rollback to HOSE stays on the upgraded code.
