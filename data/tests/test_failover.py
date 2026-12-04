@@ -151,3 +151,20 @@ def test_heartbeat_clears_a_disconnect_but_not_the_silence_clock() -> None:
     controller.on_heartbeat("primary", 29_000)
     decision = controller.tick(31_000, in_session=True)
     assert decision is not None and decision.to_source == "standby"
+
+
+def test_single_shard_disconnect_does_not_failover_while_other_shards_deliver_messages() -> None:
+    """One of N shards dropping calls on_disconnect, but another healthy shard's tick
+    clears the flag before the next failover check so primary stays active."""
+    controller = FailoverController("dnse", "rest_poll", silence_ms=30_000)
+    controller.on_message("dnse", 0)
+    controller.on_message("rest_poll", 0)
+    controller.on_disconnect("dnse", 1_000)
+    controller.on_message("dnse", 1_200)
+    assert controller.tick(1_500, in_session=True) is None
+    assert controller.active == "dnse"
+    for now in range(5_000, 65_000, 5_000):
+        controller.on_message("dnse", now)
+        controller.on_message("rest_poll", now)
+        assert controller.tick(now, in_session=True) is None
+    assert controller.active == "dnse"
