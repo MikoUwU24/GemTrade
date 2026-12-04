@@ -85,6 +85,26 @@ def test_excludes_warrants_and_delisted(db_conn: psycopg.Connection) -> None:
 
 
 @pytest.mark.db
+def test_excludes_unknown_listed_index(db_conn: psycopg.Connection) -> None:
+    _insert_instruments(
+        db_conn,
+        [
+            ("VNINDEX", "INDEX", "VN-Index", "index", 2, "listed"),
+            ("VN30", "INDEX", "VN30", "index", 2, "listed"),
+            ("HNXINDEX", "INDEX", "HNX-Index", "index", 2, "listed"),
+            ("UPCOMINDEX", "INDEX", "UPCoM-Index", "index", 2, "listed"),
+            ("VN100", "INDEX", "VN100", "index", 2, "listed"),
+            ("FPT", "HOSE", "FPT", "stock", 0, "listed"),
+        ],
+    )
+
+    symbols = load_universe(db_conn, ["HOSE"])
+
+    assert symbols == ["HNXINDEX", "UPCOMINDEX", "VN30", "VNINDEX", "FPT"]
+    assert "VN100" not in symbols
+
+
+@pytest.mark.db
 def test_hose_only_has_no_hnx_stock(db_conn: psycopg.Connection) -> None:
     _insert_instruments(
         db_conn,

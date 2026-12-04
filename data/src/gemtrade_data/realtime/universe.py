@@ -6,6 +6,8 @@ from typing import Final
 
 import psycopg
 
+from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS
+
 EXCHANGES: Final = ("HOSE", "HNX", "UPCOM")
 CONTINUOUS_FUTURES_ALIASES: Final = ("VN30F1M", "VN30F2M")
 VN30_FUTURE_LIKE_PATTERN: Final = "41I1%"
@@ -15,7 +17,7 @@ SELECT symbol
 FROM instruments
 WHERE status = 'listed'
   AND (
-    kind = 'index'
+    (kind = 'index' AND symbol = ANY(%s))
     OR (kind = 'future' AND symbol LIKE %s)
     OR (kind IN ('stock', 'etf') AND exchange = ANY(%s))
   )
@@ -50,7 +52,9 @@ def load_universe(conn: psycopg.Connection, exchanges: Sequence[str]) -> list[st
     Listed indices and VN30 futures are always included regardless of `exchanges`.
     """
     selected = validate_exchanges(exchanges)
-    rows = conn.execute(_UNIVERSE_SQL, (VN30_FUTURE_LIKE_PATTERN, list(selected))).fetchall()
+    rows = conn.execute(
+        _UNIVERSE_SQL, (list(INDEX_SYMBOLS), VN30_FUTURE_LIKE_PATTERN, list(selected))
+    ).fetchall()
     return [str(row[0]) for row in rows]
 
 
