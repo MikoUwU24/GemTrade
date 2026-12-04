@@ -124,6 +124,10 @@ INGEST_STANDBYS = ("replay", "rest_poll", "none")
 VN_SOURCES = frozenset({"dnse", "rest_poll"})
 
 
+def _parse_symbols(raw: str) -> list[str]:
+    return [part.strip().upper() for part in raw.split(",") if part.strip()]
+
+
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="gemtrade-data")
     parser.add_argument(
@@ -206,14 +210,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     ingest_live.add_argument(
         "--symbols",
-        type=lambda raw: raw.upper().split(","),
+        type=_parse_symbols,
         default=None,
         help="binance pairs, or VN instruments for dnse/rest_poll (VN30F1M/VN30F2M resolve to "
         "the front contracts)",
     )
     ingest_live.add_argument(
         "--standby-symbols",
-        type=lambda raw: raw.upper().split(","),
+        type=_parse_symbols,
         default=None,
         help="subset of --symbols polled by --standby rest_poll (default: all --symbols)",
     )

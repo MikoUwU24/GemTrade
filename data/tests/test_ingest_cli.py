@@ -19,6 +19,7 @@ from gemtrade_data.cli import (
 )
 from gemtrade_data.config import Settings
 from gemtrade_data.db.job_runs import JobOutcome
+from gemtrade_data.marketdata.binance import stream_url as binance_stream_url
 from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.dnse_stream import DnseStreamSource
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
@@ -381,3 +382,57 @@ def test_startup_seeds_everything_without_a_subset(capsys: pytest.CaptureFixture
     ]
     err = capsys.readouterr().err
     assert "seed-reference skipped" not in err
+
+
+def test_symbols_and_standby_symbols_share_normaliser() -> None:
+    lower_primary = _parse_args(
+        [
+            "ingest",
+            "--primary",
+            "dnse",
+            "--standby",
+            "rest_poll",
+            "--symbols",
+            " fpt , vnm ",
+            "--standby-symbols",
+            " FPT ",
+        ]
+    )
+    assert lower_primary.symbols == ["FPT", "VNM"]
+    assert lower_primary.standby_symbols == ["FPT"]
+    assert resolve_standby_symbols(lower_primary.standby_symbols, lower_primary.symbols, {}) == [
+        "FPT"
+    ]
+
+    lower_standby = _parse_args(
+        [
+            "ingest",
+            "--primary",
+            "dnse",
+            "--standby",
+            "rest_poll",
+            "--symbols",
+            "FPT,VNM",
+            "--standby-symbols",
+            " fpt ",
+        ]
+    )
+    assert lower_standby.symbols == ["FPT", "VNM"]
+    assert lower_standby.standby_symbols == ["FPT"]
+    assert resolve_standby_symbols(lower_standby.standby_symbols, lower_standby.symbols, {}) == [
+        "FPT"
+    ]
+
+
+def test_binance_symbols_normalised_without_breaking_stream_url() -> None:
+    args = _parse_args(
+        [
+            "ingest",
+            "--primary",
+            "binance",
+            "--symbols",
+            " btcusdt , ethusdt ",
+        ]
+    )
+    assert args.symbols == ["BTCUSDT", "ETHUSDT"]
+    assert binance_stream_url(args.symbols).endswith("streams=btcusdt@trade/ethusdt@trade")
