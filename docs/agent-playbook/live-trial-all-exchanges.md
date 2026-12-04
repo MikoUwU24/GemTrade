@@ -4,7 +4,18 @@ Tài liệu vận hành cho một phiên giao dịch thật chạy `ingestor` ph
 
 > **Nghiệm thu:** Tiêu chí AT **"HNX/UPCoM có tick thật"** (`F-02` trong `docs/traceability.md`) vẫn ở trạng thái `🟡` cho tới khi hoàn tất runbook này trong một phiên giao dịch thật mà không chạm tiêu chí dừng ở mục 4.
 
-Điều kiện tiên quyết:
+---
+
+## 0. Điều kiện tiên quyết: nâng cấp stack
+
+Stack live trước đây chạy code S6 từ `.worktrees/main-live` (chưa có cờ `--standby-symbols` và chưa có migration S7). Nếu chạy lệnh ở mục 2 trên image cũ, `ingestor` sẽ thoát ngay lúc phân tích tham số (`argparse`) khiến cả thị trường (kể cả HOSE) mất dữ liệu. Thực hiện đúng theo thứ tự sau **trước** khi vào mục 1:
+
+1. **Merge & build từ `main` mới nhất:** Nhánh `feat/realtime-all-exchanges` đã được merge vào `main`; luôn chạy `pnpm realtime:up` (gồm `--build`) từ một checkout `main` mới nhất — **không bao giờ** dựng hoặc khởi động lại từ `.worktrees/main-live`.
+2. **Áp migration S7 lên dev DB:** Chạy `pnpm db:migrate` (áp các migration còn thiếu, gồm `db/migrations/20270222*`), rồi hoàn nguyên phần nhiễu chunk TimescaleDB trong `db/schema.sql` (`git checkout -- db/schema.sql`, theo `CLAUDE.md`).
+3. **Chạy nháp 1 phiên HOSE-only trên code mới:** Dùng `universe --exchanges HOSE` (không truyền `--standby-symbols`), xác nhận đúng 3 shard `dnse stream subscribed` và độ trễ `processor` bình thường suốt phiên.
+4. **Phiên sau đó mới chạy toàn thị trường:** Chỉ chuyển sang mục 2 ở một phiên giao dịch tiếp theo sau khi bước 3 đã sạch.
+
+Điều kiện môi trường trước giờ mở cửa:
 - Compose stack `gemtrade` đang chạy (`pnpm db:up`), `infra/.env` đã có `DNSE_API_KEY` / `DNSE_API_SECRET`.
 - Không chạy trên máy cùng lúc nhiều tiến trình `ingestor`/`processor` lạc từ worktree khác.
 
@@ -14,7 +25,7 @@ Tài liệu vận hành cho một phiên giao dịch thật chạy `ingestor` ph
 
 Job Dagster `preopen_reference` (lịch `preopen_reference_schedule` lúc 06:00 VN thứ 2–6) điền `reference_prices` cho toàn bộ mã niêm yết. Khi `ingest` chạy với `--standby-symbols`, bước khởi động chỉ gọi `seed_missing_references` cho tập dự phòng (HOSE + chỉ số + HĐTL) và bỏ qua phần HNX/UPCoM để tránh bị hạn mức `secdef` (1.000 request/giờ) chặn khởi động.
 
-Chạy câu SQL sau để kiểm tra đủ giá tham chiếu cho cổ phiếu/ETF niêm yết (mốc tham chiếu: 1.519 cổ phiếu/ETF; kiểm `missing = 0`):
+Chạy câu SQL sau để kiểm tra đủ giá tham chiếu cho cổ phiếu/ETF niêm yết (mốc đo ngày 2026-12-04: **1.541** cổ phiếu/ETF = 434 HOSE + 299 HNX + 808 UPCoM; câu SQL kiểm động `missing = 0`):
 
 ```bash
 docker exec gemtrade-postgres-1 psql -U gemtrade -d gemtrade -c "
@@ -105,8 +116,10 @@ Chạy 5 kiểm tra dưới đây tại cả 3 mốc giờ VN và điền kết 
 ### (a) Số kết nối DNSE (shards) và trạng thái kết nối
 
 ```bash
-docker logs gemtrade-ingestor-1 2>&1 | grep -E "dnse stream subscribed|connection lost|dnse stream error|rolling over"
+docker logs gemtrade-ingestor-1 2>&1 | grep -E "dnse stream subscribed|connection lost|dnse stream error|rolling over|source switch"
 ```
+
+Ghi nhận riêng số lần `connection lost` theo từng shard và kiểm tra có xuất hiện `source switch` hay không: khi chỉ 1/8 shard rớt kết nối, 7 shard còn lại vẫn gọi `FailoverController.on_message` nên `ingestor` thường **không** failover sang `rest_poll` — các mã trên shard bị rớt sẽ im lặng cho tới khi shard đó tự nối lại và chạy `_backfill`.
 
 ### (b) Số mã có tick theo sàn (`HOSE`, `HNX`, `UPCOM`)
 
@@ -184,7 +197,7 @@ Dừng thử nghiệm và thực hiện **mục 5 (lùi về HOSE)** ngay nếu 
 
 ## 5. Lùi về HOSE (rollback)
 
-Khi chạm tiêu chí dừng hoặc cần trở lại cấu hình HOSE-only: bỏ `--standby-symbols`, sinh lại danh sách chỉ có `HOSE` (vẫn gồm chỉ số và HĐTL `41I1%`), rồi dựng lại `ingestor`:
+Khi chạm tiêu chí dừng hoặc cần trở lại cấu hình HOSE-only: **giữ nguyên bản code/image đã nâng cấp** ở mục 0 (không quay về `.worktrees/main-live`), chỉ bỏ `--standby-symbols`, sinh lại danh sách chỉ có `HOSE` (vẫn gồm chỉ số và HĐTL `41I1%`), rồi dựng lại `ingestor`:
 
 ```bash
 HOSE_SYMS=$(cd data && uv run --env-file ../infra/.env gemtrade-data universe --exchanges HOSE)
