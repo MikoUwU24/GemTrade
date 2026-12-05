@@ -7,8 +7,15 @@ import type { Kysely } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { silentLog, TEST_DATABASE_URL } from "../matcher/test-support.js";
+import { dispatchPending } from "./dispatch.js";
 import type { RenderedMessage } from "./email-templates.js";
-import { type ChannelSender, type DeliveryTarget, sendDue, type SendResult } from "./send.js";
+import {
+  type ChannelSender,
+  createEmailChannelSender,
+  type DeliveryTarget,
+  sendDue,
+  type SendResult,
+} from "./send.js";
 
 const EMAIL_DOMAIN = "@wk-notifier-send-test.example";
 const APP_ORIGIN = "https://gemtrade.local";
@@ -18,8 +25,14 @@ const TEST_LINK_SECRET = "test-notify-link-secret-32-chars-minimum";
 const BASE_NOW = new Date("2030-01-08T03:00:00.000Z");
 // 2030-01-08 07:00:00 VN (UTC+7) — quiet-hours end
 const QUIET_END_VN = new Date("2030-01-08T00:00:00.000Z");
-// 2030-01-07 23:00:00 VN (UTC+7) — inside quiet hours (8 hours before 07:00 VN)
-const QUIET_CREATED_VN = new Date("2030-01-07T16:00:00.000Z");
+// 2030-01-07 22:30:00 VN (UTC+7) — inside quiet hours
+const QUIET_2230_VN = new Date("2030-01-07T15:30:00.000Z");
+// 2030-01-07 23:15:00 VN (UTC+7) — inside quiet hours
+const QUIET_2315_VN = new Date("2030-01-07T16:15:00.000Z");
+const DISPATCH_LAG_MS = 2_000;
+const TWO_DELIVERIES = 2;
+const SMTP_550_CODE = 550;
+const SMTP_421_CODE = 421;
 
 const MS_PER_SECOND = 1_000;
 const SECONDS_PER_MINUTE = 60;
@@ -259,7 +272,7 @@ describe("sendDue quiet-hours digest", () => {
     const user = await createTestUser("quiet0700");
     const ids: string[] = [];
     for (let index = 0; index < QUIET_DELIVERIES; index += 1) {
-      const createdAt = new Date(QUIET_CREATED_VN.getTime() + index * MS_PER_MINUTE);
+      const createdAt = new Date(QUIET_2230_VN.getTime() + index * MS_PER_MINUTE);
       ids.push(
         await seedPendingEmailDelivery({
           userId: user.id,
@@ -386,5 +399,152 @@ describe("sendDue stale sending recovery", () => {
 
     expect(staleRow.status).toBe("sent");
     expect(freshRow.status).toBe("sending");
+  });
+});
+
+describe("dispatchPending -> sendDue end-to-end lag", () => {
+  it("sends individual emails when dispatchPending runs with realistic lag", async () => {
+    const dayUser = await createTestUser("e2e-day");
+    for (let index = 0; index < TWO_DELIVERIES; index += 1) {
+      await db.transaction().execute((trx) =>
+        insertNotification(trx, {
+          userId: dayUser.id,
+          type: "alert_fired",
+          payload: { symbol: "FPT", condition: `Giá >= ${String(index)}` },
+          createdAt: BASE_NOW,
+        }),
+      );
+    }
+
+    const dispatchNow = new Date(BASE_NOW.getTime() + DISPATCH_LAG_MS);
+    await dispatchPending({ db, now: () => dispatchNow, log: silentLog }, { batchSize: BATCH_SIZE });
+
+    const fake = createFakeEmailSender();
+    const clock = { current: new Date(dispatchNow.getTime() + EMAIL_NORMAL_DELAY_MS) };
+    await sendDue(makeDeps(clock, fake.sender), { batchSize: BATCH_SIZE });
+
+    expect(fake.sent).toHaveLength(TWO_DELIVERIES);
+    const dayDeliveries = await db
+      .selectFrom("notification_deliveries")
+      .innerJoin("notifications", "notifications.id", "notification_deliveries.notification_id")
+      .select(["notification_deliveries.status", "notification_deliveries.digest_id"])
+      .where("notifications.user_id", "=", dayUser.id)
+      .execute();
+    expect(dayDeliveries).toHaveLength(TWO_DELIVERIES);
+    for (const row of dayDeliveries) {
+      expect(row.status).toBe("sent");
+      expect(row.digest_id).toBeNull();
+    }
+  });
+});
+
+describe("dispatchPending -> sendDue quiet hours", () => {
+  it("coalesces quiet-hours notifications from 22:30 and 23:15 VN into 1 digest at 07:00 VN", async () => {
+    const quietUser = await createTestUser("e2e-quiet");
+    for (const quietTime of [QUIET_2230_VN, QUIET_2315_VN]) {
+      await db.transaction().execute((trx) =>
+        insertNotification(trx, {
+          userId: quietUser.id,
+          type: "alert_fired",
+          payload: { symbol: "VCB", condition: "Giá > 90.000" },
+          createdAt: quietTime,
+        }),
+      );
+      await dispatchPending(
+        { db, now: () => new Date(quietTime.getTime() + DISPATCH_LAG_MS), log: silentLog },
+        { batchSize: BATCH_SIZE },
+      );
+    }
+
+    const quietFake = createFakeEmailSender();
+    const morningClock = { current: QUIET_END_VN };
+    await sendDue(makeDeps(morningClock, quietFake.sender), { batchSize: BATCH_SIZE });
+
+    expect(quietFake.sent).toHaveLength(ONE_COUNT);
+    expect(quietFake.sent[0]?.message.subject).toBe(`GemTrade: ${String(TWO_DELIVERIES)} thông báo mới`);
+  });
+});
+
+describe("sendDue permanent SMTP errors", () => {
+  it("marks permanent failures dead on attempt 1 and classifies SMTP 5xx vs 4xx", async () => {
+    const user = await createTestUser("perm550");
+    const deliveryId = await seedPendingEmailDelivery({
+      userId: user.id,
+      createdAt: BASE_NOW,
+      scheduledAt: new Date(BASE_NOW.getTime() + EMAIL_NORMAL_DELAY_MS),
+    });
+
+    const smtp550Sender = createEmailChannelSender({
+      send: () => Promise.reject(Object.assign(new Error("Mailbox unavailable"), { responseCode: SMTP_550_CODE })),
+    });
+    const smtp421Sender = createEmailChannelSender({
+      send: () => Promise.reject(Object.assign(new Error("Try again later"), { responseCode: SMTP_421_CODE })),
+    });
+
+    const transientResult = await smtp421Sender.send(
+      { userId: user.id, email: user.email, category: "alerts" },
+      { subject: "s", text: "t", html: "h" },
+    );
+    expect(transientResult).toEqual({ ok: false, permanent: false, error: "Try again later" });
+
+    const clock = { current: new Date(BASE_NOW.getTime() + EMAIL_NORMAL_DELAY_MS) };
+    const processed = await sendDue(makeDeps(clock, smtp550Sender), { batchSize: BATCH_SIZE });
+    expect(processed).toBe(ONE_COUNT);
+
+    const row = await db
+      .selectFrom("notification_deliveries")
+      .select(["status", "attempts", "error"])
+      .where("id", "=", deliveryId)
+      .executeTakeFirstOrThrow();
+    expect(row.status).toBe("dead");
+    expect(row.attempts).toBe(ONE_COUNT);
+    expect(row.error).toContain("Mailbox unavailable");
+  });
+});
+
+describe("sendDue sender exception isolation", () => {
+  it("catches unexpected sender throws so later units in the same batch still send", async () => {
+    const firstUser = await createTestUser("throw-first");
+    const secondUser = await createTestUser("throw-second");
+    const firstId = await seedPendingEmailDelivery({
+      userId: firstUser.id,
+      createdAt: BASE_NOW,
+      scheduledAt: new Date(BASE_NOW.getTime() + EMAIL_NORMAL_DELAY_MS),
+    });
+    const secondId = await seedPendingEmailDelivery({
+      userId: secondUser.id,
+      createdAt: new Date(BASE_NOW.getTime() + MS_PER_SECOND),
+      scheduledAt: new Date(BASE_NOW.getTime() + EMAIL_NORMAL_DELAY_MS + MS_PER_SECOND),
+    });
+
+    const throwingSender: ChannelSender = {
+      channel: "email",
+      send(target: DeliveryTarget): Promise<SendResult> {
+        if (target.userId === firstUser.id) {
+          return Promise.reject(new Error("Unexpected transport crash"));
+        }
+        return Promise.resolve({ ok: true });
+      },
+    };
+
+    const clock = { current: new Date(BASE_NOW.getTime() + EMAIL_NORMAL_DELAY_MS + MS_PER_SECOND) };
+    const processed = await sendDue(makeDeps(clock, throwingSender), { batchSize: BATCH_SIZE });
+    expect(processed).toBe(TWO_DELIVERIES);
+
+    const firstRow = await db
+      .selectFrom("notification_deliveries")
+      .select(["status", "attempts", "error"])
+      .where("id", "=", firstId)
+      .executeTakeFirstOrThrow();
+    const secondRow = await db
+      .selectFrom("notification_deliveries")
+      .select("status")
+      .where("id", "=", secondId)
+      .executeTakeFirstOrThrow();
+
+    expect(firstRow.status).toBe("pending");
+    expect(firstRow.attempts).toBe(ONE_COUNT);
+    expect(firstRow.error).toContain("Unexpected transport crash");
+    expect(secondRow.status).toBe("sent");
   });
 });

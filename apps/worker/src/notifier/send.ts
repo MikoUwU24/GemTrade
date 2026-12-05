@@ -46,6 +46,7 @@ interface RawClaimedRow {
   readonly channel: string;
   readonly attempts: number;
   readonly scheduled_at: Date;
+  readonly delivery_created_at: Date;
   readonly user_id: string;
   readonly type: string;
   readonly payload: unknown;
@@ -59,6 +60,7 @@ interface ClaimedDelivery {
   readonly channel: NotificationChannel;
   readonly attempts: number;
   readonly originalScheduledAt: Date;
+  readonly deliveryCreatedAt: Date;
   readonly userId: string;
   readonly email: string;
   readonly notificationCreatedAt: Date;
@@ -75,7 +77,10 @@ const SECONDS_PER_MINUTE = 60;
 const MS_PER_MINUTE = SECONDS_PER_MINUTE * MS_PER_SECOND;
 const STALE_SENDING_MINUTES = 5;
 const STALE_SENDING_MS = STALE_SENDING_MINUTES * MS_PER_MINUTE;
-const QUIET_DEFER_THRESHOLD_MS = MS_PER_MINUTE;
+const EMAIL_NORMAL_DELAY_MS = MS_PER_MINUTE;
+const SINGLE_DELIVERY = 1;
+const SMTP_PERMANENT_MIN = 500;
+const SMTP_PERMANENT_MAX = 600;
 const BURST_WINDOW_MINUTES = 5;
 const BURST_WINDOW_MS = BURST_WINDOW_MINUTES * MS_PER_MINUTE;
 const BURST_DIGEST_THRESHOLD = 3;
@@ -94,6 +99,18 @@ const RETRY_BACKOFF_MINUTES = [
 const MAX_RETRY_ATTEMPTS = RETRY_BACKOFF_MINUTES.length;
 const FIRST_ATTEMPT = 0;
 
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isPermanentSmtpError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("responseCode" in error)) {
+    return false;
+  }
+  const code = (error as { readonly responseCode: unknown }).responseCode;
+  return typeof code === "number" && code >= SMTP_PERMANENT_MIN && code < SMTP_PERMANENT_MAX;
+}
+
 /** Wraps a Mailer as a ChannelSender for the email notification channel. */
 export function createEmailChannelSender(mailer: Mailer): ChannelSender {
   return {
@@ -108,8 +125,11 @@ export function createEmailChannelSender(mailer: Mailer): ChannelSender {
         });
         return { ok: true };
       } catch (error) {
-        const reason = error instanceof Error ? error.message : String(error);
-        return { ok: false, permanent: false, error: reason };
+        return {
+          ok: false,
+          permanent: isPermanentSmtpError(error),
+          error: formatError(error),
+        };
       }
     },
   };
@@ -136,6 +156,7 @@ function mapClaimedRow(row: RawClaimedRow): ClaimedDelivery {
     channel: notificationChannelSchema.parse(row.channel),
     attempts: row.attempts,
     originalScheduledAt: new Date(row.scheduled_at),
+    deliveryCreatedAt: new Date(row.delivery_created_at),
     userId: row.user_id,
     email: row.email,
     notificationCreatedAt: createdAt,
@@ -166,6 +187,7 @@ async function claimDueDeliveries(
         nd.channel,
         nd.attempts,
         nd.scheduled_at,
+        nd.created_at AS delivery_created_at,
         n.user_id,
         n.type,
         n.payload,
@@ -199,7 +221,7 @@ async function claimDueDeliveries(
 function isQuietDeferred(row: ClaimedDelivery): boolean {
   return (
     row.attempts === FIRST_ATTEMPT &&
-    row.originalScheduledAt.getTime() - row.notificationCreatedAt.getTime() > QUIET_DEFER_THRESHOLD_MS
+    row.originalScheduledAt.getTime() - row.deliveryCreatedAt.getTime() !== EMAIL_NORMAL_DELAY_MS
   );
 }
 
@@ -216,8 +238,10 @@ function buildEmailUnits(rows: readonly ClaimedDelivery[], now: Date): readonly 
   }
 
   const units: SendUnit[] = [];
-  if (quietDeferred.length > 0) {
+  if (quietDeferred.length > SINGLE_DELIVERY) {
     units.push({ rows: quietDeferred, isDigest: true });
+  } else if (quietDeferred.length === SINGLE_DELIVERY) {
+    units.push({ rows: quietDeferred, isDigest: false });
   }
 
   const burstCutoffMs = now.getTime() - BURST_WINDOW_MS;
@@ -300,6 +324,18 @@ async function markFailedRows(
   }
 }
 
+async function invokeSender(
+  sender: ChannelSender,
+  target: DeliveryTarget,
+  message: RenderedMessage,
+): Promise<SendResult> {
+  try {
+    return await sender.send(target, message);
+  } catch (error) {
+    return { ok: false, permanent: false, error: formatError(error) };
+  }
+}
+
 async function deliverUnit(
   deps: SenderDeps,
   unit: SendUnit,
@@ -325,7 +361,8 @@ async function deliverUnit(
     ? renderDigest(notifications, links)
     : renderNotification(first.notification, links);
 
-  const result = await sender.send(
+  const result = await invokeSender(
+    sender,
     { userId: first.userId, email: first.email, category },
     message,
   );
