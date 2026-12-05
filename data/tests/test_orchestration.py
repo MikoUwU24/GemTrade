@@ -1,6 +1,7 @@
 import datetime
 import os
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import psycopg
@@ -13,9 +14,11 @@ from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts._generated import InternalJobResult
+from gemtrade_data.db.job_runs import JobOutcome
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.jobs.financials_sync import DEFAULT_MAX_SYMBOLS, SyncOptions
+from gemtrade_data.orchestration import assets as assets_module
 from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
 from gemtrade_data.orchestration.assets import (
     FUNDAMENTALS_ASSETS,
@@ -262,11 +265,6 @@ def test_definitions_load() -> None:
 def test_financial_statements_asset_invokes_sync_financials_and_records_metadata(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from contextlib import nullcontext
-
-    from gemtrade_data.db.job_runs import JobOutcome
-    from gemtrade_data.orchestration import assets as assets_module
-
     captured: list[SyncOptions] = []
 
     def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
@@ -311,11 +309,6 @@ def test_financial_statements_asset_invokes_sync_financials_and_records_metadata
 def test_financial_statements_asset_fails_when_sync_returns_failed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    from contextlib import nullcontext
-
-    from gemtrade_data.db.job_runs import JobOutcome
-    from gemtrade_data.orchestration import assets as assets_module
-
     def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
         return JobOutcome(
             rows=0,

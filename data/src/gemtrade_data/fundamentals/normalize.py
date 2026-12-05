@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
@@ -16,10 +17,13 @@ from gemtrade_data.adapters.vietcap_financials import (
     StatementKind,
 )
 
+logger = logging.getLogger(__name__)
+
 CompanyType = Literal["normal", "bank", "insurance", "securities"]
 
 ITEM_CODE_PATTERN = re.compile(r"^[a-z]+[0-9]+$")
-NOTE_ITEM_PREFIX = "nos"
+NOTE_ITEM_PREFIX = "no"
+UNKNOWN_CODE_LOG_SAMPLE = 10
 SOURCE_VIETCAP = "vietcap"
 CLASSIFICATION_MIN_NONZERO_FIELDS = 10
 
@@ -95,11 +99,15 @@ def statement_rows(
 ) -> list[StatementRow]:
     allowed_codes = frozenset(known_codes) if known_codes is not None else None
     rows: list[StatementRow] = []
+    excluded_codes: set[str] = set()
+    excluded_cells = 0
     for period in (*raw.years, *raw.quarters):
         for item_code, value in period.values.items():
             if not ITEM_CODE_PATTERN.match(item_code):
                 continue
             if allowed_codes is not None and item_code not in allowed_codes:
+                excluded_codes.add(item_code)
+                excluded_cells += 1
                 continue
             rows.append(
                 StatementRow(
@@ -114,6 +122,16 @@ def statement_rows(
                     source_updated_at=period.source_updated_at,
                 )
             )
+    if excluded_codes:
+        sample = sorted(excluded_codes)[:UNKNOWN_CODE_LOG_SAMPLE]
+        logger.warning(
+            "excluded %d unknown item codes (%d cells) for %s %s: %s",
+            len(excluded_codes),
+            excluded_cells,
+            symbol,
+            section,
+            ", ".join(sample),
+        )
     return rows
 
 

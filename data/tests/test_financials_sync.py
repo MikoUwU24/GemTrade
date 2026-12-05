@@ -24,10 +24,13 @@ from gemtrade_data.adapters.vietcap_financials import (
     VietcapFinancials,
 )
 from gemtrade_data.bronze import BronzeWriter
+from gemtrade_data.config import Settings
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
+from gemtrade_data.jobs import financials_sync as financials_sync_module
 from gemtrade_data.jobs.financials_sync import (
     SyncOptions,
+    open_ssi_shares_lookup,
     pick_symbols,
     sync_financials,
 )
@@ -44,10 +47,11 @@ def _load_fixture_bytes(name: str) -> bytes:
 def _fixture_adapter() -> VietcapFinancials:
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path.endswith("/financial-statement/metrics"):
-            return httpx.Response(200, content=_load_fixture_bytes("metrics.json"))
         parts = path.removeprefix("/api/iq-insight-service/v1/company/").split("/")
         symbol = parts[0]
+        if path.endswith("/financial-statement/metrics"):
+            fixture_name = "metrics.json" if symbol == "FPT" else f"{symbol}_metrics.json"
+            return httpx.Response(200, content=_load_fixture_bytes(fixture_name))
         if len(parts) == 1:
             return httpx.Response(200, content=_load_fixture_bytes(f"{symbol}_profile.json"))
         section = request.url.params.get("section", "")
@@ -558,3 +562,145 @@ def test_ssi_cross_check_auth_error_warns_and_does_not_fail_sync(
     assert outcome.detail["ssi_cross_check"] == "enabled"
     assert outcome.detail["share_mismatches"] == []
     assert any("FS_FPT" in record.message for record in caplog.records)
+
+
+@pytest.mark.db
+def test_sync_preserves_sector_specific_codes_across_company_types(
+    fin_db: psycopg.Connection, tmp_path: Path
+) -> None:
+    _seed_stocks(fin_db, ["FS_VCB", "FS_BVH", "FS_SSI"])
+    source = FakeFinancialsSource(
+        {
+            "FS_VCB": _load_fixture_symbol("VCB", "FS_VCB"),
+            "FS_BVH": _load_fixture_symbol("BVH", "FS_BVH"),
+            "FS_SSI": _load_fixture_symbol("SSI", "FS_SSI"),
+        }
+    )
+
+    outcome = sync_financials(
+        fin_db,
+        source,
+        _make_bronze(tmp_path),
+        SyncOptions(max_symbols=10, run_id="run-sectors", now=lambda: BASE_NOW),
+    )
+
+    assert outcome.status == "success"
+    vcb_codes = {
+        row[0]
+        for row in fin_db.execute(
+            "SELECT DISTINCT item_code FROM financial_statements WHERE symbol = 'FS_VCB'"
+        ).fetchall()
+    }
+    bvh_codes = {
+        row[0]
+        for row in fin_db.execute(
+            "SELECT DISTINCT item_code FROM financial_statements WHERE symbol = 'FS_BVH'"
+        ).fetchall()
+    }
+    ssi_rows = fin_db.execute(
+        "SELECT DISTINCT statement, item_code FROM financial_statements WHERE symbol = 'FS_SSI'"
+    ).fetchall()
+    ssi_codes = {row[1] for row in ssi_rows}
+
+    assert "isb27" in vcb_codes
+    assert any(code.startswith("bsb") for code in vcb_codes)
+    assert any(code.startswith("cfb") for code in vcb_codes)
+
+    assert any(code.startswith("isi") for code in bvh_codes)
+    assert any(code.startswith("bsi") for code in bvh_codes)
+    assert any(code.startswith("cfi") for code in bvh_codes)
+
+    assert any(code.startswith("iss") for code in ssi_codes)
+    assert any(code.startswith("bss") for code in ssi_codes)
+    assert any(code.startswith("cfs") for code in ssi_codes)
+    assert any(stmt == "note" and code.startswith("nos") for stmt, code in ssi_rows)
+
+
+def test_open_ssi_shares_lookup_shapes_comma_parsing_and_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    closed_count = 0
+    responses_by_symbol: dict[str, list[dict[str, object]]] = {
+        "FPT": [
+            {
+                "RepeatedInfo": [
+                    {"Symbol": "OTHER", "ListedShare": "999"},
+                    {"Symbol": "FPT", "ListedShare": "1,885,727,648"},
+                ]
+            }
+        ],
+        "VCB": [
+            {
+                "repeatedinfoList": [
+                    {"Symbol": "vcb", "ListedShare": "5,589,091,262"},
+                ]
+            }
+        ],
+        "MISS": [{"RepeatedInfo": [{"Symbol": "OTHER", "ListedShare": "100"}]}],
+        "EMPTY": [],
+    }
+
+    class FakeSsiClient:
+        def __init__(self, base_url: str, consumer_id: str, consumer_secret: str) -> None:
+            self.base_url = base_url
+            self.consumer_id = consumer_id
+            self.consumer_secret = consumer_secret
+
+        def get_all_pages(self, path: str, params: Mapping[str, str]) -> list[dict[str, object]]:
+            return responses_by_symbol[params["symbol"]]
+
+        def close(self) -> None:
+            nonlocal closed_count
+            closed_count += 1
+
+    monkeypatch.setattr(financials_sync_module, "SsiFcDataClient", FakeSsiClient)
+    settings = Settings.from_env(
+        {
+            "DATABASE_URL": DEFAULT_TEST_DATABASE_URL,
+            "SSI_CONSUMER_ID": "test-id",
+            "SSI_CONSUMER_SECRET": "test-secret",
+        }
+    )
+
+    with open_ssi_shares_lookup(settings) as lookup:
+        assert lookup is not None
+        assert lookup("FPT") == 1_885_727_648
+        assert lookup("VCB") == 5_589_091_262
+        assert lookup("MISS") is None
+        assert lookup("EMPTY") is None
+    assert closed_count == 1
+
+    with pytest.raises(RuntimeError, match="boom"), open_ssi_shares_lookup(settings) as lookup:
+        assert lookup is not None
+        raise RuntimeError("boom")
+    assert closed_count == 2
+
+
+def test_open_ssi_shares_lookup_warns_on_partial_credentials(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    only_id = Settings.from_env(
+        {
+            "DATABASE_URL": DEFAULT_TEST_DATABASE_URL,
+            "SSI_CONSUMER_ID": "only-id",
+            "SSI_CONSUMER_SECRET": "",
+        }
+    )
+    only_secret = Settings.from_env(
+        {
+            "DATABASE_URL": DEFAULT_TEST_DATABASE_URL,
+            "SSI_CONSUMER_ID": "",
+            "SSI_CONSUMER_SECRET": "only-secret",
+        }
+    )
+
+    with caplog.at_level(logging.WARNING):
+        with open_ssi_shares_lookup(only_id) as lookup_a:
+            assert lookup_a is None
+        with open_ssi_shares_lookup(only_secret) as lookup_b:
+            assert lookup_b is None
+
+    warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warnings) == 2
+    assert all("SSI_CONSUMER_ID" in msg and "SSI_CONSUMER_SECRET" in msg for msg in warnings)
+    assert all("only-id" not in msg and "only-secret" not in msg for msg in warnings)

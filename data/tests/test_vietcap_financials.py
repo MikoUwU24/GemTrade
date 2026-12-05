@@ -31,14 +31,15 @@ def _fixture_transport() -> httpx.MockTransport:
         assert request.headers.get("accept") == "application/json"
         assert "gzip" in (request.headers.get("accept-encoding") or "")
         path = request.url.path
-        if path.endswith("/financial-statement/metrics"):
-            return httpx.Response(
-                200,
-                content=_load_fixture_bytes("metrics.json"),
-                headers={"content-type": "application/json"},
-            )
         parts = path.removeprefix("/api/iq-insight-service/v1/company/").split("/")
         symbol = parts[0]
+        if path.endswith("/financial-statement/metrics"):
+            fixture_name = "metrics.json" if symbol == "FPT" else f"{symbol}_metrics.json"
+            return httpx.Response(
+                200,
+                content=_load_fixture_bytes(fixture_name),
+                headers={"content-type": "application/json"},
+            )
         if len(parts) == 1:
             return httpx.Response(
                 200,
@@ -207,16 +208,42 @@ def test_unsuccessful_payload_raises() -> None:
         adapter.profile("UNKNOWN")
 
 
-def test_metrics_maps_titles() -> None:
+def test_metrics_maps_titles_across_all_company_types_and_paces() -> None:
+    now = [100.0]
+    sleeps: list[float] = []
+    requested_paths: list[str] = []
+
+    def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    base_transport = _fixture_transport()
+
+    def tracking_handle(request: httpx.Request) -> httpx.Response:
+        requested_paths.append(request.url.path)
+        return base_transport.handle_request(request)
+
     adapter = VietcapFinancials(
-        _mock_client(_fixture_transport()),
+        _mock_client(httpx.MockTransport(tracking_handle)),
         min_interval_s=10.0,
-        clock=lambda: 0.0,
-        sleep=lambda _s: None,
+        clock=lambda: now[0],
+        sleep=fake_sleep,
     )
 
     items = adapter.metrics()
-    assert len(items) == 122 + 25 + 41 + 157
+
+    assert requested_paths == [
+        "/api/iq-insight-service/v1/company/FPT/financial-statement/metrics",
+        "/api/iq-insight-service/v1/company/VCB/financial-statement/metrics",
+        "/api/iq-insight-service/v1/company/BVH/financial-statement/metrics",
+        "/api/iq-insight-service/v1/company/SSI/financial-statement/metrics",
+    ]
+    assert sleeps == [10.0, 10.0, 10.0]
+
+    # Deduplicated by (statement, item_code) with null-field section headers skipped.
+    keys = [(item.statement, item.item_code) for item in items]
+    assert len(keys) == len(set(keys))
+    assert len(items) == 1964
 
     by_key = {(item.statement, item.item_code): item for item in items}
     bsa1 = by_key[("balance_sheet", "bsa1")]
@@ -225,6 +252,20 @@ def test_metrics_maps_titles() -> None:
     assert bsa1.level == 1
     assert bsa1.parent is None
     assert bsa1.name == "BSA1"
+
+    # Sector-specific codes from bank (VCB), insurance (BVH), securities (SSI) are present.
+    assert ("income_statement", "isb27") in by_key
+    assert ("balance_sheet", "bsb97") in by_key
+    assert ("cash_flow", "cfb75") in by_key
+    assert ("note", "nob152") in by_key
+    assert ("income_statement", "isi103") in by_key
+    assert any(stmt == "balance_sheet" and code.startswith("bsi") for stmt, code in by_key)
+    assert any(stmt == "cash_flow" and code.startswith("cfi") for stmt, code in by_key)
+    assert ("note", "noi1") in by_key
+    assert ("income_statement", "iss115") in by_key
+    assert ("balance_sheet", "bss214") in by_key
+    assert ("cash_flow", "cfs165") in by_key
+    assert ("note", "nos1") in by_key
 
 
 def test_parses_profile_fields_across_company_types() -> None:

@@ -15,7 +15,7 @@ from gemtrade_data.adapters.base import SourceUnavailable
 
 DEFAULT_BASE_URL = "https://trading.vietcap.com.vn/api/iq-insight-service/v1/company"
 DEFAULT_MIN_INTERVAL_S = 10.0
-METRICS_ANCHOR_SYMBOL = "FPT"
+METRICS_ANCHOR_SYMBOLS: tuple[str, ...] = ("FPT", "VCB", "BVH", "SSI")
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 HTTP_OK_MIN = 200
@@ -211,9 +211,14 @@ def _parse_metrics_section(statement: StatementKind, raw_rows: object) -> list[F
         if not isinstance(row, Mapping):
             raise SourceUnavailable(f"Vietcap metrics row in {statement} is not an object")
         item_code = _parse_str(row.get("field"))
+        if item_code is None:
+            # Vietcap emits display-only section heading rows with field=null.
+            continue
         level = _parse_int(row.get("level"))
-        if item_code is None or level is None:
-            raise SourceUnavailable(f"Vietcap metrics row missing field/level in {statement}")
+        if level is None:
+            raise SourceUnavailable(
+                f"Vietcap metrics row {item_code!r} missing level in {statement}"
+            )
         items.append(
             FinancialItem(
                 statement=statement,
@@ -262,11 +267,18 @@ class VietcapFinancials:
         )
 
     def metrics(self) -> list[FinancialItem]:
-        data, _ = self._get_data(f"/{METRICS_ANCHOR_SYMBOL}/financial-statement/metrics")
+        seen: set[tuple[StatementKind, str]] = set()
         items: list[FinancialItem] = []
-        for api_section, statement in SECTION_TO_STATEMENT.items():
-            if api_section in data:
-                items.extend(_parse_metrics_section(statement, data[api_section]))
+        for anchor in METRICS_ANCHOR_SYMBOLS:
+            data, _ = self._get_data(f"/{anchor}/financial-statement/metrics")
+            for api_section, statement in SECTION_TO_STATEMENT.items():
+                if api_section not in data:
+                    continue
+                for item in _parse_metrics_section(statement, data[api_section]):
+                    key = (item.statement, item.item_code)
+                    if key not in seen:
+                        seen.add(key)
+                        items.append(item)
         return items
 
     def profile(self, symbol: str) -> RawProfile:

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import copy
+import logging
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
 import httpx
+import pytest
 
 from gemtrade_data.adapters.vietcap_financials import (
     RawPeriod,
@@ -29,14 +31,15 @@ FIXTURES_DIR = Path(__file__).parent / "fixtures" / "vietcap"
 def _fixture_adapter() -> VietcapFinancials:
     def handle(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        if path.endswith("/financial-statement/metrics"):
-            return httpx.Response(
-                200,
-                content=(FIXTURES_DIR / "metrics.json").read_bytes(),
-                headers={"content-type": "application/json"},
-            )
         parts = path.removeprefix("/api/iq-insight-service/v1/company/").split("/")
         symbol = parts[0]
+        if path.endswith("/financial-statement/metrics"):
+            fixture_name = "metrics.json" if symbol == "FPT" else f"{symbol}_metrics.json"
+            return httpx.Response(
+                200,
+                content=(FIXTURES_DIR / fixture_name).read_bytes(),
+                headers={"content-type": "application/json"},
+            )
         if len(parts) == 1:
             return httpx.Response(
                 200,
@@ -237,11 +240,126 @@ def test_statement_rows_section_mappings_on_real_fixtures() -> None:
     assert {row.statement for row in ssi_bs_rows} == {"balance_sheet", "note"}
     assert all(row.item_code.startswith("nos") for row in ssi_bs_rows if row.statement == "note")
 
-    # Known codes from metrics.json filter works on real statements.
+    # Known codes from merged metrics filter works on real statements across all 4 company types.
     known_codes = {item.item_code for item in _fixture_adapter().metrics()}
     filtered_is = statement_rows("FPT", "INCOME_STATEMENT", fpt_is, known_codes=known_codes)
     assert filtered_is
     assert all(row.item_code in known_codes for row in filtered_is)
+
+    vcb_is = statement_rows(
+        "VCB",
+        "INCOME_STATEMENT",
+        _load_statements("VCB", "INCOME_STATEMENT"),
+        known_codes=known_codes,
+    )
+    vcb_bs = statement_rows(
+        "VCB", "BALANCE_SHEET", _load_statements("VCB", "BALANCE_SHEET"), known_codes=known_codes
+    )
+    vcb_cf = statement_rows(
+        "VCB", "CASH_FLOW", _load_statements("VCB", "CASH_FLOW"), known_codes=known_codes
+    )
+    assert any(row.item_code == "isb27" for row in vcb_is)
+    assert any(row.item_code.startswith("bsb") for row in vcb_bs)
+    assert any(row.item_code.startswith("cfb") for row in vcb_cf)
+
+    bvh_is = statement_rows(
+        "BVH",
+        "INCOME_STATEMENT",
+        _load_statements("BVH", "INCOME_STATEMENT"),
+        known_codes=known_codes,
+    )
+    bvh_bs = statement_rows(
+        "BVH", "BALANCE_SHEET", _load_statements("BVH", "BALANCE_SHEET"), known_codes=known_codes
+    )
+    bvh_cf = statement_rows(
+        "BVH", "CASH_FLOW", _load_statements("BVH", "CASH_FLOW"), known_codes=known_codes
+    )
+    assert any(row.item_code.startswith("isi") for row in bvh_is)
+    assert any(row.item_code.startswith("bsi") for row in bvh_bs)
+    assert any(row.item_code.startswith("cfi") for row in bvh_cf)
+
+    ssi_is = statement_rows(
+        "SSI",
+        "INCOME_STATEMENT",
+        _load_statements("SSI", "INCOME_STATEMENT"),
+        known_codes=known_codes,
+    )
+    ssi_bs = statement_rows(
+        "SSI", "BALANCE_SHEET", _load_statements("SSI", "BALANCE_SHEET"), known_codes=known_codes
+    )
+    ssi_cf = statement_rows(
+        "SSI", "CASH_FLOW", _load_statements("SSI", "CASH_FLOW"), known_codes=known_codes
+    )
+    assert any(row.item_code.startswith("iss") for row in ssi_is)
+    assert any(row.item_code.startswith("bss") for row in ssi_bs)
+    assert any(row.item_code.startswith("cfs") for row in ssi_cf)
+    assert any(row.statement == "note" and row.item_code.startswith("nos") for row in ssi_bs)
+
+
+def test_statement_rows_maps_all_note_prefixes() -> None:
+    raw = RawStatements(
+        symbol="MIX",
+        section="BALANCE_SHEET",
+        statement="balance_sheet",
+        years=[
+            RawPeriod(
+                period_type="year",
+                fiscal_year=2025,
+                fiscal_quarter=0,
+                public_date=None,
+                source_updated_at=None,
+                values={
+                    "noc1": Decimal("1"),
+                    "nob2": Decimal("2"),
+                    "noi3": Decimal("3"),
+                    "nos4": Decimal("4"),
+                    "bsa1": Decimal("5"),
+                },
+            )
+        ],
+        quarters=[],
+    )
+    rows = statement_rows("MIX", "BALANCE_SHEET", raw)
+    by_code = {row.item_code: row.statement for row in rows}
+    assert by_code == {
+        "noc1": "note",
+        "nob2": "note",
+        "noi3": "note",
+        "nos4": "note",
+        "bsa1": "balance_sheet",
+    }
+
+
+def test_statement_rows_warns_when_unknown_valid_pattern_codes_are_excluded(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    raw = RawStatements(
+        symbol="FPT",
+        section="BALANCE_SHEET",
+        statement="balance_sheet",
+        years=[
+            RawPeriod(
+                period_type="year",
+                fiscal_year=2025,
+                fiscal_quarter=0,
+                public_date=None,
+                source_updated_at=None,
+                values={
+                    "bsa1": Decimal("100"),
+                    "bsx999": Decimal("42"),
+                },
+            )
+        ],
+        quarters=[],
+    )
+    with caplog.at_level(logging.WARNING):
+        rows = statement_rows("FPT", "BALANCE_SHEET", raw, known_codes={"bsa1"})
+
+    assert [row.item_code for row in rows] == ["bsa1"]
+    warning_messages = [
+        record.message for record in caplog.records if record.levelno == logging.WARNING
+    ]
+    assert any("FPT" in msg and "bsx999" in msg and "1" in msg for msg in warning_messages)
 
 
 def test_statement_rows_preserves_revision_metadata_for_upsert() -> None:

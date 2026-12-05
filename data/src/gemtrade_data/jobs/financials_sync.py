@@ -78,12 +78,19 @@ def _parse_listed_share(raw: object) -> int | None:
 @contextmanager
 def open_ssi_shares_lookup(settings: Settings) -> Iterator[SsiSharesLookup | None]:
     """Yield an SSI ListedShare lookup when credentials exist, closing the HTTP client on exit."""
-    if not settings.ssi_consumer_id or not settings.ssi_consumer_secret:
+    consumer_id = settings.ssi_consumer_id
+    consumer_secret = settings.ssi_consumer_secret
+    if not consumer_id or not consumer_secret:
+        if bool(consumer_id) != bool(consumer_secret):
+            logger.warning(
+                "SSI credentials incomplete (SSI_CONSUMER_ID=%s, SSI_CONSUMER_SECRET=%s); "
+                "skipping SSI share-count cross-check",
+                "set" if consumer_id else "missing",
+                "set" if consumer_secret else "missing",
+            )
         yield None
         return
-    client = SsiFcDataClient(
-        settings.ssi_base_url, settings.ssi_consumer_id, settings.ssi_consumer_secret
-    )
+    client = SsiFcDataClient(settings.ssi_base_url, consumer_id, consumer_secret)
 
     def lookup(symbol: str) -> int | None:
         pages = client.get_all_pages(SECURITIES_PATH, {"symbol": symbol})
