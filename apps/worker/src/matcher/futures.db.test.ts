@@ -422,3 +422,45 @@ describe("worker futures fill without contract details", () => {
     expect(warnings).toEqual([expect.objectContaining({ orderId, symbol: ORPHAN_FUT_SYM })]);
   });
 });
+
+const FUT_NOTIF_QTY = 1;
+const FUT_NOTIF_PRICE = 13_000;
+const FUT_NOTIF_BAR_OPEN = 13_010;
+const FUT_NOTIF_BAR_HIGH = 13_020;
+const FUT_NOTIF_BAR_LOW = 12_990;
+const FUT_NOTIF_BAR_VOL = 100;
+const FUT_NOTIF_ONE = 1;
+
+describe("worker futures order_filled notifications (BR-70)", () => {
+  it("futures fill inserts 1 order_filled notification with exact payload and dedupe_key", async () => {
+    const userId = await createVerifiedTestUser(db, `fn1@${DOMAIN}`);
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: PLACED_AT });
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestFuturesOrder(db, {
+      accountId: derivatives.id, symbol: FUT_SYM, side: "buy", type: "LO",
+      quantity: FUT_NOTIF_QTY, limitPrice: FUT_NOTIF_PRICE,
+      placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const bar = {
+      startMs: BAR_1005_MS, open: FUT_NOTIF_BAR_OPEN, high: FUT_NOTIF_BAR_HIGH,
+      low: FUT_NOTIF_BAR_LOW, close: FUT_NOTIF_PRICE, volume: FUT_NOTIF_BAR_VOL,
+    };
+    expect(await applyBarFill(makeDeps(`test:orders:${randomUUID()}`), { orderId, bar })).toBe("filled");
+
+    const rows = await db
+      .selectFrom("notifications")
+      .select(["type", "payload", "dedupe_key", "created_at"])
+      .where("user_id", "=", userId)
+      .execute();
+    expect(rows).toHaveLength(FUT_NOTIF_ONE);
+    expect(rows[0]).toEqual({
+      type: "order_filled",
+      dedupe_key: `fill:${orderId}:${new Date(BAR_1005_MS).toISOString()}`,
+      created_at: new Date(BAR_1005_MS),
+      payload: {
+        orderId, symbol: FUT_SYM, side: "buy",
+        filledQty: FUT_NOTIF_QTY, avgPrice: FUT_NOTIF_PRICE, status: "filled",
+      },
+    });
+  });
+});
