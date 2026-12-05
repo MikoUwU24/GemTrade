@@ -9,6 +9,7 @@ from typing import Any
 import msgpack
 import pytest
 
+from gemtrade_data.cli import resolve_standby_symbols
 from gemtrade_data.contracts._generated import (
     ClockEvent,
     SessionEvent,
@@ -382,3 +383,32 @@ def test_dnse_stream_source_sends_unsubscribe_and_subscribe_frames() -> None:
     assert len(subs) == 2
     assert subs[1]["channels"] == [{"name": "tick_extra.G1.msgpack", "symbols": ["S7NEW"]}]
     assert [sym for shard in source.shards for sym in shard.trade_symbols] == ["FPT", "S7NEW"]
+
+
+def test_rollover_subscribes_both_sources() -> None:
+    """With a standby subset, futures rollover still unsubscribes old and subscribes new on both."""
+
+    def load(trading_date: datetime.date) -> Mapping[str, str]:
+        return {"VN30F1M": "S7NEW" if trading_date >= DAY_2.date() else "S7OLD"}
+
+    resolver = AliasResolver(load)
+    primary_initial = resolver.resolve(["FPT", "CEO", "VN30F1M"], DAY_1.date())
+    standby_initial = resolve_standby_symbols(["FPT", "VN30F1M"], primary_initial, resolver.aliases)
+    assert primary_initial == ["FPT", "CEO", "S7OLD"]
+    assert standby_initial == ["FPT", "S7OLD"]
+
+    clock = MutableClock(DAY_1)
+    primary = FakeSubscribableSource(
+        "dnse", primary_initial, steps=[0.04, lambda: clock.set(DAY_2)]
+    )
+    standby = FakeSubscribableSource("rest_poll", standby_initial)
+
+    _run_with_resolver([primary, standby], clock, resolver)
+
+    assert primary.unsubscribed == [["S7OLD"]]
+    assert primary.subscribed == [["S7NEW"]]
+    assert primary.current == ["FPT", "CEO", "S7NEW"]
+
+    assert standby.unsubscribed == [["S7OLD"]]
+    assert standby.subscribed == [["S7NEW"]]
+    assert standby.current == ["FPT", "S7NEW"]

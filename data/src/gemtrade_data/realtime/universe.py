@@ -1,0 +1,83 @@
+"""Prioritized DNSE stream symbol universe and connection-budget enforcement."""
+
+import math
+from collections.abc import Sequence
+from typing import Final
+
+import psycopg
+
+from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS
+
+EXCHANGES: Final = ("HOSE", "HNX", "UPCOM")
+CONTINUOUS_FUTURES_ALIASES: Final = ("VN30F1M", "VN30F2M")
+VN30_FUTURE_LIKE_PATTERN: Final = "41I1%"
+
+_UNIVERSE_SQL: Final = """
+SELECT symbol
+FROM instruments
+WHERE status = 'listed'
+  AND (
+    (kind = 'index' AND symbol = ANY(%s))
+    OR (kind = 'future' AND symbol LIKE %s)
+    OR (kind IN ('stock', 'etf') AND exchange = ANY(%s))
+  )
+ORDER BY
+  CASE
+    WHEN kind = 'index' THEN 0
+    WHEN kind = 'future' THEN 1
+    WHEN exchange = 'HOSE' THEN 2
+    WHEN exchange = 'HNX' THEN 3
+    WHEN exchange = 'UPCOM' THEN 4
+    ELSE 5
+  END,
+  symbol ASC
+"""
+
+
+def validate_exchanges(exchanges: Sequence[str]) -> tuple[str, ...]:
+    """Normalize and validate requested stock/ETF exchanges against `EXCHANGES`."""
+    if not exchanges:
+        raise ValueError(f"exchanges must not be empty; choose from {list(EXCHANGES)}")
+    normalized = tuple(name.strip().upper() for name in exchanges)
+    unknown = [name for name in normalized if name not in EXCHANGES]
+    if unknown:
+        raise ValueError(f"unknown exchanges {unknown}; choose from {list(EXCHANGES)}")
+    return tuple(dict.fromkeys(normalized))
+
+
+def load_universe(conn: psycopg.Connection, exchanges: Sequence[str]) -> list[str]:
+    """Return listed stream symbols ordered by priority without continuous-future aliases.
+
+    Priority: indices -> VN30 futures (`41I1%`) -> HOSE -> HNX -> UPCOM (each sorted by symbol).
+    Listed indices and VN30 futures are always included regardless of `exchanges`.
+    """
+    selected = validate_exchanges(exchanges)
+    rows = conn.execute(
+        _UNIVERSE_SQL, (list(INDEX_SYMBOLS), VN30_FUTURE_LIKE_PATTERN, list(selected))
+    ).fetchall()
+    return [str(row[0]) for row in rows]
+
+
+def check_budget(
+    symbols: Sequence[str],
+    *,
+    max_pairs: int,
+    max_connections: int,
+    session_channels: int,
+) -> int:
+    """Return required DNSE connections, or raise `ValueError` when over capacity."""
+    if max_pairs <= 0 or max_connections <= 0 or session_channels < 0:
+        raise ValueError(
+            f"invalid DNSE budget parameters: max_pairs={max_pairs}, "
+            f"max_connections={max_connections}, session_channels={session_channels}"
+        )
+    total_pairs = len(symbols) + session_channels
+    capacity = max_pairs * max_connections
+    if total_pairs > capacity:
+        raise ValueError(
+            f"universe requires {total_pairs} pairs, exceeding DNSE capacity of {capacity} "
+            f"({max_connections} connections x {max_pairs} pairs); subscribe fewer exchanges"
+        )
+    if total_pairs == 0:
+        return 0
+    return math.ceil(total_pairs / max_pairs)

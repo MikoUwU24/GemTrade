@@ -98,6 +98,14 @@ class RestPollSource:
         self._feed = DnseFeedState(self._instruments, src=SOURCE_NAME)
         self._failing = False
 
+    @property
+    def symbols(self) -> tuple[str, ...]:
+        return tuple(self._symbols)
+
+    @property
+    def interval_s(self) -> float:
+        return self._interval_s
+
     def subscribe(self, symbols: Sequence[str]) -> None:
         """Add symbols to the polling list and adjust the interval floor if needed."""
         pending = [sym for sym in dict.fromkeys(symbols) if sym not in self._symbols]

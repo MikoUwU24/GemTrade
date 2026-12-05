@@ -4,7 +4,7 @@ Mã nguồn: `data/src/gemtrade_data/realtime/` và `marketdata/`. Ba dịch v�
 
 ## 1. Ingestor (`ingestor.py`, `cli.py`)
 
-`gemtrade-data ingest --primary {binance,replay,dnse} [--standby {replay,rest_poll,none}] [--session {auto,hose,always}] [--replay-file F] [--standby-file F] [--replay-speed {1,10,60}] [--replay-market M] [--symbols A,B] [--poll-interval S] [--allow-replay-standby]`.
+`gemtrade-data ingest --primary {binance,replay,dnse} [--standby {replay,rest_poll,none}] [--session {auto,hose,always}] [--replay-file F] [--standby-file F] [--replay-speed {1,10,60}] [--replay-market M] [--symbols A,B] [--standby-symbols A,B] [--poll-interval S] [--allow-replay-standby]`.
 
 | Nguồn (`TickSource`) | File | Mô tả |
 |---|---|---|
@@ -13,7 +13,22 @@ Mã nguồn: `data/src/gemtrade_data/realtime/` và `marketdata/`. Ba dịch v�
 | `dnse` | `realtime/dnse_stream.py` | WebSocket msgpack, kênh bảng `G1` |
 | `rest_poll` | `realtime/rest_poll.py` | Standby: poll `/price/{symbol}/trades` |
 
-Ràng buộc tham số (`_ingest_specs` trong `cli.py`): replay cần `--replay-file`; `--primary dnse|rest_poll --standby replay` bị từ chối trừ khi `--allow-replay-standby`; standby cùng loại cần `--standby-file` riêng. Mọi nguồn dùng chung `QUEUE_LIMIT = 100_000` (`sources.py`).
+Ràng buộc tham số (`_ingest_specs` trong `cli.py`): replay cần `--replay-file`; `--primary dnse|rest_poll --standby replay` bị từ chối trừ khi `--allow-replay-standby`; standby cùng loại cần `--standby-file` riêng; `--standby-symbols` chỉ hợp lệ khi `--standby rest_poll` (nếu `--standby` là `none` hoặc `replay` sẽ báo `ValueError`). Mọi nguồn dùng chung `QUEUE_LIMIT = 100_000` (`sources.py`).
+
+### Danh sách mã theo sàn (`realtime/universe.py`, `cli.py`)
+
+`gemtrade-data universe [--exchanges HOSE,HNX,UPCOM]` sinh danh sách mã cho stream DNSE trực tiếp từ bảng `instruments` thay cho câu SQL rời trong script vận hành:
+
+- **Lọc và thứ tự ưu tiên** (`load_universe`, `validate_exchanges`, hằng `EXCHANGES = ("HOSE", "HNX", "UPCOM")`): chỉ lấy mã `status = 'listed'`, loại trừ chứng quyền (`kind = 'cw'`) và mọi mã không còn niêm yết (`status <> 'listed'`), và chỉ lấy các chỉ số thuộc `INDEX_SYMBOLS` (`adapters/dnse_source.py`: `VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`) để không đăng ký im lặng kênh chỉ số DNSE không phát. Thứ tự ưu tiên cố định: chỉ số → HĐTL VN30 (`kind = 'future'` khớp `VN30_FUTURE_LIKE_PATTERN = "41I1%"`) → cổ phiếu/ETF `HOSE` → `HNX` → `UPCOM`, mỗi nhóm sắp tăng dần theo `symbol`. Chỉ số và HĐTL `41I1%` luôn được gồm bất kể `--exchanges`; `plan_shards` giữ nguyên thứ tự nên kênh phiên, chỉ số, HĐTL và HOSE nằm ở các shard đầu.
+- **Kiểm tra trần kết nối** (`check_budget`): kiểm `len(symbols) + len(SESSION_MARKETS)` so với `MAX_PAIRS_PER_CONNECTION * MAX_CONNECTIONS` (200 × 10 = 2.000 cặp) và trả về số kết nối cần dùng; vượt trần thì báo `ValueError` kèm tổng số cặp cần dùng (không tự nới giới hạn).
+- **Đầu ra**: `stdout` in đúng một dòng gồm `CONTINUOUS_FUTURES_ALIASES` (`VN30F1M`, `VN30F2M`) nối với kết quả `load_universe`, phân tách bằng dấu phẩy; `stderr` in `<n> symbols, <k> connections`.
+
+### Tập dự phòng `--standby-symbols` và seed khởi động (`cli.py`, `rest_poll.py`)
+
+- `VnMarket` lưu `standby_symbols` (mặc định bằng toàn bộ `symbols` khi không truyền `--standby-symbols`, giữ nguyên hành vi cũ). Cả `--symbols` và `--standby-symbols` dùng chung `_parse_symbols` (cắt khoảng trắng và chuyển chữ hoa, bỏ phần tử rỗng). `resolve_standby_symbols` resolve alias qua `resolve_aliases` dùng cùng bảng `alias_resolver.aliases` đã nạp cho `--symbols` (không gọi lại `alias_resolver.resolve()`), khử trùng giữ thứ tự, và từ chối bằng `ValueError` nếu có mã nằm ngoài `--symbols`.
+- `RestPollSource` nhận `market.standby_symbols` (đọc qua `symbols` và `interval_s`), nên `poll_interval_s` tính theo tập dự phòng (ví dụ ~440 mã HOSE giữ chu kỳ ~226 s/vòng thay vì ~796 s/vòng cho cả 3 sàn). Khi alias HĐTL đổi trong ngày, `run_ingestor` vẫn gọi `subscribe`/`unsubscribe` trên cả `DnseStreamSource` và `RestPollSource`.
+- **Seed giá tham chiếu lúc khởi động**: `load_vn_market` gọi `seed_missing_references(settings, market.standby_symbols)` thay vì toàn bộ `market.symbols`, tránh việc hạn mức `secdef` (1.000/giờ) chặn khởi động hơn 1 giờ khi job `preopen_reference` 06:00 chưa chạy. Nếu có `skipped = len(market.symbols) - len(market.standby_symbols) > 0`, ghi ra `stderr`: `ingest: seed-reference skipped for <n> symbols outside --standby-symbols; the 06:00 job covers them`.
+- **Phạm vi khi failover (Ruling 5)**: khi chuyển sang standby `rest_poll`, các mã nằm ngoài `--standby-symbols` (chẳng hạn cổ phiếu HNX/UPCoM khi dự phòng đặt ở tập HOSE) sẽ **không nhận tick mới** cho đến khi stream chính `dnse` nối lại và chạy `_backfill` lấp khoảng trống.
 
 ### Failover (`failover.py`, `ingestor.py`)
 

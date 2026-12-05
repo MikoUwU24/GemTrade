@@ -74,8 +74,14 @@ from gemtrade_data.realtime.dnse_budget import (
     session_budget,
     trades_budget,
 )
+from gemtrade_data.realtime.dnse_messages import SESSION_MARKETS
 from gemtrade_data.realtime.dnse_sessions import DnseSessionSnapshot
-from gemtrade_data.realtime.dnse_stream import BackfillResume, build_dnse_stream_source
+from gemtrade_data.realtime.dnse_stream import (
+    MAX_CONNECTIONS,
+    MAX_PAIRS_PER_CONNECTION,
+    BackfillResume,
+    build_dnse_stream_source,
+)
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
 from gemtrade_data.realtime.ingestor import run_ingestor
@@ -100,6 +106,13 @@ from gemtrade_data.realtime.session_hours import (
     session_with_live_phases,
 )
 from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSource
+from gemtrade_data.realtime.universe import (
+    CONTINUOUS_FUTURES_ALIASES,
+    EXCHANGES,
+    check_budget,
+    load_universe,
+    validate_exchanges,
+)
 
 FILE_URI_PREFIX = "file://"
 EXIT_SUCCESS = 0
@@ -109,6 +122,10 @@ DEFAULT_VALKEY_URL = "redis://localhost:6380/0"
 INGEST_PRIMARIES = ("binance", "replay", "dnse")
 INGEST_STANDBYS = ("replay", "rest_poll", "none")
 VN_SOURCES = frozenset({"dnse", "rest_poll"})
+
+
+def _parse_symbols(raw: str) -> list[str]:
+    return [part.strip().upper() for part in raw.split(",") if part.strip()]
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
@@ -193,10 +210,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     ingest_live.add_argument(
         "--symbols",
-        type=lambda raw: raw.upper().split(","),
+        type=_parse_symbols,
         default=None,
         help="binance pairs, or VN instruments for dnse/rest_poll (VN30F1M/VN30F2M resolve to "
         "the front contracts)",
+    )
+    ingest_live.add_argument(
+        "--standby-symbols",
+        type=_parse_symbols,
+        default=None,
+        help="subset of --symbols polled by --standby rest_poll (default: all --symbols)",
     )
     ingest_live.add_argument(
         "--poll-interval",
@@ -223,6 +246,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "archive", help="tick archiver: md:ticks to bronze Parquet, acked after the file is on disk"
     )
     archive.add_argument("--consumer", default=ArchiverOptions.consumer)
+
+    universe = commands.add_parser(
+        "universe", help="print prioritized DNSE stream symbol list from instruments"
+    )
+    universe.add_argument(
+        "--exchanges",
+        type=lambda raw: raw.split(","),
+        default=list(EXCHANGES),
+        help=f"comma-separated exchanges (default: {','.join(EXCHANGES)})",
+    )
 
     corp_import = commands.add_parser(
         "import-corporate-actions",
@@ -312,11 +345,16 @@ class VnMarket:
 
     symbols: list[str]
     instruments: dict[str, InstrumentMeta]
+    standby_symbols: Sequence[str] = ()
+
+    def __post_init__(self) -> None:
+        if not self.standby_symbols:
+            object.__setattr__(self, "standby_symbols", self.symbols)
 
 
 @dataclass(frozen=True)
 class VnContext:
-    load_market: Callable[[Sequence[str]], VnMarket]
+    load_market: Callable[[Sequence[str], Sequence[str] | None], VnMarket]
     session: SessionPolicy
     # Seq marks of today persisted by a previous ingestor (empty on a fresh start).
     marks: Mapping[str, SeqMark] = field(default_factory=dict)
@@ -360,11 +398,29 @@ def _load_instruments(settings: Settings) -> dict[str, InstrumentMeta]:
         return load_instruments(conn)
 
 
+def resolve_standby_symbols(
+    standby_requested: Sequence[str] | None,
+    primary_symbols: Sequence[str],
+    aliases: Mapping[str, str],
+) -> list[str]:
+    if standby_requested is None:
+        return list(primary_symbols)
+    resolved = list(dict.fromkeys(resolve_aliases(standby_requested, aliases)))
+    primary_set = set(primary_symbols)
+    extra = [symbol for symbol in resolved if symbol not in primary_set]
+    if extra:
+        raise ValueError(
+            f"--standby-symbols contains symbol(s) not in --symbols: {', '.join(extra)}"
+        )
+    return resolved
+
+
 def load_vn_market(
     settings: Settings,
     requested: Sequence[str],
     alias_resolver: AliasResolver | None = None,
     trading_date: date | None = None,
+    standby_requested: Sequence[str] | None = None,
 ) -> VnMarket:
     day = trading_date or vn_today()
     with connect(settings) as conn:
@@ -373,13 +429,22 @@ def load_vn_market(
             rows = conn.execute(
                 "SELECT alias, symbol FROM continuous_futures_on(%s)", (day,)
             ).fetchall()
-            aliases: dict[str, str] = {str(row[0]): str(row[1]) for row in rows}
-            symbols = resolve_aliases(requested, aliases)
+            aliases: Mapping[str, str] = {str(row[0]): str(row[1]) for row in rows}
+            symbols = list(dict.fromkeys(resolve_aliases(requested, aliases)))
         else:
             symbols = alias_resolver.resolve(requested, day)
-            resolve_aliases(requested, alias_resolver.aliases)
-    market = VnMarket(symbols, instruments)
-    seed_missing_references(settings, market.symbols)
+            aliases = alias_resolver.aliases
+            resolve_aliases(requested, aliases)
+    standby_symbols = resolve_standby_symbols(standby_requested, symbols, aliases)
+    market = VnMarket(symbols, instruments, standby_symbols=standby_symbols)
+    skipped = len(market.symbols) - len(market.standby_symbols)
+    if skipped > 0:
+        print(
+            f"ingest: seed-reference skipped for {skipped} symbols outside --standby-symbols; "
+            "the 06:00 job covers them",
+            file=sys.stderr,
+        )
+    seed_missing_references(settings, market.standby_symbols)
     return market
 
 
@@ -438,7 +503,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
         )
     return RestPollSource(
         DnseTradeHistory(client, budget=vn.trades, share=POLL_SHARE),
-        market.symbols,
+        market.standby_symbols,
         instruments=market.instruments,
         clock=vn.clock,
         session=vn.session,
@@ -465,7 +530,7 @@ def build_ingest_sources(
             raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
         clock = LiveClock()
         runtime = _VnRuntime(
-            market=vn.load_market(args.symbols),
+            market=vn.load_market(args.symbols, args.standby_symbols),
             session=vn.session,
             clock=clock,
             trades=trades_budget(clock),
@@ -489,6 +554,10 @@ def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]
         if args.standby == args.primary and standby_file == args.replay_file:
             raise ValueError("a same-kind --standby needs its own --standby-file")
         specs.append((args.standby, standby_name, standby_file))
+    if args.standby_symbols is not None and args.standby != "rest_poll":
+        raise ValueError(
+            f"--standby-symbols requires --standby rest_poll (got --standby {args.standby})"
+        )
     if args.primary in VN_SOURCES and args.standby == "replay" and not args.allow_replay_standby:
         raise ValueError(
             f"--standby replay behind --primary {args.primary} would publish an old recording "
@@ -532,7 +601,13 @@ def _run_ingest(args: argparse.Namespace) -> int:
         else None
     )
     vn = VnContext(
-        lambda symbols: load_vn_market(Settings.from_env(), symbols, alias_resolver, today),
+        lambda symbols, standby_symbols: load_vn_market(
+            Settings.from_env(),
+            symbols,
+            alias_resolver,
+            today,
+            standby_requested=standby_symbols,
+        ),
         session,
         marks,
     )
@@ -603,6 +678,22 @@ def _run_archive(args: argparse.Namespace) -> int:
     finally:
         signal.signal(signal.SIGTERM, previous)
         client.close()
+    return EXIT_SUCCESS
+
+
+def _run_universe(args: argparse.Namespace) -> int:
+    exchanges = validate_exchanges(args.exchanges)
+    settings = Settings.from_env()
+    with connect(settings) as conn:
+        symbols = load_universe(conn, exchanges)
+    connections = check_budget(
+        symbols,
+        max_pairs=MAX_PAIRS_PER_CONNECTION,
+        max_connections=MAX_CONNECTIONS,
+        session_channels=len(SESSION_MARKETS),
+    )
+    print(",".join((*CONTINUOUS_FUTURES_ALIASES, *symbols)))
+    print(f"{len(symbols)} symbols, {connections} connections", file=sys.stderr)
     return EXIT_SUCCESS
 
 
@@ -918,6 +1009,12 @@ def main(
             return _run_process(args)
         except Exception as exc:
             print(f"process failed: {exc!r}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "universe":
+        try:
+            return _run_universe(args)
+        except Exception as exc:
+            print(f"universe failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
