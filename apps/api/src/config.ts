@@ -4,6 +4,7 @@ import { compileTrustList, type TrustProxySetting } from "./client-ip.js";
 
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
+const NOTIFY_LINK_SECRET_MIN_LENGTH = 32;
 
 /** Throws with an operator-facing message on `true` or a malformed address. */
 export function parseTrustProxy(raw: string): TrustProxySetting {
@@ -48,6 +49,14 @@ const envSchema = z.object({
   MARKET_CLOCK: z.enum(["live", "replay"], {
     error: "MARKET_CLOCK must be one of: live, replay",
   }).default("live"),
+  NOTIFY_LINK_SECRET: z
+    .string({
+      error: "NOTIFY_LINK_SECRET is required and must be at least 32 characters.",
+    })
+    .min(
+      NOTIFY_LINK_SECRET_MIN_LENGTH,
+      "NOTIFY_LINK_SECRET is required and must be at least 32 characters.",
+    ),
 });
 
 export interface ApiConfig {
@@ -61,6 +70,7 @@ export interface ApiConfig {
   readonly trustProxy: TrustProxySetting;
   readonly wsAllowMissingOrigin: boolean;
   readonly marketClock: "live" | "replay";
+  readonly notifyLinkSecret: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -82,5 +92,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     trustProxy: values.TRUST_PROXY,
     wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
     marketClock: values.MARKET_CLOCK,
+    notifyLinkSecret: values.NOTIFY_LINK_SECRET,
   };
 }

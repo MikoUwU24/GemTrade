@@ -23,6 +23,7 @@ const app = buildApp(
     clock: () => new Date(),
     marketClock: replayClock === null ? () => new Date() : () => replayClock.now(),
     appOrigin: config.appOrigin,
+    notifyLinkSecret: config.notifyLinkSecret,
   },
   {
     logger: true,

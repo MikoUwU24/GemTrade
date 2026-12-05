@@ -1,6 +1,6 @@
-import type { NotificationType } from "@gemtrade/contracts";
+import type { NotificationCategory, NotificationChannel, NotificationSettings, NotificationType } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
-import { insertNotification } from "@gemtrade/notification-store";
+import { insertNotification, signUnsubscribe } from "@gemtrade/notification-store";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,13 +16,23 @@ const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:638
 const APP_ORIGIN = "http://app.test";
 const EMAIL_DOMAIN = "@notifications-api-test.example";
 const BASE_TIME = new Date("2030-01-07T08:00:00.000Z");
+const TEST_LINK_SECRET = "test-notify-link-secret-with-at-least-32-chars";
 
 const HTTP = {
   ok: 200,
+  noContent: 204,
   badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
+  notFound: 404,
+  unprocessable: 422,
 } as const;
+
+const COUNT_ZERO = 0;
+const COUNT_ONE = 1;
+const COUNT_TWO = 2;
+const UNREAD_COUNT_PATH = "/notifications/unread-count";
+const SETTINGS_PATH = "/notification-settings";
 
 interface NotificationDto {
   readonly id: string;
@@ -95,6 +105,41 @@ async function getNotifications(path: string, cookie?: string) {
   return app.inject({ method: "GET", url: `${API_PREFIX}${path}`, headers });
 }
 
+async function requestApi(input: {
+  readonly method: "GET" | "POST" | "PUT";
+  readonly path: string;
+  readonly cookie?: string;
+  readonly payload?: Record<string, unknown>;
+  readonly omitOrigin?: boolean;
+}) {
+  const headers: Record<string, string> = {};
+  if (!input.omitOrigin) headers["origin"] = APP_ORIGIN;
+  if (input.cookie !== undefined) headers["cookie"] = input.cookie;
+  return app.inject({
+    method: input.method,
+    url: `${API_PREFIX}${input.path}`,
+    headers,
+    ...(input.payload === undefined ? {} : { payload: input.payload }),
+  });
+}
+
+function buildPreferences(
+  values: Record<NotificationChannel, boolean>,
+): Record<NotificationCategory, Record<NotificationChannel, boolean>> {
+  return {
+    alerts: { ...values },
+    orders: { ...values },
+    margin: { ...values },
+    expiry: { ...values },
+    system: { ...values },
+  };
+}
+
+function flipLastChar(token: string): string {
+  const last = token.at(-1);
+  return `${token.slice(0, -1)}${last === "a" ? "b" : "a"}`;
+}
+
 beforeAll(async () => {
   clock = new FakeClock(BASE_TIME);
   app = buildApp({
@@ -104,6 +149,7 @@ beforeAll(async () => {
     mailer: new FakeMailer(),
     clock: () => clock.now(),
     appOrigin: APP_ORIGIN,
+    notifyLinkSecret: TEST_LINK_SECRET,
   });
   await app.ready();
 });
@@ -270,5 +316,131 @@ describe("GET /api/v1/notifications default limit", () => {
     const data2 = page2.json<NotificationListDto>();
     expect(data2.items).toHaveLength(TOTAL_ROWS - DEFAULT_LIMIT);
     expect(data2.nextCursor).toBeNull();
+  });
+});
+
+describe("Notification read-state endpoints", () => {
+  it("counts unread, marks own read, refuses another user's with 404, and marks all read", async () => {
+    const userA = await createUser("notif-read-a", true);
+    const userB = await createUser("notif-read-b", true);
+    const idA1 = await seedNotification({ userId: userA.userId, type: "alert_fired", seq: 1, createdAt: BASE_TIME });
+    await seedNotification({ userId: userA.userId, type: "order_filled", seq: 2, createdAt: BASE_TIME });
+    const idB1 = await seedNotification({ userId: userB.userId, type: "margin_warning", seq: 3, createdAt: BASE_TIME });
+
+    const initialCount = await requestApi({ method: "GET", path: UNREAD_COUNT_PATH, cookie: userA.cookie });
+    expect(initialCount.statusCode).toBe(HTTP.ok);
+    expect(initialCount.json()).toEqual({ count: COUNT_TWO });
+
+    // Marking another user's notification returns 404 and leaves it unread.
+    const crossRead = await requestApi({ method: "POST", path: `/notifications/${idB1}/read`, cookie: userA.cookie });
+    expect(crossRead.statusCode).toBe(HTTP.notFound);
+    expect(crossRead.json()).toMatchObject({ code: "NOT_FOUND" });
+    const bCountAfterCross = await requestApi({ method: "GET", path: UNREAD_COUNT_PATH, cookie: userB.cookie });
+    expect(bCountAfterCross.json()).toEqual({ count: COUNT_ONE });
+
+    // Marking own notification returns 204 and decrements unread count.
+    const ownRead = await requestApi({ method: "POST", path: `/notifications/${idA1}/read`, cookie: userA.cookie });
+    expect(ownRead.statusCode).toBe(HTTP.noContent);
+    const afterOwn = await requestApi({ method: "GET", path: UNREAD_COUNT_PATH, cookie: userA.cookie });
+    expect(afterOwn.json()).toEqual({ count: COUNT_ONE });
+
+    // Mark all read clears remaining unread for userA only.
+    const readAll = await requestApi({ method: "POST", path: "/notifications/read-all", cookie: userA.cookie });
+    expect(readAll.statusCode).toBe(HTTP.ok);
+    expect(readAll.json()).toEqual({ updated: COUNT_ONE });
+    const afterAll = await requestApi({ method: "GET", path: UNREAD_COUNT_PATH, cookie: userA.cookie });
+    expect(afterAll.json()).toEqual({ count: COUNT_ZERO });
+    const bCountStillOne = await requestApi({ method: "GET", path: UNREAD_COUNT_PATH, cookie: userB.cookie });
+    expect(bCountStillOne.json()).toEqual({ count: COUNT_ONE });
+  });
+});
+
+describe("Notification settings for unverified user (Ruling 2)", () => {
+  it("returns Ruling 2 defaults for an unverified user and rejects enabling email with 422", async () => {
+    const unverified = await createUser("notif-settings-unv", false);
+    const response = await requestApi({ method: "GET", path: SETTINGS_PATH, cookie: unverified.cookie });
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(response.json<NotificationSettings>()).toEqual({
+      quiet: { enabled: true, start: "22:00", end: "07:00" },
+      channels: {
+        email: { connected: true, verified: false },
+        telegram: { connected: false },
+        push: { connected: false },
+      },
+      preferences: buildPreferences({ email: false, telegram: false, push: false }),
+    });
+
+    const badPrefs = buildPreferences({ email: false, telegram: false, push: false });
+    badPrefs.alerts.email = true;
+    const putEmail = await requestApi({
+      method: "PUT",
+      path: SETTINGS_PATH,
+      cookie: unverified.cookie,
+      payload: { quiet: { enabled: true, start: "22:00", end: "07:00" }, preferences: badPrefs },
+    });
+    expect(putEmail.statusCode).toBe(HTTP.unprocessable);
+    expect(putEmail.headers["content-type"]).toContain("application/problem+json");
+  });
+});
+
+describe("Notification settings for verified user (Ruling 2)", () => {
+  it("rejects enabling disconnected telegram/push with 422 and saves valid updates", async () => {
+    const verified = await createUser("notif-settings-ver", true);
+    const tgPrefs = buildPreferences({ email: true, telegram: false, push: false });
+    tgPrefs.alerts.telegram = true;
+    const putTg = await requestApi({
+      method: "PUT",
+      path: SETTINGS_PATH,
+      cookie: verified.cookie,
+      payload: { quiet: { enabled: true, start: "22:00", end: "07:00" }, preferences: tgPrefs },
+    });
+    expect(putTg.statusCode).toBe(HTTP.unprocessable);
+    expect(putTg.headers["content-type"]).toContain("application/problem+json");
+
+    const validPrefs = buildPreferences({ email: true, telegram: false, push: false });
+    validPrefs.orders.email = false;
+    const putOk = await requestApi({
+      method: "PUT",
+      path: SETTINGS_PATH,
+      cookie: verified.cookie,
+      payload: { quiet: { enabled: false, start: "23:00", end: "06:30" }, preferences: validPrefs },
+    });
+    expect(putOk.statusCode).toBe(HTTP.ok);
+    const updated = putOk.json<NotificationSettings>();
+    expect(updated.quiet).toEqual({ enabled: false, start: "23:00", end: "06:30" });
+    expect(updated.preferences.orders.email).toBe(false);
+    expect(updated.preferences.alerts.email).toBe(true);
+  });
+});
+
+describe("GET /api/v1/notifications/unsubscribe (public, Ruling 8)", () => {
+  it("rejects tampered tokens with 400 without changing settings and disables email on valid token", async () => {
+    const user = await createUser("notif-unsub-api", true);
+    const token = signUnsubscribe(TEST_LINK_SECRET, { userId: user.userId, category: "alerts" });
+
+    // Tampered single character -> 400 and preferences unchanged.
+    const tampered = await requestApi({
+      method: "GET",
+      path: `/notifications/unsubscribe?token=${encodeURIComponent(flipLastChar(token))}`,
+      omitOrigin: true,
+    });
+    expect(tampered.statusCode).toBe(HTTP.badRequest);
+    const beforeValid = await requestApi({ method: "GET", path: SETTINGS_PATH, cookie: user.cookie });
+    expect(beforeValid.json<NotificationSettings>().preferences.alerts.email).toBe(true);
+
+    // Valid token -> 200 Vietnamese HTML and email for alerts disabled, others unchanged.
+    const valid = await requestApi({
+      method: "GET",
+      path: `/notifications/unsubscribe?token=${encodeURIComponent(token)}`,
+      omitOrigin: true,
+    });
+    expect(valid.statusCode).toBe(HTTP.ok);
+    expect(valid.headers["content-type"]).toContain("text/html");
+    expect(valid.body).toContain("GemTrade");
+
+    const afterValid = await requestApi({ method: "GET", path: SETTINGS_PATH, cookie: user.cookie });
+    const settings = afterValid.json<NotificationSettings>();
+    expect(settings.preferences.alerts.email).toBe(false);
+    expect(settings.preferences.orders.email).toBe(true);
   });
 });
