@@ -62,8 +62,8 @@ function formatAlertFired(payload: Readonly<Record<string, unknown>>): Notificat
 function formatOrderFilled(payload: Readonly<Record<string, unknown>>): NotificationCopy {
   const symbol = readString(payload, "symbol") ?? "tài khoản";
   const side = readString(payload, "side");
-  const quantity = readString(payload, "quantity");
-  const price = readString(payload, "price");
+  const quantity = readString(payload, "filledQty") ?? readString(payload, "quantity");
+  const price = readString(payload, "avgPrice") ?? readString(payload, "price");
   const parts = [side, quantity, price === null ? null : `giá ${price}`].filter(
     (part): part is string => part !== null,
   );
