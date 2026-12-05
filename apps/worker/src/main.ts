@@ -43,6 +43,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
+const loops: Promise<void>[] = [];
 let jobsServer: FastifyInstance | null = null;
 
 try {
@@ -52,13 +53,12 @@ try {
     await jobsServer.listen({ host: config.jobs.host, port: config.jobs.port });
     log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
   }
-  const loops: Promise<void>[] = [];
+  const marks = config.roles.includes("matcher") ? await seedFuturesMarkBook(db) : null;
   if (config.roles.includes("notifier")) {
     log.info({ pollMs: config.notifierPollMs }, "notifier loop starting");
     loops.push(startNotifierLoop({ db, now, log }, { pollMs: config.notifierPollMs, signal: controller.signal }));
   }
-  if (config.roles.includes("matcher")) {
-    const marks = await seedFuturesMarkBook(db);
+  if (marks !== null) {
     loops.push(
       runMatcher(
         { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
@@ -72,6 +72,8 @@ try {
     await waitForAbort(controller.signal);
   }
 } finally {
+  controller.abort();
+  await Promise.allSettled(loops);
   if (jobsServer !== null) await jobsServer.close();
   subscriber.disconnect();
   await redis.quit();

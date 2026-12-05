@@ -8,6 +8,7 @@ export {
   type PublishNotificationInput,
 } from "./notifications.js";
 export {
+  EMAIL_DAILY_CAP,
   nextQuietEnd,
   planDeliveries,
   type Plan,

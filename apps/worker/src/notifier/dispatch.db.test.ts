@@ -213,15 +213,21 @@ describe("dispatchPending concurrency", () => {
     try {
       await lockAcquired.promise;
 
-      const dispatchedWhileLocked = await Promise.race([
-        dispatchPending({ db: dbSecond, now: () => VN_DAY_NOW, log: silentLog }, { batchSize: ONE_ROW_BATCH }),
-        new Promise<never>((_resolve, reject) => {
-          setTimeout(
-            () => reject(new Error("dispatchPending blocked on locked row (missing SKIP LOCKED)")),
-            LOCK_TEST_TIMEOUT_MS,
-          );
-        }),
-      ]);
+      let timeoutId: ReturnType<typeof setTimeout> | undefined;
+      let dispatchedWhileLocked: number;
+      try {
+        dispatchedWhileLocked = await Promise.race([
+          dispatchPending({ db: dbSecond, now: () => VN_DAY_NOW, log: silentLog }, { batchSize: ONE_ROW_BATCH }),
+          new Promise<never>((_resolve, reject) => {
+            timeoutId = setTimeout(
+              () => reject(new Error("dispatchPending blocked on locked row (missing SKIP LOCKED)")),
+              LOCK_TEST_TIMEOUT_MS,
+            );
+          }),
+        ]);
+      } finally {
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      }
 
       expect(dispatchedWhileLocked).toBe(SINGLE_COUNT);
 

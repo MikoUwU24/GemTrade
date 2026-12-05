@@ -1,6 +1,6 @@
 import { notificationTypeSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { insertNotification, loadSettings, planDeliveries } from "@gemtrade/notification-store";
+import { EMAIL_DAILY_CAP, insertNotification, loadSettings, planDeliveries } from "@gemtrade/notification-store";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import type { WorkerLogger } from "../publish.js";
@@ -31,7 +31,6 @@ interface DispatchContext {
   readonly plannedEmailsByUser: Map<string, number>;
 }
 
-const DAILY_EMAIL_LIMIT = 20;
 const DEFAULT_BATCH_SIZE = 50;
 const VN_UTC_OFFSET_HOURS = 7;
 const MINUTES_PER_HOUR = 60;
@@ -104,7 +103,7 @@ async function dispatchOne(context: DispatchContext, row: PendingNotificationRow
     await insertNotification(trx, {
       userId: row.user_id,
       type: "email_limit_reached",
-      payload: { date: todayVnDate, limit: DAILY_EMAIL_LIMIT },
+      payload: { date: todayVnDate, limit: EMAIL_DAILY_CAP },
       dedupeKey: `email-limit:${todayVnDate}`,
       createdAt: now,
     });
