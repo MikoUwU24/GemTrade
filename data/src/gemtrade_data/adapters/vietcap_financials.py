@@ -69,6 +69,7 @@ class RawStatements:
     statement: StatementKind
     years: list[RawPeriod]
     quarters: list[RawPeriod]
+    raw_body: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +95,7 @@ class RawProfile:
     sector_vn: str | None
     icb_code_lv2: str | None
     icb_code_lv4: str | None
+    raw_body: str = ""
 
 
 class FinancialsSource(Protocol):
@@ -246,7 +248,7 @@ class VietcapFinancials:
         self._last_call_at: float | None = None
 
     def statements(self, symbol: str, section: Section) -> RawStatements:
-        data = self._get_data(
+        data, raw_body = self._get_data(
             f"/{symbol}/financial-statement",
             params={"section": section},
         )
@@ -256,10 +258,11 @@ class VietcapFinancials:
             statement=SECTION_TO_STATEMENT[section],
             years=_parse_period_list(data.get("years"), "years"),
             quarters=_parse_period_list(data.get("quarters"), "quarters"),
+            raw_body=raw_body,
         )
 
     def metrics(self) -> list[FinancialItem]:
-        data = self._get_data(f"/{METRICS_ANCHOR_SYMBOL}/financial-statement/metrics")
+        data, _ = self._get_data(f"/{METRICS_ANCHOR_SYMBOL}/financial-statement/metrics")
         items: list[FinancialItem] = []
         for api_section, statement in SECTION_TO_STATEMENT.items():
             if api_section in data:
@@ -267,7 +270,7 @@ class VietcapFinancials:
         return items
 
     def profile(self, symbol: str) -> RawProfile:
-        data = self._get_data(f"/{symbol}")
+        data, raw_body = self._get_data(f"/{symbol}")
         return RawProfile(
             symbol=symbol,
             issue_shares=_parse_int(data.get("issueShare")),
@@ -279,6 +282,7 @@ class VietcapFinancials:
             sector_vn=_parse_str(data.get("sectorVn")),
             icb_code_lv2=_parse_str(data.get("icbCodeLv2")),
             icb_code_lv4=_parse_str(data.get("icbCodeLv4")),
+            raw_body=raw_body,
         )
 
     def _wait_for_interval(self) -> None:
@@ -293,7 +297,7 @@ class VietcapFinancials:
         self,
         path: str,
         params: Mapping[str, str] | None = None,
-    ) -> Mapping[str, object]:
+    ) -> tuple[Mapping[str, object], str]:
         self._wait_for_interval()
         url = f"{self._base_url}{path}"
         try:
@@ -332,4 +336,4 @@ class VietcapFinancials:
         data = payload.get("data")
         if not isinstance(data, Mapping):
             raise SourceUnavailable(f"Vietcap returned invalid data envelope for {path}")
-        return data
+        return data, response.text
