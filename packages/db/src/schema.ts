@@ -76,6 +76,16 @@ export interface CashBalances {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CompanyProfiles {
+  company_type: string;
+  industry: string | null;
+  issue_shares: number | null;
+  name_vi: string | null;
+  source: string;
+  symbol: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface ContinuousFutures {
   alias: string | null;
   symbol: string | null;
@@ -136,6 +146,37 @@ export interface Fills {
   price: number;
   qty: number;
   tax: number;
+}
+
+export interface FinancialFetchState {
+  attempts: Generated<number>;
+  error: string | null;
+  fetched_at: Timestamp | null;
+  latest_period: string | null;
+  status: string | null;
+  symbol: string;
+}
+
+export interface FinancialItems {
+  item_code: string;
+  level: number;
+  parent: string | null;
+  statement: string;
+  title_en: string;
+  title_vi: string;
+}
+
+export interface FinancialStatements {
+  fiscal_quarter: number;
+  fiscal_year: number;
+  ingested_at: Generated<Timestamp>;
+  item_code: string;
+  period_type: string;
+  public_date: string | null;
+  source_updated_at: Timestamp | null;
+  statement: string;
+  symbol: string;
+  value: Numeric;
 }
 
 export interface FutureDetails {
@@ -432,11 +473,15 @@ export interface DB {
   alerts: Alerts;
   auth_tokens: AuthTokens;
   cash_balances: CashBalances;
+  company_profiles: CompanyProfiles;
   continuous_futures: ContinuousFutures;
   corporate_action_observations: CorporateActionObservations;
   corporate_actions: CorporateActions;
   cw_details: CwDetails;
   fills: Fills;
+  financial_fetch_state: FinancialFetchState;
+  financial_items: FinancialItems;
+  financial_statements: FinancialStatements;
   future_details: FutureDetails;
   futures_balances: FuturesBalances;
   futures_positions: FuturesPositions;
