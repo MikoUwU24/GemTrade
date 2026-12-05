@@ -8,7 +8,6 @@ import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import cast, get_args
 
@@ -22,8 +21,6 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
-from gemtrade_data.adapters.ssi_client import SsiFcDataClient
-from gemtrade_data.adapters.ssi_source import REPEATED_KEYS, SECURITIES_PATH
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.store import PgAlertStore
@@ -54,8 +51,8 @@ from gemtrade_data.jobs.entrypoints import (
 )
 from gemtrade_data.jobs.financials_sync import (
     DEFAULT_MAX_SYMBOLS,
-    SsiSharesLookup,
     SyncOptions,
+    open_ssi_shares_lookup,
     sync_financials,
 )
 from gemtrade_data.jobs.ingest_daily import (
@@ -958,45 +955,6 @@ def _corporate_actions(
     )
 
 
-def _parse_listed_share(raw: object) -> int | None:
-    if raw is None or isinstance(raw, bool):
-        return None
-    if isinstance(raw, int):
-        return raw if raw > 0 else None
-    text = str(raw).replace(",", "").strip()
-    if not text:
-        return None
-    try:
-        value = int(Decimal(text))
-    except (InvalidOperation, ValueError, OverflowError):
-        return None
-    return value if value > 0 else None
-
-
-def _build_ssi_shares_lookup(settings: Settings) -> SsiSharesLookup | None:
-    if not settings.ssi_consumer_id or not settings.ssi_consumer_secret:
-        return None
-    client = SsiFcDataClient(
-        settings.ssi_base_url, settings.ssi_consumer_id, settings.ssi_consumer_secret
-    )
-
-    def lookup(symbol: str) -> int | None:
-        pages = client.get_all_pages(SECURITIES_PATH, {"symbol": symbol})
-        for page_item in pages:
-            for key in REPEATED_KEYS:
-                nested = page_item.get(key)
-                if not isinstance(nested, list):
-                    continue
-                for security in nested:
-                    if not isinstance(security, Mapping):
-                        continue
-                    if str(security.get("Symbol") or "").upper() == symbol.upper():
-                        return _parse_listed_share(security.get("ListedShare"))
-        return None
-
-    return lookup
-
-
 def _sync_financials(
     conn: psycopg.Connection,
     settings: Settings,
@@ -1004,8 +962,10 @@ def _sync_financials(
     run_id: str,
 ) -> JobOutcome:
     bronze = BronzeWriter(settings.bronze_uri, settings.storage_options())
-    ssi_shares = _build_ssi_shares_lookup(settings)
-    with httpx.Client(timeout=30.0) as http_client:
+    with (
+        httpx.Client(timeout=30.0) as http_client,
+        open_ssi_shares_lookup(settings) as ssi_shares,
+    ):
         source = VietcapFinancials(http_client)
         outcome = sync_financials(
             conn,

@@ -3,9 +3,11 @@ from __future__ import annotations
 import json
 import logging
 import uuid
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 import psycopg
@@ -17,6 +19,8 @@ from gemtrade_data.adapters.base import (
     SourceSymbolError,
     SourceUnavailable,
 )
+from gemtrade_data.adapters.ssi_client import SsiFcDataClient
+from gemtrade_data.adapters.ssi_source import REPEATED_KEYS, SECURITIES_PATH
 from gemtrade_data.adapters.vietcap_financials import (
     VN_TZ,
     FinancialItem,
@@ -26,6 +30,7 @@ from gemtrade_data.adapters.vietcap_financials import (
     Section,
 )
 from gemtrade_data.bronze import BronzeWriter
+from gemtrade_data.config import Settings
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus, run_job
 from gemtrade_data.fundamentals.normalize import (
     ProfileRow,
@@ -53,6 +58,51 @@ FetchStateStatus = Literal["ok", "empty", "failed"]
 
 def _vn_now() -> datetime:
     return datetime.now(VN_TZ)
+
+
+def _parse_listed_share(raw: object) -> int | None:
+    if raw is None or isinstance(raw, bool):
+        return None
+    if isinstance(raw, int):
+        return raw if raw > 0 else None
+    text = str(raw).replace(",", "").strip()
+    if not text:
+        return None
+    try:
+        value = int(Decimal(text))
+    except (InvalidOperation, ValueError, OverflowError):
+        return None
+    return value if value > 0 else None
+
+
+@contextmanager
+def open_ssi_shares_lookup(settings: Settings) -> Iterator[SsiSharesLookup | None]:
+    """Yield an SSI ListedShare lookup when credentials exist, closing the HTTP client on exit."""
+    if not settings.ssi_consumer_id or not settings.ssi_consumer_secret:
+        yield None
+        return
+    client = SsiFcDataClient(
+        settings.ssi_base_url, settings.ssi_consumer_id, settings.ssi_consumer_secret
+    )
+
+    def lookup(symbol: str) -> int | None:
+        pages = client.get_all_pages(SECURITIES_PATH, {"symbol": symbol})
+        for page_item in pages:
+            for key in REPEATED_KEYS:
+                nested = page_item.get(key)
+                if not isinstance(nested, list):
+                    continue
+                for security in nested:
+                    if not isinstance(security, Mapping):
+                        continue
+                    if str(security.get("Symbol") or "").upper() == symbol.upper():
+                        return _parse_listed_share(security.get("ListedShare"))
+        return None
+
+    try:
+        yield lookup
+    finally:
+        client.close()
 
 
 @dataclass(frozen=True, slots=True)

@@ -15,8 +15,13 @@ from gemtrade_data.config import Settings
 from gemtrade_data.contracts._generated import InternalJobResult
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
+from gemtrade_data.jobs.financials_sync import DEFAULT_MAX_SYMBOLS, SyncOptions
 from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
-from gemtrade_data.orchestration.assets import PREOPEN_ASSETS
+from gemtrade_data.orchestration.assets import (
+    FUNDAMENTALS_ASSETS,
+    FUNDAMENTALS_GROUP,
+    PREOPEN_ASSETS,
+)
 from gemtrade_data.orchestration.definitions import CHECKS, defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
@@ -240,8 +245,107 @@ def test_definitions_load() -> None:
     assert {key.to_user_string() for key in corp_job.asset_layer.executable_asset_keys} == {
         "corporate_actions_sync"
     }
+    financials_schedule = defs.resolve_schedule_def("financials_sync_schedule")
+    assert financials_schedule.cron_schedule == "0 19 * * *"
+    assert financials_schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    financials_job = defs.resolve_job_def("financials_sync")
+    assert {key.to_user_string() for key in financials_job.asset_layer.executable_asset_keys} == {
+        "financial_statements"
+    }
+    asset_graph = defs.resolve_asset_graph()
+    assert asset_graph.get(AssetKey("financial_statements")).group_name == FUNDAMENTALS_GROUP
+    assert FUNDAMENTALS_GROUP == "fundamentals"
     # The code server loads every job; a job named like one of its assets only fails here.
     defs.get_repository_def().load_all_definitions()
+
+
+def test_financial_statements_asset_invokes_sync_financials_and_records_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from contextlib import nullcontext
+
+    from gemtrade_data.db.job_runs import JobOutcome
+    from gemtrade_data.orchestration import assets as assets_module
+
+    captured: list[SyncOptions] = []
+
+    def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
+        captured.append(options)
+        return JobOutcome(
+            rows=42,
+            status="success",
+            detail={
+                "symbols_ok": 2,
+                "symbols_empty": 0,
+                "symbols_failed": [],
+                "failures": {},
+                "stopped_early": False,
+                "ssi_cross_check": "skipped",
+                "share_mismatches": [],
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_financials", fake_sync)
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize(
+        FUNDAMENTALS_ASSETS,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+
+    assert result.success
+    assert len(captured) == 1
+    assert captured[0].max_symbols == DEFAULT_MAX_SYMBOLS == 250
+    assert captured[0].symbols is None
+    assert captured[0].run_id
+    assert captured[0].ssi_shares is None
+    mat = result.asset_materializations_for_node("financial_statements")[0]
+    assert mat.metadata["rows"].value == 42
+    assert mat.metadata["status"].value == "success"
+    assert mat.metadata["symbols_ok"].value == 2
+    assert mat.metadata["ssi_cross_check"].value == "skipped"
+
+
+def test_financial_statements_asset_fails_when_sync_returns_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from contextlib import nullcontext
+
+    from gemtrade_data.db.job_runs import JobOutcome
+    from gemtrade_data.orchestration import assets as assets_module
+
+    def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
+        return JobOutcome(
+            rows=0,
+            status="failed",
+            detail={
+                "symbols_ok": 0,
+                "symbols_empty": 0,
+                "symbols_failed": ["FPT"],
+                "failures": {"FPT": "down"},
+                "stopped_early": False,
+                "ssi_cross_check": "skipped",
+                "share_mismatches": [],
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_financials", fake_sync)
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize(
+        FUNDAMENTALS_ASSETS,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+
+    assert not result.success
+    [failure] = result.get_step_failure_events()
+    user_failure = failure.step_failure_data.user_failure_data
+    assert user_failure is not None
+    assert user_failure.metadata["symbols_failed"].value == ["FPT"]
 
 
 class FakeTradingJobs:
