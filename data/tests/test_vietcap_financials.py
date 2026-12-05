@@ -128,6 +128,8 @@ def test_waits_after_failed_call_too() -> None:
         calls[0] += 1
         if calls[0] == 1:
             return httpx.Response(503, text="service unavailable")
+        if calls[0] == 2:
+            raise httpx.ConnectError("connection reset")
         return httpx.Response(
             200,
             content=_load_fixture_bytes("FPT_profile.json"),
@@ -145,9 +147,13 @@ def test_waits_after_failed_call_too() -> None:
         adapter.profile("FPT")
     assert sleeps == []
 
+    with pytest.raises(SourceUnavailable):
+        adapter.profile("FPT")
+    assert sleeps == [10.0]
+
     profile = adapter.profile("FPT")
     assert profile.symbol == "FPT"
-    assert sleeps == [10.0]
+    assert sleeps == [10.0, 10.0]
 
 
 def test_cloudflare_html_raises_source_unavailable() -> None:
@@ -286,3 +292,26 @@ def test_omits_null_values_and_preserves_exact_vnd_decimal() -> None:
     }
     assert "isa2" not in period.values
     assert "yearReport" not in period.values
+
+
+def test_non_numeric_int_fields_return_none() -> None:
+    payload = {
+        "successful": True,
+        "data": {
+            "issueShare": "N/A",
+            "numberOfSharesMktCap": "Infinity",
+            "viOrganName": "Test Corp",
+        },
+    }
+
+    adapter = VietcapFinancials(
+        _mock_client(httpx.MockTransport(lambda _req: httpx.Response(200, json=payload))),
+        min_interval_s=0.0,
+        clock=lambda: 0.0,
+        sleep=lambda _s: None,
+    )
+
+    profile = adapter.profile("TEST")
+    assert profile.issue_shares is None
+    assert profile.shares_mkt_cap is None
+    assert profile.name_vi == "Test Corp"

@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal, Protocol
 from zoneinfo import ZoneInfo
 
@@ -116,7 +116,7 @@ def _parse_int(raw: object) -> int | None:
     if isinstance(raw, str) and raw.strip():
         try:
             return int(Decimal(raw.strip()))
-        except ValueError:
+        except (InvalidOperation, ValueError, OverflowError):
             return None
     return None
 
