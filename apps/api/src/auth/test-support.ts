@@ -3,7 +3,7 @@ import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
 import type { AppDeps } from "../app.js";
-import type { MailMessage, Mailer } from "../mail/mailer.js";
+import type { MailMessage, Mailer } from "@gemtrade/mailer";
 import type { SubscriberConnection } from "../ws/market-subscriber.js";
 
 /** Records mail instead of sending it; `failing` simulates an SMTP outage. */

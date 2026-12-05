@@ -4,7 +4,7 @@ import { Redis } from "ioredis";
 
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { createSmtpMailer } from "./mail/smtp-mailer.js";
+import { createSmtpMailer } from "@gemtrade/mailer";
 import { attachReplayClock } from "./replay-clock.js";
 
 const config = loadConfig();

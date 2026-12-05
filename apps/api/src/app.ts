@@ -17,7 +17,7 @@ import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
 import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
 import type { TrustProxySetting } from "./client-ip.js";
-import type { Mailer } from "./mail/mailer.js";
+import type { Mailer } from "@gemtrade/mailer";
 import { marketRoutes } from "./market/routes.js";
 import { notificationsRoutes } from "./notifications/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";

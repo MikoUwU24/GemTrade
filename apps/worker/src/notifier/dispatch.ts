@@ -4,11 +4,16 @@ import { EMAIL_DAILY_CAP, insertNotification, loadSettings, planDeliveries } fro
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import type { WorkerLogger } from "../publish.js";
+import { sendDue, type SenderDeps } from "./send.js";
 
 export interface NotifierDeps {
   readonly db: Kysely<DB>;
   readonly now: () => Date;
   readonly log: WorkerLogger;
+}
+
+export interface NotifierLoopDeps extends NotifierDeps {
+  readonly sender?: SenderDeps;
 }
 
 export interface NotifierLoopOptions {
@@ -165,9 +170,9 @@ function sleepUntilAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Runs dispatchPending on a fixed polling interval until the AbortSignal fires. */
+/** Runs dispatchPending (and sendDue when configured) on a fixed polling interval until AbortSignal fires. */
 export async function startNotifierLoop(
-  deps: NotifierDeps,
+  deps: NotifierLoopDeps,
   options: NotifierLoopOptions,
 ): Promise<void> {
   const batchSize = options.batchSize ?? DEFAULT_BATCH_SIZE;
@@ -177,8 +182,14 @@ export async function startNotifierLoop(
       if (dispatched > 0) {
         deps.log.debug({ dispatched }, "notifier dispatched batch");
       }
+      if (deps.sender !== undefined) {
+        const sent = await sendDue(deps.sender, { batchSize });
+        if (sent > 0) {
+          deps.log.debug({ sent }, "notifier sent batch");
+        }
+      }
     } catch (error) {
-      deps.log.error({ err: error }, "notifier dispatch failed");
+      deps.log.error({ err: error }, "notifier tick failed");
     }
     await sleepUntilAbort(options.pollMs, options.signal);
   }

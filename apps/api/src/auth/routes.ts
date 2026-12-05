@@ -20,7 +20,7 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import type { ClientIpResolver } from "../client-ip.js";
-import type { Mailer, MailMessage } from "../mail/mailer.js";
+import type { Mailer, MailMessage } from "@gemtrade/mailer";
 import { passwordResetMail, verificationMail } from "../mail/templates.js";
 import { ProblemError } from "../problem.js";
 import { accountDeleteFailureKey, clearAttempts, loginFailureKey, reserveAttempt } from "./login-limiter.js";

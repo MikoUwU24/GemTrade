@@ -18,6 +18,7 @@ describe("loadWorkerConfig", () => {
       roles: ["matcher"],
       consumer: "matcher-1",
       jobs: null,
+      notifier: null,
       notifierPollMs: DEFAULT_NOTIFIER_POLL_MS,
     });
 
@@ -28,18 +29,46 @@ describe("loadWorkerConfig", () => {
       }),
     ).toThrow(/matcher, eod, notifier/);
   });
+});
 
-  it("accepts notifier role and NOTIFIER_POLL_MS override", () => {
+describe("loadWorkerConfig notifier role", () => {
+  it("accepts notifier role with NOTIFY_LINK_SECRET and NOTIFIER_POLL_MS override", () => {
+    expect(() =>
+      loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, WORKER_ROLES: "notifier" }),
+    ).toThrow(/NOTIFY_LINK_SECRET/);
+
+    expect(() =>
+      loadWorkerConfig({
+        DATABASE_URL: TEST_DB_URL,
+        WORKER_ROLES: "notifier",
+        NOTIFY_LINK_SECRET: "s".repeat(SHORT_TOKEN_LEN),
+      }),
+    ).toThrow(/NOTIFY_LINK_SECRET/);
+
+    const validSecret = "s".repeat(VALID_TOKEN_LEN);
     const config = loadWorkerConfig({
       DATABASE_URL: TEST_DB_URL,
       WORKER_ROLES: "matcher,notifier",
       NOTIFIER_POLL_MS: String(CUSTOM_NOTIFIER_POLL_MS),
+      NOTIFY_LINK_SECRET: validSecret,
     });
     expect(config.roles).toEqual(["matcher", "notifier"]);
     expect(config.notifierPollMs).toBe(CUSTOM_NOTIFIER_POLL_MS);
+    expect(config.notifier).toEqual({
+      pollMs: CUSTOM_NOTIFIER_POLL_MS,
+      smtpUrl: "smtp://127.0.0.1:1025",
+      mailFrom: "GemTrade <no-reply@gemtrade.local>",
+      appOrigin: "http://localhost:5173",
+      notifyLinkSecret: validSecret,
+    });
 
     expect(() =>
-      loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, WORKER_ROLES: "notifier", NOTIFIER_POLL_MS: "0" }),
+      loadWorkerConfig({
+        DATABASE_URL: TEST_DB_URL,
+        WORKER_ROLES: "notifier",
+        NOTIFY_LINK_SECRET: validSecret,
+        NOTIFIER_POLL_MS: "0",
+      }),
     ).toThrow(/Invalid worker environment/);
   });
 });

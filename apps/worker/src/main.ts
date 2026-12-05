@@ -1,5 +1,6 @@
-import { TRADE_ORDERS_CHANNEL } from "@gemtrade/contracts";
+import { type NotificationChannel, TRADE_ORDERS_CHANNEL } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
+import { createSmtpMailer } from "@gemtrade/mailer";
 import { loadRuleSet } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
@@ -9,6 +10,7 @@ import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
 import { startNotifierLoop } from "./notifier/dispatch.js";
+import { type ChannelSender, createEmailChannelSender } from "./notifier/send.js";
 import type { WorkerLogger } from "./publish.js";
 import { seedFuturesMarkBook } from "./risk/futures-mark-book.js";
 import { createRulesMemo } from "./rules-memo.js";
@@ -54,9 +56,28 @@ try {
     log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
   }
   const marks = config.roles.includes("matcher") ? await seedFuturesMarkBook(db) : null;
-  if (config.roles.includes("notifier")) {
-    log.info({ pollMs: config.notifierPollMs }, "notifier loop starting");
-    loops.push(startNotifierLoop({ db, now, log }, { pollMs: config.notifierPollMs, signal: controller.signal }));
+  if (config.notifier !== null) {
+    const mailer = createSmtpMailer({ smtpUrl: config.notifier.smtpUrl, from: config.notifier.mailFrom });
+    const senders = new Map<NotificationChannel, ChannelSender>([["email", createEmailChannelSender(mailer)]]);
+    log.info({ pollMs: config.notifier.pollMs }, "notifier loop starting");
+    loops.push(
+      startNotifierLoop(
+        {
+          db,
+          now,
+          log,
+          sender: {
+            db,
+            now,
+            log,
+            senders,
+            appOrigin: config.notifier.appOrigin,
+            notifyLinkSecret: config.notifier.notifyLinkSecret,
+          },
+        },
+        { pollMs: config.notifier.pollMs, signal: controller.signal },
+      ),
+    );
   }
   if (marks !== null) {
     loops.push(
