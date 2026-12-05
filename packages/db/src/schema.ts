@@ -289,13 +289,42 @@ export interface MarketRuleSets {
   scope: string;
 }
 
+export interface NotificationDeliveries {
+  attempts: Generated<number>;
+  channel: string;
+  created_at: Generated<Timestamp>;
+  digest_id: string | null;
+  error: string | null;
+  id: Generated<string>;
+  notification_id: string;
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: string;
+}
+
+export interface NotificationPreferences {
+  category: string;
+  channel: string;
+  enabled: boolean;
+  user_id: string;
+}
+
 export interface Notifications {
   created_at: Timestamp;
   dedupe_key: string | null;
+  dispatched_at: Timestamp | null;
   id: Generated<string>;
   payload: Json;
   read_at: Timestamp | null;
   type: string;
+  user_id: string;
+}
+
+export interface NotificationSettings {
+  quiet_enabled: Generated<boolean>;
+  quiet_end: Generated<string>;
+  quiet_start: Generated<string>;
+  updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
@@ -409,6 +438,15 @@ export interface Positions {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PushSubscriptions {
+  auth: string;
+  created_at: Generated<Timestamp>;
+  endpoint: string;
+  id: Generated<string>;
+  p256dh: string;
+  user_id: string;
+}
+
 export interface ReferencePrices {
   ceil: number;
   floor: number;
@@ -430,6 +468,18 @@ export interface Sessions {
   last_seen_at: Generated<Timestamp>;
   token_hash: string;
   user_agent: string | null;
+  user_id: string;
+}
+
+export interface TelegramChats {
+  chat_id: number;
+  linked_at: Generated<Timestamp>;
+  user_id: string;
+}
+
+export interface TelegramLinks {
+  code: string;
+  expires_at: Timestamp;
   user_id: string;
 }
 
@@ -493,6 +543,9 @@ export interface DB {
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
+  notification_deliveries: NotificationDeliveries;
+  notification_preferences: NotificationPreferences;
+  notification_settings: NotificationSettings;
   notifications: Notifications;
   ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
@@ -503,9 +556,12 @@ export interface DB {
   orders: Orders;
   paper_accounts: PaperAccounts;
   positions: Positions;
+  push_subscriptions: PushSubscriptions;
   reference_prices: ReferencePrices;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
+  telegram_chats: TelegramChats;
+  telegram_links: TelegramLinks;
   trading_calendar: TradingCalendar;
   users: Users;
   watchlist_items: WatchlistItems;

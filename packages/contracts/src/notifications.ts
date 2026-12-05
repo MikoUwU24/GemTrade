@@ -7,12 +7,80 @@ export const NOTIFICATION_TYPES = [
   "alert_fired",
   "alert_expired",
   "alert_disabled",
+  "order_filled",
   "margin_warning",
   "margin_liquidation",
   "futures_settled",
+  "email_limit_reached",
 ] as const;
 
+export const NOTIFICATION_CATEGORIES = [
+  "alerts",
+  "orders",
+  "margin",
+  "expiry",
+  "system",
+] as const;
+
+export const NOTIFICATION_CHANNELS = ["email", "telegram", "push"] as const;
+
 export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
+export const notificationCategorySchema = z.enum(NOTIFICATION_CATEGORIES);
+export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
+
+export type NotificationType = z.infer<typeof notificationTypeSchema>;
+export type NotificationCategory = z.infer<typeof notificationCategorySchema>;
+export type NotificationChannel = z.infer<typeof notificationChannelSchema>;
+
+export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory>> = {
+  alert_fired: "alerts",
+  alert_expired: "alerts",
+  alert_disabled: "alerts",
+  order_filled: "orders",
+  margin_warning: "margin",
+  margin_liquidation: "margin",
+  futures_settled: "expiry",
+  email_limit_reached: "system",
+};
+
+const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+const quietHoursSchema = z.strictObject({
+  enabled: z.boolean(),
+  start: z.string().regex(QUIET_TIME_PATTERN),
+  end: z.string().regex(QUIET_TIME_PATTERN),
+});
+
+const notificationPreferencesSchema = z.record(
+  notificationCategorySchema,
+  z.record(notificationChannelSchema, z.boolean()),
+);
+
+export const notificationSettingsSchema = z.object({
+  quiet: quietHoursSchema,
+  channels: z.object({
+    email: z.object({
+      connected: z.boolean(),
+      verified: z.boolean(),
+    }),
+    telegram: z.object({
+      connected: z.boolean(),
+    }),
+    push: z.object({
+      connected: z.boolean(),
+    }),
+  }),
+  preferences: notificationPreferencesSchema,
+});
+
+export const notificationSettingsUpdateSchema = z.strictObject({
+  quiet: quietHoursSchema,
+  preferences: notificationPreferencesSchema,
+});
+
+export const unreadCountSchema = z.object({
+  count: z.number().int().min(0),
+});
 
 export const notificationSchema = z.object({
   id: z.uuid(),
@@ -37,7 +105,9 @@ export const notificationsQuerySchema = z.object({
     .default(DEFAULT_NOTIFICATIONS_LIMIT),
 });
 
-export type NotificationType = z.infer<typeof notificationTypeSchema>;
 export type Notification = z.infer<typeof notificationSchema>;
 export type NotificationList = z.infer<typeof notificationListSchema>;
 export type NotificationsQuery = z.infer<typeof notificationsQuerySchema>;
+export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
+export type NotificationSettingsUpdate = z.infer<typeof notificationSettingsUpdateSchema>;
+export type UnreadCount = z.infer<typeof unreadCountSchema>;
