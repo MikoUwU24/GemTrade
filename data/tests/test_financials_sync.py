@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, SAFE_DATABASE_NAME
 
-from gemtrade_data.adapters.base import SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
 from gemtrade_data.adapters.vietcap_financials import (
     VN_TZ,
     FinancialItem,
@@ -526,3 +526,35 @@ def test_ssi_cross_check_skipped_without_credentials(
     assert outcome.status == "success"
     assert outcome.detail["ssi_cross_check"] == "skipped"
     assert outcome.detail["share_mismatches"] == []
+
+
+@pytest.mark.db
+def test_ssi_cross_check_auth_error_warns_and_does_not_fail_sync(
+    fin_db: psycopg.Connection,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _seed_stocks(fin_db, ["FS_FPT"])
+    source = FakeFinancialsSource({"FS_FPT": _load_fixture_symbol("FPT", "FS_FPT")})
+
+    def failing_ssi(_symbol: str) -> int | None:
+        raise SourceAuthError("SSI rejected HTTP 403 unregistered IP")
+
+    with caplog.at_level(logging.WARNING):
+        outcome = sync_financials(
+            fin_db,
+            source,
+            _make_bronze(tmp_path),
+            SyncOptions(
+                max_symbols=10,
+                run_id="run-ssi-auth-err",
+                now=lambda: BASE_NOW,
+                ssi_shares=failing_ssi,
+            ),
+        )
+
+    assert outcome.status == "success"
+    assert outcome.rows > 0
+    assert outcome.detail["ssi_cross_check"] == "enabled"
+    assert outcome.detail["share_mismatches"] == []
+    assert any("FS_FPT" in record.message for record in caplog.records)

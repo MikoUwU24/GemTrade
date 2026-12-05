@@ -11,7 +11,12 @@ from typing import Literal
 import psycopg
 from psycopg.pq import TransactionStatus
 
-from gemtrade_data.adapters.base import RawRecord, SourceUnavailable
+from gemtrade_data.adapters.base import (
+    RawRecord,
+    SourceAuthError,
+    SourceSymbolError,
+    SourceUnavailable,
+)
 from gemtrade_data.adapters.vietcap_financials import (
     VN_TZ,
     FinancialItem,
@@ -344,8 +349,8 @@ def _check_ssi_shares(
         return None
     try:
         ssi_count = ssi_shares(symbol)
-    except SourceUnavailable as exc:
-        logger.warning("SSI share lookup unavailable for %s: %s", symbol, exc)
+    except (SourceUnavailable, SourceAuthError, SourceSymbolError) as exc:
+        logger.warning("SSI share lookup failed for %s: %s", symbol, exc)
         return None
     if ssi_count is None or ssi_count <= 0:
         return None
@@ -479,6 +484,10 @@ def sync_financials(
             for symbol in targets:
                 if not _lock_explicit_symbol(conn, symbol):
                     conn.rollback()
+                    logger.warning(
+                        "skipping %s: not a listed stock or locked by another run",
+                        symbol,
+                    )
                     continue
                 attempted.add(symbol)
                 _sync_one_symbol(
