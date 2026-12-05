@@ -1,8 +1,9 @@
 import { z } from "zod";
 
-const ALLOWED_ROLES = ["matcher", "eod"] as const;
+const ALLOWED_ROLES = ["matcher", "eod", "notifier"] as const;
 const DEFAULT_JOBS_HOST = "127.0.0.1";
 const DEFAULT_JOBS_PORT = 8091;
+const DEFAULT_NOTIFIER_POLL_MS = 2_000;
 const MIN_JOBS_TOKEN_LENGTH = 32;
 
 type WorkerRole = (typeof ALLOWED_ROLES)[number];
@@ -18,6 +19,7 @@ const envSchema = z.object({
   INTERNAL_JOBS_HOST: z.string().min(1).default(DEFAULT_JOBS_HOST),
   INTERNAL_JOBS_PORT: z.coerce.number().int().positive().default(DEFAULT_JOBS_PORT),
   INTERNAL_JOBS_TOKEN: z.string().optional(),
+  NOTIFIER_POLL_MS: z.coerce.number().int().positive().default(DEFAULT_NOTIFIER_POLL_MS),
 });
 
 interface WorkerJobsConfig {
@@ -33,6 +35,7 @@ export interface WorkerConfig {
   readonly roles: readonly WorkerRole[];
   readonly consumer: string;
   readonly jobs: WorkerJobsConfig | null;
+  readonly notifierPollMs: number;
 }
 
 function parseRoles(raw: string): readonly WorkerRole[] {
@@ -77,5 +80,6 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     roles,
     consumer: values.WORKER_CONSUMER,
     jobs,
+    notifierPollMs: values.NOTIFIER_POLL_MS,
   };
 }

@@ -8,6 +8,7 @@ import { loadWorkerConfig } from "./config.js";
 import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
+import { startNotifierLoop } from "./notifier/dispatch.js";
 import type { WorkerLogger } from "./publish.js";
 import { seedFuturesMarkBook } from "./risk/futures-mark-book.js";
 import { createRulesMemo } from "./rules-memo.js";
@@ -51,12 +52,22 @@ try {
     await jobsServer.listen({ host: config.jobs.host, port: config.jobs.port });
     log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
   }
+  const loops: Promise<void>[] = [];
+  if (config.roles.includes("notifier")) {
+    log.info({ pollMs: config.notifierPollMs }, "notifier loop starting");
+    loops.push(startNotifierLoop({ db, now, log }, { pollMs: config.notifierPollMs, signal: controller.signal }));
+  }
   if (config.roles.includes("matcher")) {
     const marks = await seedFuturesMarkBook(db);
-    await runMatcher(
-      { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
-      controller.signal,
+    loops.push(
+      runMatcher(
+        { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
+        controller.signal,
+      ),
     );
+  }
+  if (loops.length > 0) {
+    await Promise.all(loops);
   } else {
     await waitForAbort(controller.signal);
   }

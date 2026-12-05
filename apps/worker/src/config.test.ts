@@ -5,6 +5,8 @@ import { loadWorkerConfig } from "./config.js";
 const TEST_DB_URL = "postgres://u:p@localhost:5433/db";
 const VALID_TOKEN_LEN = 32;
 const SHORT_TOKEN_LEN = 31;
+const DEFAULT_NOTIFIER_POLL_MS = 2000;
+const CUSTOM_NOTIFIER_POLL_MS = 500;
 
 describe("loadWorkerConfig", () => {
   it("loads defaults and rejects unknown roles", () => {
@@ -16,16 +18,33 @@ describe("loadWorkerConfig", () => {
       roles: ["matcher"],
       consumer: "matcher-1",
       jobs: null,
+      notifierPollMs: DEFAULT_NOTIFIER_POLL_MS,
     });
 
     expect(() =>
       loadWorkerConfig({
         DATABASE_URL: TEST_DB_URL,
-        WORKER_ROLES: "matcher,notifier",
+        WORKER_ROLES: "matcher,unknown",
       }),
-    ).toThrow(/matcher, eod/);
+    ).toThrow(/matcher, eod, notifier/);
   });
 
+  it("accepts notifier role and NOTIFIER_POLL_MS override", () => {
+    const config = loadWorkerConfig({
+      DATABASE_URL: TEST_DB_URL,
+      WORKER_ROLES: "matcher,notifier",
+      NOTIFIER_POLL_MS: String(CUSTOM_NOTIFIER_POLL_MS),
+    });
+    expect(config.roles).toEqual(["matcher", "notifier"]);
+    expect(config.notifierPollMs).toBe(CUSTOM_NOTIFIER_POLL_MS);
+
+    expect(() =>
+      loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, WORKER_ROLES: "notifier", NOTIFIER_POLL_MS: "0" }),
+    ).toThrow(/Invalid worker environment/);
+  });
+});
+
+describe("loadWorkerConfig eod role", () => {
   it("requires 32+ char INTERNAL_JOBS_TOKEN when eod role is enabled", () => {
     expect(() =>
       loadWorkerConfig({
