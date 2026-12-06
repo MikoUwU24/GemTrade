@@ -396,3 +396,42 @@ describe("dispatchPending age guard (R1)", () => {
     expect(deliveries).toHaveLength(ZERO_COUNT);
   });
 });
+
+const HALF_BURST_COUNT = 15;
+
+describe("dispatchPending cross-batch daily email cap (R2)", () => {
+  it("enforces 20 email/day cap across two consecutive batches of 15 before any email is sent", async () => {
+    const userId = await createTestUser("cap-2x15");
+    const batch1Ids = await seedManyNotifications(userId, HALF_BURST_COUNT);
+
+    const dispatched1 = await dispatchPending(
+      { db, now: () => VN_DAY_NOW, log: silentLog },
+      { batchSize: DEFAULT_BATCH },
+    );
+    expect(dispatched1).toBe(HALF_BURST_COUNT);
+
+    const batch2Ids = await seedManyNotifications(userId, HALF_BURST_COUNT);
+    const dispatched2 = await dispatchPending(
+      { db, now: () => new Date(VN_DAY_NOW.getTime() + STEP_MS * HALF_BURST_COUNT), log: silentLog },
+      { batchSize: DEFAULT_BATCH },
+    );
+    expect(dispatched2).toBe(HALF_BURST_COUNT);
+
+    const allIds = [...batch1Ids, ...batch2Ids];
+    const emailDeliveries = await db
+      .selectFrom("notification_deliveries")
+      .select("id")
+      .where("notification_id", "in", allIds)
+      .where("channel", "=", "email")
+      .execute();
+    expect(emailDeliveries).toHaveLength(DAILY_EMAIL_LIMIT);
+
+    const limitNotifs = await db
+      .selectFrom("notifications")
+      .select("dedupe_key")
+      .where("user_id", "=", userId)
+      .where("type", "=", "email_limit_reached")
+      .execute();
+    expect(limitNotifs).toEqual([{ dedupe_key: `email-limit:${VN_DAY_DATE}` }]);
+  });
+});

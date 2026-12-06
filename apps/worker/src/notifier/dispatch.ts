@@ -33,7 +33,6 @@ interface DispatchContext {
   readonly trx: Transaction<DB>;
   readonly now: Date;
   readonly todayVnDate: string;
-  readonly plannedEmailsByUser: Map<string, number>;
 }
 
 const DEFAULT_BATCH_SIZE = 50;
@@ -62,8 +61,11 @@ async function countEmailsSentToday(
     JOIN notifications n ON n.id = nd.notification_id
     WHERE n.user_id = ${userId}
       AND nd.channel = 'email'
-      AND nd.status = 'sent'
-      AND (nd.sent_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${todayVnDate}::date
+      AND nd.status IN ('pending', 'sending', 'sent')
+      AND (
+        (nd.sent_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${todayVnDate}::date
+        OR (nd.scheduled_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${todayVnDate}::date
+      )
   `.execute(trx);
 
   const row = result.rows[0];
@@ -82,21 +84,20 @@ async function markDispatched(trx: Transaction<DB>, id: string, now: Date): Prom
 }
 
 async function dispatchOne(context: DispatchContext, row: PendingNotificationRow): Promise<void> {
-  const { trx, now, todayVnDate, plannedEmailsByUser } = context;
+  const { trx, now, todayVnDate } = context;
   if (now.getTime() - row.created_at.getTime() > MAX_DISPATCH_AGE_MS) {
     await markDispatched(trx, row.id, now);
     return;
   }
 
   const settings = await loadSettings(trx, row.user_id);
-  const sentToday = await countEmailsSentToday(trx, row.user_id, todayVnDate);
-  const plannedInBatch = plannedEmailsByUser.get(row.user_id) ?? 0;
+  const emailsToday = await countEmailsSentToday(trx, row.user_id, todayVnDate);
   const type = notificationTypeSchema.parse(row.type);
 
   const plan = planDeliveries({
     notification: { type, createdAt: row.created_at },
     settings,
-    emailsSentToday: sentToday + plannedInBatch,
+    emailsSentToday: emailsToday,
     now,
   });
 
@@ -114,10 +115,6 @@ async function dispatchOne(context: DispatchContext, row: PendingNotificationRow
       )
       .onConflict((oc) => oc.columns(["notification_id", "channel"]).doNothing())
       .execute();
-
-    if (plan.deliveries.some((delivery) => delivery.channel === "email")) {
-      plannedEmailsByUser.set(row.user_id, plannedInBatch + 1);
-    }
   }
 
   if (plan.emailLimitReached) {
@@ -156,7 +153,6 @@ export async function dispatchPending(
       trx,
       now,
       todayVnDate,
-      plannedEmailsByUser: new Map<string, number>(),
     };
 
     for (const row of rows) {
