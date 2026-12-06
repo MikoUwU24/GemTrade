@@ -8,7 +8,7 @@ SRS: cột cuối trỏ tới file [`srs/`](srs/README.md) mô tả hiện trạ
 
 Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/trading-eod-web-derivatives.md) · `TC` = [trading-core](superpowers/archive/trading-core.md) · `GP` = [gateway-and-price-board](superpowers/archive/gateway-and-price-board.md) · `AW` = [accounts-and-watchlists](superpowers/archive/accounts-and-watchlists.md) · `RP` = [realtime-pipeline](superpowers/archive/realtime-pipeline.md) · `RF` = [realtime-foundation](superpowers/archive/realtime-foundation.md) · `HI` = [history-and-indicators](superpowers/archive/history-and-indicators.md) · `CO` = [charts-and-orchestration](superpowers/archive/charts-and-orchestration.md) · `DF` = [data-foundation](superpowers/archive/data-foundation.md).
 
-## 1. Chức năng F-01…F-30
+## 1. Chức năng F-01…F-31
 
 ### Tài khoản, thị trường, watchlist (§3–§4)
 
@@ -49,6 +49,7 @@ Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/t
 | F-28 | Tiện ích giao diện | P5, P8 | ⬜ | — | — |  | — |
 | F-29 | Tin tức tổng hợp | P6 | ⬜ | — | — | Mở rộng 4 khu vực `vn/us/eu/jp` (BR-160…166), chỉ bật `vn` trước | — |
 | F-30 | Blog | P7 | ⬜ | — | — |  | — |
+| F-31 | Thị trường quốc tế | P9 | ⬜ | — | — | BR-170…199; spike nguồn/điều khoản chặn việc code (§18.12) | — |
 
 ## 2. Luật BR đã trong phạm vi (P0 → S4 phần 1)
 

@@ -1,7 +1,7 @@
 # Nguồn dữ liệu thị trường quốc tế (đầu vào cho F-31)
 
 Ngày: 2026-12-06
-Phạm vi: chọn nguồn giá và danh sách mã cho giao dịch giả lập quốc tế (F-31, chưa có spec) và nguồn tin quốc tế (F-29, luật BR-160…BR-166 trong `docs/business-spec.md` §17.10).
+Phạm vi: chọn nguồn giá và danh sách mã cho giao dịch giả lập quốc tế (F-31, `docs/business-spec.md` §18) và nguồn tin quốc tế (F-29, luật BR-160…BR-166 trong `docs/business-spec.md` §17.10).
 Phương pháp: chỉ tra cứu web (trang chính thức và blog bên thứ ba). **Chưa gọi thử API nào.** Mọi giới hạn đều ⚠ cho tới spike đầu F-31.
 
 ## Quyết định của người dùng (2026-12-06)

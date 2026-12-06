@@ -13,6 +13,7 @@
 | D1 | **Đối tượng:** đồ án + người dùng thử. Đăng ký công khai, miễn phí toàn bộ, quy mô vài trăm người dùng. | 2 vai trò `user`/`admin`; không có gói trả phí; giữ trong điều khoản "phi thương mại" của nguồn dữ liệu. |
 | D2 | **Giao dịch giả lập:** theo luật VN, khớp theo giá khớp thật của thị trường. | Không mô phỏng sổ lệnh/hàng đợi; giới hạn khớp theo % khối lượng thật. |
 | D3 | **Thị trường:** cổ phiếu + ETF (HOSE/HNX/UPCoM) **+ hợp đồng tương lai VN30 + chứng quyền có bảo đảm (CW)**. | Thêm tài khoản phái sinh (ký quỹ, mua/bán khống, lãi lỗ hằng ngày, đáo hạn); CW có đáo hạn và thanh toán tiền. |
+| D3b | **Mở rộng (2026-12-06):** thêm cổ phiếu quốc tế (Mỹ, XETRA, LSE, Euronext Paris, TSE), chỉ giao dịch giả lập (F-31, §18). | Tài khoản quốc tế nhiều ví (USD/EUR/GBP/JPY); giá phần lớn trễ ~15–20 phút; nội dung tin quốc tế giữ nguyên ngôn ngữ (BR-162). |
 | D4 | **Mở rộng:** backtest, thêm chỉ báo (Bollinger, Stochastic, ATR, Volume MA), kênh Telegram + Web Push, bảng xếp hạng/thi đấu. | Thêm 2 module (Backtest, Competition), mở rộng Notification và Indicator. |
 
 **Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · mạng xã hội/bình luận · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
@@ -67,8 +68,9 @@
 | **F-28** | Tiện ích giao diện: giao diện tối, phím tắt, tùy chỉnh bảng giá, PWA, hướng dẫn | C | P5 (PWA), P8 (còn lại) |
 | **F-29** | Tin tức tài chính tổng hợp (tiêu đề + liên kết), gắn mã | S | P6 |
 | **F-30** | Blog: bài viết do admin soạn (hướng dẫn, kiến thức, nhận định học tập, cập nhật sản phẩm) | S | P7 |
+| **F-31** | Thị trường quốc tế (Mỹ, XETRA, LSE, Euronext Paris, TSE): bảng giá, giao dịch giả lập nhiều ví, thi đấu theo thị trường | C | P9 |
 
-F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingView và các trang tài chính trong nước. Chi tiết và các quyết định ở §17.
+F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingView và các trang tài chính trong nước. Chi tiết và các quyết định ở §17. F-31 được bổ sung ngày 2026-12-06, chi tiết ở §18.
 
 ---
 
@@ -395,6 +397,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 | P6 | Screener + dashboard hiệu suất | 16–17 |
 | P7 | Backtest + thi đấu | 18–19 |
 | P8 | Hoàn thiện vận hành (giám sát, load test, sao lưu, triển khai) | 20 |
+| P9 | F-31 thị trường quốc tế (sau lộ trình chính; chi tiết §18.11) | sau 20 |
 
 **Bổ sung cho F-20…F-30 (2026-11-30):**
 - Worker `matcher` thêm bộ kích hoạt lệnh điều kiện (F-26) trên `md:bars:1m`, dùng chung cơ chế "đúng một lần" với cảnh báo (BR-65, BR-138).
@@ -402,7 +405,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 - Job Dagster lấy RSS tin tức mỗi 15 phút (F-29).
 - Trang chủ, tin tức, blog phải đọc được bởi máy tìm kiếm: `apps/web` là SPA nên cần prerender hoặc render phía server cho các route công khai này. Chốt cách làm ở technical-design trước P6.
 
-**Thứ tự cắt khi thiếu thời gian:** F-18 (thi đấu) → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest. F-23 và F-25 tự bỏ nếu spike đầu P7 cho thấy nguồn không có dữ liệu (BR-125, BR-130). Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
+**Thứ tự cắt khi thiếu thời gian:** F-31 (thị trường quốc tế, cắt P9.3 rồi P9.2 rồi toàn bộ) → F-18 (thi đấu) → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest. F-23 và F-25 tự bỏ nếu spike đầu P7 cho thấy nguồn không có dữ liệu (BR-125, BR-130). Không cắt F-01…F-08, F-11, F-12, F-14…F-16 (yêu cầu bắt buộc).
 
 ---
 
@@ -415,6 +418,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
 | Bản quyền tin tức (F-29) | Chỉ dùng nguồn có RSS công khai, chỉ hiển thị tiêu đề + tóm tắt do nguồn cung cấp + liên kết; gỡ nguồn ngay khi có yêu cầu. Nguồn quốc tế qua cùng kiểm tra trước khi bật khu vực (BR-166) |
+| Điều khoản nguồn giá quốc tế không cho hiển thị lại (F-31) | Spike §18.12 trước khi code; Yahoo không cho phép → chỉ làm Mỹ (ví USD); Alpaca cũng không → dừng F-31 (§18.11) |
 | Bài blog nhận định bị hiểu là khuyến nghị (F-30) | Cảnh báo BR-158 trên mọi bài nhận định; không có bài "nên mua/bán mã X" |
 
 ---
@@ -608,3 +612,162 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 **Thứ tự làm trong phase:** P5: F-26 → F-24 → F-28 (PWA). P6: F-21 → F-20 → F-22 → F-29 → F-27. P7: F-30 → spike rồi F-23 / F-25. P8: phần còn lại của F-28.
 
 **Không làm** (giữ non-goals §0): chia sẻ ý tưởng/mạng xã hội, bình luận, ngôn ngữ viết chỉ báo riêng (kiểu Pine Script), AI dự báo/khuyến nghị, sao chép toàn văn tin tức, đa ngôn ngữ.
+
+---
+
+## 18. F-31 — Thị trường quốc tế và giao dịch giả lập quốc tế (duyệt 2026-12-06)
+
+**Mục đích:** cho người dùng giao dịch giả lập cổ phiếu Mỹ, châu Âu (XETRA, LSE, Euronext Paris) và Nhật (TSE) để học cách các thị trường lớn vận hành (tiền tệ, giờ phiên, lô, thanh toán khác nhau), và thi đấu theo từng thị trường. Vẫn chỉ dùng nguồn miễn phí (D1), nên phần lớn giá quốc tế bị **trễ**; sản phẩm luôn ghi rõ điều đó.
+
+**Phạm vi bản đầu:** bảng giá, biểu đồ, lệnh LO và lệnh thị trường, tài khoản quốc tế nhiều ví và đổi tiền, watchlist, chỉ báo, dashboard hiệu suất, chia tách cổ phiếu và cổ tức tiền, thi đấu theo thị trường. **Chưa làm cho mã quốc tế:** cảnh báo (F-11), screener (F-14/15), backtest (F-17), lệnh điều kiện (F-26), giao dịch ngoài giờ, bán khống, margin, cổ phiếu lẻ, quyền chọn, ETF quốc tế, crypto, thuế khấu trừ cổ tức, chuyển tiền giữa tài khoản VN và quốc tế.
+
+**Điều cấm:** khớp lệnh hoặc đổi tiền bằng giá người dùng đã thấy trước lúc đặt (khai thác độ trễ); hiển thị giá trễ mà không ghi rõ; làm hỏng dữ liệu hoặc luật thị trường VN.
+
+**Quyết định thiết kế (2026-12-06):** mã quốc tế giữ `symbol` làm khóa và có hậu tố sàn kiểu Yahoo (không đổi khóa `instruments`, không tách module); một tài khoản quốc tế nhiều ví, người dùng tự đổi tiền; Mỹ có rổ realtime ≤ 30 mã, còn lại trễ 15 phút. Nguồn giá: `docs/superpowers/notes/international-market-sources.md`.
+
+### 18.1 Thị trường, mã và rổ
+
+| Thị trường (`market`) | Sàn | Hậu tố mã | Tiền | Rổ mã ban đầu | Chỉ số chuẩn |
+|---|---|---|---|---|---|
+| `us` | NYSE, NASDAQ | `.US` | USD | S&P 500 ∪ Nasdaq-100 (khoảng 520) | S&P 500 |
+| `xetra` | XETRA | `.DE` | EUR | DAX 40 | DAX |
+| `lse` | LSE | `.L` | GBP | FTSE 100 | FTSE 100 |
+| `paris` | Euronext Paris | `.PA` | EUR | CAC 40 | CAC 40 |
+| `tse` | Tokyo | `.T` | JPY | Nikkei 225 | Nikkei 225 |
+
+Khu vực tin F-29: `us` → `us`; `xetra`, `lse`, `paris` → `eu`; `tse` → `jp`.
+
+| Mã | Luật |
+|---|---|
+| BR-170 | Mã quốc tế = mã gốc + hậu tố sàn ở bảng trên (ví dụ `AAPL.US`, `SAP.DE`, `VOD.L`, `MC.PA`, `7203.T`). Mã VN giữ nguyên nên hai nhóm không bao giờ trùng. Giao diện hiển thị mã gốc kèm nhãn sàn (`AAPL · NASDAQ`); ô tìm mã nhận cả hai dạng. |
+| BR-171 | Rổ mã nằm trong cấu hình, admin sửa được. Mã rời rổ: **không nhận lệnh mua mới**, vẫn bán được và vẫn được định giá khi còn người giữ. Mã ngừng giao dịch hoặc hủy niêm yết: xử lý như BR-50. |
+| BR-172 | Mỗi mã có `market`, `currency` và `price_scale` riêng. Giá LSE được nguồn báo bằng **pence (GBX)**; hệ thống lưu và hiển thị giá theo pence, quy ra GBP (÷ 100) khi tính tiền. |
+
+`instruments` cần thêm cột `market` và `currency`, mở rộng `exchange` và `kind` cho các sàn mới. Mã VN mặc định `market = 'vn'`, `currency = 'VND'`.
+
+### 18.2 Nguồn giá và độ tươi
+
+| Thị trường | Mã realtime | Mã trễ | Nến nhỏ nhất dùng để khớp |
+|---|---|---|---|
+| `us` | **Rổ realtime** ≤ 30 mã, Alpaca WebSocket (IEX) | Các mã còn lại, khoảng 15 phút (Alpaca REST hoặc Yahoo) | 1 phút (realtime) / 15 phút (trễ) |
+| `xetra`, `lse`, `paris`, `tse` | — | Tất cả, Yahoo, trễ khoảng 15–20 phút | 15 phút |
+
+| Mã | Luật |
+|---|---|
+| BR-173 | **Rổ realtime Mỹ** gồm tối đa 30 mã (mặc định: 30 mã vốn hóa lớn nhất của S&P 500 ⚠), admin chỉnh được. Không đổi mã trong phiên. |
+| BR-174 | Mỗi giá hiển thị kèm **trạng thái độ tươi**: "Realtime" hoặc "Trễ ~N phút · giá lúc HH:mm (giờ sàn)". Không có trạng thái thì không hiển thị giá. |
+| BR-175 | Mã trễ cập nhật mỗi **15 phút** trong phiên (chu kỳ nằm trong cấu hình). Hai lần cập nhật liên tiếp thất bại thì mã chuyển sang trạng thái "mất dữ liệu" và lệnh của mã đó tạm dừng khớp. |
+| BR-176 | **Chế độ suy giảm:** nguồn của một thị trường mất **≥ 30 phút** trong phiên thì thị trường đó **ngừng nhận lệnh mới**. Lệnh đang chờ được giữ lại; khi nguồn trở lại (hoặc ở batch cuối ngày), hệ thống lấy bù các nến 15 phút bị thiếu rồi khớp theo BR-182…187 như bình thường. Không lấy bù được thì lệnh hết hiệu lực. Hệ thống ghi event, báo cho người dùng có lệnh chờ và cảnh báo vận hành (cùng kênh với `sys:source_switch`). *(Thay cho "khớp theo nến ngày" bàn trước đó: nến ngày bắt đầu từ giờ mở cửa nên không bao giờ thỏa BR-182 với lệnh đặt trong phiên.)* |
+
+Lịch sử nến ngày lấy từ Yahoo, 5 năm gần nhất ⚠. Nến quốc tế lưu **giá gốc** kèm sự kiện chia tách; biểu đồ và chỉ báo dùng giá điều chỉnh suy ra từ giá gốc (cùng tinh thần BR-21). Khớp lệnh và định giá vị thế dùng giá gốc *(quyết định của người viết)*. Nến trong ngày chỉ lưu từ lúc F-31 chạy. Bảng nến dùng chung với VN, phân biệt nhờ hậu tố mã.
+
+### 18.3 Phiên và lịch
+
+| Thị trường | Giờ phiên (giờ sàn) ⚠ | Ghi chú |
+|---|---|---|
+| `us` | 09:30–16:00 ET | Không có pre/after-hours |
+| `xetra` | 09:00–17:30 CET | Bỏ đấu giá mở/đóng cửa, coi là phiên liên tục |
+| `lse` | 08:00–16:30 UK | Như trên |
+| `paris` | 09:00–17:30 CET | Như trên |
+| `tse` | 09:00–11:30, 12:30–15:30 JST | Nghỉ trưa |
+
+| Mã | Luật |
+|---|---|
+| BR-177 | Giờ phiên lưu theo **múi giờ của sàn** (theo IANA, tự xử lý giờ mùa hè). Lịch nghỉ lấy từ thư viện lịch sàn mã nguồn mở (ví dụ `exchange_calendars` ⚠), lưu vào `trading_calendar` có cột `market`. |
+| BR-178 | Chỉ nhận lệnh trong giờ phiên của sàn tương ứng (như BR-34). Lệnh có hiệu lực trong ngày; hết phiên chưa khớp thì hết hiệu lực. |
+
+### 18.4 Luật giao dịch theo thị trường
+
+| Thông số ⚠ | `us` | `xetra` | `lse` | `paris` | `tse` |
+|---|---|---|---|---|---|
+| Lô | 1 | 1 | 1 | 1 | 100 |
+| Bước giá | 0,01 USD (giá ≥ 1), 0,0001 (giá < 1) | 0,01 EUR (đơn giản hóa bảng ESMA) | 0,01 pence (đơn giản hóa) | 0,01 EUR (đơn giản hóa) | Theo bảng bước giá TSE |
+| Biên độ ngày | Không | Không | Không | Không | Theo bảng biên độ TSE (theo giá tham chiếu) |
+| Thanh toán | T+1 | T+2 | T+2 | T+2 | T+2 |
+| Phí giao dịch | 0 | 0,1% | 0,1% | 0,1% | 0,1% |
+| Thuế khi mua | — | — | Stamp duty 0,5% | FTT 0,4% (mã thuộc diện) | — |
+| Phí khi bán | Phí SEC (theo tỷ lệ công bố) | — | — | — | — |
+
+| Mã | Luật |
+|---|---|
+| BR-179 | Bộ luật của mỗi thị trường là một **rule set** có ngày hiệu lực, như luật VN (F-19). Bước giá châu Âu được đơn giản hóa và ghi rõ là giới hạn của giả lập. |
+| BR-180 | Không bán quá số khả dụng; không bán khống, không margin (như BR-46). Chứng khoán mua về bán được từ phiên T+n của thị trường đó. Tiền bán được dùng ngay, giống tài khoản cơ sở VN (`base-policy.ts` ghi `cash.available` khi khớp bán). |
+| BR-181 | Phong tỏa khi đặt lệnh như BR-37, trên **ví của đồng tiền sàn**. Lệnh thị trường mua phong tỏa theo giá tham chiếu × (1 + 5%) ⚠ với thị trường không có trần (`us`, châu Âu), theo giá trần với `tse`. |
+
+### 18.5 Khớp lệnh
+
+Loại lệnh: **LO** và **lệnh thị trường** (MKT). Không có ATO, ATC hay lệnh điều kiện.
+
+| Mã | Luật |
+|---|---|
+| BR-182 | **Không khớp bằng giá đã biết.** Một lệnh chỉ được khớp với nến có **thời điểm bắt đầu ≥ thời điểm đặt lệnh**: nến 1 phút với mã realtime, nến 15 phút với mã trễ. |
+| BR-183 | **LO mua** khớp khi giá thấp nhất của nến ≤ giá đặt; **LO bán** khi giá cao nhất ≥ giá đặt. Giá khớp = giá đặt (như BR-40). |
+| BR-184 | **Lệnh thị trường** khớp ở **giá mở cửa của nến đầu tiên đủ điều kiện BR-182** ± trượt giá 0,1% (bất lợi cho người đặt). Với `tse` không vượt trần/sàn. |
+| BR-185 | Khối lượng khớp mỗi nến ≤ **10%** khối lượng của nến (như BR-43). Với nến IEX của mã Mỹ realtime, khối lượng được nhân **hệ số bù IEX** (cấu hình, ước theo tỷ trọng khối lượng của IEX ⚠), vì IEX chỉ là một phần nhỏ của thị trường. |
+| BR-186 | `tse`: nến có giá cao nhất = giá trần thì lệnh mua tại giá trần không khớp; nến có giá thấp nhất = giá sàn thì lệnh bán tại giá sàn không khớp (không biết được hàng đợi). |
+| BR-187 | Nến không có khối lượng thì không khớp (như BR-44). Lệnh đặt quá gần cuối phiên, không còn nến đủ điều kiện, thì hết hiệu lực. |
+
+Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá đang hiển thị là giá 09:50 vì trễ. Nến đầu tiên được xét là nến 10:15–10:30, về hệ thống khoảng 10:45–10:50. Nến 10:00–10:15 bị bỏ qua dù kết thúc sau lúc đặt lệnh, vì nó bắt đầu trước lúc đặt lệnh.
+
+### 18.6 Tài khoản quốc tế và đổi tiền
+
+| Mã | Luật |
+|---|---|
+| BR-188 | Mỗi người dùng có thêm **1 tài khoản quốc tế**, độc lập với hai tài khoản VN (BR-30), không chuyển tiền qua lại. Tài khoản có 4 ví: **USD, EUR, GBP, JPY**. Lúc mở, ví USD có **100.000 USD** ⚠ (cấu hình), các ví khác bằng 0. |
+| BR-189 | Người dùng **tự đổi tiền** giữa các ví theo tỷ giá Yahoo (EURUSD, GBPUSD, USDJPY và tỷ giá chéo suy ra từ USD), chịu chênh lệch **0,1%** ⚠ bất lợi cho người đổi. Để giữ điều cấm "không khai thác độ trễ", lệnh đổi **phong tỏa tiền ngay** và **thực hiện ở lần cập nhật tỷ giá kế tiếp** sau lúc đặt (cùng nguyên tắc BR-182). Không có tỷ giá mới trong 60 phút (ví dụ cuối tuần) thì lệnh đổi bị hủy và giải tỏa. Người dùng hủy được lệnh đổi đang chờ. |
+| BR-190 | Đặt lệnh trên sàn nào thì dùng ví của đồng tiền sàn đó. Không đủ tiền thì từ chối; **không tự quy đổi**. |
+| BR-191 | Tiền lưu bằng **đơn vị nhỏ nhất** của từng đồng tiền: cent (USD, EUR), pence (GBP), yen (JPY). Sổ cái dùng `unit` riêng cho từng ví (ví dụ `cash.USD`). |
+| BR-192 | **NAV tài khoản quốc tế** = tổng (tiền các ví + giá trị vị thế theo giá mới nhất), quy về **USD** theo tỷ giá mới nhất. Lãi/lỗ từng vị thế tính bằng đồng tiền của sàn. |
+| BR-193 | Reset như BR-31: tối đa 1 lần/7 ngày, về 100.000 USD, mở giai đoạn mới. |
+
+### 18.7 Sự kiện doanh nghiệp
+
+| Mã | Luật |
+|---|---|
+| BR-194 | **Chia tách / gộp cổ phiếu** (nguồn: Yahoo ⚠): vào ngày hiệu lực, số lượng × tỷ lệ, giá vốn ÷ tỷ lệ. Phần lẻ trả bằng tiền theo giá đóng cửa trước ngày hiệu lực. Lệnh đang chờ của mã đó bị hủy. |
+| BR-195 | **Cổ tức tiền:** người giữ cuối ngày trước ngày GDKHQ được cộng tiền vào ví của đồng tiền sàn, vào ngày thanh toán. Không có ngày thanh toán thì lấy GDKHQ + N ngày (cấu hình) ⚠. Không trừ thuế khấu trừ (đơn giản hóa). |
+
+### 18.8 Watchlist, biểu đồ, chỉ báo
+
+| Mã | Luật |
+|---|---|
+| BR-196 | Watchlist cho trộn mã VN và mã quốc tế; vẫn giữ giới hạn BR-10. Mỗi dòng hiện trạng thái độ tươi (BR-174) và giá theo đồng tiền của sàn. |
+| BR-197 | Biểu đồ mã quốc tế: khung nhỏ nhất là 1 phút cho mã realtime, 15 phút cho mã trễ; nến ngày trở lên cho mọi mã. Chỉ báo F-05/F-06 tính trên các nến đó và giữ BR-24, BR-25. Trục thời gian theo giờ sàn, chú giải ghi múi giờ. |
+
+### 18.9 Dashboard hiệu suất
+
+- Widget và trang hiệu suất (F-16) có thêm tài khoản quốc tế: NAV (USD), lãi/lỗ ngày, phân bổ theo thị trường và theo đồng tiền.
+- Biểu đồ so sánh: đường NAV (USD) với các chỉ số chuẩn ở §18.1, chuẩn hóa về 100. Người dùng chọn chỉ số so sánh.
+- Định nghĩa TWR, drawdown giữ BR-90.
+
+| Mã | Luật |
+|---|---|
+| BR-198 | Ngày chốt NAV quốc tế là **00:00 UTC** hằng ngày, sau khi các sàn trong ngày đã đóng cửa. Chỉ số chuẩn quy về USD khi so sánh với NAV USD (có ghi chú), hoặc giữ nguyên đồng tiền khi so sánh trong một thị trường. |
+
+### 18.10 Thi đấu theo thị trường
+
+| Mã | Luật |
+|---|---|
+| BR-199 | Mỗi mùa thi đấu (BR-91) gắn với **đúng một thị trường** ở §18.1. Tài khoản thi đấu chỉ có **một ví**, đồng tiền của thị trường đó, vốn do admin đặt. Không đổi tiền. Xếp hạng theo TWR bằng đồng tiền đó (BR-93). Bảng xếp hạng cập nhật sau giờ đóng cửa của thị trường đó (thay cho mốc 16:00 của BR-94). Mỗi thị trường có bảng xếp hạng riêng. |
+
+### 18.11 Lộ trình và điều kiện dừng
+
+**Khi điều khoản nguồn không cho phép** (người dùng chốt 2026-12-06): nếu spike §18.12 cho thấy điều khoản Yahoo không cho hiển thị giá cho nhiều người dùng, F-31 **chỉ làm thị trường Mỹ**. Giá trễ lấy từ Alpaca REST. Tài khoản quốc tế chỉ có ví USD, không có đổi tiền. Bỏ châu Âu, Nhật và tỷ giá. Nếu Alpaca cũng không cho phép thì dừng F-31.
+
+**Lộ trình**: F-31 làm **sau P8**, thành P9, chia ba phần:
+
+| Phần | Nội dung |
+|---|---|
+| P9.0 | Spike §18.12 (chặn việc code) |
+| P9.1 | Mỹ (rổ realtime + mã trễ), tài khoản quốc tế, ví, đổi tiền, watchlist, biểu đồ, chỉ báo, dashboard |
+| P9.2 | XETRA, LSE, Euronext Paris, TSE |
+| P9.3 | Thi đấu theo thị trường. **Bỏ nếu F-18 bị cắt.** |
+
+**Thứ tự cắt:** F-31 bị cắt **trước tiên** khi thiếu thời gian, vì nằm ngoài phạm vi D3 ban đầu. Trong F-31 thì cắt P9.3, rồi đến P9.2.
+
+### 18.12 Spike đầu F-31 (chặn việc code)
+
+1. Điều khoản hiển thị lại giá cho nhiều người dùng của Alpaca và Yahoo.
+2. Yahoo: độ trễ thực tế của từng sàn, giới hạn tần suất với khoảng 400 mã mỗi 15 phút, dữ liệu chia tách và cổ tức, giá LSE theo GBX.
+3. Hệ số bù IEX (BR-185) và danh sách rổ realtime (BR-173).
+4. Thư viện lịch sàn (BR-177) và bảng bước giá, biên độ TSE.
