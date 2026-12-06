@@ -27,4 +27,27 @@ describe("loadConfig", () => {
       VALID_NOTIFY_LINK_SECRET,
     );
   });
+
+  it("requires VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT as a complete set (R14)", () => {
+    const base = {
+      DATABASE_URL: "postgres://u:p@localhost:5433/db",
+      NOTIFY_LINK_SECRET: VALID_NOTIFY_LINK_SECRET,
+    };
+    expect(loadConfig(base).vapidPublicKey).toBeUndefined();
+
+    expect(() => loadConfig({ ...base, VAPID_PUBLIC_KEY: "pub-key" })).toThrow(
+      /VAPID_PRIVATE_KEY.*VAPID_SUBJECT/,
+    );
+    expect(() =>
+      loadConfig({ ...base, VAPID_PUBLIC_KEY: "pub-key", VAPID_PRIVATE_KEY: "priv-key" }),
+    ).toThrow(/VAPID_SUBJECT/);
+
+    const full = loadConfig({
+      ...base,
+      VAPID_PUBLIC_KEY: "pub-key",
+      VAPID_PRIVATE_KEY: "priv-key",
+      VAPID_SUBJECT: "mailto:ops@gemtrade.local",
+    });
+    expect(full.vapidPublicKey).toBe("pub-key");
+  });
 });

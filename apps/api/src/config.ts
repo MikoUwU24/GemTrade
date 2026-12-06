@@ -71,7 +71,25 @@ const envSchema = z.object({
     ),
   TELEGRAM_BOT_USERNAME: z.string().optional().transform(parseOptionalBotUsername),
   VAPID_PUBLIC_KEY: z.string().optional().transform(parseOptionalNonEmpty),
+  VAPID_PRIVATE_KEY: z.string().optional().transform(parseOptionalNonEmpty),
+  VAPID_SUBJECT: z.string().optional().transform(parseOptionalNonEmpty),
 });
+
+function resolveVapidPublicKey(values: z.infer<typeof envSchema>): string | undefined {
+  const entries = [
+    ["VAPID_PUBLIC_KEY", values.VAPID_PUBLIC_KEY],
+    ["VAPID_PRIVATE_KEY", values.VAPID_PRIVATE_KEY],
+    ["VAPID_SUBJECT", values.VAPID_SUBJECT],
+  ] as const;
+  const missing = entries.filter(([, value]) => value === undefined).map(([name]) => name);
+  if (missing.length === entries.length) return undefined;
+  if (missing.length > 0) {
+    throw new Error(
+      `Incomplete VAPID configuration: set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT or leave all unset (missing: ${missing.join(", ")})`,
+    );
+  }
+  return values.VAPID_PUBLIC_KEY;
+}
 
 export interface ApiConfig {
   readonly databaseUrl: string;
@@ -97,6 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     });
   }
   const values = parsed.data;
+  const vapidPublicKey = resolveVapidPublicKey(values);
   return {
     databaseUrl: values.DATABASE_URL,
     port: values.API_PORT,
@@ -112,8 +131,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...(values.TELEGRAM_BOT_USERNAME === undefined
       ? {}
       : { telegramBotUsername: values.TELEGRAM_BOT_USERNAME }),
-    ...(values.VAPID_PUBLIC_KEY === undefined
-      ? {}
-      : { vapidPublicKey: values.VAPID_PUBLIC_KEY }),
+    ...(vapidPublicKey === undefined ? {} : { vapidPublicKey }),
   };
 }

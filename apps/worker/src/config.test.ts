@@ -96,3 +96,33 @@ describe("loadWorkerConfig eod role", () => {
     expect(config.jobs).toEqual({ host: "127.0.0.1", port: 8091, token: "x".repeat(VALID_TOKEN_LEN) });
   });
 });
+
+describe("loadWorkerConfig VAPID validation (R14)", () => {
+  it("fails fast when only part of the VAPID env set is configured", () => {
+    const base = {
+      DATABASE_URL: TEST_DB_URL,
+      WORKER_ROLES: "notifier",
+      NOTIFY_LINK_SECRET: "s".repeat(VALID_TOKEN_LEN),
+    };
+    expect(loadWorkerConfig(base).notifier?.vapid).toBeUndefined();
+
+    expect(() => loadWorkerConfig({ ...base, VAPID_PUBLIC_KEY: "pub-key" })).toThrow(
+      /VAPID_PRIVATE_KEY.*VAPID_SUBJECT/,
+    );
+    expect(() =>
+      loadWorkerConfig({ ...base, VAPID_PUBLIC_KEY: "pub-key", VAPID_PRIVATE_KEY: "priv-key" }),
+    ).toThrow(/VAPID_SUBJECT/);
+
+    const full = loadWorkerConfig({
+      ...base,
+      VAPID_PUBLIC_KEY: "pub-key",
+      VAPID_PRIVATE_KEY: "priv-key",
+      VAPID_SUBJECT: "mailto:ops@gemtrade.local",
+    });
+    expect(full.notifier?.vapid).toEqual({
+      publicKey: "pub-key",
+      privateKey: "priv-key",
+      subject: "mailto:ops@gemtrade.local",
+    });
+  });
+});

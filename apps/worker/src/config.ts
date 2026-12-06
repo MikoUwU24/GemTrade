@@ -79,18 +79,20 @@ function parseRoles(raw: string): readonly WorkerRole[] {
 }
 
 function parseVapidConfig(values: z.infer<typeof envSchema>): WorkerVapidConfig | undefined {
-  const publicKey = values.VAPID_PUBLIC_KEY?.trim();
-  const privateKey = values.VAPID_PRIVATE_KEY?.trim();
-  const subject = values.VAPID_SUBJECT?.trim();
-  if (
-    publicKey === undefined ||
-    publicKey.length === 0 ||
-    privateKey === undefined ||
-    privateKey.length === 0 ||
-    subject === undefined ||
-    subject.length === 0
-  ) {
-    return undefined;
+  const publicKey = values.VAPID_PUBLIC_KEY?.trim() ?? "";
+  const privateKey = values.VAPID_PRIVATE_KEY?.trim() ?? "";
+  const subject = values.VAPID_SUBJECT?.trim() ?? "";
+  const entries = [
+    ["VAPID_PUBLIC_KEY", publicKey],
+    ["VAPID_PRIVATE_KEY", privateKey],
+    ["VAPID_SUBJECT", subject],
+  ] as const;
+  const missing = entries.filter(([, value]) => value.length === 0).map(([name]) => name);
+  if (missing.length === entries.length) return undefined;
+  if (missing.length > 0) {
+    throw new Error(
+      `Incomplete VAPID configuration: set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT or leave all unset (missing: ${missing.join(", ")})`,
+    );
   }
   return { publicKey, privateKey, subject };
 }
