@@ -15,6 +15,7 @@ import {
 const PRICE_44500 = 44_500;
 const FUTURES_PRICE = 1300.5;
 const NEGATIVE_PCT = -2.5;
+const DECIMAL_HALF = 0.5;
 const COOLDOWN_600 = 600;
 const SMA_PERIOD = 20;
 const MACD_FAST = 12;
@@ -26,6 +27,7 @@ describe("parseViNumber", () => {
     expect(parseViNumber("44.500")).toBe(PRICE_44500);
     expect(parseViNumber("1.300,5")).toBe(FUTURES_PRICE);
     expect(parseViNumber("-2,5")).toBe(NEGATIVE_PCT);
+    expect(parseViNumber("0.500")).toBe(DECIMAL_HALF);
   });
 
   it("rejects empty and malformed numbers", () => {

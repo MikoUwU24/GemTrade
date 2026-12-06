@@ -8,7 +8,7 @@ import {
   type NotificationSettingsUpdate,
 } from "@gemtrade/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -189,6 +189,18 @@ function QuietHoursSection({ quiet, onChange }: QuietHoursSectionProperties) {
   );
 }
 
+function togglePreference(
+  base: NotificationSettingsUpdate,
+  category: NotificationCategory,
+  channel: NotificationChannel,
+): NotificationSettingsUpdate {
+  const row = base.preferences[category];
+  return {
+    ...base,
+    preferences: { ...base.preferences, [category]: { ...row, [channel]: !row?.[channel] } },
+  };
+}
+
 function useNotificationSettingsState() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -200,54 +212,59 @@ function useNotificationSettingsState() {
     queryFn: async () => notificationSettingsSchema.parse(await api.send("GET", SETTINGS_PATH)),
   });
 
-  useEffect(() => {
-    if (settingsQuery.data) {
-      setDraft({ quiet: settingsQuery.data.quiet, preferences: settingsQuery.data.preferences });
-    }
-  }, [settingsQuery.data]);
+  const serverSnapshot = useMemo<NotificationSettingsUpdate | null>(
+    () => (settingsQuery.data ? { quiet: settingsQuery.data.quiet, preferences: settingsQuery.data.preferences } : null),
+    [settingsQuery.data],
+  );
+  const current = draft ?? serverSnapshot;
 
   const saveMutation = useMutation({
     mutationFn: async (body: NotificationSettingsUpdate) =>
       notificationSettingsSchema.parse(await api.send("PUT", SETTINGS_PATH, { body })),
     onSuccess: (updated) => {
       queryClient.setQueryData(SETTINGS_QUERY_KEY, updated);
-      setDraft({ quiet: updated.quiet, preferences: updated.preferences });
+      setDraft(null);
       setSavedNotice(true);
     },
   });
 
-  const handleToggle = useCallback((category: NotificationCategory, channel: NotificationChannel) => {
-    setSavedNotice(false);
-    setDraft((previous) => {
-      if (!previous) return previous;
-      const row = previous.preferences[category];
-      return {
-        ...previous,
-        preferences: { ...previous.preferences, [category]: { ...row, [channel]: !row?.[channel] } },
-      };
-    });
-  }, []);
+  const handleToggle = useCallback(
+    (category: NotificationCategory, channel: NotificationChannel) => {
+      setSavedNotice(false);
+      setDraft((previous) => {
+        const base = previous ?? serverSnapshot;
+        return base ? togglePreference(base, category, channel) : null;
+      });
+    },
+    [serverSnapshot],
+  );
 
-  const handleQuietChange = useCallback((quiet: NotificationSettingsUpdate["quiet"]) => {
-    setSavedNotice(false);
-    setDraft((previous) => (previous ? { ...previous, quiet } : previous));
-  }, []);
+  const handleQuietChange = useCallback(
+    (quiet: NotificationSettingsUpdate["quiet"]) => {
+      setSavedNotice(false);
+      setDraft((previous) => {
+        const base = previous ?? serverSnapshot;
+        return base ? { ...base, quiet } : null;
+      });
+    },
+    [serverSnapshot],
+  );
 
-  return { settingsQuery, saveMutation, draft, savedNotice, setSavedNotice, handleToggle, handleQuietChange };
+  return { settingsQuery, saveMutation, current, savedNotice, setSavedNotice, handleToggle, handleQuietChange };
 }
 
 export function NotificationSettings() {
-  const { settingsQuery, saveMutation, draft, savedNotice, setSavedNotice, handleToggle, handleQuietChange } =
+  const { settingsQuery, saveMutation, current, savedNotice, setSavedNotice, handleToggle, handleQuietChange } =
     useNotificationSettingsState();
 
   const handleSubmit = useCallback(
     (event: FormEvent) => {
       event.preventDefault();
-      if (!draft) return;
+      if (!current) return;
       setSavedNotice(false);
-      saveMutation.mutate(draft);
+      saveMutation.mutate(current);
     },
-    [draft, saveMutation, setSavedNotice],
+    [current, saveMutation, setSavedNotice],
   );
 
   return (
@@ -259,14 +276,14 @@ export function NotificationSettings() {
           {messageForError(settingsQuery.error)}
         </p>
       )}
-      {settingsQuery.data && draft && (
+      {settingsQuery.data && current && (
         <form onSubmit={handleSubmit} className="space-y-4">
           <PreferencesTable
             channels={settingsQuery.data.channels}
-            preferences={draft.preferences}
+            preferences={current.preferences}
             onToggle={handleToggle}
           />
-          <QuietHoursSection quiet={draft.quiet} onChange={handleQuietChange} />
+          <QuietHoursSection quiet={current.quiet} onChange={handleQuietChange} />
           {saveMutation.isError && (
             <p role="alert" className="text-sm text-destructive">
               {messageForError(saveMutation.error)}

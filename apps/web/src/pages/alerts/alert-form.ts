@@ -24,7 +24,7 @@ import { messageForError } from "../../auth/error-messages";
 
 const MULTI_OUTPUT_THRESHOLD = 1;
 const MAX_FRACTION_DIGITS = 4;
-const GROUPED_INTEGER = /^\d{1,3}(?:\.\d{3})+$/;
+const GROUPED_INTEGER = /^[1-9]\d{0,2}(?:\.\d{3})+$/;
 const PLAIN_INTEGER = /^\d+$/;
 const PLAIN_DECIMAL = /^(\d+)[.,](\d+)$/;
 
