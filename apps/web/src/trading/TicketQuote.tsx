@@ -12,7 +12,7 @@ export function TicketQuote({ symbol, priceScale }: { readonly symbol: string; r
   if (!quote || quote.px <= 0) return null;
   const texts = quoteTexts(quote, priceScale);
   return (
-    <section aria-label={`Giá ${symbol}`} className="panel">
+    <section aria-label={`Diễn biến ${symbol}`} className="panel">
       <div className="flex flex-col gap-2 border-b p-3">
         <p className="flex items-baseline justify-between">
           <span className="ticker text-lg">{symbol}</span>
