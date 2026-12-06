@@ -174,47 +174,99 @@ async function recoverStaleSending(db: Kysely<DB>, now: Date): Promise<void> {
     .execute();
 }
 
+async function loadDisabledPreferenceKeys(
+  trx: Transaction<DB>,
+  userIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const rows = await trx
+    .selectFrom("notification_preferences")
+    .select(["user_id", "category", "channel"])
+    .where("user_id", "in", [...new Set(userIds)])
+    .where("enabled", "=", false)
+    .execute();
+  return new Set(rows.map((row) => `${row.user_id}:${row.category}:${row.channel}`));
+}
+
+function splitByPreference(
+  claimed: readonly ClaimedDelivery[],
+  disabledKeys: ReadonlySet<string>,
+): { readonly toSend: readonly ClaimedDelivery[]; readonly toSkipIds: readonly string[] } {
+  const toSend: ClaimedDelivery[] = [];
+  const toSkipIds: string[] = [];
+  for (const item of claimed) {
+    const category = CATEGORY_OF[item.notification.type];
+    if (disabledKeys.has(`${item.userId}:${category}:${item.channel}`)) {
+      toSkipIds.push(item.deliveryId);
+    } else {
+      toSend.push(item);
+    }
+  }
+  return { toSend, toSkipIds };
+}
+
+async function selectDueDeliveries(
+  trx: Transaction<DB>,
+  now: Date,
+  options: { readonly batchSize: number; readonly channels: readonly NotificationChannel[] },
+): Promise<readonly ClaimedDelivery[]> {
+  const result = await sql<RawClaimedRow>`
+    SELECT
+      nd.id AS delivery_id,
+      nd.notification_id,
+      nd.channel,
+      nd.attempts,
+      nd.scheduled_at,
+      nd.created_at AS delivery_created_at,
+      n.user_id,
+      n.type,
+      n.payload,
+      n.created_at AS notification_created_at,
+      n.read_at,
+      u.email
+    FROM notification_deliveries nd
+    JOIN notifications n ON n.id = nd.notification_id
+    JOIN users u ON u.id = n.user_id
+    WHERE nd.status = 'pending'
+      AND nd.scheduled_at <= ${now}
+      AND nd.channel IN (${sql.join(options.channels)})
+    ORDER BY nd.scheduled_at ASC
+    LIMIT ${options.batchSize}
+    FOR UPDATE OF nd SKIP LOCKED
+  `.execute(trx);
+  return result.rows.map(mapClaimedRow);
+}
+
 async function claimDueDeliveries(
   db: Kysely<DB>,
   now: Date,
   options: { readonly batchSize: number; readonly channels: readonly NotificationChannel[] },
 ): Promise<readonly ClaimedDelivery[]> {
   return db.transaction().execute(async (trx) => {
-    const result = await sql<RawClaimedRow>`
-      SELECT
-        nd.id AS delivery_id,
-        nd.notification_id,
-        nd.channel,
-        nd.attempts,
-        nd.scheduled_at,
-        nd.created_at AS delivery_created_at,
-        n.user_id,
-        n.type,
-        n.payload,
-        n.created_at AS notification_created_at,
-        n.read_at,
-        u.email
-      FROM notification_deliveries nd
-      JOIN notifications n ON n.id = nd.notification_id
-      JOIN users u ON u.id = n.user_id
-      WHERE nd.status = 'pending'
-        AND nd.scheduled_at <= ${now}
-        AND nd.channel IN (${sql.join(options.channels)})
-      ORDER BY nd.scheduled_at ASC
-      LIMIT ${options.batchSize}
-      FOR UPDATE OF nd SKIP LOCKED
-    `.execute(trx);
-
-    const claimed = result.rows.map(mapClaimedRow);
+    const claimed = await selectDueDeliveries(trx, now, options);
     if (claimed.length === 0) return [];
+
+    const disabledKeys = await loadDisabledPreferenceKeys(
+      trx,
+      claimed.map((item) => item.userId),
+    );
+    const { toSend, toSkipIds } = splitByPreference(claimed, disabledKeys);
+
+    if (toSkipIds.length > 0) {
+      await trx
+        .updateTable("notification_deliveries")
+        .set({ status: "skipped" })
+        .where("id", "in", [...toSkipIds])
+        .execute();
+    }
+    if (toSend.length === 0) return [];
 
     await trx
       .updateTable("notification_deliveries")
       .set({ status: "sending", scheduled_at: now })
-      .where("id", "in", claimed.map((item) => item.deliveryId))
+      .where("id", "in", toSend.map((item) => item.deliveryId))
       .execute();
 
-    return claimed;
+    return toSend;
   });
 }
 

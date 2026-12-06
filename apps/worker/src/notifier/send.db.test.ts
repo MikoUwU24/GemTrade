@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { NotificationChannel, NotificationType } from "@gemtrade/contracts";
 import { closeDb, createDb, type DB } from "@gemtrade/db";
-import { insertNotification, verifyUnsubscribe } from "@gemtrade/notification-store";
+import { disableEmailCategory, insertNotification, verifyUnsubscribe } from "@gemtrade/notification-store";
 import type { Kysely } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -546,5 +546,39 @@ describe("sendDue sender exception isolation", () => {
     expect(firstRow.attempts).toBe(ONE_COUNT);
     expect(firstRow.error).toContain("Unexpected transport crash");
     expect(secondRow.status).toBe("sent");
+  });
+});
+
+describe("sendDue preference re-check on claim (R6)", () => {
+  it("skips quiet-deferred email when user disables that category before quiet hours end", async () => {
+    const user = await createTestUser("r6-unsub-overnight");
+    const inserted = await db.transaction().execute((trx) =>
+      insertNotification(trx, {
+        userId: user.id,
+        type: "alert_fired",
+        payload: { symbol: "FPT", condition: "Giá >= 130.000" },
+        createdAt: QUIET_2315_VN,
+      }),
+    );
+    expect(inserted).not.toBeNull();
+    const notifId = inserted?.id ?? "";
+
+    await dispatchPending({ db, now: () => QUIET_2315_VN, log: silentLog }, { batchSize: BATCH_SIZE });
+    await disableEmailCategory(db, { userId: user.id, category: "alerts" });
+
+    const fake = createFakeEmailSender();
+    const clock = { current: QUIET_END_VN };
+    const processed = await sendDue(makeDeps(clock, fake.sender), { batchSize: BATCH_SIZE });
+
+    expect(processed).toBe(ZERO_COUNT);
+    expect(fake.sent).toHaveLength(ZERO_COUNT);
+
+    const delivery = await db
+      .selectFrom("notification_deliveries")
+      .select("status")
+      .where("notification_id", "=", notifId)
+      .where("channel", "=", "email")
+      .executeTakeFirstOrThrow();
+    expect(delivery.status).toBe("skipped");
   });
 });
