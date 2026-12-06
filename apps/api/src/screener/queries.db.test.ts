@@ -4,13 +4,16 @@ import { sql } from "kysely";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import {
   getSnapshotAsOf,
+  listHistoryDates,
   runScreen,
+  runScreenOnHistory,
   SnapshotMissingError,
   streamScreen,
 } from "./queries.js";
 import {
   createGoldSnapshotFixture,
   dropGoldSnapshotFixture,
+  insertHistorySnapshotRows,
   insertSnapshotRows,
   type SnapshotRowInput,
 } from "./test-support.js";
@@ -479,5 +482,105 @@ describe("snapshot availability", () => {
     await expect(collectStream(streamScreen(db, query))).rejects.toBeInstanceOf(
       SnapshotMissingError,
     );
+    await expect(runScreenOnHistory(db, query, SNAPSHOT_DATE)).rejects.toBeInstanceOf(
+      SnapshotMissingError,
+    );
+    await expect(listHistoryDates(db, 1)).rejects.toBeInstanceOf(SnapshotMissingError);
+  });
+});
+
+const HISTORY_DAY_1 = "2030-04-01";
+const HISTORY_DAY_2 = "2030-04-02";
+const HISTORY_DAY_MISSING = "2030-04-03";
+const HISTORY_DAY2_SCRA_PRICE = 150_000;
+const HISTORY_DAY2_SUS_EPS = 2_000;
+const HISTORY_DATES_LIMIT_ALL = 10;
+
+const SEED_HISTORY_ROWS: readonly SnapshotRowInput[] = [
+  ...SEED_SNAPSHOT_ROWS.map((row) => ({ ...row, as_of: HISTORY_DAY_1 })),
+  {
+    as_of: HISTORY_DAY_2,
+    symbol: SYMBOL.normalLive,
+    exchange: "HOSE",
+    kind: "stock",
+    company_type: "normal",
+    industry: "Technology",
+    price_date: HISTORY_DAY_2,
+    price: HISTORY_DAY2_SCRA_PRICE,
+    issue_shares: SCRA_SHARES,
+    eps_ttm: SCRA_EPS,
+  },
+  {
+    as_of: HISTORY_DAY_2,
+    symbol: SYMBOL.normalStale,
+    exchange: "HNX",
+    kind: "stock",
+    company_type: "normal",
+    industry: "Retail",
+    price_date: HISTORY_DAY_2,
+    price: SCRB_EOD_PRICE,
+    issue_shares: SCRB_SHARES,
+    eps_ttm: SCRB_EPS,
+  },
+  {
+    as_of: HISTORY_DAY_2,
+    symbol: SYMBOL.suspended,
+    exchange: "UPCOM",
+    kind: "stock",
+    company_type: "normal",
+    industry: "Industrial",
+    price_date: HISTORY_DAY_2,
+    price: 10_000,
+    issue_shares: 500_000,
+    eps_ttm: HISTORY_DAY2_SUS_EPS,
+  },
+  {
+    as_of: HISTORY_DAY_2,
+    symbol: SYMBOL.cw,
+    exchange: "HOSE",
+    kind: "cw",
+    price_date: HISTORY_DAY_2,
+    price: 2_000,
+    eps_ttm: 1_000,
+  },
+];
+
+describe("history snapshot queries", () => {
+  it("runScreenOnHistory returns distinct sorted symbol sets per as_of date using EOD prices", async () => {
+    await insertHistorySnapshotRows(db, SEED_HISTORY_ROWS);
+
+    const query = screenQuerySchema.parse({
+      conditions: [{ field: "pe", op: "lt", value: PE_FILTER_LIMIT }],
+      sort: { field: "pe", direction: "desc" },
+      columns: ["pe"],
+      limit: STREAM_IGNORED_LIMIT,
+      offset: STREAM_IGNORED_OFFSET,
+    });
+
+    // Day 1: SCRA EOD price 100k / EPS 10k = PE 10 (< 12), ignoring live price 120k (PE 12).
+    expect(await runScreenOnHistory(db, query, HISTORY_DAY_1)).toEqual([
+      SYMBOL.normalLive,
+      SYMBOL.normalStale,
+      SYMBOL.bank,
+    ]);
+
+    // Day 2: SCRA rose to 150k (PE 15, exits); SCRSUS EPS 2k (PE 5, enters); SCRCW excluded.
+    expect(await runScreenOnHistory(db, query, HISTORY_DAY_2)).toEqual([
+      SYMBOL.normalStale,
+      SYMBOL.suspended,
+    ]);
+
+    expect(await runScreenOnHistory(db, query, HISTORY_DAY_MISSING)).toEqual([]);
+  });
+
+  it("listHistoryDates returns newest distinct dates descending and respects limit", async () => {
+    await insertHistorySnapshotRows(db, SEED_HISTORY_ROWS);
+
+    expect(await listHistoryDates(db, HISTORY_DATES_LIMIT_ALL)).toEqual([
+      HISTORY_DAY_2,
+      HISTORY_DAY_1,
+    ]);
+    expect(await listHistoryDates(db, 1)).toEqual([HISTORY_DAY_2]);
+    expect(await listHistoryDates(db, 0)).toEqual([]);
   });
 });

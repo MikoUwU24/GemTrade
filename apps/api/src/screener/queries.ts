@@ -10,13 +10,18 @@ import {
   applicableExpression,
   compileConditions,
   compileOrderBy,
+  listHistoryDates,
   liveSnapshotSource,
+  runScreenOnHistory,
   SCREENER_FIELDS,
   selectedFields,
+  SnapshotMissingError,
+  withSnapshotErrorHandling,
 } from "@gemtrade/screener";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 
-const PG_UNDEFINED_TABLE_CODE = "42P01";
+export { listHistoryDates, runScreenOnHistory, SnapshotMissingError };
+
 const FIELD_ALIAS_PREFIX = "f_";
 
 type ScreenCellValue = number | string | boolean | null;
@@ -24,39 +29,6 @@ type ScreenCellValue = number | string | boolean | null;
 interface PageBounds {
   readonly limit: number;
   readonly offset: number;
-}
-
-export class SnapshotMissingError extends Error {
-  constructor(
-    message = "Screener snapshot table gold.screener_snapshot is unavailable. Run the dbt gold snapshot job.",
-    options?: ErrorOptions,
-  ) {
-    super(message, options);
-    this.name = "SnapshotMissingError";
-  }
-}
-
-function isUndefinedTableError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { readonly code?: unknown }).code === PG_UNDEFINED_TABLE_CODE
-  );
-}
-
-async function withSnapshotErrorHandling<T>(operation: () => Promise<T>): Promise<T> {
-  try {
-    return await operation();
-  } catch (error: unknown) {
-    if (isUndefinedTableError(error)) {
-      throw new SnapshotMissingError(
-        "Screener snapshot table gold.screener_snapshot does not exist. Run the dbt gold snapshot job.",
-        { cause: error },
-      );
-    }
-    throw error;
-  }
 }
 
 function fieldAlias(field: ScreenerFieldId): string {

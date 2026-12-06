@@ -170,12 +170,14 @@ function normalizeSnapshotRow(input: SnapshotRowInput): SnapshotRow {
 export async function createGoldSnapshotFixture(db: Kysely<DB>): Promise<void> {
   const ddl = await readFile(FIXTURE_DDL_PATH, "utf8");
   await sql`CREATE SCHEMA IF NOT EXISTS gold`.execute(db);
+  await sql`DROP TABLE IF EXISTS gold.screener_snapshot_history`.execute(db);
   await sql`DROP TABLE IF EXISTS gold.screener_snapshot`.execute(db);
   await sql.raw(ddl).execute(db);
 }
 
-export async function insertSnapshotRows(
+async function insertRowsIntoTable(
   db: Kysely<DB>,
+  table: "screener_snapshot" | "screener_snapshot_history",
   rows: readonly SnapshotRowInput[],
 ): Promise<void> {
   if (rows.length === 0) return;
@@ -188,11 +190,26 @@ export async function insertSnapshotRows(
   });
 
   await sql`
-    INSERT INTO gold.screener_snapshot (${sql.join(columnIds)})
+    INSERT INTO gold.${sql.id(table)} (${sql.join(columnIds)})
     VALUES ${sql.join(valueTuples)}
   `.execute(db);
 }
 
+export async function insertSnapshotRows(
+  db: Kysely<DB>,
+  rows: readonly SnapshotRowInput[],
+): Promise<void> {
+  await insertRowsIntoTable(db, "screener_snapshot", rows);
+}
+
+export async function insertHistorySnapshotRows(
+  db: Kysely<DB>,
+  rows: readonly SnapshotRowInput[],
+): Promise<void> {
+  await insertRowsIntoTable(db, "screener_snapshot_history", rows);
+}
+
 export async function dropGoldSnapshotFixture(db: Kysely<DB>): Promise<void> {
+  await sql`DROP TABLE IF EXISTS gold.screener_snapshot_history`.execute(db);
   await sql`DROP TABLE IF EXISTS gold.screener_snapshot`.execute(db);
 }

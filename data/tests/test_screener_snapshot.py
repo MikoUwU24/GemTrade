@@ -713,34 +713,36 @@ def test_api_fixture_matches_model(snapshot_rows: dict[str, dict[str, Any]]) -> 
     assert "TSTA" in snapshot_rows
     ddl = API_FIXTURE_DDL.read_text(encoding="utf-8")
     assert "gold.screener_snapshot" in ddl
+    assert "gold.screener_snapshot_history" in ddl
 
     url = _test_db_url()
     with psycopg.connect(url, autocommit=False) as conn:
         try:
             conn.execute("DROP SCHEMA IF EXISTS gold_fixture_check CASCADE")
             conn.execute("CREATE SCHEMA gold_fixture_check")
-            conn.execute(
-                ddl.replace("gold.screener_snapshot", "gold_fixture_check.screener_snapshot")
-            )
-            model_cols = conn.execute(
-                """
-                SELECT column_name, data_type
-                FROM information_schema.columns
-                WHERE table_schema = 'gold' AND table_name = 'screener_snapshot'
-                ORDER BY ordinal_position
-                """
-            ).fetchall()
-            fixture_cols = conn.execute(
-                """
-                SELECT column_name, data_type
-                FROM information_schema.columns
-                WHERE table_schema = 'gold_fixture_check' AND table_name = 'screener_snapshot'
-                ORDER BY ordinal_position
-                """
-            ).fetchall()
+            conn.execute(ddl.replace("gold.", "gold_fixture_check."))
+            for table_name in ("screener_snapshot", "screener_snapshot_history"):
+                model_cols = conn.execute(
+                    """
+                    SELECT column_name, data_type
+                    FROM information_schema.columns
+                    WHERE table_schema = 'gold' AND table_name = %s
+                    ORDER BY ordinal_position
+                    """,
+                    (table_name,),
+                ).fetchall()
+                fixture_cols = conn.execute(
+                    """
+                    SELECT column_name, data_type
+                    FROM information_schema.columns
+                    WHERE table_schema = 'gold_fixture_check' AND table_name = %s
+                    ORDER BY ordinal_position
+                    """,
+                    (table_name,),
+                ).fetchall()
+                assert model_cols, f"expected dbt model gold.{table_name} to exist"
+                assert fixture_cols == model_cols, f"fixture mismatch for gold.{table_name}"
         finally:
             conn.rollback()
             conn.execute("DROP SCHEMA IF EXISTS gold_fixture_check CASCADE")
             conn.commit()
-
-    assert fixture_cols == model_cols
