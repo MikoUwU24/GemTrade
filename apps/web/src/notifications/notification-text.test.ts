@@ -9,6 +9,7 @@ const COUNT_ONE_HUNDRED = 100;
 const FILLED_QTY = 1000;
 const AVG_PRICE = 44500;
 const EMAIL_LIMIT = 20;
+const SAMPLE_ORDER_ID = "44444444-4444-4444-8444-444444444444";
 
 describe("formatUnreadBadge", () => {
   it("hides badge at zero, shows exact count up to 99, and caps above 99 at 99+", () => {
@@ -60,15 +61,32 @@ describe("formatNotification", () => {
     expect(formatNotification({ type: "alert_disabled", payload: { symbol: "FPT" } }).href).toBe("/symbol/FPT");
     expect(formatNotification({ type: "alert_fired", payload: {} }).href).toBe("/notifications");
   });
+});
 
+describe("formatNotification trading and system types", () => {
   it("routes trading and expiry notifications to /trade and system limit to /notifications", () => {
-    const filled = formatNotification({
+    const filledBuy = formatNotification({
       type: "order_filled",
-      payload: { symbol: "VCB", side: "MUA", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
+      payload: {
+        orderId: SAMPLE_ORDER_ID,
+        symbol: "VCB",
+        side: "buy",
+        filledQty: FILLED_QTY,
+        avgPrice: AVG_PRICE,
+        status: "filled",
+      },
     });
-    expect(filled.title).toContain("VCB");
-    expect(filled.body).toContain("VCB");
-    expect(filled.href).toBe("/trade");
+    expect(filledBuy.title).toContain("VCB");
+    expect(filledBuy.body).toContain("Mua");
+    expect(filledBuy.body).toContain("1.000");
+    expect(filledBuy.body).toContain("44.500");
+    expect(filledBuy.href).toBe("/trade");
+
+    const filledSell = formatNotification({
+      type: "order_filled",
+      payload: { orderId: SAMPLE_ORDER_ID, symbol: "VNM", side: "sell", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
+    });
+    expect(filledSell.body).toContain("Bán");
 
     expect(formatNotification({ type: "margin_warning", payload: {} }).href).toBe("/trade");
     expect(formatNotification({ type: "margin_liquidation", payload: {} }).href).toBe("/trade");

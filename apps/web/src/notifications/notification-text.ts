@@ -13,6 +13,12 @@ const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const FALLBACK_HREF = "/notifications";
 const TRADE_HREF = "/trade";
 
+const VI_NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN");
+const ORDER_SIDE_LABELS: Readonly<Record<string, string>> = {
+  buy: "Mua",
+  sell: "Bán",
+};
+
 const VN_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
   timeZone: VN_TIME_ZONE,
   day: "2-digit",
@@ -81,11 +87,28 @@ function formatAlertDisabled(payload: Payload): NotificationDisplay {
   };
 }
 
+function formatOrderSide(raw: string | null): string | null {
+  if (raw === null) return null;
+  return ORDER_SIDE_LABELS[raw.toLowerCase()] ?? raw;
+}
+
+function readFormattedNumber(payload: Payload, keys: readonly string[]): string | null {
+  for (const key of keys) {
+    const value = payload[key];
+    if (typeof value === "number" && Number.isFinite(value)) return VI_NUMBER_FORMATTER.format(value);
+    if (typeof value === "string" && value.trim().length > 0) {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? VI_NUMBER_FORMATTER.format(parsed) : value.trim();
+    }
+  }
+  return null;
+}
+
 function formatOrderFilled(payload: Payload): NotificationDisplay {
   const symbol = readString(payload, "symbol");
-  const side = readString(payload, "side");
-  const quantity = readString(payload, "filledQty") ?? readString(payload, "quantity");
-  const price = readString(payload, "avgPrice") ?? readString(payload, "price");
+  const side = formatOrderSide(readString(payload, "side"));
+  const quantity = readFormattedNumber(payload, ["filledQty", "quantity"]);
+  const price = readFormattedNumber(payload, ["avgPrice", "price"]);
   const parts = [side, quantity, price === null ? null : `giá ${price}`].filter(
     (part): part is string => part !== null,
   );

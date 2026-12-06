@@ -150,23 +150,31 @@ describe("NotificationBell badge and live updates", () => {
     ]);
     expect(await screen.findByText("99+")).toBeTruthy();
   });
+});
 
-  it("refreshes unread count and shows a Vietnamese toast on WS notification event", async () => {
+describe("NotificationBell live WS updates", () => {
+  it("refreshes unread count, recent list, and shows a Vietnamese toast on WS notification event", async () => {
     let unread = COUNT_ZERO;
+    let items: Notification[] = [];
     const { emitEvent, subscribedChannels } = renderWithBell([
       route("GET", ME_PATH, () => SAMPLE_ME),
       route("GET", UNREAD_COUNT_PATH, () => ({ count: unread })),
+      route("GET", RECENT_PATH, () => ({ items, nextCursor: null })),
     ]);
 
-    await screen.findByRole("button", { name: BELL_LABEL });
+    const bell = await screen.findByRole("button", { name: BELL_LABEL });
     await waitFor(() => expect(subscribedChannels).toContain(`user:${SAMPLE_ME.id}`));
+    fireEvent.click(bell);
+    expect(await screen.findByText("Chưa có thông báo nào.")).toBeTruthy();
 
     unread = COUNT_FIVE;
+    items = [makeNotification({ id: ALERT_NOTIF_ID, type: "alert_fired", payload: { symbol: "VNM" } })];
     act(() => {
       emitEvent("notification", ALERT_NOTIF_ID);
     });
 
     expect(await screen.findByText("5")).toBeTruthy();
+    expect(await screen.findByText("Cảnh báo VNM")).toBeTruthy();
     const toast = await screen.findByText("Bạn có thông báo mới.");
     expect(toast.closest('[role="status"]')).not.toBeNull();
   });
