@@ -11,7 +11,7 @@
 - **Cuối sprint (thứ Sáu tuần 2):** demo trên **replay** (không phụ thuộc giờ giao dịch thật); ghi retro 3 dòng (tốt / chưa tốt / thay đổi) vào cuối file này.
 - **Definition of Done của một hạng mục:** test xanh (unit + tích hợp với Postgres thật) · CI xanh · chạy được trên replay · archive cập nhật trước khi push (`archive-before-push`).
 - **Nhánh:** mỗi phase một nhánh `feat/pN-<tên>`, merge vào `main` khi demo phase đạt.
-- **Khi trễ:** cắt theo thứ tự F-18 thi đấu → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest (business-spec §14). Không cắt test, data quality, chức năng M.
+- **Khi trễ:** cắt theo thứ tự F-31 quốc tế (P9.3 → P9.2 → toàn bộ) → F-18 thi đấu → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest (business-spec §14). F-23, F-25 tự bỏ nếu spike nguồn không đạt. Không cắt test, data quality, chức năng M.
 - **Mã hạng mục:** `P1.3` = task 3 của phase P1 (danh sách task theo roadmap, tóm tắt ở cột Backlog).
 
 ## Lịch tổng
@@ -28,8 +28,17 @@
 | S8 | 08/03 – 21/03 | P5 → P6 | 4 kênh thông báo; screener |
 | S9 | 22/03 – 04/04 | P6 → P7 | Dashboard hiệu suất; backtest |
 | S10 | 05/04 – 18/04 | P7 → P8 | Thi đấu; vận hành, triển khai, tài liệu |
+| S11 | 19/04 – 02/05 | P5 bổ sung | Lệnh điều kiện, lịch sự kiện, PWA (F-26, F-24, F-28) |
+| S12 | 03/05 – 16/05 | P6 bổ sung | Biểu đồ nâng cao, lệnh và sự kiện trên biểu đồ (F-21, F-20) |
+| S13 | 17/05 – 30/05 | P6 bổ sung | Trang chủ, tổng quan thị trường, tin tức VN, nhật ký giao dịch (F-22, F-29, F-27) |
+| S14 | 31/05 – 13/06 | P7–P8 bổ sung | Blog; spike rồi khối ngoại, phân tích cơ bản; phần còn lại của F-28 (F-30, F-23, F-25, F-28) |
+| S15 | 14/06 – 27/06 | P9 | Spike nguồn quốc tế; Mỹ, tài khoản quốc tế, ví, đổi tiền (F-31: P9.0, P9.1) |
+| S16 | 28/06 – 11/07 | P9 | XETRA, LSE, Euronext Paris, TSE (F-31: P9.2) |
+| S17 | 12/07 – 25/07 | P9 | Thi đấu theo thị trường (F-31: P9.3, bỏ nếu không có F-18); đệm |
 
 Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần với khối lượng của 2 tuần.
+
+S11–S17 (thêm 2026-12-06) chứa F-20…F-31 (business-spec §17, §18). Thứ tự trong từng sprint theo business-spec §17.12. Đến 2026-12-06 tiến độ thực tế đã tới S8–S9, nên ngày của các sprint chỉ là mốc danh nghĩa: sprint sau bắt đầu ngay khi sprint trước đạt demo. F-24, F-26 và PWA thuộc P5 theo spec, nhưng P5 đã ship nên được xếp vào S11 thay vì chen vào S7–S8.
 
 ---
 
@@ -259,6 +268,80 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 
 **Demo cuối:** hệ thống chạy trên VPS công khai; kịch bản demo đầy đủ từ đăng ký → giao dịch → cảnh báo → dashboard → backtest → bảng xếp hạng.
 
+## S11 — Lệnh điều kiện, lịch sự kiện, PWA (P5 bổ sung)
+
+| Backlog | Liên kết |
+|---|---|
+| F-26 Lệnh điều kiện: cắt lỗ, chốt lời, OCO; bộ kích hoạt trong `matcher` trên `md:bars:1m`, cơ chế đúng một lần như cảnh báo | business-spec §17.7, BR-135…139 |
+| F-24 Lịch sự kiện tuần/tháng từ dữ liệu quyền đã đồng bộ + `trading_calendar`; lọc theo watchlist/danh mục; thông báo trước 1 phiên | §17.5, BR-128, BR-129 |
+| F-28 (phần PWA) manifest, service worker, cài lên màn hình chính | §17.9, BR-145 |
+
+**Demo:** đặt cắt lỗ cho mã đang giữ, replay giá xuyên ngưỡng → lệnh kích hoạt đúng một lần, kể cả khi restart `matcher`; lịch hiện GDKHQ của mã trong watchlist.
+
+## S12 — Biểu đồ nâng cao (P6 bổ sung)
+
+| Backlog | Liên kết |
+|---|---|
+| F-21 Đường giá vốn, lệnh chờ (hủy nhanh, kéo đổi giá = hủy + đặt lại), điểm khớp, mốc sự kiện, giá thanh lý HĐTL | §17.2, BR-115…117 |
+| F-20 Công cụ vẽ, loại biểu đồ (nến, đường, vùng, Heikin-Ashi), so sánh tối đa 3 mã, lưu cấu hình theo tài khoản và đồng bộ | §17.1, BR-110…114 |
+
+**Demo:** vẽ đường xu hướng ở 1D, mở lại ở 1h trên thiết bị khác vẫn thấy; kéo đường lệnh chờ có bước xác nhận.
+
+## S13 — Trang chủ, tin tức, nhật ký (P6 bổ sung)
+
+| Backlog | Liên kết |
+|---|---|
+| Chốt cách prerender/SSR cho route công khai (`/`, `/news`, `/blog`) trong technical-design — **làm đầu sprint** | business-spec §14, BR-159 |
+| F-22 Trang chủ `/` thay `LandingPage`, trang `/market`: độ rộng, top mã, mã ảnh hưởng chỉ số, heatmap | §17.3, BR-118…122 |
+| F-29 Tin tức: bảng nguồn/tin/gắn mã, job RSS 15 phút, `/news` có tab khu vực, khối tin trên trang chủ và chi tiết mã. Code đủ 4 khu vực, **chỉ bật `vn`** | §17.10, BR-150…154, BR-160…166 |
+| F-27 Nhật ký giao dịch, thống kê theo lệnh, xuất CSV | §17.8, BR-140…142 |
+
+**Demo:** khách mở `/` thấy chỉ số, tổng quan, tin mới VN; tin gắn đúng mã HOSE; xuất CSV nhật ký.
+
+## S14 — Blog, spike nguồn, phần còn lại của F-28 (P7–P8 bổ sung)
+
+| Backlog | Liên kết |
+|---|---|
+| F-30 Blog: soạn Markdown có xem trước, trạng thái nháp → lên lịch → đã đăng → ẩn, ảnh bìa, chuyên mục | §17.11, BR-155…159 |
+| Spike nguồn khối ngoại (DNSE) và BCTC nhiều kỳ → làm hoặc bỏ F-23, F-25 | BR-125, BR-130 |
+| F-23 Khối ngoại, time & sales (nếu spike đạt) | §17.4, BR-125…127 |
+| F-25 Phân tích cơ bản mở rộng (nếu spike đạt) | §17.6, BR-130, BR-131 |
+| F-28 phần còn lại: giao diện tối, phím tắt, tùy chỉnh bảng giá, hướng dẫn | §17.9, BR-145 |
+| Spike nguồn RSS quốc tế (song song, không chặn): bật khu vực nào qua BR-166 | BR-166 |
+
+**Demo:** bài blog lên lịch tự đăng đúng giờ, có cảnh báo BR-158; khối ngoại hoặc ghi chép lý do bỏ.
+
+## S15 — Quốc tế: spike + Mỹ (P9.0, P9.1)
+
+| Backlog | Liên kết |
+|---|---|
+| P9.0 Spike điều khoản và dữ liệu (Alpaca, Yahoo, hệ số IEX, rổ realtime, `exchange_calendars`, bảng TSE) — **chặn phần còn lại** | business-spec §18.12 |
+| P9.1a `instruments` thêm `market`/`currency`, mã có hậu tố, `trading_calendar` theo thị trường, rule set Mỹ | BR-170…172, BR-177…179 |
+| P9.1b Adapter Alpaca (rổ realtime ≤ 30 mã) + job giá trễ 15 phút; trạng thái độ tươi | BR-173…176 |
+| P9.1c `AccountPolicy` `international`, ví, đổi tiền theo lần cập nhật tỷ giá kế tiếp, khớp theo BR-182…187 | BR-180…193 |
+| P9.1d Watchlist trộn mã, biểu đồ và chỉ báo, dashboard hiệu suất quốc tế, chia tách và cổ tức Mỹ | BR-194…198 |
+
+**Demo:** đổi tiền, mua `AAPL.US` (realtime) và một mã trễ; lệnh không khớp trên nến bắt đầu trước lúc đặt; NAV USD so với S&P 500.
+
+## S16 — Quốc tế: châu Âu và Nhật (P9.2)
+
+| Backlog | Liên kết |
+|---|---|
+| Rule set XETRA, LSE (giá GBX), Euronext Paris, TSE (lô 100, bước giá, biên độ) | BR-172, BR-179, BR-186 |
+| Job Yahoo 15 phút cho rổ DAX, FTSE 100, CAC 40, Nikkei 225; chế độ suy giảm + lấy bù nến | BR-175, BR-176 |
+| Ví EUR/GBP/JPY, tỷ giá, sự kiện doanh nghiệp châu Âu và Nhật; bật tin `eu`/`jp` nếu qua BR-166 | BR-189, BR-194, BR-195 |
+
+**Demo:** mua `7203.T` theo lô 100 bằng ví JPY; mất nguồn giả lập 30 phút → ngừng nhận lệnh, lấy bù nến và khớp lệnh chờ.
+
+## S17 — Thi đấu theo thị trường, đệm (P9.3)
+
+| Backlog | Liên kết |
+|---|---|
+| Mùa thi đấu gắn thị trường, tài khoản một ví, bảng xếp hạng riêng (**bỏ nếu F-18 bị cắt**) | BR-199 |
+| Đệm: nợ kỹ thuật, archive as-built F-20…F-31 | |
+
+**Demo:** mùa "Mỹ" và mùa "Nhật" chạy song song, bảng xếp hạng cập nhật sau giờ đóng cửa của từng sàn.
+
 ---
 
 ## Theo dõi rủi ro theo sprint
@@ -270,6 +353,10 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | S3: RAM laptop đủ cho cả stack + Dagster? | Tắt bớt service khi dev; đo lại trước khi chọn VPS ở P8 |
 | S5: còn chậm > 1 tuần? | Cắt F-18 (thi đấu) ngay, không đợi cuối kỳ |
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
+| S13: chưa chốt prerender/SSR cho route công khai? | Ra mắt `/`, `/news` dạng SPA trước, SEO (BR-159) để S14 |
+| S14: spike F-23/F-25 không có nguồn? | Bỏ chức năng đó (BR-125, BR-130), dồn thời gian cho F-28 |
+| S15: điều khoản Yahoo không cho hiển thị lại? | F-31 chỉ làm Mỹ, ví USD; bỏ S16 (business-spec §18.11). Alpaca cũng không → dừng F-31 |
+| S15: còn chậm > 1 tuần? | Cắt P9.3, rồi P9.2 |
 
 ## Retro
 
