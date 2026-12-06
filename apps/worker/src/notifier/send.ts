@@ -278,10 +278,12 @@ async function claimDueDeliveries(
 }
 
 function isQuietDeferred(row: ClaimedDelivery): boolean {
-  return (
-    row.attempts === FIRST_ATTEMPT &&
-    row.originalScheduledAt.getTime() - row.deliveryCreatedAt.getTime() !== EMAIL_NORMAL_DELAY_MS
-  );
+  if (row.attempts !== FIRST_ATTEMPT) return false;
+  const delayMs = row.originalScheduledAt.getTime() - row.deliveryCreatedAt.getTime();
+  if (row.channel === "email") {
+    return delayMs !== EMAIL_NORMAL_DELAY_MS;
+  }
+  return delayMs > 0;
 }
 
 function buildEmailUnits(rows: readonly ClaimedDelivery[], now: Date): readonly SendUnit[] {
@@ -343,11 +345,33 @@ function groupClaimed(claimed: readonly ClaimedDelivery[]): Map<string, ClaimedD
   return grouped;
 }
 
+function buildNonEmailUnits(rows: readonly ClaimedDelivery[]): readonly SendUnit[] {
+  const quietDeferred: ClaimedDelivery[] = [];
+  const regular: ClaimedDelivery[] = [];
+  for (const row of rows) {
+    if (isQuietDeferred(row)) {
+      quietDeferred.push(row);
+    } else {
+      regular.push(row);
+    }
+  }
+  const units: SendUnit[] = [];
+  if (quietDeferred.length > SINGLE_DELIVERY) {
+    units.push({ rows: quietDeferred, isDigest: true });
+  } else if (quietDeferred.length === SINGLE_DELIVERY) {
+    units.push({ rows: quietDeferred, isDigest: false });
+  }
+  for (const row of regular) {
+    units.push({ rows: [row], isDigest: false });
+  }
+  return units;
+}
+
 function buildUnitsForGroup(rows: readonly ClaimedDelivery[], channel: NotificationChannel, now: Date): readonly SendUnit[] {
   if (channel === "email") {
     return buildEmailUnits(rows, now);
   }
-  return rows.map((row) => ({ rows: [row], isDigest: false }));
+  return buildNonEmailUnits(rows);
 }
 
 async function markFailedRows(

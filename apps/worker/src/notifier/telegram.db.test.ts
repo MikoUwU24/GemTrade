@@ -265,3 +265,79 @@ describe("createTelegramChannelSender error handling (Ruling 6)", () => {
     expect(chatRow?.chat_id).toBe(CHAT_ID_PRIMARY);
   });
 });
+
+async function seedQuietTelegramDeliveries(
+  userId: string,
+  quietCreated: Date,
+  quietEnd: Date,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (const symbol of ["FPT", "VCB"]) {
+    const inserted = await db.transaction().execute((trx) =>
+      insertNotification(trx, {
+        userId,
+        type: "alert_fired",
+        payload: { symbol, condition: "Giá >= 100.000" },
+        createdAt: quietCreated,
+      }),
+    );
+    const delivery = await db
+      .insertInto("notification_deliveries")
+      .values({
+        notification_id: inserted?.id ?? "",
+        channel: "telegram",
+        status: "pending",
+        scheduled_at: quietEnd,
+        created_at: quietCreated,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    ids.push(delivery.id);
+  }
+  return ids;
+}
+
+describe("createTelegramChannelSender quiet-hours digest (Ruling 3)", () => {
+  it("coalesces multiple quiet-deferred Telegram deliveries into one digest at quiet end", async () => {
+    const user = await createTestUser("tg-quiet-digest");
+    await db
+      .insertInto("telegram_chats")
+      .values({ user_id: user.id, chat_id: CHAT_ID_SECONDARY, linked_at: BASE_NOW })
+      .execute();
+
+    const quietCreated = new Date("2030-01-07T15:30:00.000Z"); // 22:30 VN
+    const quietEnd = new Date("2030-01-08T00:00:00.000Z"); // 07:00 VN
+    const deliveryIds = await seedQuietTelegramDeliveries(user.id, quietCreated, quietEnd);
+
+    const sent: Array<{ readonly chatId: number; readonly text: string }> = [];
+    const sender = createTelegramChannelSender({
+      db,
+      sendMessage: async (chatId, text) => {
+        sent.push({ chatId, text });
+      },
+    });
+    const processed = await sendDue(
+      {
+        db,
+        senders: new Map([[sender.channel, sender]]),
+        now: () => quietEnd,
+        log: silentLog,
+        appOrigin: APP_ORIGIN,
+        notifyLinkSecret: TEST_LINK_SECRET,
+      },
+      { batchSize: BATCH_SIZE },
+    );
+
+    expect(processed).toBe(deliveryIds.length);
+    expect(sent).toHaveLength(ONE_COUNT);
+    expect(sent[0]?.text).toContain("2 thông báo mới");
+
+    const rows = await db
+      .selectFrom("notification_deliveries")
+      .select(["status", "digest_id"])
+      .where("id", "in", deliveryIds)
+      .execute();
+    expect(rows.every((row) => row.status === "sent" && row.digest_id !== null)).toBe(true);
+    expect(rows[0]?.digest_id).toBe(rows[1]?.digest_id);
+  });
+});

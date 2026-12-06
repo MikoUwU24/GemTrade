@@ -5,7 +5,14 @@ import { useRealtime } from "../realtime/RealtimeProvider";
 import { useAuthApi } from "./auth-api";
 
 export const ME_QUERY_KEY = ["me"] as const;
-const USER_DATA_QUERY_KEYS = [["watchlists"], ["sessions"], ["trading"], ["notifications"]] as const;
+const USER_DATA_QUERY_KEYS = [
+  ["watchlists"],
+  ["sessions"],
+  ["trading"],
+  ["notifications"],
+  ["notification-settings"],
+  ["alerts"],
+] as const;
 const ME_STALE_MS = 60_000;
 
 interface MeState {
