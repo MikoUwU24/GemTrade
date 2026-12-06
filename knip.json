@@ -48,6 +48,14 @@
         "src/**/*.ts"
       ]
     },
+    "packages/mailer": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/indicators-ts": {
       "entry": [
         "src/index.ts"
@@ -65,6 +73,14 @@
       ]
     },
     "packages/trading-store": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
+    "packages/notification-store": {
       "entry": [
         "src/index.ts"
       ],

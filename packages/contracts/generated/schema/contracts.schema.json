@@ -588,6 +588,7 @@
             "settle-t2",
             "apply-corporate-actions",
             "expire-instruments",
+            "mark-to-market",
             "reconcile-ledger"
           ]
         },
@@ -626,6 +627,199 @@
       ],
       "additionalProperties": false,
       "title": "InternalJobResult"
+    },
+    "AlertOperator": {
+      "type": "string",
+      "enum": [
+        ">",
+        "<",
+        ">=",
+        "<=",
+        "crosses_above",
+        "crosses_below"
+      ],
+      "title": "AlertOperator"
+    },
+    "AlertTimeframe": {
+      "type": "string",
+      "enum": [
+        "1m",
+        "1D"
+      ],
+      "title": "AlertTimeframe"
+    },
+    "AlertMode": {
+      "type": "string",
+      "enum": [
+        "once",
+        "every_bar",
+        "once_per_day"
+      ],
+      "title": "AlertMode"
+    },
+    "AlertStatus": {
+      "type": "string",
+      "enum": [
+        "active",
+        "paused",
+        "fired",
+        "expired",
+        "instrument_inactive"
+      ],
+      "title": "AlertStatus"
+    },
+    "Operand": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "price"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "PriceOperand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "volume"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "VolumeOperand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "changePct"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "title": "ChangePctOperand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "indicator"
+            },
+            "params": {
+              "$ref": "#/$defs/IndicatorParams"
+            },
+            "output": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "kind",
+            "params"
+          ],
+          "additionalProperties": false,
+          "title": "IndicatorOperand"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "const"
+            },
+            "value": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "additionalProperties": false,
+          "title": "ConstOperand"
+        }
+      ],
+      "title": "Operand"
+    },
+    "Clause": {
+      "type": "object",
+      "properties": {
+        "left": {
+          "$ref": "#/$defs/Operand"
+        },
+        "op": {
+          "$ref": "#/$defs/AlertOperator"
+        },
+        "right": {
+          "$ref": "#/$defs/Operand"
+        }
+      },
+      "required": [
+        "left",
+        "op",
+        "right"
+      ],
+      "additionalProperties": false,
+      "title": "Clause"
+    },
+    "Condition": {
+      "type": "object",
+      "properties": {
+        "all": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clause"
+          }
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "additionalProperties": false,
+      "title": "Condition"
+    },
+    "AlertChangeOp": {
+      "type": "string",
+      "enum": [
+        "upsert",
+        "delete"
+      ],
+      "title": "AlertChangeOp"
+    },
+    "AlertChangeEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "op": {
+          "$ref": "#/$defs/AlertChangeOp"
+        }
+      },
+      "required": [
+        "id",
+        "op"
+      ],
+      "additionalProperties": false,
+      "title": "AlertChangeEvent"
     }
   }
 }

@@ -6,12 +6,22 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 
 import {
+  ALERTS_CHANGED_CHANNEL,
+  alertChangeEventSchema,
+  alertChangeOpSchema,
+  alertModeSchema,
+  alertOperatorSchema,
+  alertStatusSchema,
+  alertTimeframeSchema,
   barEventSchema,
+  clauseSchema,
   clockEventSchema,
+  conditionSchema,
   INDICATOR_CATALOG,
   indicatorParamsSchema,
   internalJobRequestSchema,
   internalJobResultSchema,
+  operandSchema,
   quoteSchema,
   sessionEventSchema,
   sourceSwitchEventSchema,
@@ -26,6 +36,10 @@ const CATALOG_PATH = join(GENERATED_DIR, "indicator-catalog.json");
 const BUNDLE_SCHEMA_PATH = join(GENERATED_DIR, "schema", "contracts.schema.json");
 const PYTHON_CONTRACTS_DIR = join(REPO_ROOT, "data", "src", "gemtrade_data", "contracts");
 const PYTHON_MODELS_PATH = join(PYTHON_CONTRACTS_DIR, "_generated.py");
+const CHANNELS_PATH = join(GENERATED_DIR, "channels.json");
+
+// Valkey channel names both planes use; JSON Schema has no place for bare constants.
+const VALKEY_CHANNELS = { alertsChanged: ALERTS_CHANGED_CHANNEL };
 
 const writeJson = (path, value) => {
   mkdirSync(dirname(path), { recursive: true });
@@ -52,6 +66,34 @@ const SCHEMA_BUNDLE_MEMBERS = {
   BarEvent: barEventSchema,
   InternalJobRequest: internalJobRequestSchema,
   InternalJobResult: internalJobResultSchema,
+  AlertOperator: alertOperatorSchema,
+  AlertTimeframe: alertTimeframeSchema,
+  AlertMode: alertModeSchema,
+  AlertStatus: alertStatusSchema,
+  Operand: operandSchema,
+  Clause: clauseSchema,
+  Condition: conditionSchema,
+  AlertChangeOp: alertChangeOpSchema,
+  AlertChangeEvent: alertChangeEventSchema,
+};
+
+const BUNDLE_MEMBER_NAMES = new Set(Object.keys(SCHEMA_BUNDLE_MEMBERS));
+
+// Replace nested copies of bundle members with $ref so datamodel-codegen reuses
+// the canonical Pydantic class instead of emitting numbered duplicates.
+const deduplicateBundleReferences = (node, isRoot = false) => {
+  if (Array.isArray(node)) {
+    return node.map((item) => deduplicateBundleReferences(item));
+  }
+  if (node === null || typeof node !== "object") {
+    return node;
+  }
+  if (!isRoot && typeof node.title === "string" && BUNDLE_MEMBER_NAMES.has(node.title)) {
+    return { $ref: `#/$defs/${node.title}` };
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, deduplicateBundleReferences(value)]),
+  );
 };
 
 const buildSchemaBundle = () => {
@@ -59,7 +101,7 @@ const buildSchemaBundle = () => {
     Object.entries(SCHEMA_BUNDLE_MEMBERS).map(([name, schema]) => {
       const definition = { ...z.toJSONSchema(schema), title: name };
       delete definition.$schema;
-      return [name, definition];
+      return [name, deduplicateBundleReferences(definition, true)];
     }),
   );
   return {
@@ -103,6 +145,8 @@ const generatePythonModels = () => {
 
 writeJson(CATALOG_PATH, INDICATOR_CATALOG);
 writeJson(BUNDLE_SCHEMA_PATH, buildSchemaBundle());
+writeJson(CHANNELS_PATH, VALKEY_CHANNELS);
 mkdirSync(PYTHON_CONTRACTS_DIR, { recursive: true });
 copyFileSync(CATALOG_PATH, join(PYTHON_CONTRACTS_DIR, "indicator_catalog.json"));
+copyFileSync(CHANNELS_PATH, join(PYTHON_CONTRACTS_DIR, "channels.json"));
 generatePythonModels();

@@ -34,8 +34,8 @@ function PositionRow({ position }: { readonly position: Position }) {
     valuation.unrealizedPnl === null
       ? ""
       : valuation.unrealizedPnl >= 0
-        ? "text-emerald-600"
-        : "text-rose-600";
+        ? "text-up"
+        : "text-down";
 
   return (
     <tr className="border-t">
@@ -43,7 +43,7 @@ function PositionRow({ position }: { readonly position: Position }) {
         <div className="flex flex-col gap-0.5">
           <span className="font-medium">{position.symbol}</span>
           {valuation.frozen && (
-            <span className="text-[11px] text-amber-600">
+            <span className="text-[11px] text-warn">
               Hủy niêm yết — đóng băng. Mã đã hủy niêm yết: vị thế bị đóng băng tại giá đóng cửa cuối cùng.
             </span>
           )}
@@ -75,7 +75,7 @@ function PositionRow({ position }: { readonly position: Position }) {
 
 export function Portfolio({ account }: PortfolioProperties) {
   return (
-    <section className="rounded-lg border p-4">
+    <section className="panel p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Danh mục</h2>
         <div className="flex gap-4 text-xs">

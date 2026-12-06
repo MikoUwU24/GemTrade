@@ -1,0 +1,78 @@
+{
+  "cases": [
+    {
+      "name": "long-mtm",
+      "fn": "markToMarket",
+      "input": {
+        "position": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": null },
+        "settlePrice": 13100,
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "pnl": 1000000,
+        "next": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": 13100 }
+      }
+    },
+    {
+      "name": "next-day",
+      "fn": "markToMarket",
+      "input": {
+        "position": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": 13100 },
+        "settlePrice": 13050,
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "pnl": -500000,
+        "next": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": 13050 }
+      }
+    },
+    {
+      "name": "short",
+      "fn": "markToMarket",
+      "input": {
+        "position": { "netQuantity": -2, "avgPrice": 13000, "lastSettlePrice": 13000 },
+        "settlePrice": 13100,
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "pnl": -2000000,
+        "next": { "netQuantity": -2, "avgPrice": 13000, "lastSettlePrice": 13100 }
+      }
+    },
+    {
+      "name": "flipped-today",
+      "fn": "markToMarket",
+      "input": {
+        "position": { "netQuantity": -1, "avgPrice": 13150, "lastSettlePrice": null },
+        "settlePrice": 13100,
+        "vndPerPriceUnit": 10000
+      },
+      "expected": {
+        "pnl": 500000,
+        "next": { "netQuantity": -1, "avgPrice": 13150, "lastSettlePrice": 13100 }
+      }
+    },
+    {
+      "name": "final-long",
+      "fn": "finalSettlementPnl",
+      "input": {
+        "position": { "netQuantity": 1, "avgPrice": 13000, "lastSettlePrice": 13100 },
+        "indexClose": 131234,
+        "indexPriceScale": 2,
+        "contract": { "priceScale": 1, "multiplier": 100000 }
+      },
+      "expected": 234000
+    },
+    {
+      "name": "final-short2",
+      "fn": "finalSettlementPnl",
+      "input": {
+        "position": { "netQuantity": -2, "avgPrice": 13000, "lastSettlePrice": 13100 },
+        "indexClose": 131234,
+        "indexPriceScale": 2,
+        "contract": { "priceScale": 1, "multiplier": 100000 }
+      },
+      "expected": -468000
+    }
+  ]
+}

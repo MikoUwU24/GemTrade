@@ -5,7 +5,9 @@ import { useCallback, useEffect, useMemo } from "react";
 import { useApi } from "../../api/context";
 import { useRealtime } from "../../realtime/RealtimeProvider";
 
-const NO_SYMBOLS: readonly string[] = [];
+const SYMBOL_SEPARATOR = ",";
+// Rows scrolled out of view have no realtime channel, so breadth and sorting rely on this refresh.
+const SNAPSHOT_REFRESH_MS = 15_000;
 
 export interface BoardRowsState {
   readonly symbols: readonly string[];
@@ -22,6 +24,7 @@ export function useBoardRows(group: string): BoardRowsState {
     queryKey: ["quotes", group],
     queryFn: async () =>
       quotesResponseSchema.parse(await api.send("GET", `/quotes?group=${encodeURIComponent(group)}`)),
+    refetchInterval: SNAPSHOT_REFRESH_MS,
   });
 
   const sessionQuery = useQuery<SessionResponse, Error>({
@@ -43,10 +46,9 @@ export function useBoardRows(group: string): BoardRowsState {
   const scales = quotesQuery.data?.priceScales;
   const priceScaleOf = useCallback((symbol: string) => scales?.[symbol] ?? 0, [scales]);
   // Stable identity: BoardTable re-subscribes and rebuilds rows whenever this array changes.
-  const symbols = useMemo(
-    () => quotesQuery.data?.quotes.map((item) => item.sym) ?? NO_SYMBOLS,
-    [quotesQuery.data],
-  );
+  const symbolList = quotesQuery.data?.quotes.map((item) => item.sym).join(SYMBOL_SEPARATOR) ?? "";
+  const symbols = useMemo(() => (symbolList === "" ? [] : symbolList.split(SYMBOL_SEPARATOR)), [symbolList]);
+
   return {
     symbols,
     priceScaleOf,

@@ -6,7 +6,7 @@
 
 | Mục | Giá trị |
 |---|---|
-| Lỗi | RFC 9457 `application/problem+json`: `{ type: "about:blank", title, status, detail?, code, currentVersion? }` (`apps/api/src/problem.ts`, `problemSchema`); không có `requestId` trong body |
+| Lỗi | RFC 9457 `application/problem+json`: `{ type: "about:blank", title, status, detail?, code, currentVersion?, issues? }` (`apps/api/src/problem.ts`, `problemSchema`); không có `requestId` trong body |
 | Thành công | Thân JSON trực tiếp theo schema (không bọc `data`); `204` không thân cho đăng xuất, xoá |
 | Giá | Số nguyên; chia `10^priceScale` để hiển thị |
 | Tài liệu máy | `GET /api/v1/openapi.json` (`@fastify/swagger`) |
@@ -50,6 +50,33 @@ Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; 
 
 Luật chi tiết ở [05](05-accounts-watchlists.md).
 
+### Thông báo (`apps/api/src/notifications/routes.ts`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /notifications` | V | `cursor` (`<createdAt>\|<id>`), `limit` 1–100 (mặc định 20) | 200 `{items[], nextCursor}` mới nhất trước | 400 `VALIDATION_FAILED`, 401, 403 |
+| `GET /notifications/unread-count` | V | | 200 `{count}` | 401, 403 |
+| `POST /notifications/:id/read` | V | | 204 (idempotent; chỉ sở hữu) | 404 `NOT_FOUND`, 401, 403 |
+| `POST /notifications/read-all` | V | | 200 `{updated}` | 401, 403 |
+| `GET /notification-settings` | A | | 200 `NotificationSettings` (ghép mặc định theo `email_verified_at`, `telegram_chats`, `push_subscriptions`) | 401 |
+| `PUT /notification-settings` | A | `NotificationSettingsUpdate` (`quiet`, `preferences`; không chứa `channels`) | 200 `NotificationSettings` | 400, 401, 422 `VALIDATION_FAILED` (bật kênh chưa kết nối / email chưa xác thực) |
+| `GET /notifications/unsubscribe` | G | `?token=<HMAC-SHA256>` (ký bằng `NOTIFY_LINK_SECRET` ≥ 32 ký tự) | 200 HTML ngắn tiếng Việt, tắt email cho nhóm trong token | 400 (token thiếu/sai chữ ký). *Chưa có rate limiter trên API; chữ ký HMAC là lớp bảo vệ duy nhất.* |
+| `POST /notification-channels/telegram/link` | A | | 201 `{url, expiresAt}` (mã dùng 1 lần, hạn 10 phút) | 401, 422 `VALIDATION_FAILED` (thiếu `TELEGRAM_BOT_USERNAME`) |
+| `DELETE /notification-channels/telegram` | A | | 204 (gỡ `telegram_chats`) | 401 |
+| `GET /notification-channels/push/key` | A | | 200 `{publicKey}` | 401, 422 `VALIDATION_FAILED` (thiếu `VAPID_PUBLIC_KEY`) |
+| `POST /notification-channels/push` | A | `{endpoint (https://), keys: {p256dh, auth}}` | 204 (upsert `push_subscriptions`) | 400, 401 |
+| `DELETE /notification-channels/push` | A | `{endpoint? (https://)}` | 204 (xoá 1 hoặc toàn bộ subscription của user) | 400, 401 |
+
+### Cảnh báo (`apps/api/src/alerts/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /alerts` | V | | 200 `{alerts[]}` mới nhất trước | 401, 403 |
+| `GET /alerts/:id` | V | | 200 `Alert` | 404 `ALERT_NOT_FOUND` |
+| `POST /alerts` | V | `CreateAlertRequest` (`symbol`, `timeframe`, `condition`, `mode`, `cooldownSec?`, `note?`) | 201 `Alert` (hết hạn sau 90 ngày; phát `alerts:changed`) | 400 `ALERT_CONDITION_INVALID` (+`issues`), 422 `ALERT_LIMIT` (≤ 50 hoạt động)/`ALERT_INSTRUMENT_INACTIVE` |
+| `PATCH /alerts/:id` | V | `{status: "active"\|"paused"}` | 200 `Alert` (phát `alerts:changed`) | 404 `ALERT_NOT_FOUND`, 409 `ALERT_EXPIRED`/`ALERT_INSTRUMENT_INACTIVE`/`ALERT_STATUS_CONFLICT`, 422 `ALERT_LIMIT` |
+| `DELETE /alerts/:id` | V | | 204 (phát `alerts:changed` `delete`) | 404 `ALERT_NOT_FOUND` |
+
 ### Watchlist (`apps/api/src/watchlist/routes.ts`, hook `requireVerifiedUser`)
 
 | Route | Header | Thân | Thành công | Lỗi chính |
@@ -72,7 +99,7 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
 | `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
-| `POST /internal/jobs/:name` (worker `eod`) | Bearer `INTERNAL_JOBS_TOKEN` | `?date=YYYY-MM-DD` | 200 kết quả job (`settle-t2`, `corporate-actions`, `expire-instruments`, `reconcile-ledger`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
+| `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
 
 ## 3. Mã lỗi problem+json
 
@@ -108,6 +135,10 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `JOB_ALREADY_RUNNING` | 409 | job EOD trùng lịch trên worker (`POST /internal/jobs/:name`) |
 | `ORDER_STATUS_NOT_CANCELLABLE`, `ORDER_IDEMPOTENCY_KEY_REUSED`, `ACCOUNT_STATUS_INACTIVE` | 409 | hủy lệnh, trùng `clientOrderId`, tài khoản không hoạt động |
 | `ACCOUNT_LOCK_TIMEOUT` | 503 | hết thời gian chờ khóa hàng `paper_accounts` (`lock_timeout = 5s`) |
+| `ALERT_CONDITION_INVALID` | 400 | `AlertConditionInvalidError`, kèm `issues` (`POST /alerts`) |
+| `ALERT_NOT_FOUND` | 404 | cảnh báo không tồn tại hoặc thuộc tài khoản khác |
+| `ALERT_EXPIRED`, `ALERT_STATUS_CONFLICT` | 409 | bật lại cảnh báo đã hết hạn hoặc ở trạng thái kết thúc (`PATCH /alerts/:id`) |
+| `ALERT_LIMIT`, `ALERT_INSTRUMENT_INACTIVE` | 422 (và 409 khi `PATCH` cảnh báo `instrument_inactive`) | quá 50 cảnh báo hoạt động hoặc mã không ở trạng thái `listed` |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
 
@@ -141,7 +172,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id}` (hiện chỉ `kind: "watchlist_changed"`) |
+| `evt` | `{kind, id}` (`watchlist_changed`, `order_changed`, `notification`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
@@ -163,7 +194,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
 | JSON hỏng | `err bad_channel` "Malformed JSON" |
 
-Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{evt: "watchlist_changed", id, version}`).
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`).
 
 ## 6. Package contracts
 
@@ -179,6 +210,9 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`{e
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
 | `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
+| `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
+| `notifications.ts` | `NOTIFICATION_TYPES`, `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
+| `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -198,5 +232,8 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
 | API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
+| Data plane, batch | `financial_items`, `financial_statements`, `company_profiles`, `financial_fetch_state` | `20270308000001_financial_statements.sql` |
+| API / Worker, notifications | `notifications` (`dispatched_at`, `UNIQUE (user_id, dedupe_key)`, partial index `WHERE dispatched_at IS NULL`), `notification_preferences`, `notification_settings`, `notification_deliveries`, `telegram_links`, `telegram_chats`, `push_subscriptions` | `20270222000001_notifications.sql`, `20270308000002_notification_delivery.sql` |
+| API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

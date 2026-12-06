@@ -156,7 +156,7 @@ function SideSelector({
     <div className="grid grid-cols-2 gap-1.5">
       {(["buy", "sell"] as const).map((side) => {
         const active = activeSide === side;
-        const color = side === "buy" ? "bg-emerald-600 text-white" : "bg-rose-600 text-white";
+        const color = side === "buy" ? "bg-buy text-white" : "bg-sell text-white";
         return (
           <button
             key={side}
@@ -303,9 +303,9 @@ function TicketErrors({
   return (
     <div role="alert" className="flex flex-col gap-1">
       {clientErrors.map((error) => (
-        <p key={error} className="text-xs text-rose-500">{error}</p>
+        <p key={error} className="text-xs text-destructive">{error}</p>
       ))}
-      {serverError && <p className="text-xs text-rose-500">{serverError}</p>}
+      {serverError && <p className="text-xs text-destructive">{serverError}</p>}
     </div>
   );
 }
@@ -350,10 +350,10 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
   const handleFormSubmit = useMemo(() => form.handleSubmit(submit), [form, submit]);
 
   return (
-    <form onSubmit={handleFormSubmit} className="flex flex-col gap-3 rounded-lg border p-4">
+    <form onSubmit={handleFormSubmit} className="flex flex-col gap-3 panel p-4">
       <OrderFormHeader symbol={symbol} info={info} />
       {accountKind === "derivatives" && <FuturesQuickPick symbol={symbol} onSelectSymbol={onSelectSymbol} />}
-      {mismatch && <p role="alert" className="text-xs text-rose-500">{mismatch}</p>}
+      {mismatch && <p role="alert" className="text-xs text-destructive">{mismatch}</p>}
       <SideSelector activeSide={side} onSelect={handleSide} />
       <OrderTypeSelector
         orderTypes={isFutures ? ORDER_TYPES_FUTURES : ORDER_TYPES_BASE}
@@ -366,7 +366,7 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
       <button
         type="submit"
         disabled={isPending || mismatch !== null}
-        className="rounded-md bg-primary py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        className={`rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${side === "buy" ? "bg-buy" : "bg-sell"}`}
       >
         Đặt lệnh
       </button>

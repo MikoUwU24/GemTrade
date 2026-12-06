@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { marketRulesSeedSchema, type OrderSide, type OrderType } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 
-import { derivativesPolicy } from "./derivatives-policy.js";
+import { derivativesPolicy, markToMarketPostings } from "./derivatives-policy.js";
 import type { FuturesAccountState, FuturesContract } from "./futures.js";
 import { CASH_UNIT, isBalanced, SYSTEM_ACCOUNT_ID } from "./ledger.js";
 import { buildRuleSet } from "./rule-set.js";
@@ -257,5 +257,55 @@ describe("derivativesPolicy openingPostings", () => {
         availableOn: null,
       },
     ]);
+  });
+});
+
+describe("markToMarketPostings", () => {
+  it("positive pnl credits fut.cash and debits sys.mtm", () => {
+    const pnl = 1_000_000;
+    const postings = markToMarketPostings({ accountId: USER, symbol: "F1", pnl });
+    expect(isBalanced(postings)).toBe(true);
+    expect(postings).toEqual([
+      {
+        accountId: USER,
+        bucket: "fut.cash",
+        unit: CASH_UNIT,
+        amount: pnl,
+        availableOn: null,
+      },
+      {
+        accountId: SYSTEM_ACCOUNT_ID,
+        bucket: "sys.mtm",
+        unit: CASH_UNIT,
+        amount: -pnl,
+        availableOn: null,
+      },
+    ]);
+  });
+
+  it("negative pnl debits fut.cash and credits sys.mtm", () => {
+    const pnl = -2_000_000;
+    const postings = markToMarketPostings({ accountId: USER, symbol: "F1", pnl });
+    expect(isBalanced(postings)).toBe(true);
+    expect(postings).toEqual([
+      {
+        accountId: USER,
+        bucket: "fut.cash",
+        unit: CASH_UNIT,
+        amount: pnl,
+        availableOn: null,
+      },
+      {
+        accountId: SYSTEM_ACCOUNT_ID,
+        bucket: "sys.mtm",
+        unit: CASH_UNIT,
+        amount: -pnl,
+        availableOn: null,
+      },
+    ]);
+  });
+
+  it("zero pnl produces no postings", () => {
+    expect(markToMarketPostings({ accountId: USER, symbol: "F1", pnl: 0 })).toEqual([]);
   });
 });

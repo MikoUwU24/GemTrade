@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 const MAX_BPS = 10_000;
+const DEFAULT_MARGIN_WARN_BPS = 8_000;
+const DEFAULT_MARGIN_LIQUIDATE_BPS = 9_000;
 
 export const RULE_SCOPES = [
   "HOSE",
@@ -69,14 +71,20 @@ export const matchingRuleParamsSchema = z.object({
   marketSlippageBps: z.int().positive().max(MAX_BPS),
 });
 
-export const futuresRuleParamsSchema = z.object({
-  lotSize: z.int().positive(),
-  tickSizes: tickTableSchema,
-  bandBps: z.int().positive().max(MAX_BPS),
-  initialMarginBps: z.int().positive().max(MAX_BPS),
-  feePerContract: z.int().nonnegative(),
-  taxBps: z.int().nonnegative().max(MAX_BPS),
-});
+export const futuresRuleParamsSchema = z
+  .object({
+    lotSize: z.int().positive(),
+    tickSizes: tickTableSchema,
+    bandBps: z.int().positive().max(MAX_BPS),
+    initialMarginBps: z.int().positive().max(MAX_BPS),
+    feePerContract: z.int().nonnegative(),
+    taxBps: z.int().nonnegative().max(MAX_BPS),
+    marginWarnBps: z.int().positive().max(MAX_BPS).default(DEFAULT_MARGIN_WARN_BPS),
+    marginLiquidateBps: z.int().positive().max(MAX_BPS).default(DEFAULT_MARGIN_LIQUIDATE_BPS),
+  })
+  .refine((params) => params.marginWarnBps < params.marginLiquidateBps, {
+    message: "marginWarnBps must be less than marginLiquidateBps",
+  });
 
 export const corporateRuleParamsSchema = z.object({
   cashPaymentFallbackDays: z.int().positive(),

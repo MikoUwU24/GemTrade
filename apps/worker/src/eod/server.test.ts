@@ -22,7 +22,7 @@ const silentLog = {
 };
 
 function makeRegistry(overrides: Partial<EodJobRegistry> = {}): EodJobRegistry {
-  const ok = (job: "settle-t2" | "apply-corporate-actions" | "expire-instruments" | "reconcile-ledger") =>
+  const ok = (job: keyof EodJobRegistry) =>
     async (tradingDate: string) => ({
       job,
       tradingDate,
@@ -34,6 +34,7 @@ function makeRegistry(overrides: Partial<EodJobRegistry> = {}): EodJobRegistry {
     ["settle-t2"]: ok("settle-t2"),
     ["apply-corporate-actions"]: ok("apply-corporate-actions"),
     ["expire-instruments"]: ok("expire-instruments"),
+    ["mark-to-market"]: ok("mark-to-market"),
     ["reconcile-ledger"]: ok("reconcile-ledger"),
     ...overrides,
   };

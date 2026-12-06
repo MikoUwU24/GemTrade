@@ -2,9 +2,9 @@ import type { CwDetail, FutureDetail, InstrumentDetail } from "@gemtrade/contrac
 import { useMemo } from "react";
 
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
+import { futuresBasis } from "../../lib/futures-basis";
 import { useQuote } from "../../realtime/use-quote";
 import { cwMoneyness } from "./cw-moneyness";
-import { futuresBasis } from "./futures-basis";
 
 const DECIMAL_BASE = 10;
 const VN30_INDEX_SCALE = 2;
@@ -24,7 +24,7 @@ function CwInfoPanel({ cw, priceScale }: { readonly cw: CwDetail; readonly price
       : null;
 
   return (
-    <section aria-label="Thông tin chứng quyền" className="flex flex-wrap items-center gap-4 rounded border p-3 text-xs">
+    <section aria-label="Thông tin chứng quyền" className="flex flex-wrap items-center gap-4 panel p-3 text-xs">
       <span>
         Tổ chức phát hành: <strong>{cw.issuer}</strong>
       </span>
@@ -75,7 +75,7 @@ function FutureInfoPanel({
     basis === null ? "—" : `${basis > 0 ? "+" : ""}${BASIS_FORMAT.format(basis)}`;
 
   return (
-    <section aria-label="Thông tin hợp đồng tương lai" className="flex flex-wrap items-center gap-4 rounded border p-3 text-xs">
+    <section aria-label="Thông tin hợp đồng tương lai" className="flex flex-wrap items-center gap-4 panel p-3 text-xs">
       <span>
         Chỉ số cơ sở: <strong>{future.underlyingIndex}</strong>
       </span>

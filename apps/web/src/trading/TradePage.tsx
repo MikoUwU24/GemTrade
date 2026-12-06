@@ -3,10 +3,12 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
 import { PeriodSelect } from "./PeriodSelect";
 import { Portfolio } from "./PortfolioPanel";
+import { TicketQuote } from "./TicketQuote";
 import { ResetAccountDialog } from "./ResetAccountDialog";
 import type { TicketContext } from "./order-ticket";
 import { useAccountDetail, useAccounts, useOrderEvents, useOrders, useTradingInfo } from "./use-trading";
@@ -162,7 +164,8 @@ function TicketColumn({
   );
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between rounded-lg border p-3">
+      <TicketQuote symbol={symbol} priceScale={info?.priceScale ?? 0} />
+      <div className="flex items-center justify-between panel p-3">
         <span className="text-sm font-medium">Phiếu lệnh</span>
         <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
       </div>
@@ -173,7 +176,7 @@ function TicketColumn({
           {tradingInfoErrorMessage(infoError, symbol)}
         </div>
       ) : (
-        <div className="rounded-lg border p-4 text-sm text-muted-foreground">
+        <div className="panel p-4 text-sm text-muted-foreground">
           {isActive ? "Đang tải thông tin giao dịch…" : "Giai đoạn đã đóng — chỉ xem."}
         </div>
       )}
@@ -202,7 +205,7 @@ function TradeWorkspace({
   const isActive = selectedAccount.status === "active";
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[360px_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
       <TicketColumn
         kind={kind}
         symbol={symbol}
@@ -214,9 +217,9 @@ function TradeWorkspace({
       />
       <div className="flex flex-col gap-4">
         {kind === "derivatives" ? (
-          <div className="rounded-lg border p-4 text-sm text-muted-foreground">
-            Danh mục phái sinh và ký quỹ: sắp có (S7)
-          </div>
+          detail?.kind === "derivatives" ? (
+            <DerivativesPanel account={detail} />
+          ) : null
         ) : detail?.kind === "base" ? (
           <Portfolio account={detail} />
         ) : null}
@@ -288,7 +291,7 @@ export function TradePage(properties: TradePageProperties) {
   }
 
   return (
-    <main className="mx-auto flex max-w-7xl flex-col gap-4 p-4">
+    <main className="flex flex-col gap-3 p-3">
       <AccountToolbar
         kind={kind}
         onKindChange={setKind}

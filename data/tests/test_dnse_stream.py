@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import hmac
 import json
+import logging
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -377,6 +378,28 @@ def test_rejected_auth_stops_the_stream() -> None:
     socket = FakeSocket(auth_reply=reply)
     with pytest.raises(DnseStreamAuthError, match="invalid signature"):
         _collect(_source(FakeConnector([socket])), _count(1))
+
+
+def test_clock_skew_auth_rejection_retries_with_backoff_and_logs_hint_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    skew_reply = {
+        "action": "error",
+        "code": "AUTH_FAILED",
+        "message": "timestamp outside valid window (±5 minutes)",
+    }
+    sockets = [
+        FakeSocket(auth_reply=skew_reply),
+        FakeSocket(auth_reply=skew_reply),
+        FakeSocket([_trade(FPT_ROWS[0])]),
+    ]
+    sleep = RecordingSleep()
+    with caplog.at_level(logging.WARNING, logger="gemtrade_data.realtime.dnse_stream"):
+        items = _collect(_source(FakeConnector(sockets), sleep=sleep), lambda x: len(_seqs(x)) >= 1)
+    assert _seqs(items) == [20]
+    assert len(sleep.delays) == 2
+    skew_logs = [r.getMessage() for r in caplog.records if "clock" in r.getMessage().lower()]
+    assert len(skew_logs) == 1
 
 
 def test_connection_expired_reconnects_without_reporting_a_disconnect() -> None:

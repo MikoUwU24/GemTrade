@@ -35,7 +35,7 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
-cp infra/.env.example infra/.env   # then fill in DNSE_API_KEY / DNSE_API_SECRET (or SSI_CONSUMER_ID / SSI_CONSUMER_SECRET for the SSI fallback)
+cp infra/.env.example infra/.env   # fill in DNSE_API_KEY / DNSE_API_SECRET, and set NOTIFY_LINK_SECRET (>= 32 chars, required by API and worker notifier)
 pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
 cd data && uv sync
 ```
@@ -57,6 +57,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 | `pnpm depcruise` | Check package dependency boundaries (no IO or `@gemtrade/db`/`trading-store` in `@gemtrade/trading-core`, no server packages in the web, no app→app imports, no cycles; type-only imports count) |
 | `pnpm knip:check` | Fail on any new unused exports/files/dependencies beyond `knip-baseline.json`, and on stale baseline entries (refresh with `pnpm knip:baseline`) |
 | `pnpm licenses:check` | Check production dependency licenses against `license-exceptions.json` (GPL/AGPL always denied) |
+| `pnpm --filter @gemtrade/data test:perf` | Timing tests (`slow`), run alone and not with other suites |
 | `pnpm test:scripts` | Unit tests of `scripts/` (license policy, knip baseline keys) |
 | `pnpm --filter @gemtrade/trading-core mutation` | Run Stryker mutation testing on `packages/trading-core` (`break: 73`) |
 | `pnpm db:up` | Start Postgres + Valkey (compose project `gemtrade`) |
@@ -74,7 +75,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `NOTIFY_LINK_SECRET` (required, ≥ 32 chars, HMAC key for notification unsubscribe links), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
 
 ### Accounts (dev)
 
@@ -111,6 +112,7 @@ uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 
 uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1GC000] [--date 2026-11-25]
+uv run --env-file ../infra/.env gemtrade-data sync-financials [--max-symbols 250] [--symbols FPT,VCB]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -126,6 +128,8 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 `seed-reference [--symbols] [--date]` fills `reference_prices` (ref/ceil/floor per symbol and trading date, scaled like ticks) from DNSE REST `/price/{symbol}/secdef` for every listed stock, ETF, CW and future without a row for the date (default VN today), futures and CW first. The endpoint takes one symbol per request and is limited to 1,000/h and 10,000/day per key, so a full run (~2,020 symbols) is paced across three hourly windows (it sleeps until the next hour when 90% of the window is spent) and takes about two hours; rows are committed as they arrive, a re-run fetches only what is missing. The REST values published around 20:00 already hold the next session's limits. The Dagster job `preopen_reference` runs it at 06:00 Mon-Fri, and `ingest` runs it for its own symbols at start (cheap once the morning run is done). The processor prefers these limits and falls back to yesterday's `ohlcv_1d.close` with the flat band (HOSE 7%, HNX 10%, UPCOM 15%, CW/futures 7%); CW and futures have no daily bars, so without a row they show `ref = 0`.
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
+
+`sync-financials [--max-symbols 250] [--symbols FPT,VCB]` fetches annual and quarterly financial statements and company profiles from Vietcap (ADR-25, ≥ 10 s between calls, no Vietcap credentials needed) into `financial_items`, `financial_statements`, `company_profiles`, and `financial_fetch_state`, archiving verbatim JSON responses to bronze Parquet (`bronze/vietcap/financials/`). It commits per symbol, prioritizes never-fetched → failed → oldest symbols with `FOR UPDATE SKIP LOCKED`, skips empty symbols for 7 days, stops early with `partial` after 5 consecutive failures, and optionally cross-checks `issue_shares` against SSI `ListedShare` when `SSI_CONSUMER_ID` is set.
 
 ## Realtime market data (dev)
 
@@ -156,6 +160,12 @@ pnpm realtime:up   # builds and starts ingestor + processor + archiver (live Bin
 docker compose -f infra/docker-compose.yml --profile realtime stop ingestor processor archiver
 ```
 
+**Operating procedure for laptop live trading days:** until the multi-day memory soak (F5) passes and services move to a VPS, restart the realtime services **before 08:30 VN** (ahead of the 08:45 derivatives ATO):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile realtime restart ingestor processor archiver
+```
+
 Compose variables (shell or `infra/.env`; `.env.example` lists them):
 
 - `REALTIME_INGEST_ARGS`: everything after `gemtrade-data ingest`. Default `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`. Primaries: `binance`, `replay`, `dnse`; standbys: `replay`, `rest_poll`, `none`.
@@ -168,6 +178,19 @@ Vietnamese market from DNSE (needs `DNSE_API_KEY` / `DNSE_API_SECRET` in `infra/
 REALTIME_INGEST_ARGS="--primary dnse --standby rest_poll --symbols FPT,HPG,VCB,VN30F1M,VNINDEX,VN30 --session auto" \
 pnpm realtime:up
 ```
+
+Full market (HOSE + HNX + UPCoM) with standby polling and startup reference seeding bounded to HOSE (run `gemtrade-data universe` from `data/`; stdout is the comma-separated list, stderr prints `<n> symbols, <k> connections` and fails if total pairs exceed DNSE's 10 × 200 cap):
+
+```bash
+ALL_SYMS=$(cd data && uv run --env-file ../infra/.env gemtrade-data universe --exchanges HOSE,HNX,UPCOM)
+HOSE_SYMS=$(cd data && uv run --env-file ../infra/.env gemtrade-data universe --exchanges HOSE)
+
+REALTIME_INGEST_ARGS="--primary dnse --standby rest_poll --symbols ${ALL_SYMS} --standby-symbols ${HOSE_SYMS} --session auto" \
+pnpm realtime:up
+```
+
+- `gemtrade-data universe [--exchanges HOSE,HNX,UPCOM]` queries listed instruments ordered by priority (indices → `41I1%` VN30 futures → HOSE → HNX → UPCoM, excluding CW and non-listed rows), prepends `VN30F1M,VN30F2M`, and checks `len(symbols) + len(SESSION_MARKETS) <= MAX_PAIRS_PER_CONNECTION * MAX_CONNECTIONS` (2,000 pairs).
+- `--standby-symbols` (requires `--standby rest_poll`; must be a subset of `--symbols`) bounds both `rest_poll` polling and startup `seed_missing_references` to the priority subset (symbols outside it are skipped with a stderr notice, relying on the 06:00 `preopen_reference` job). During a failover to `rest_poll`, symbols outside `--standby-symbols` receive no new ticks until the `dnse` primary reconnects and backfills them. For a full live trial procedure, see `docs/agent-playbook/live-trial-all-exchanges.md`.
 
 - `dnse` is the LightSpeed WebSocket (`tick_extra.G1` trades, `market_index.*` snapshots as index ticks, `session.{STO,STX,UPX,FIO}.G1` phases). Symbols are checked against `instruments` because the server accepts any name and then stays silent; `VN30F1M`/`VN30F2M` resolve to the front contracts via `continuous_futures` once at start (the ingestor prints `VN30F1M -> 41I1...`); **restart the ingestor after the monthly futures roll**, a running one keeps the old contract. Subscriptions are sharded at 200 (channel, symbol) pairs per connection, at most 10 connections per key. The source pings every 25 s, treats 60 s without any frame as a dead connection, reconnects with backoff (1 s doubling to 60 s), rolls over before the server's 8 h cap (waiting 1 s, longer if the server keeps expiring connections), and after every reconnect backfills missed trades from REST `/price/{symbol}/trades` (deduplicated by `(symbol, totalVolumeTraded)`, which is also the tick `seq`). A symbol DNSE REST rejects as invalid is dropped from backfill and from the next subscription. Each (re)connect also seeds the current phase per market from REST `/market/trading-session` (STO, STX, UPX, FIO), because the stream only pushes phase changes; futures (FIO) are market `DERIVATIVES`, which the processor uses for `kind = future`.
 - `rest_poll` polls the same REST trade history and emits only new trades, only inside the session (HOSE policy), and refreshes phases from `/market/trading-session` at start and every 60 s in session. Both sources share one client-side quota per key: trades 10,000/h and 100,000/day, of which `rest_poll` may use 70% (the rest stays for the stream's backfill); trading-session 1,000/h. Interval `max(5 s, 0.514 s x symbols)` keeps one request per symbol per round inside that share (about 13 s for 25 symbols), so it suits a watchlist, not the whole market; `--poll-interval` may not go below it. Index symbols are ignored (no trades); a symbol DNSE rejects is dropped.
@@ -231,7 +254,7 @@ Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `
 
 ## Dagster (nightly EOD)
 
-`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`. Group `preopen`: asset `reference_prices` (seed-reference for the run date), job `preopen_reference`, schedule `preopen_reference_schedule` cron `0 6 * * 1-5` (the secdef quota needs about two hours for the whole market).
+`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`. Group `preopen`: asset `reference_prices` (seed-reference for the run date), job `preopen_reference`, schedule `preopen_reference_schedule` cron `0 6 * * 1-5` (the secdef quota needs about two hours for the whole market). Group `fundamentals`: asset `financial_statements` (`sync_financials`, default 250 symbols/night), job `financials_sync`, schedule `financials_sync_schedule` cron `0 19 * * *` in `Asia/Ho_Chi_Minh`.
 
 ```bash
 cd data

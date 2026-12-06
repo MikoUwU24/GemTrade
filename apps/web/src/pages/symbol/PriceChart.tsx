@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChartSurface } from "../../chart/surface";
+import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
+import { useTheme } from "../../theme/theme-context";
 
 function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSurface | null {
   const createSurface = useChartSurfaceFactory();
@@ -31,6 +33,11 @@ interface PriceChartProperties {
 export function PriceChart({ candles, series, priceScale, onCrosshair }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
+  const { theme } = useTheme();
+
+  useEffect(() => {
+    surface?.setPalette(readChartPalette(document.documentElement));
+  }, [surface, theme]);
 
   useEffect(() => {
     surface?.setPriceScale(priceScale);
@@ -43,5 +50,5 @@ export function PriceChart({ candles, series, priceScale, onCrosshair }: PriceCh
   }, [surface, series]);
   useEffect(() => surface?.onCrosshair(onCrosshair), [surface, onCrosshair]);
 
-  return <div ref={chartContainer} className="h-[640px] w-full" />;
+  return <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />;
 }

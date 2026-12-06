@@ -4,13 +4,13 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 1. Khởi tạo và provider (`src/main.tsx`)
 
-`StrictMode` > `ApiProvider` (`createApiClient`) > `QueryClientProvider` (`retry: shouldRetryRequest`) > `RealtimeProvider` > `ChartSurfaceProvider` (`createLightweightSurface`) > `RouterProvider`. Không có provider khác; client và store được tiêm qua context để test thay thế.
+`StrictMode` > `ThemeProvider` > `ApiProvider` (`createApiClient`) > `QueryClientProvider` (`retry: shouldRetryRequest`) > `RealtimeProvider` > `ChartSurfaceProvider` (`createLightweightSurface`) > `RouterProvider`. Không có provider khác; client và store được tiêm qua context để test thay thế.
 
 ## 2. Route (`src/router.tsx`)
 
 | Đường dẫn | Trang | Tham số tìm kiếm |
 |---|---|---|
-| `/` | `LandingPage` (ô `SymbolSearch`) | |
+| `/` | `HomePage` (bản đồ nhiệt, độ rộng thị trường, xếp hạng) | |
 | `/board` | `BoardPage` | `group` (mặc định `VN30`, bị bỏ khỏi URL khi bằng mặc định) |
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
 | `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn; đổi mã cơ sở trong phiếu lệnh ghi lại `?symbol=` bằng `replace`) |
@@ -20,8 +20,22 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/forgot-password` | `ForgotPasswordPage` | |
 | `/reset-password` | `ResetPasswordPage` | `token` |
 | `/account` | `AccountPage` (trong `RequireAuth`) | |
+| `/notifications` | `NotificationsPage` (trong `RequireAuth`) | |
+| `/alerts` | `AlertsPage` (trong `RequireAuth`) | `symbol` (tuỳ chọn, điền sẵn khi bấm "Tạo cảnh báo" từ trang mã) |
 
-`AppLayout`: thanh đầu có liên kết "Bảng giá" tới `/board`, "Giao dịch" tới `/trade`, ô tìm mã (ẩn ở `/`), `UserMenu`; `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+`AppLayout`: `AppHeader` (Toàn cảnh, Bảng giá, Giao dịch, Cảnh báo, ô tìm mã ở mọi trang, `NotificationBell` cho người đã xác thực, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+
+### 2a. Giao diện sáng/tối (`src/theme/`, `src/styles.css`)
+
+- Token màu ở `:root` và `.dark` (`styles.css`); năm màu trạng thái `ceil, up, ref, down, floor` và `buy, sell, warn` là token, không dùng màu Tailwind cố định ngoài `components/ui`. Chữ Archivo Variable tự host (OFL-1.1, có trong `license-exceptions.json`).
+- `ThemeProvider` đọc `localStorage["gemtrade:theme"]`, không có thì theo `prefers-color-scheme`; script trong `index.html` đặt class `dark` trước lần vẽ đầu và phải khớp `theme.ts`. Đổi giao diện dùng View Transition lan từ nút bấm, tắt khi `prefers-reduced-motion`.
+- `ChartSurface.setPalette` tô lại biểu đồ khi đổi giao diện (`readChartPalette` đọc token vì canvas không hiểu biến CSS).
+
+### 2b. Thành phần thị trường (`src/market/`)
+
+- `LimitRail`/`LimitScale`: vị trí giá giữa sàn và trần, mốc tham chiếu; ẩn khi mã không có biên độ ngày (chỉ số).
+- `BreadthBar`: số mã trần/tăng/đứng/giảm/sàn, bấm để lọc; `Heatmap` (`layoutTreemap`, tối đa 60 mã, diện tích theo giá trị ước tính `px × vol`); `MoverList`; `DepthLadder` (3 bước giá).
+- `useQuotesSnapshot` lấy mẫu kho mỗi 1 s cho các phép tổng hợp; mã ngoài kênh realtime được làm mới mỗi 15 s qua `useBoardRows` (`SNAPSHOT_REFRESH_MS`). `useSeedQuotes` tải quote ban đầu qua `/quotes?symbols=`.
 
 ## 3. Lấy dữ liệu
 
@@ -29,7 +43,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 - Chính sách retry (`retry-policy.ts`): lỗi 4xx là cuối cùng; lỗi mạng/5xx thử thêm tối đa `MAX_RETRIES = 2`.
 - Khoá truy vấn: `["me"]` (60 s), `["watchlists"]`, `["sessions"]`, `["quotes", group]`, `["session"]`, `["bars", symbol, tf, limit]`, `["instrument-detail", symbol]`, `["instrument", symbol]`, `["instruments", query]`.
 - `useBars`: khi chỉ `limit` đổi (cùng mã và `tf`) giữ dữ liệu cũ (`keepPreviousData`), đổi mã hoặc `tf` thì không.
-- `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng; chọn thì sang `/symbol/{mã}`.
+- `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng, phím `/` để vào ô tìm (`useSlashFocus`); chọn thì sang `/symbol/{mã}`.
 
 ## 4. Kho realtime (`src/realtime/`)
 
@@ -43,7 +57,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 5. Bảng giá `/board` (`src/pages/board/`)
 
-- `BoardPage`: các tab lọc `VN30, HOSE, HNX, UPCOM, FUT ("Phái sinh"), CW ("Chứng quyền")` (`STATIC_FILTER_OPTIONS`), thêm `watchlist:{id}` cho mỗi watchlist khi đã xác thực; `LiveSessionBadge` hiển thị pha (`SessionBadge`: ATO, Liên tục, Nghỉ trưa, ATC, Đóng cửa) và "trễ x s" khi `delayMs > 0`.
+- `BoardPage`: các tab lọc `VN30, HOSE, HNX, UPCOM, FUT ("Phái sinh"), CW ("Chứng quyền")` (`STATIC_FILTER_OPTIONS`), thêm `watchlist:{id}` cho mỗi watchlist khi đã xác thực; `BreadthBar` lọc theo trạng thái; bấm dòng mở `BoardPeek` (xem nhanh); bấm tiêu đề Mã, Khớp, +/−, %, Tổng KL để sắp xếp (`board-sort.ts`, ba nhịp); `SessionBadge` ở `IndexStrip` hiển thị pha, ẩn độ trễ khi đóng cửa (`SessionBadge`: ATO, Liên tục, Nghỉ trưa, ATC, Đóng cửa) và "trễ x s" khi `delayMs > 0`.
 - `use-watchlists.ts`: sự kiện `watchlist_changed` cũng làm mới các hàng `/board` của nhóm `watchlist:`. `useBoardRows(group)`: `GET /quotes?group=` và `GET /session`, rồi `store.seedQuotes` và `applySession`; `priceScales` cho từng mã (mặc định 0).
 - `BoardTable`: ảo hoá bằng `@tanstack/react-virtual` (`ROW_HEIGHT = 36`, `OVERSCAN = 10`) với hàng đệm trên/dưới; chỉ đăng ký kênh cho cửa sổ nhìn thấy ± `DEFAULT_BUFFER = 20` dòng (`visibleWindow`); cột: Mã, Trần, Sàn, TC, Khớp, +/−, %, Tổng KL, Mua 3..1, Bán 1..3, Cao, Thấp.
 - Màu (`price-color.ts`, `priceColor`): `ceil` tím, `floor` xanh lơ, `ref` vàng, `up` xanh lá, `down` đỏ; `QuoteCell` nháy `flash-up`/`flash-down` một khung hình khi giá đổi (bỏ qua khi giá trước hoặc sau bằng 0).
@@ -69,12 +83,18 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 - Sổ lệnh (`OrderBook.tsx`): giờ đặt theo giờ Việt Nam (`Asia/Ho_Chi_Minh`), dòng HĐTL hiện `VN30F1M → 41I1GC000`, nút `Hủy` chỉ ở lệnh chờ của giai đoạn đang dùng.
 - Đặt lại (`ResetAccountDialog.tsx`): khóa kèm `Có thể đặt lại từ dd/MM/yyyy HH:mm` (giờ Việt Nam); hộp thoại `Tài khoản sẽ về 1.000.000.000 đ, lệnh đang chờ bị hủy. Lịch sử giai đoạn cũ vẫn xem được.`, nút `Đặt lại`, toast `Đã đặt lại tài khoản. Bắt đầu giai đoạn n.`; lỗi (ví dụ 429 từ tab khác) hiện toast và đóng hộp thoại.
 
+## 6b. Thông báo và cảnh báo (`src/notifications/`, `src/pages/notifications/`, `src/pages/alerts/`, `src/pages/account/NotificationSettings.tsx`)
+
+- **Chuông & trang thông báo (`F-12`):** `NotificationBell` trên `AppHeader` hiện badge số chưa đọc (ẩn khi 0, `"99+"` khi > 99), mở danh sách 10 mục gần nhất (`NotificationList`), bấm mục đánh dấu đọc (`POST /notifications/:id/read`) rồi điều hướng (`alert_*` → `/symbol/{symbol}`, `order_filled`/`margin_*`/`futures_settled` → `/trade`), nút "Đánh dấu đã đọc tất cả" và "Xem tất cả" → `/notifications` (phân trang cursor `nextCursor`). `useNotificationEvents` nghe `evt: notification` trên kênh `user:{id}` (an toàn với StrictMode), làm mới khoá `["notifications"]` và hiện toast tiếng Việt. Văn bản mọi `NotificationType` + định dạng giờ VN `dd/MM/yyyy HH:mm` nằm ở `notification-text.ts`.
+- **Cài đặt kênh (`BR-70`, `BR-71`, `F-13`):** `NotificationSettings` trên `/account` hiển thị bảng nhóm × kênh, khoá/mờ cột chưa kết nối (Telegram, Web Push kèm nút "Kết nối" khi server bật env) hoặc email chưa xác thực ("Xác thực email để nhận"), giờ yên lặng VN, lưu qua `PUT /notification-settings`; bản nháp chưa lưu không bị ghi đè khi refetch nền. Web Push đăng ký qua `use-push.ts` (`PushError`) và `public/sw.js` (mở/focus đúng `url` tuyệt đối khi bấm thông báo).
+- **Quản lý cảnh báo (`/alerts`, `F-11`):** `AlertsPage` liệt kê cảnh báo (mã, mô tả điều kiện tiếng Việt, khung, chế độ, trạng thái, hết hạn giờ VN), tạm dừng/tiếp tục (`PATCH`), xoá có xác nhận (`DELETE`). `AlertForm` + `alert-form.ts` bám đúng `createAlertRequestSchema` (≤ 3 mệnh đề `all`, nhập số vi-VN, cooldown 300–86.400 s, ghi chú ≤ 200 ký tự), ánh xạ mọi `ALERT_ISSUE_CODES` (gồm `CROSS_NEEDS_SERIES`) và lỗi `422 ALERT_LIMIT` / `409` sang tiếng Việt trong `role="alert"`. Nút "Tạo cảnh báo" trên `SymbolPage` điều hướng tới `/alerts?symbol={symbol}`.
+
 ## 7. Kiểm thử
 
 | Loại | Nơi | Ghi chú |
 |---|---|---|
 | Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả |
-| E2E | `apps/web/e2e/{chart,account,realtime}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; bỏ qua `trading.spec.ts`; không chạy trong CI |
+| E2E | `apps/web/e2e/{chart,account,realtime,alerts}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005, kèm `NOTIFY_LINK_SECRET`) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; bỏ qua `trading.spec.ts`; không chạy trong CI |
 | E2E giao dịch | `apps/web/e2e/trading.spec.ts` (`playwright.trading.config.ts`) | `pnpm --filter @gemtrade/web test:e2e:trading`; khởi động API (3006), Worker `matcher,eod` (8096), Vite (5176), Valkey db 13, replay `2030-01-07`; cần `pnpm --filter @gemtrade/api --filter @gemtrade/worker build`, DB dev đã migrate, Valkey và Mailpit đang chạy, và không còn api/worker/processor nào khác subscribe trên Valkey 6380 (pub/sub dùng chung mọi db: `beforeAll` đọc `CLIENT LIST` và báo lỗi, kèm địa chỉ, khi có subscriber ngoài db 13); không chạy trong CI. Nội dung: nhập giá kiểu vi-VN, khớp lệnh live, lãi/lỗ tạm tính và màu, chặn T+2, phong tỏa `4.406.600 đ` rồi giải tỏa khi hủy, đặt lại giai đoạn kèm toast |
 | Probe đo tay (không chạy CI) | `apps/web/e2e/board-load-probe.mjs` (RAM/FPS, N tab khách), `apps/web/e2e/latency-probe.mjs` (độ trễ `md:ticks` → trình duyệt theo từng tick, đọc `XRANGE md:ticks` sau khi chạy) | Cần API với `TRUST_PROXY=127.0.0.1`, `vite preview` và một replay đang chạy; cách chạy và kết quả ở `docs/superpowers/notes/p2-ram-remeasure.md`, `p2-latency.md` |
 | Nội dung e2e | `chart`: RSI 14 trên legend bằng `indicators_daily.rsi14`; `account`: đăng ký, xác thực qua Mailpit, đăng nhập, watchlist, đăng xuất; `realtime`: hai tab `/board?group=VN30` hội tụ giá trong 3 s kèm nến 1m cập nhật trực tiếp, nến 5m gộp khung 1m live trong 3 s (BR-23), và watchlist đồng bộ hai tab trong 2 s (BR-11) |

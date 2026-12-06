@@ -17,13 +17,15 @@ from gemtrade_data.orchestration.assets import (
     CORPORATE_GROUP,
     EOD_ASSETS,
     EOD_GROUP,
+    FUNDAMENTALS_ASSETS,
+    FUNDAMENTALS_GROUP,
     PREOPEN_ASSETS,
     PREOPEN_GROUP,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
-ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS]
+ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS, *FUNDAMENTALS_ASSETS]
 CHECKS = EOD_CHECKS
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
@@ -49,22 +51,40 @@ preopen_reference_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
-corporate_actions_sync_job = define_asset_job(
-    "corporate_actions_sync", selection=AssetSelection.groups(CORPORATE_GROUP)
+# Not "corporate_actions_sync": a job may not share its name with an asset.
+corporate_actions_job = define_asset_job(
+    "corporate_actions", selection=AssetSelection.groups(CORPORATE_GROUP)
 )
 
 corporate_actions_sync_schedule = ScheduleDefinition(
     name="corporate_actions_sync_schedule",
-    job=corporate_actions_sync_job,
+    job=corporate_actions_job,
     cron_schedule="30 5 * * 1-5",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
+financials_sync = define_asset_job(
+    "financials_sync", selection=AssetSelection.groups(FUNDAMENTALS_GROUP)
+)
+
+# 19:00 VN: runs after nightly_eod (16:00) and clear of the 05:30/06:00 preopen window.
+financials_sync_schedule = ScheduleDefinition(
+    name="financials_sync_schedule",
+    job=financials_sync,
+    cron_schedule="0 19 * * *",
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
-    jobs=[nightly_eod, preopen_reference, corporate_actions_sync_job],
-    schedules=[nightly_eod_schedule, preopen_reference_schedule, corporate_actions_sync_schedule],
+    jobs=[nightly_eod, preopen_reference, corporate_actions_job, financials_sync],
+    schedules=[
+        nightly_eod_schedule,
+        preopen_reference_schedule,
+        corporate_actions_sync_schedule,
+        financials_sync_schedule,
+    ],
     resources={
         "gemtrade": GemtradeResource(
             database_url=EnvVar("DATABASE_URL"),

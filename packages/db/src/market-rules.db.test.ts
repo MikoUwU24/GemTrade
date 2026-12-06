@@ -29,13 +29,14 @@ describe("market_rule_sets", () => {
       .orderBy("scope")
       .execute();
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
-    expect(
+    const parsedRows = marketRulesSeedSchema.parse(
       rows.map((row) => ({
         scope: row.scope,
         effectiveFrom: row.effective_from,
         params: row.params,
       })),
-    ).toEqual([...seed].sort((left, right) => left.scope.localeCompare(right.scope)));
+    );
+    expect(parsedRows).toEqual([...seed].sort((left, right) => left.scope.localeCompare(right.scope)));
   });
 
   it("rejects a second row with the same scope and effective_from", async () => {

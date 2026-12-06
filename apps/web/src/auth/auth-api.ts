@@ -12,6 +12,7 @@ import {
 import { useMemo } from "react";
 import { ApiError, type ApiClient } from "../api/client";
 import { useApi } from "../api/context";
+import { cleanupPushSubscriptionOnLogout } from "../notifications/use-push";
 
 const UNAUTHORIZED_STATUS = 401;
 
@@ -43,7 +44,10 @@ export function createAuthApi(client: ApiClient): AuthApi {
       verificationEmailResultSchema.parse(await client.send("POST", "/auth/resend-verification")),
     verifyEmail: (token) => post("/auth/verify-email", { token }),
     login: (body) => post("/auth/login", body),
-    logout: () => post("/auth/logout"),
+    logout: async () => {
+      await cleanupPushSubscriptionOnLogout(client);
+      await post("/auth/logout");
+    },
     getMe: async () => {
       try {
         return meSchema.parse(await client.send("GET", "/auth/me"));

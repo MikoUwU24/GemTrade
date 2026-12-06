@@ -1,6 +1,7 @@
 import datetime
 import os
 from collections.abc import Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import psycopg
@@ -13,10 +14,17 @@ from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts._generated import InternalJobResult
+from gemtrade_data.db.job_runs import JobOutcome
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
+from gemtrade_data.jobs.financials_sync import DEFAULT_MAX_SYMBOLS, SyncOptions
+from gemtrade_data.orchestration import assets as assets_module
 from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
-from gemtrade_data.orchestration.assets import PREOPEN_ASSETS
+from gemtrade_data.orchestration.assets import (
+    FUNDAMENTALS_ASSETS,
+    FUNDAMENTALS_GROUP,
+    PREOPEN_ASSETS,
+)
 from gemtrade_data.orchestration.definitions import CHECKS, defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
@@ -29,8 +37,11 @@ EOD_ASSETS = {
     "instruments",
     "ohlcv_1d",
     "trading_calendar",
+    "futures_daily_bars",
     "indicators_daily",
+    "alerts_1d",
     "corporate_actions_postcheck",
+    "trading_mark_to_market",
     "trading_ledger_reconcile",
     *CATALOG_ASSETS,
 }
@@ -107,6 +118,12 @@ class FakeGemtrade:
     def corporate_sources(self) -> list[CorporateEventSource]:
         return []
 
+    def publish_notification(self, user_id: str, notif_id: str, notif_type: str) -> None:
+        return None
+
+    def publish_alert_changed(self, alert_id: str, op: str) -> None:
+        return None
+
 
 class FakeSecdefs:
     def fetch(self, symbol: str) -> dict[str, object] | None:
@@ -166,6 +183,41 @@ def test_eod_postcheck_depends_on_ohlcv_1d() -> None:
     assert AssetKey("ohlcv_1d") in postcheck.dependency_keys
 
 
+def test_futures_daily_bars_runs_after_ohlcv_1d() -> None:
+    futures = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("futures_daily_bars"))
+    indicators = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("indicators_daily")
+    )
+    assert AssetKey("ohlcv_1d") in futures.dependency_keys
+    assert AssetKey("trading_calendar") in futures.dependency_keys
+    assert AssetKey("futures_daily_bars") in indicators.dependency_keys
+
+
+def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
+    """trading_mark_to_market runs after futures_daily_bars and before trading_ledger_reconcile."""
+    mtm = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_mark_to_market"))
+    reconcile = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_ledger_reconcile")
+    )
+    assert AssetKey("futures_daily_bars") in mtm.dependency_keys
+    assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
+
+
+def test_alerts_1d_depends_on_indicators_daily_and_futures_daily_bars() -> None:
+    alerts = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("alerts_1d"))
+    assert AssetKey("indicators_daily") in alerts.dependency_keys
+    assert AssetKey("futures_daily_bars") in alerts.dependency_keys
+
+
+def test_alerts_housekeeping_is_in_preopen_job() -> None:
+    housekeeping = next(
+        asset for asset in PREOPEN_ASSETS if asset.key == AssetKey("alerts_housekeeping")
+    )
+    assert AssetKey("trading_instrument_expiry") in housekeeping.dependency_keys
+    preopen_job = defs.resolve_job_def("preopen_reference")
+    assert AssetKey("alerts_housekeeping") in preopen_job.asset_layer.executable_asset_keys
+
+
 def test_definitions_load() -> None:
     job = defs.resolve_job_def("nightly_eod")
     schedule = defs.resolve_schedule_def("nightly_eod_schedule")
@@ -187,11 +239,106 @@ def test_definitions_load() -> None:
         "trading_settle_t2",
         "trading_corporate_actions",
         "trading_instrument_expiry",
+        "alerts_housekeeping",
     }
     corp_sync = defs.resolve_schedule_def("corporate_actions_sync_schedule")
     assert corp_sync.cron_schedule == "30 5 * * 1-5"
     assert corp_sync.execution_timezone == "Asia/Ho_Chi_Minh"
-    defs.get_repository_def()
+    corp_job = defs.resolve_job_def("corporate_actions")
+    assert {key.to_user_string() for key in corp_job.asset_layer.executable_asset_keys} == {
+        "corporate_actions_sync"
+    }
+    financials_schedule = defs.resolve_schedule_def("financials_sync_schedule")
+    assert financials_schedule.cron_schedule == "0 19 * * *"
+    assert financials_schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    financials_job = defs.resolve_job_def("financials_sync")
+    assert {key.to_user_string() for key in financials_job.asset_layer.executable_asset_keys} == {
+        "financial_statements"
+    }
+    asset_graph = defs.resolve_asset_graph()
+    assert asset_graph.get(AssetKey("financial_statements")).group_name == FUNDAMENTALS_GROUP
+    assert FUNDAMENTALS_GROUP == "fundamentals"
+    # The code server loads every job; a job named like one of its assets only fails here.
+    defs.get_repository_def().load_all_definitions()
+
+
+def test_financial_statements_asset_invokes_sync_financials_and_records_metadata(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    captured: list[SyncOptions] = []
+
+    def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
+        captured.append(options)
+        return JobOutcome(
+            rows=42,
+            status="success",
+            detail={
+                "symbols_ok": 2,
+                "symbols_empty": 0,
+                "symbols_failed": [],
+                "failures": {},
+                "stopped_early": False,
+                "ssi_cross_check": "skipped",
+                "share_mismatches": [],
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_financials", fake_sync)
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize(
+        FUNDAMENTALS_ASSETS,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+
+    assert result.success
+    assert len(captured) == 1
+    assert captured[0].max_symbols == DEFAULT_MAX_SYMBOLS == 250
+    assert captured[0].symbols is None
+    assert captured[0].run_id
+    assert captured[0].ssi_shares is None
+    mat = result.asset_materializations_for_node("financial_statements")[0]
+    assert mat.metadata["rows"].value == 42
+    assert mat.metadata["status"].value == "success"
+    assert mat.metadata["symbols_ok"].value == 2
+    assert mat.metadata["ssi_cross_check"].value == "skipped"
+
+
+def test_financial_statements_asset_fails_when_sync_returns_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def fake_sync(conn: object, source: object, bronze: object, options: SyncOptions) -> JobOutcome:
+        return JobOutcome(
+            rows=0,
+            status="failed",
+            detail={
+                "symbols_ok": 0,
+                "symbols_empty": 0,
+                "symbols_failed": ["FPT"],
+                "failures": {"FPT": "down"},
+                "stopped_early": False,
+                "ssi_cross_check": "skipped",
+                "share_mismatches": [],
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_financials", fake_sync)
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize(
+        FUNDAMENTALS_ASSETS,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+
+    assert not result.success
+    [failure] = result.get_step_failure_events()
+    user_failure = failure.step_failure_data.user_failure_data
+    assert user_failure is not None
+    assert user_failure.metadata["symbols_failed"].value == ["FPT"]
 
 
 class FakeTradingJobs:
@@ -279,14 +426,22 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     jobs = [row[0] for row in db_conn.execute("SELECT job FROM job_runs ORDER BY id")]
     assert jobs[0] == "seed_instruments"
     assert jobs.index("seed_derivatives") < jobs.index("seed_groups")
+    assert jobs.index("refresh_daily") < jobs.index("futures_daily_bars")
+    assert jobs.index("build_calendar") < jobs.index("futures_daily_bars")
+    assert jobs.index("futures_daily_bars") < jobs.index("compute_indicators")
+    assert jobs.index("futures_daily_bars") < jobs.index("trading_mark_to_market")
+    assert jobs.index("trading_mark_to_market") < jobs.index("trading_reconcile_ledger")
     assert set(jobs) == {
         "seed_instruments",
         "seed_derivatives",
         "seed_groups",
         "refresh_daily",
         "build_calendar",
+        "futures_daily_bars",
         "compute_indicators",
+        "alerts_1d",
         "corporate_actions_postcheck",
+        "trading_mark_to_market",
         "trading_reconcile_ledger",
     }
     assert all(
@@ -329,7 +484,7 @@ def test_failed_refresh_stops_downstream(db_conn: psycopg.Connection, tmp_path: 
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     assert AssetKey("indicators_daily") not in {
         event.asset_key for event in result.get_asset_materialization_events()
     }
@@ -350,7 +505,7 @@ def test_every_symbol_failed_stops_downstream(db_conn: psycopg.Connection, tmp_p
     result = _materialize(source, tmp_path)
 
     assert not result.success
-    assert _materialized(result) - CATALOG_ASSETS - {"trading_ledger_reconcile"} == {"instruments"}
+    assert _materialized(result) - CATALOG_ASSETS == {"instruments"}
     [failure] = result.get_step_failure_events()
     user_failure = failure.step_failure_data.user_failure_data
     assert user_failure is not None
@@ -374,3 +529,46 @@ def test_quality_check_fails_on_bad_bar(db_conn: psycopg.Connection, tmp_path: P
     assert _check_passed(result, "no_bars_on_non_trading_days") is False
     row = db_conn.execute("SELECT count(*) FROM ohlcv_1d WHERE date = %s", (HOLIDAY,)).fetchone()
     assert row is not None and row[0] == 1
+
+
+@pytest.mark.db
+def test_eod_checks_stay_green_with_futures_rows_in_dagster(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    future_symbol = "S7DA"
+    upsert_instruments(db_conn, [InstrumentInfo(future_symbol, "HNX", "VN30 Future", "future", 1)])
+    db_conn.execute(
+        """
+        INSERT INTO ohlcv_1m (symbol, ts, open, high, low, close, volume)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """,
+        (
+            future_symbol,
+            datetime.datetime.combine(RUN_TIME.date(), datetime.time(14, 45), tzinfo=VN_TIMEZONE),
+            13000,
+            13100,
+            12950,
+            13050,
+            250,
+        ),
+    )
+    db_conn.commit()
+    source = RangedFakeSource({"FPT": _records()}, instruments=[_stock("FPT")])
+
+    result = _materialize(source, tmp_path)
+
+    assert result.success
+    assert all(
+        _check_passed(result, name)
+        for name in ("ohlc_valid", "no_bars_on_non_trading_days", "rows_match_ohlcv")
+    )
+    bar = db_conn.execute(
+        "SELECT open, high, low, close, volume FROM ohlcv_1d WHERE symbol = %s AND date = %s",
+        (future_symbol, RUN_TIME.date()),
+    ).fetchone()
+    assert bar == (13000, 13100, 12950, 13050, 250)
+    ind = db_conn.execute(
+        "SELECT count(*) FROM indicators_daily WHERE symbol = %s AND date = %s",
+        (future_symbol, RUN_TIME.date()),
+    ).fetchone()
+    assert ind == (1,)

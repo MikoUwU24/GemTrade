@@ -7,11 +7,11 @@ export interface PriceLimits {
 }
 
 const COLOR_CLASSES: Record<PriceColor, string> = {
-  ceil: "text-purple-600",
-  floor: "text-cyan-600",
-  ref: "text-yellow-500",
-  up: "text-green-600",
-  down: "text-red-600",
+  ceil: "text-ceil",
+  floor: "text-floor",
+  ref: "text-ref",
+  up: "text-up",
+  down: "text-down",
 };
 
 export function priceColor(px: number, limits: PriceLimits): PriceColor {
@@ -23,4 +23,9 @@ export function priceColor(px: number, limits: PriceLimits): PriceColor {
 
 export function priceColorClass(color: PriceColor): string {
   return COLOR_CLASSES[color];
+}
+
+/** CSS custom property of the state, for inline fills that Tailwind classes cannot express. */
+export function priceColorVariable(color: PriceColor): string {
+  return `var(--${color})`;
 }

@@ -26,10 +26,13 @@ import {
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
-import { publishOrderChanged } from "../publish.js";
+import { publishOrderChanged, publishUserNotification } from "../publish.js";
 import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 import { expireOrder } from "./expiry.js";
-import type { FillResult, MatcherDeps } from "./matcher-deps.js";
+import { recordOrderFilledNotification } from "./fill-notification.js";
+import type { FillResult, FillTxOutcome, MatcherDeps } from "./matcher-deps.js";
+
+const EMPTY_FILL_META = { userId: null, status: null, notificationId: null } as const;
 
 export async function updateBuyAverageCost(
   trx: Transaction<DB>,
@@ -125,39 +128,36 @@ export async function commitFillTransaction(
     readonly settlementDays: number;
     readonly computeDraft: (order: OrderRow) => FillDraft | null;
   },
-): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+): Promise<FillTxOutcome> {
   const now = deps.now();
   return deps.db.transaction().execute(async (trx) => {
     const account = await lockAccount(trx, input.accountId);
     const order = await lockOrder(trx, input.orderId);
     if (order === undefined || (order.status !== "open" && order.status !== "partially_filled")) {
-      return { result: "closed", userId: null, status: null };
+      return { result: "closed", ...EMPTY_FILL_META };
     }
     const draft = input.computeDraft(order);
-    if (draft === null) return { result: "no_match", userId: null, status: null };
+    if (draft === null) return { result: "no_match", ...EMPTY_FILL_META };
 
     const availableOn =
       order.side === "buy"
         ? await loadSettlementDate(trx, { tradeDate: order.trading_date, days: input.settlementDays })
         : order.trading_date;
     const outcome = basePolicy.fillPostings({
-      accountId: order.account_id,
-      symbol: order.symbol,
-      side: order.side as OrderSide,
+      accountId: order.account_id, symbol: order.symbol, side: order.side as OrderSide,
       fill: { quantity: draft.quantity, price: draft.price },
       order: {
-        quantity: order.qty,
-        filledQuantity: order.filled_qty,
-        holdPrice: order.hold_price,
-        heldCashRemaining: order.held_cash_remaining,
+        quantity: order.qty, filledQuantity: order.filled_qty,
+        holdPrice: order.hold_price, heldCashRemaining: order.held_cash_remaining,
       },
-      fees: input.rules.fees,
-      lotSize: input.lotSize,
-      availableOn,
+      fees: input.rules.fees, lotSize: input.lotSize, availableOn,
     });
     const updated = await persistFill(trx, { order, draft, outcome, now });
-    if (updated === null) return { result: "duplicate", userId: null, status: null };
-    return { result: "filled", userId: account.userId, status: updated.status as OrderStatus };
+    if (updated === null) return { result: "duplicate", ...EMPTY_FILL_META };
+    const notificationId = await recordOrderFilledNotification(trx, {
+      userId: account.userId, order: updated, barTs: new Date(draft.barStartMs), fillPrice: draft.price, now,
+    });
+    return { result: "filled", userId: account.userId, status: updated.status as OrderStatus, notificationId };
   });
 }
 
@@ -171,7 +171,7 @@ async function dispatchBarFill(
     readonly limits: PriceLimits;
     readonly bar: BarInput;
   },
-): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+): Promise<FillTxOutcome> {
   const { accountId, orderId, instrument, rules, limits, bar } = input;
   const makeDraft = (lotSize: number) => (order: OrderRow) =>
     matchOrderOnBar({
@@ -190,7 +190,7 @@ async function dispatchBarFill(
 
   if (instrument.kind === "future") {
     const contract = await loadFuturesContractOrWarn(deps, { orderId, symbol: instrument.symbol });
-    if (contract === undefined) return { result: "closed", userId: null, status: null };
+    if (contract === undefined) return { result: "closed", ...EMPTY_FILL_META };
     return commitFuturesFillTransaction(deps, {
       accountId,
       orderId,
@@ -243,6 +243,13 @@ export async function applyBarFill(
   if (txOutcome.result === "filled" && txOutcome.status !== null) {
     await publishOrderChanged({
       redis: deps.redis, userId: txOutcome.userId, orderId: input.orderId, status: txOutcome.status, log: deps.log,
+    });
+    await publishUserNotification({
+      redis: deps.redis,
+      userId: txOutcome.userId,
+      notificationId: txOutcome.notificationId,
+      type: "order_filled",
+      log: deps.log,
     });
   }
   return txOutcome.result;

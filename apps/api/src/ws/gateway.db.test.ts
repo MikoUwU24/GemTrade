@@ -31,6 +31,7 @@ const QUOTE_CHG_PCT = 0.5;
 const QUOTE_VOL = 1000;
 const MESSAGE_WAIT_MS = 1500;
 const SHORT_WAIT_MS = 150;
+const POLL_INTERVAL_MS = 25;
 const BACKPRESSURE_CLOSE_CODE = 4008;
 const POLICY_VIOLATION_CLOSE_CODE = 1008;
 
@@ -409,6 +410,35 @@ describe("WS gateway user channel and session expiry", () => {
     const marketFrame = await userClient.nextMessage("user-q", (message) => message["t"] === "q");
     expect(marketFrame["t"]).toBe("q");
     expect(userClient.messages.filter((message) => message["t"] === "evt")).toEqual([]);
+  });
+});
+
+async function waitForSubscriber(channel: string): Promise<void> {
+  const deadline = Date.now() + TEN_SECONDS_MS;
+  while (Date.now() < deadline) {
+    const counts = (await redis.pubsub("NUMSUB", channel)) as [string, number];
+    if (Number(counts[1]) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+  }
+  throw new Error(`Timed out waiting for subscriber on ${channel}`);
+}
+
+describe("WS gateway notification events", () => {
+  it("forwards notification user events on user:{id} as evt frames", async () => {
+    const { userId, cookie } = await createVerifiedUser("ws-notif-evt");
+    const userClient = await connectClient({ cookie });
+    await userClient.nextMessage("notif-hello", (message) => message["t"] === "hello");
+    const channel = `user:${userId}`;
+    userClient.send({ op: "sub", ch: [channel] });
+    await waitForSubscriber(channel);
+
+    const notifId = "33333333-3333-4333-8333-333333333333";
+    await redis.publish(
+      channel,
+      JSON.stringify({ evt: "notification", id: notifId, type: "margin_warning" }),
+    );
+    const frame = await userClient.nextMessage("notif-evt", (message) => message["t"] === "evt");
+    expect(frame).toEqual({ t: "evt", kind: "notification", id: notifId });
   });
 });
 

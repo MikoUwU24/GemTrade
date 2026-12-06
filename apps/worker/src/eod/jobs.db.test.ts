@@ -1,19 +1,32 @@
 import { closeDb, createDb } from "@gemtrade/db";
-import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import { derivativesPolicy, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
+  createTestFutureContract,
   createTestInstrument,
   createTestWarrant,
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
+  loadFuturesContract,
   loadRuleSet,
+  lockAccount,
+  lockFuturesPosition,
   postJournal,
+  saveFuturesPositionPrices,
 } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "../matcher/test-support.js";
+import {
+  placeTestOrder,
+  silentLog,
+  TEST_DATABASE_URL,
+  TEST_VALKEY_DB,
+  TEST_VALKEY_URL,
+  waitForSubscriber,
+  waitUntil,
+} from "../matcher/test-support.js";
 import { createEodJobs } from "./jobs.js";
 
 const DOMAIN = "wk-eod-jobs.example";
@@ -215,6 +228,128 @@ describe("eod jobs expiry & reconcile", () => {
       expect((broken.detail as { mismatchCount: number }).mismatchCount).toBeGreaterThan(0);
     } finally {
       await db.updateTable("cash_balances").set({ available: 1_000_000_000 }).where("account_id", "=", base.id).execute();
+    }
+  });
+});
+
+async function seedFuturesLongPosition(input: {
+  readonly email: string;
+  readonly symbol: string;
+  readonly lastTradingDate: string;
+  readonly price: number;
+  readonly tradingDate: string;
+  readonly key: string;
+}): Promise<{ readonly userId: string; readonly accountId: string }> {
+  await createTestFutureContract(db, { symbol: input.symbol, lastTradingDate: input.lastTradingDate });
+  const userId = await createVerifiedTestUser(db, input.email);
+  const { derivatives } = await ensurePersonalAccounts(db, { userId, now: NOW_AT });
+  const contract = (await loadFuturesContract(db, input.symbol))!;
+  const rules = (await loadRuleSet(db, BUY_DATE)).futures;
+
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, derivatives.id);
+    const pos = await lockFuturesPosition(trx, { accountId: derivatives.id, symbol: input.symbol });
+    const outcome = derivativesPolicy.fillPostings({
+      accountId: derivatives.id,
+      symbol: input.symbol,
+      side: "buy",
+      fill: { quantity: 1, price: input.price },
+      position: pos,
+      contract,
+      rules,
+    });
+    await postJournal(trx, {
+      accountId: derivatives.id,
+      kind: "order_fill",
+      refType: "account",
+      refId: derivatives.id,
+      tradingDate: input.tradingDate,
+      occurredAt: NOW_AT,
+      idempotencyKey: input.key,
+      postings: outcome.postings,
+    });
+    await saveFuturesPositionPrices(trx, {
+      accountId: derivatives.id,
+      symbol: input.symbol,
+      position: outcome.next,
+    });
+  });
+
+  return { userId, accountId: derivatives.id };
+}
+
+describe("eod jobs mark-to-market", () => {
+  it("mark-to-market returns partial with missingPrices", async () => {
+    const futSym = `${PREFIX}FUT`;
+    await seedFuturesLongPosition({
+      email: `eod5@${DOMAIN}`,
+      symbol: futSym,
+      lastTradingDate: "2030-03-21",
+      price: 13_000,
+      tradingDate: BUY_DATE,
+      key: `eod-mtm-open:${futSym}`,
+    });
+
+    const result = await makeJobs()["mark-to-market"](PAY_DATE);
+    expect(result).toMatchObject({
+      job: "mark-to-market",
+      tradingDate: PAY_DATE,
+      status: "partial",
+      rows: 0,
+      detail: { missingPrices: [futSym] },
+    });
+  });
+});
+
+describe("eod jobs futures expiry", () => {
+  it("expire-instruments settles expired futures and publishes futures_settled notification", async () => {
+    const futSym = `${PREFIX}FX`;
+    const lastTradingDate = "2031-02-20";
+    const runDate = "2031-02-21";
+    const { userId } = await seedFuturesLongPosition({
+      email: `eod6@${DOMAIN}`,
+      symbol: futSym,
+      lastTradingDate,
+      price: 13_100,
+      tradingDate: lastTradingDate,
+      key: `eod-fx-open:${futSym}`,
+    });
+    await db
+      .insertInto("ohlcv_1d")
+      .values({
+        symbol: "VN30",
+        date: lastTradingDate,
+        open: 131_234,
+        high: 131_234,
+        low: 131_234,
+        close: 131_234,
+        volume: 100,
+        source: "ohlcv_1m",
+      })
+      .onConflict((oc) => oc.columns(["symbol", "date"]).doUpdateSet({ close: 131_234 }))
+      .execute();
+
+    const subscriber = new Redis(TEST_VALKEY_URL);
+    const channel = `user:${userId}`;
+    const received: string[] = [];
+    try {
+      await subscriber.subscribe(channel);
+      subscriber.on("message", (_channel, message) => {
+        received.push(message);
+      });
+      await waitForSubscriber(redis, channel);
+
+      const result = await makeJobs()["expire-instruments"](runDate);
+      expect(result.detail).toMatchObject({
+        futuresContracts: [futSym],
+        futuresAccounts: 1,
+      });
+
+      await waitUntil(async () => received.some((raw) => raw.includes("futures_settled")), "futures_settled event");
+      expect(received.some((raw) => raw.includes("futures_settled"))).toBe(true);
+    } finally {
+      await subscriber.quit();
+      await db.deleteFrom("ohlcv_1d").where("symbol", "=", "VN30").where("date", "=", lastTradingDate).execute();
     }
   });
 });

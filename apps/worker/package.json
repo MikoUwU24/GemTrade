@@ -14,17 +14,22 @@
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
     "@gemtrade/db": "workspace:*",
+    "@gemtrade/mailer": "workspace:*",
+    "@gemtrade/notification-store": "workspace:*",
     "@gemtrade/trading-core": "workspace:*",
     "@gemtrade/trading-store": "workspace:*",
     "fastify": "^5",
     "fastify-type-provider-zod": "^7",
+    "grammy": "^1.48.0",
     "ioredis": "^5",
     "kysely": "^0.29.9",
+    "web-push": "^4.0.0",
     "zod": "^4"
   },
   "devDependencies": {
     "@gemtrade/eslint-config": "workspace:*",
     "@types/node": "^24",
+    "@types/web-push": "^3.6.4",
     "eslint": "^9",
     "typescript": "^5",
     "vitest": "^3.2.7"

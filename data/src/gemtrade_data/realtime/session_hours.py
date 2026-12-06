@@ -43,6 +43,10 @@ OPEN_PHASES = frozenset({Phase.ATO, Phase.CONT, Phase.ATC})
 # Every VN market has closed by then (HOSE ATC ends 14:45); a missed CLOSED must not keep a
 # live phase "open" until midnight.
 LIVE_PHASE_CUTOFF = datetime.time(15, 0)
+# Regular VN sessions close at 14:45 (never before 14:30). A CLOSED recorded at/after this
+# time (or after an open phase on the same VN date) guards against HNX PLO (14:45-15:00)
+# re-emitting CONT on the same trading date.
+POST_CLOSE_GUARD_TIME = datetime.time(14, 30)
 MS_PER_SECOND = 1000
 
 
@@ -109,8 +113,12 @@ def load_trading_day(conn: psycopg.Connection, day: datetime.date) -> bool | Non
     return None if found is None else bool(found[0])
 
 
+def _vn_datetime(ts_ms: int) -> datetime.datetime:
+    return datetime.datetime.fromtimestamp(ts_ms / MS_PER_SECOND, VIETNAM_TZ)
+
+
 def _vn_date(ts_ms: int) -> datetime.date:
-    return datetime.datetime.fromtimestamp(ts_ms / MS_PER_SECOND, VIETNAM_TZ).date()
+    return _vn_datetime(ts_ms).date()
 
 
 class LivePhases:
@@ -122,12 +130,34 @@ class LivePhases:
 
     def __init__(self) -> None:
         self._latest: dict[str, tuple[Phase, int]] = {}
+        self._opened_on: dict[str, datetime.date] = {}
 
     def record(self, event: SessionEvent) -> bool:
-        """Store `event`; False when it is older than, or repeats, the known phase."""
+        """Store `event`; False when it is older than, or repeats, the known phase, or when
+        a post-close CONT arrives for a market already CLOSED on the same VN trading date."""
         last = self._latest.get(event.market)
         if last is not None and (event.ts < last[1] or event.phase == last[0]):
             return False
+        event_local = _vn_datetime(event.ts)
+        if (
+            last is not None
+            and last[0] is Phase.CLOSED
+            and event.phase is Phase.CONT
+            and _vn_date(last[1]) == event_local.date()
+            and (
+                self._opened_on.get(event.market) == event_local.date()
+                or _vn_datetime(last[1]).time() >= POST_CLOSE_GUARD_TIME
+            )
+        ):
+            logger.info(
+                "ignoring post-close %s transition for %s on %s (already CLOSED)",
+                event.phase.value,
+                event.market,
+                event_local.date(),
+            )
+            return False
+        if event.phase in OPEN_PHASES:
+            self._opened_on[event.market] = event_local.date()
         self._latest[event.market] = (event.phase, event.ts)
         return True
 

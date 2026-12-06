@@ -92,9 +92,17 @@ describe("userEventSchema", () => {
     expect(userEventSchema.parse(event)).toEqual(event);
   });
 
-  it("rejects a non-uuid id and unknown evt", () => {
+  it("parses notification", () => {
+    const event = { evt: "notification", id: WATCHLIST_ID, type: "margin_warning" };
+    expect(userEventSchema.parse(event)).toEqual(event);
+  });
+
+  it("rejects a non-uuid id, unknown notification type, and unknown evt", () => {
     expect(
       userEventSchema.safeParse({ evt: "watchlist_changed", id: "x", version: 1 }).success,
+    ).toBe(false);
+    expect(
+      userEventSchema.safeParse({ evt: "notification", id: WATCHLIST_ID, type: "unknown" }).success,
     ).toBe(false);
     expect(userEventSchema.safeParse({ evt: "nope", id: WATCHLIST_ID, version: 1 }).success).toBe(
       false,

@@ -4,7 +4,7 @@ Mã nguồn: `data/src/gemtrade_data/realtime/` và `marketdata/`. Ba dịch v�
 
 ## 1. Ingestor (`ingestor.py`, `cli.py`)
 
-`gemtrade-data ingest --primary {binance,replay,dnse} [--standby {replay,rest_poll,none}] [--session {auto,hose,always}] [--replay-file F] [--standby-file F] [--replay-speed {1,10,60}] [--replay-market M] [--symbols A,B] [--poll-interval S] [--allow-replay-standby]`.
+`gemtrade-data ingest --primary {binance,replay,dnse} [--standby {replay,rest_poll,none}] [--session {auto,hose,always}] [--replay-file F] [--standby-file F] [--replay-speed {1,10,60}] [--replay-market M] [--symbols A,B] [--standby-symbols A,B] [--poll-interval S] [--allow-replay-standby]`.
 
 | Nguồn (`TickSource`) | File | Mô tả |
 |---|---|---|
@@ -13,7 +13,22 @@ Mã nguồn: `data/src/gemtrade_data/realtime/` và `marketdata/`. Ba dịch v�
 | `dnse` | `realtime/dnse_stream.py` | WebSocket msgpack, kênh bảng `G1` |
 | `rest_poll` | `realtime/rest_poll.py` | Standby: poll `/price/{symbol}/trades` |
 
-Ràng buộc tham số (`_ingest_specs` trong `cli.py`): replay cần `--replay-file`; `--primary dnse|rest_poll --standby replay` bị từ chối trừ khi `--allow-replay-standby`; standby cùng loại cần `--standby-file` riêng. Mọi nguồn dùng chung `QUEUE_LIMIT = 100_000` (`sources.py`).
+Ràng buộc tham số (`_ingest_specs` trong `cli.py`): replay cần `--replay-file`; `--primary dnse|rest_poll --standby replay` bị từ chối trừ khi `--allow-replay-standby`; standby cùng loại cần `--standby-file` riêng; `--standby-symbols` chỉ hợp lệ khi `--standby rest_poll` (nếu `--standby` là `none` hoặc `replay` sẽ báo `ValueError`). Mọi nguồn dùng chung `QUEUE_LIMIT = 100_000` (`sources.py`).
+
+### Danh sách mã theo sàn (`realtime/universe.py`, `cli.py`)
+
+`gemtrade-data universe [--exchanges HOSE,HNX,UPCOM]` sinh danh sách mã cho stream DNSE trực tiếp từ bảng `instruments` thay cho câu SQL rời trong script vận hành:
+
+- **Lọc và thứ tự ưu tiên** (`load_universe`, `validate_exchanges`, hằng `EXCHANGES = ("HOSE", "HNX", "UPCOM")`): chỉ lấy mã `status = 'listed'`, loại trừ chứng quyền (`kind = 'cw'`) và mọi mã không còn niêm yết (`status <> 'listed'`), và chỉ lấy các chỉ số thuộc `INDEX_SYMBOLS` (`adapters/dnse_source.py`: `VNINDEX`, `VN30`, `HNXINDEX`, `UPCOMINDEX`) để không đăng ký im lặng kênh chỉ số DNSE không phát. Thứ tự ưu tiên cố định: chỉ số → HĐTL VN30 (`kind = 'future'` khớp `VN30_FUTURE_LIKE_PATTERN = "41I1%"`) → cổ phiếu/ETF `HOSE` → `HNX` → `UPCOM`, mỗi nhóm sắp tăng dần theo `symbol`. Chỉ số và HĐTL `41I1%` luôn được gồm bất kể `--exchanges`; `plan_shards` giữ nguyên thứ tự nên kênh phiên, chỉ số, HĐTL và HOSE nằm ở các shard đầu.
+- **Kiểm tra trần kết nối** (`check_budget`): kiểm `len(symbols) + len(SESSION_MARKETS)` so với `MAX_PAIRS_PER_CONNECTION * MAX_CONNECTIONS` (200 × 10 = 2.000 cặp) và trả về số kết nối cần dùng; vượt trần thì báo `ValueError` kèm tổng số cặp cần dùng (không tự nới giới hạn).
+- **Đầu ra**: `stdout` in đúng một dòng gồm `CONTINUOUS_FUTURES_ALIASES` (`VN30F1M`, `VN30F2M`) nối với kết quả `load_universe`, phân tách bằng dấu phẩy; `stderr` in `<n> symbols, <k> connections`.
+
+### Tập dự phòng `--standby-symbols` và seed khởi động (`cli.py`, `rest_poll.py`)
+
+- `VnMarket` lưu `standby_symbols` (mặc định bằng toàn bộ `symbols` khi không truyền `--standby-symbols`, giữ nguyên hành vi cũ). Cả `--symbols` và `--standby-symbols` dùng chung `_parse_symbols` (cắt khoảng trắng và chuyển chữ hoa, bỏ phần tử rỗng). `resolve_standby_symbols` resolve alias qua `resolve_aliases` dùng cùng bảng `alias_resolver.aliases` đã nạp cho `--symbols` (không gọi lại `alias_resolver.resolve()`), khử trùng giữ thứ tự, và từ chối bằng `ValueError` nếu có mã nằm ngoài `--symbols`.
+- `RestPollSource` nhận `market.standby_symbols` (đọc qua `symbols` và `interval_s`), nên `poll_interval_s` tính theo tập dự phòng (ví dụ ~440 mã HOSE giữ chu kỳ ~226 s/vòng thay vì ~796 s/vòng cho cả 3 sàn). Khi alias HĐTL đổi trong ngày, `run_ingestor` vẫn gọi `subscribe`/`unsubscribe` trên cả `DnseStreamSource` và `RestPollSource`.
+- **Seed giá tham chiếu lúc khởi động**: `load_vn_market` gọi `seed_missing_references(settings, market.standby_symbols)` thay vì toàn bộ `market.symbols`, tránh việc hạn mức `secdef` (1.000/giờ) chặn khởi động hơn 1 giờ khi job `preopen_reference` 06:00 chưa chạy. Nếu có `skipped = len(market.symbols) - len(market.standby_symbols) > 0`, ghi ra `stderr`: `ingest: seed-reference skipped for <n> symbols outside --standby-symbols; the 06:00 job covers them`.
+- **Phạm vi khi failover (Ruling 5)**: khi chuyển sang standby `rest_poll`, các mã nằm ngoài `--standby-symbols` (chẳng hạn cổ phiếu HNX/UPCoM khi dự phòng đặt ở tập HOSE) sẽ **không nhận tick mới** cho đến khi stream chính `dnse` nối lại và chạy `_backfill` lấp khoảng trống.
 
 ### Failover (`failover.py`, `ingestor.py`)
 
@@ -50,7 +65,17 @@ Chuyển nguồn phát `SourceSwitchEvent` (`kind: "source_switch"`) qua `sys:se
 | Ánh xạ pha | `AA1`→ATO; `AB1`,`BB1`,`AW9`→CONT; `AW8`→BREAK; `BC1`→ATC; `AC2`,`AB2`→CLOSED; `tradingSessionId` 10/40/30/99 → ATO/CONT/ATC/CLOSED (`SESSION_PHASES`, `TRADING_SESSION_PHASES`). Chưa kiểm với phiên live |
 | Side | `BUY/SELL/UNSPECIFIED` hoặc 1/2/0 → `B/S/U` (số nguyên giả định, chưa kiểm live) |
 
-Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve **một lần lúc khởi động** qua `continuous_futures`; khởi động lại ingestor sau kỳ đáo hạn.
+Mã được kiểm với `instruments` (server chấp nhận kênh bất kỳ rồi im lặng). `VN30F1M`/`VN30F2M` trong `--symbols` được resolve qua `continuous_futures` bằng `AliasResolver` (`realtime/alias_resolver.py`) lúc khởi động và tự động làm mới mỗi khi ngày giao dịch của đồng hồ đổi (`run_ingestor` gọi `refresh()`, gọi `unsubscribe`/`subscribe` trên `DnseStreamSource` và `RestPollSource`, và ghi log INFO `alias roll <ALIAS>: <old> -> <new>`; lỗi đọc giữ nguyên danh sách hiện tại và ghi cảnh báo; mã hợp đồng thật yêu cầu trực tiếp không bao giờ bị unsubscribe khi alias đảo).
+
+### Quy trình vận hành ngày giao dịch (laptop live)
+
+Cho tới khi kiểm tra ngâm bộ nhớ nhiều ngày (F5 memory soak) đạt hoặc triển khai trên VPS, quy trình vận hành cho mỗi ngày giao dịch live trên laptop là **khởi động lại các dịch vụ realtime trước 08:30 giờ VN** (trước phiên ATO phái sinh 08:45):
+
+```bash
+docker compose -f infra/docker-compose.yml --profile realtime restart ingestor processor archiver
+```
+
+(hoặc dừng rồi chạy lại `pnpm realtime:up`). Việc khởi động lại trước phiên đảm bảo bộ nhớ sạch, tải lại `reference_prices` và `continuous_futures` cho ngày mới, và xoá các `quote:*` tồn đọng từ ngày cũ.
 
 ### `rest_poll` và hạn mức (`rest_poll.py`, `dnse_budget.py`)
 
@@ -78,6 +103,7 @@ Chu kỳ poll = `max(MIN_INTERVAL_S = 5, 3600·N/(10000·0,7), N·SESSION_SECOND
 | Kênh quote | `idx:{sym}` nếu `kind = index`, ngược lại `q:{sym}` (`quote_channel`) |
 | Crypto | `BINANCE:*` chỉ ở Valkey, không ghi `ohlcv_1m` |
 | Mã lạ | Log một lần, ack, bỏ qua |
+| Cảnh báo 1m & tick-price (`alerts/engine.py`, `alerts/store.py`) | Khi có `AlertEngine`, `Processor` đăng ký thêm kênh `alerts:changed` (`ALERTS_CHANGED_CHANNEL` trong `gemtrade_data.contracts`, payload `AlertChangeEvent`), nạp cảnh báo `1m` đang hoạt động và làm nóng `IndicatorBank` từ `load_recent_bars_1m` (`bars_repo.py`, tối đa 600 nến); Postgres lỗi lúc khởi động không chặn quote — `AlertEngine.resync()` thử lại mỗi `alerts_retry_s = 5` s, rồi mỗi `alerts_resync_s = 60` s đối chiếu cảnh báo `active` (theo `updated_at`) để vá thông điệp `alerts:changed` bị lỡ; tick-price là điều kiện **mức** (`price >= X` / `price <= X` đúng tại tick, không cần cắt qua), dùng chỉ mục ngưỡng sắp thứ tự + `bisect`; nến đóng sửa lại (`bar.start_ms <= _last_closed_ms`) bị bỏ qua để không đẩy chỉ báo hay bắn lại, replay quay vòng gọi `AlertEngine.reset_symbol`; `AlertEngine.commit_firing` kiểm tra lại `may_fire` rồi gọi `PgAlertStore.record_firing` (UPDATE `alerts … AND status = 'active'` trước, cảnh báo đã tạm dừng/xoá trả `inactive` và bị gỡ khỏi bộ nhớ) ghi `alert_events` + `notifications` + cập nhật `alerts` trong một transaction Postgres **trước** `pipe.execute()`; lỗi `psycopg.Error` giữ lần bắn trong `proc:alerts:pending` (ghi cùng MULTI với XACK) và thử lại sau `alerts_retry_s`, nên quote/nến vẫn chạy khi Postgres ngừng; rồi publish `user:{userId}` `{"evt":"notification","id":…,"type":"alert_fired"}` **sau** `pipe.execute()` |
 
 **Độ trễ đo được** (AT-S4-10, `docs/superpowers/notes/p2-latency.md`): từ `XADD md:ticks` tới trình duyệt nhận dòng `q` đầu tiên chứa tick, replay ×1, 20 tab, processor 250 ms: p50 0,76 s, **p95 1,24 s** (SLO kiến trúc p95 ≤ 1,5 s đạt), p99 1,55 s. Riêng tới `PUBLISH q:{sym}`: p50 0,25 s, p95 0,9 s (với `--clock replay` đồng hồ của `Coalescer` chỉ tiến khi có tick); phần còn lại là `FrameBatcher` của gateway (kiểm mỗi 250 ms, gửi khi đã ≥ 1 s từ khung `q` trước); gateway → trình duyệt vài ms. Valkey ~10 PUBLISH/s trong lần đo. Đo lại bằng `apps/web/e2e/latency-probe.mjs`.
 
@@ -109,9 +135,12 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `bar:{sym}:1m` | pub/sub | processor | api `/ws` | BarEvent; đang hình thành bị gộp ≤ 1/250 ms, nến đóng publish ngay |
 | `md:bars:1m` | stream | processor | worker (group `matcher`) | nến đóng, `MAXLEN ~ 1.000.000`; trường `v`, `sym`, `b` (JSON mảng), `closed` |
 | `trade:orders` | pub/sub | api | worker | `{v: 1, orderId}` kích hoạt khớp ngay lệnh `MKT` |
+| `alerts:changed` | pub/sub | api (alerts), `alerts_housekeeping` | processor | `AlertChangeEvent` `{"id", "op": "upsert" \| "delete"}` (`packages/contracts`) cập nhật động `AlertEngine` |
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
+| `proc:alerts:pending` | hash | processor | processor | `"{alertId}\|{barTsMs}"` → JSON lần bắn cảnh báo chưa commit được vào Postgres (thử lại sau `alerts_retry_s`) |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
-| `user:{userId}` | pub/sub | api (watchlist, trading), worker | api `/ws` | `watchlist_changed`, `order_changed` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
+| `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |
 | `resend_verify:{userId}` | string | api auth | api auth | `SET NX EX 60` |
@@ -132,3 +161,12 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
 ## 6. Bảng DB do realtime sở hữu
 
 `ohlcv_1m` (hypertable chunk 7 ngày, nén sau 30 ngày, `db/migrations/20261222000001_ohlcv_1m.sql`) cùng ba view tổng hợp liên tục `ohlcv_5m`, `ohlcv_15m`, `ohlcv_1h` (`materialized_only = false`, làm mới mỗi phút, `start_offset` 30 ngày, `db/migrations/20270118000005_ohlcv_cagg_refresh_window.sql`; `20270118000006..8` làm mới toàn bộ một lần). Policy chỉ tổng hợp lại bucket bị vô hiệu, nên nến 1m ghi muộn (replay ngày cũ, backfill, processor ngừng) vào được view trong ≤ 1 phút. Dưới watermark, phần real-time của view không đọc `ohlcv_1m` thô, nên nến 1m **cũ hơn 30 ngày** ghi sau đó không hiện ở 5m/15m/1h cho tới khi chạy tay `CALL refresh_continuous_aggregate('ohlcv_5m', from, to)` (và `ohlcv_15m`, `ohlcv_1h`; mỗi lệnh một câu, ngoài transaction; xem `README.md`); `reference_prices` (ghi bởi `seed-reference`, đọc bởi processor và api).
+
+## 7. Giới hạn vận hành & kiểm thử sức bền bộ nhớ (S7 Task F5)
+
+- **Kiểm thử replay 2 giờ (2026-12-01, `docs/superpowers/notes/s7-memory-soak.md`)**: phát lại `dnse-2026-11-30.parquet` ở tốc độ `×60` (~20 phiên mô phỏng trong 122 phút, lấy mẫu `docker stats --no-stream` mỗi 60 s). Độ dốc RSS sau 30 phút làm nóng (phút 30–122):
+  - `ingestor`: **+0,16 MiB/h** (ổn định 657,5–659,2 MiB; nền cao do nạp Parquet vào RAM ở chế độ replay).
+  - `processor`: **+0,05 MiB/h** (ổn định 57,6–58,9 MiB).
+  - `archiver`: **+2,83 MiB/h** (dao động 152,9–171,5 MiB theo chu kỳ xả 50.000 dòng).
+  - `valkey`: phẳng quanh **234,6 MiB** dưới trần 256 MiB (`noeviction`, 0 OOM) khi `md:ticks` và `md:bars:1m` chạm `MAXLEN`.
+- Cả ba tiến trình Python đều đạt ngưỡng `< 5 MiB/h`; với VPS chạy nhiều ngày liên tục nên đặt `valkey` `maxmemory >= 512mb` để có dư địa khi cả hai stream đầy.

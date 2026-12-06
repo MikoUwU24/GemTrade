@@ -14,7 +14,10 @@ import {
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
-import type { FillResult, MatcherDeps } from "./matcher-deps.js";
+import { recordOrderFilledNotification } from "./fill-notification.js";
+import type { FillTxOutcome, MatcherDeps } from "./matcher-deps.js";
+
+const EMPTY_FILL_META = { userId: null, status: null, notificationId: null } as const;
 
 /**
  * A listed future without `future_details` cannot be valued; the order stays open and the
@@ -84,16 +87,16 @@ export async function commitFuturesFillTransaction(
     readonly contract: FuturesContract;
     readonly computeDraft: (order: OrderRow) => FillDraft | null;
   },
-): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+): Promise<FillTxOutcome> {
   const now = deps.now();
   return deps.db.transaction().execute(async (trx) => {
     const account = await lockAccount(trx, input.accountId);
     const order = await lockOrder(trx, input.orderId);
     if (order === undefined || (order.status !== "open" && order.status !== "partially_filled")) {
-      return { result: "closed", userId: null, status: null };
+      return { result: "closed", ...EMPTY_FILL_META };
     }
     const draft = input.computeDraft(order);
-    if (draft === null) return { result: "no_match", userId: null, status: null };
+    if (draft === null) return { result: "no_match", ...EMPTY_FILL_META };
 
     const updated = await persistFuturesFill(trx, {
       order,
@@ -102,7 +105,14 @@ export async function commitFuturesFillTransaction(
       rules: input.rules,
       now,
     });
-    if (updated === null) return { result: "duplicate", userId: null, status: null };
-    return { result: "filled", userId: account.userId, status: updated.status as OrderStatus };
+    if (updated === null) return { result: "duplicate", ...EMPTY_FILL_META };
+    const notificationId = await recordOrderFilledNotification(trx, {
+      userId: account.userId,
+      order: updated,
+      barTs: new Date(draft.barStartMs),
+      fillPrice: draft.price,
+      now,
+    });
+    return { result: "filled", userId: account.userId, status: updated.status as OrderStatus, notificationId };
   });
 }

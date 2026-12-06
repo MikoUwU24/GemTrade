@@ -21,9 +21,10 @@ export interface SessionBadgeProperties {
 
 export function SessionBadge({ phase, delayMs = 0 }: SessionBadgeProperties) {
   const label = PHASE_LABELS[phase];
-  const delaySeconds = delayMs > 0 ? DELAY_FORMAT.format(delayMs / MS_PER_SECOND) : null;
+  const delaySeconds = phase !== "CLOSED" && delayMs > 0 ? DELAY_FORMAT.format(delayMs / MS_PER_SECOND) : null;
   return (
-    <span className="inline-flex items-center gap-2 rounded border px-2 py-0.5 text-xs font-medium">
+    <span className="inline-flex items-center gap-2 text-xs font-medium whitespace-nowrap">
+      <span aria-hidden className={`size-2 rounded-full ${phase === "CLOSED" || phase === "BREAK" ? "bg-muted-foreground" : "bg-up"}`} />
       <span>{label}</span>
       {delaySeconds && <span className="text-muted-foreground">trễ {delaySeconds} s</span>}
     </span>

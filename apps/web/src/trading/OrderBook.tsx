@@ -67,9 +67,9 @@ function OrderRow({
 }) {
   return (
     <tr className="border-t">
-      <td className="py-1.5 pr-2 font-mono text-xs">{formatPlacedTime(order.placedAt)}</td>
+      <td className="py-1.5 pr-2 text-xs">{formatPlacedTime(order.placedAt)}</td>
       <td className="py-1.5 pr-2 font-medium">{orderSymbolLabel(order)}</td>
-      <td className={`py-1.5 pr-2 ${order.side === "buy" ? "text-emerald-600" : "text-rose-600"}`}>
+      <td className={`py-1.5 pr-2 ${order.side === "buy" ? "text-up" : "text-down"}`}>
         {order.side === "buy" ? "Mua" : "Bán"}
       </td>
       <td className="py-1.5 pr-2">{order.type}</td>
@@ -157,10 +157,10 @@ export function OrderBook({ accountId, accountKind, orders, canCancel }: OrderBo
   );
 
   return (
-    <section className="rounded-lg border p-4">
+    <section className="panel p-4">
       <h2 className="mb-3 text-sm font-semibold">Sổ lệnh</h2>
       <Tabs defaultValue="open">
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           {ORDER_BOOK_TABS.map((tab: OrderBookTab) => (
             <TabsTrigger key={tab} value={tab}>
               {ORDER_BOOK_TAB_LABELS[tab]} ({grouped[tab].length})

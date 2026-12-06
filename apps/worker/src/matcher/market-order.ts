@@ -1,12 +1,12 @@
 import { quoteSchema } from "@gemtrade/contracts";
-import type { OrderSide, OrderStatus, OrderType } from "@gemtrade/contracts";
+import type { OrderSide, OrderType } from "@gemtrade/contracts";
 import { type BarInput, instrumentRules, matchMarketOrderNow, tradingDateOf } from "@gemtrade/trading-core";
 import { loadPriceLimits, loadTradableInstrument, type OrderRow } from "@gemtrade/trading-store";
 
-import { publishOrderChanged } from "../publish.js";
+import { publishOrderChanged, publishUserNotification } from "../publish.js";
 import { parseJsonMessage } from "../safe-json.js";
 import { commitFillTransaction } from "./apply-bar-fill.js";
-import type { FillResult, MatcherDeps } from "./matcher-deps.js";
+import type { FillResult, FillTxOutcome, MatcherDeps } from "./matcher-deps.js";
 import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
 
 async function loadMarketInputs(
@@ -54,7 +54,7 @@ async function dispatchMarketFill(
     readonly limits: NonNullable<Awaited<ReturnType<typeof loadPriceLimits>>>;
     readonly marketInputs: { readonly lastPrice: number; readonly referenceBar: BarInput };
   },
-): Promise<{ readonly result: FillResult; readonly userId: string | null; readonly status: OrderStatus | null }> {
+): Promise<FillTxOutcome> {
   const { accountId, orderId, instrument, rules, limits, marketInputs } = input;
   const makeDraft = (lotSize: number) => (order: OrderRow) =>
     matchMarketOrderNow({
@@ -74,7 +74,7 @@ async function dispatchMarketFill(
 
   if (instrument.kind === "future") {
     const contract = await loadFuturesContractOrWarn(deps, { orderId, symbol: instrument.symbol });
-    if (contract === undefined) return { result: "closed", userId: null, status: null };
+    if (contract === undefined) return { result: "closed", userId: null, status: null, notificationId: null };
     return commitFuturesFillTransaction(deps, {
       accountId,
       orderId,
@@ -127,6 +127,13 @@ export async function fillMarketOrderNow(deps: MatcherDeps, orderId: string): Pr
   if (txOutcome.result === "filled" && txOutcome.status !== null) {
     await publishOrderChanged({
       redis: deps.redis, userId: txOutcome.userId, orderId, status: txOutcome.status, log: deps.log,
+    });
+    await publishUserNotification({
+      redis: deps.redis,
+      userId: txOutcome.userId,
+      notificationId: txOutcome.notificationId,
+      type: "order_filled",
+      log: deps.log,
     });
   }
   return txOutcome.result;

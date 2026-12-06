@@ -1,6 +1,12 @@
 [
   {
     "ecosystem": "npm",
+    "package": "@fontsource-variable/archivo",
+    "license": "OFL-1.1",
+    "reason": "SIL Open Font License (permissive for bundling) UI typeface self-hosted by apps/web."
+  },
+  {
+    "ecosystem": "npm",
     "package": "isbot",
     "license": "Unlicense",
     "reason": "Public-domain equivalent transitive dependency of fastify/user-agent detection; permissive, no copyleft."
@@ -10,6 +16,12 @@
     "package": "nodemailer",
     "license": "MIT-0",
     "reason": "MIT No Attribution (permissive) used by apps/api for dev/SMTP mail."
+  },
+  {
+    "ecosystem": "npm",
+    "package": "web-push",
+    "license": "MPL-2.0",
+    "reason": "Mozilla Public License 2.0 (weak file-level copyleft, unmodified library) used by apps/worker for VAPID Web Push delivery (Plan N, F-13)."
   },
   {
     "ecosystem": "pypi",

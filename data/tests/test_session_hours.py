@@ -164,3 +164,24 @@ def test_live_open_phase_expires_at_15_00_when_closed_was_missed() -> None:
     assert phases.is_open("HOSE", _vn(24, 14, 59))
     assert not phases.is_open("HOSE", _vn(24, 15, 0))
     assert not phases.is_open("HOSE", _vn(24, 22, 0))
+
+
+def test_post_close_cont_on_same_vn_date_is_ignored_and_next_day_accepted() -> None:
+    """F7: HNX PLO (14:45-15:00) must not reopen CONT after CLOSED on the same VN date."""
+    phases = LivePhases()
+    assert phases.record(_session(Phase.CLOSED, _vn(30, 14, 45), market="HNX"))
+    # PLO CONT at 14:55 on the same VN date is ignored; phase stays CLOSED.
+    assert not phases.record(_session(Phase.CONT, _vn(30, 14, 55), market="HNX"))
+    assert phases.latest("HNX") == (Phase.CLOSED, int(_vn(30, 14, 45).timestamp() * 1000))
+    # CONT on the next trading date is accepted.
+    next_day_open = datetime.datetime(2026, 12, 1, 9, 0, tzinfo=VIETNAM_TZ).astimezone(datetime.UTC)
+    assert phases.record(_session(Phase.CONT, next_day_open, market="HNX"))
+    assert phases.latest("HNX") == (Phase.CONT, int(next_day_open.timestamp() * 1000))
+
+
+def test_preopen_closed_does_not_block_morning_cont_open() -> None:
+    """A preopen CLOSED snapshot on the same morning must still allow 09:00 CONT."""
+    phases = LivePhases()
+    assert phases.record(_session(Phase.CLOSED, _vn(30, 8, 30), market="HNX"))
+    assert phases.record(_session(Phase.CONT, _vn(30, 9, 0), market="HNX"))
+    assert phases.latest("HNX") == (Phase.CONT, int(_vn(30, 9, 0).timestamp() * 1000))

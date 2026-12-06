@@ -12,6 +12,8 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@l
 const INTERNAL_JOBS_TOKEN = "e2e-trading-internal-jobs-token-40-chars-ok";
 
 export default defineConfig({
+  globalSetup: "./e2e/support/seed.ts",
+  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   testDir: "e2e",
   testMatch: /trading\.spec\.ts/,
   workers: 1,
@@ -27,6 +29,8 @@ export default defineConfig({
         SMTP_URL,
         APP_ORIGIN: WEB_ORIGIN,
         MARKET_CLOCK: "replay",
+        NOTIFY_LINK_SECRET:
+          process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",
       },
       reuseExistingServer: false,
       timeout: SERVER_START_TIMEOUT_MS,

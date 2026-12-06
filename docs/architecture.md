@@ -178,7 +178,8 @@ flowchart LR
 |---|---|---|---|
 | Realtime VN | **DNSE LightSpeed** market data (WebSocket `wss://ws-openapi.dnse.com.vn/v1/stream`, server push) | **SSI FastConnect Data** (SignalR) | Mở tài khoản miễn phí. Điều khoản thường **chỉ dùng cá nhân / không phân phối lại** → phù hợp đồ án; xem lại nếu thương mại hóa. |
 | OHLCV lịch sử | **DNSE LightSpeed REST** (`GET /price/ohlc`, 50.000 request/giờ) | **SSI FastConnect Data** (`DailyOhlc`, cần IP cố định đã đăng ký) | vnstock đã bị gỡ khỏi PyPI (11/2026). API chính thức, cần tài khoản chứng khoán; độ sâu lịch sử cần kiểm chứng. |
-| BCTC, sự kiện DN | Xác định ở P1 (SSI/DNSE/CafeF) | — | vnstock không còn dùng được. |
+| BCTC | Vietcap (API công khai không chính thức, ADR-25) | — | DNSE/SSI không có BCTC; số cổ phiếu đối chiếu `ListedShare` của SSI. |
+| Sự kiện DN | DNSE `/market/corporate-actions` | — | `docs/superpowers/notes/p3-corporate-actions-sources.md` |
 | Chỉ số VN (VN-Index, VN30, HNX-Index) | DNSE (realtime và lịch sử, `type=INDEX`) | SSI | Benchmark cho dashboard. |
 | Benchmark quốc tế, tỷ giá | **Yahoo Finance** (`yfinance`, batch hằng ngày) | — | Không dùng Yahoo cho realtime: không có API chính thức, phủ mã VN kém, bị rate-limit 429. |
 | Dev / test 24/7 | **Replay simulator** + **Binance public WS** (crypto) | — | Có luồng tick thật ngoài giờ giao dịch VN. |
@@ -769,6 +770,7 @@ Lộ trình chi tiết theo phase (P0–P8), thứ tự cắt khi thiếu thời
 | ADR-18 | Dagster từ P1 trên máy ≥ 8 GB (laptop khi dev, VPS 8 GB khi deploy) | APScheduler trên 4 GB | DAG cuối ngày nhiều bước, nhiều ngôn ngữ cần quan sát được |
 | ADR-19 | Nguồn nến ngày lịch sử: DNSE LightSpeed REST chính, SSI FastConnect Data dự phòng, cùng interface `HistoricalSource` | vnstock (bị gỡ khỏi PyPI); chỉ SSI | SSI bắt đăng ký IP cố định, DNSE thì không; DNSE vốn đã là nguồn realtime nên một tài khoản dùng cho cả hai |
 | ADR-20 | Dev/demo trên laptop + Cloudflare Tunnel; production VPS 8 GB (Hetzner CAX21 / VPS Việt Nam) từ P8 | Oracle Cloud Always Free | Không đăng ký được Oracle; laptop đủ cho phát triển, chỉ trả tiền VPS ~2 tháng cuối |
+| ADR-25 | Nguồn BCTC (P6.1): API công khai không chính thức của Vietcap (`trading.vietcap.com.vn/api/iq-insight-service/v1/company/{symbol}`), giãn ≥ 10 s/lời gọi theo `Crawl-delay`; tự tính chỉ số (EPS TTM, BVPS, ROE, P/E, P/B) từ BCTC thô, chỉ số của Vietcap chỉ để đối chiếu; số cổ phiếu đối chiếu với `ListedShare` của SSI. Chủ dự án chấp nhận rủi ro điều khoản (2026-12-05). *ADR-21…24 dành cho nhánh P9 chưa merge.* | DNSE, SSI (không có BCTC); TCBS (chặn Cloudflare); KBS (hết hoạt động); FiinPro/Vietstock API (trả phí, trái D1); PDF công bố thông tin (trích xuất quá nặng) | Nguồn miễn phí duy nhất trả đủ BCTC năm và quý, đã tách theo loại DN (ngân hàng, bảo hiểm, chứng khoán). Rủi ro: không chính thức, có thể đổi hoặc bị chặn → adapter sau interface riêng, lưu bronze JSON nguyên bản, dữ liệu cũ vẫn dùng được khi nguồn hỏng (`docs/superpowers/notes/p6-financials-sources.md`) |
 
 ---
 

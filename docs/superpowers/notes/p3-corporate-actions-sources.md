@@ -8,7 +8,7 @@ Scope: Task 2 & S6 review C2 / I10 (P3.6, BR-47, BR-48, Ruling 1)
 - **Public OpenAPI spec check:** `spec/dnse-openapi-2026-09-15.yaml` lists only `/accounts/{accountNo}/corporate-action-history` (line 4708, brokerage-account scoped, not market-wide).
 - **Market-wide endpoint:** `GET /market/corporate-actions` (verified live against `https://openapi.dnse.com.vn/market/corporate-actions` using `DnseClient` HMAC-SHA256 signing).
 - **Auth & quota:** Uses existing `DNSE_API_KEY` / `DNSE_API_SECRET` (`DnseClient` signed headers). Single call returns all upcoming market-wide events.
-- **Params:** Accepts no required query params; returns upcoming events (`exDate >= today`, fixture `data/tests/fixtures/corporate_events/dnse/market_corporate_actions.json` has 52 upcoming events: 17 cash dividends, 2 stock dividends, 1 bonus shares, plus rights offerings and AGM notices).
+- **Params:** Accepts no required query params; returns upcoming events (`exDate >= today`, fixture `data/tests/fixtures/corporate_events/dnse/market_corporate_actions.json` has 52 upcoming events: 20 parsed + 32 out-of-scope skipped — see breakdown below).
   ```json
   {
     "symbol": "PSL",
@@ -19,6 +19,22 @@ Scope: Task 2 & S6 review C2 / I10 (P3.6, BR-47, BR-48, Ruling 1)
     "description": "Trả cổ tức năm 2025 bằng tiền 500 đồng/CP"
   }
   ```
+
+### Fixture Breakdown (52 Live DNSE Rows: 20 Parsed, 32 Out-of-Scope Skipped)
+
+Audited on `data/tests/fixtures/corporate_events/dnse/market_corporate_actions.json` (and locked in `data/tests/test_dnse_events.py::test_fixture_breakdown_of_parsed_and_out_of_scope_skipped_shapes`):
+
+| Classification | DNSE `name` | Count | Sample `description` | Handling |
+|---|---|---:|---|---|
+| Parsed (`cash_dividend`) | `Trả cổ tức bằng tiền mặt` | 17 | `Trả cổ tức năm 2025 bằng tiền 500 đồng/CP` | Mapped to `cash_dividend` |
+| Parsed (`stock_dividend`) | `Trả cổ tức bằng cổ phiếu` | 2 | `Trả cổ tức năm 2026 bằng cổ phiếu tỷ lệ 100:7` | Mapped to `stock_dividend` |
+| Parsed (`bonus_shares`) | `Thưởng cổ phiếu` | 1 | `Thưởng cổ phiếu tỷ lệ 100:15` | Mapped to `bonus_shares` |
+| Out-of-scope (skipped) | `Lấy ý kiến CĐ bằng văn bản` | 18 | `Lấy ý kiến cổ đông bằng văn bản năm 2026 đợt 4` | Written shareholder ballot; no cash/share ledger impact |
+| Out-of-scope (skipped) | `Họp ĐHCĐ bất thường` | 8 | `Họp ĐHCĐ bất thường năm 2026` | Extraordinary General Meeting (EGM); no ledger impact |
+| Out-of-scope (skipped) | `Họp ĐHCĐ thường niên` | 4 | `Họp ĐHCĐ thường niên năm 2027` | Annual General Meeting (AGM); no ledger impact |
+| Out-of-scope (skipped) | `Phát hành thêm` | 2 | `Thực hiện quyền mua cổ phiếu phát hành thêm tỷ lệ 100:50 giá 10000 đồng/CP` | Paid rights offering (`ABB`, `VFS`); not modeled in paper ledger |
+
+All 32 `source_skipped` rows are out-of-scope event types — zero dividend or bonus-share phrasing variations were missed.
 
 ## Why `vnstock` Was Removed (2026-11-29)
 

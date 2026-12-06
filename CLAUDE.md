@@ -25,7 +25,6 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - TS DB tests are `*.db.test.ts`, run by `test:db` per package (`@gemtrade/db`, `@gemtrade/api`) against `gemtrade_test`; plain `test` excludes them. Needs `pnpm db:up && pnpm db:test:prepare && pnpm build`.
 - New migrations (`20261221*` accounts, `20261222*` `ohlcv_1m`/groups/`VN30F1M`, `20261223*` `reference_prices`) are not applied to an existing dev DB: run `pnpm db:migrate`.
 - `seed-reference` needs ~2 h per full run (one DNSE request per symbol, 1,000/h quota); schedule it before the open, not at it.
-- `VN30F1M` is resolved once at ingestor start: restart the ingestor after the monthly futures roll.
 - DNSE stream field mappings are unverified against a live session until the live rerun (see `docs/superpowers/archive/realtime-pipeline.md`).
 - `contracts:gen` / `contracts:check` need `uv` on PATH; `db:codegen` needs `DATABASE_URL`.
 - `indicators_daily` stores real price units (floats), not scaled ints. Do not apply `priceScale` to it.

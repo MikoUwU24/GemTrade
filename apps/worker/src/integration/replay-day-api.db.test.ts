@@ -228,6 +228,7 @@ async function startServices(): Promise<void> {
       API_PORT: String(apiPort),
       APP_ORIGIN,
       MARKET_CLOCK: "replay",
+      NOTIFY_LINK_SECRET: jobsToken,
     },
   });
   workerProc = await startProcess({

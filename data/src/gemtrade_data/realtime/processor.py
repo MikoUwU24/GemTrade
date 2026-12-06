@@ -10,7 +10,12 @@ import psycopg
 import pydantic
 import redis
 
+from gemtrade_data.alerts.engine import AlertEngine
+from gemtrade_data.alerts.model import BarInput
+from gemtrade_data.alerts.store import Firing
+from gemtrade_data.contracts import ALERTS_CHANGED_CHANNEL
 from gemtrade_data.contracts._generated import (
+    AlertChangeEvent,
     BarEvent,
     ClockEvent,
     Quote,
@@ -48,6 +53,8 @@ BARS_STREAM = "md:bars:1m"
 BARS_STREAM_MAXLEN = 1_000_000
 # Processor-private keys: closed bars not yet in ohlcv_1m, and the last phase per market.
 PENDING_BARS_KEY = "proc:ohlcv_1m:pending"
+# Alert firings whose Postgres commit failed; acked ticks must not lose them.
+PENDING_FIRINGS_KEY = "proc:alerts:pending"
 SESSIONS_KEY = "proc:sessions"
 JSON_FIELD = "json"
 LAST_ID_FIELD = "last_id"
@@ -137,6 +144,7 @@ class ProcessorDeps:
     clock: MarketClock
     # Paces ohlcv_1m flushes; not market time, so it is not the MarketClock.
     monotonic: Callable[[], float] = time.monotonic
+    alerts: AlertEngine | None = None
 
 
 # Per channel (q:, idx:, forming bar:). The gateway adds its own 1 Hz batching per socket; two
@@ -155,6 +163,10 @@ class ProcessorOptions:
     # seed-reference may finish after the day was seeded (it runs 06:00-08:05 VN), so the
     # limits are re-read during the day.
     reference_reload_s: float = 300.0
+    # Heals a missed alerts:changed message (the API does not retry its publish).
+    alerts_resync_s: float = 60.0
+    # Back-off after a failed alert commit or load, so a down Postgres is not hit per batch.
+    alerts_retry_s: float = 5.0
 
 
 @dataclass
@@ -162,6 +174,7 @@ class _Batch:
     ack_ids: list[str] = field(default_factory=list)
     quotes: dict[str, tuple[Quote, str]] = field(default_factory=dict)
     bar_updates: list[BarUpdate] = field(default_factory=list)
+    firings: list[Firing] = field(default_factory=list)
 
 
 def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
@@ -211,6 +224,7 @@ class Processor:
         self._options = options or ProcessorOptions()
         self._valkey = deps.valkey
         self._clock = deps.clock
+        self._alerts = deps.alerts
         self._bars = BarBuilder(late_ms=self._options.late_ms)
         self._quotes = QuoteBook(session_of=self._session_of)
         self._coalescer = Coalescer(min_interval_ms=self._options.publish_interval_ms)
@@ -225,16 +239,24 @@ class Processor:
         self._cursor = _READ_PENDING
         self._last_flush = float("-inf")
         self._last_limits_load = float("-inf")
+        self._last_alerts_sync = float("-inf")
+        self._firings_retry_at = float("-inf")
+        self._pending_firings: dict[str, Firing] = {}
         self._pubsub = self._valkey.pubsub()
 
     def start(self) -> None:
         ensure_group(self._valkey, GROUP)
-        self._pubsub.subscribe(SYS_CHANNEL)
+        if self._alerts is not None:
+            self._pubsub.subscribe(SYS_CHANNEL, ALERTS_CHANGED_CHANNEL)
+            self._sync_alerts(self._alerts.load)
+        else:
+            self._pubsub.subscribe(SYS_CHANNEL)
         self._instruments = self._deps.store.load_instruments()
         self._restore_sessions()
         self._restore_quotes()
         self._restore_bars()
         self._restore_pending_rows()
+        self._restore_pending_firings()
 
     def close(self) -> None:
         self._pubsub.close()
@@ -247,10 +269,14 @@ class Processor:
         for entry_id, fields in entries:
             self._handle_entry(entry_id, fields, batch)
         self._roll_day_by_clock()
-        batch.bar_updates.extend(self._bars.close_due(self._now_ms()))
+        due_updates = self._bars.close_due(self._now_ms())
+        batch.bar_updates.extend(due_updates)
+        if self._alerts is not None and due_updates:
+            self._evaluate_closed_bars(due_updates, batch)
         self._write(batch)
         self._flush_bars()
         self._reload_limits()
+        self._resync_alerts()
         return len(entries)
 
     def _read_entries(self) -> list[tuple[str, dict[str, str] | None]]:
@@ -298,7 +324,14 @@ class Processor:
         if is_replay:
             self._reset_if_rewound(tick.sym, tick.ts)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
-        batch.bar_updates.extend(self._bars.add(tick))
+        updates = self._bars.add(tick)
+        batch.bar_updates.extend(updates)
+        if self._alerts is not None:
+            tick_firings = self._alerts.on_tick(tick.sym, tick.px, tick.ts)
+            if tick_firings:
+                batch.firings.extend(tick_firings)
+            if len(updates) > 1 or (updates and updates[0].closed):
+                self._evaluate_closed_bars(updates, batch)
         self._last_ids[tick.sym] = key
 
     def _reset_if_rewound(self, sym: str, tick_ts: int) -> None:
@@ -307,6 +340,8 @@ class Processor:
             self._quotes.reset(sym)
             self._bars.reset(sym)
             self._latest_bar_start.pop(sym, None)
+            if self._alerts is not None:
+                self._alerts.reset_symbol(sym)
 
     def _meta(self, sym: str) -> InstrumentMeta | None:
         if sym in self._instruments:
@@ -351,8 +386,50 @@ class Processor:
         self._restored_quotes = []
         self._trading_date = today
         self._write_opening_quotes(skip={quote.sym for quote in resumed})
+        self._clear_stale_quotes(today)
         priced = sum(1 for value in limits.values() if value.ref)
         logger.info("trading date %s: %d reference prices loaded", today, priced)
+
+    def _clear_stale_quotes(self, today: datetime.date) -> None:
+        """Delete quote:* keys for non-listed symbols whose quote is from a prior VN trading date.
+
+        Listed instruments are already overwritten by _write_opening_quotes (or resumed today).
+        Non-listed keys (expired contracts, replay leftovers, prior-day crypto) would otherwise
+        linger in Valkey across trading dates.
+        """
+        listed = {sym for sym, meta in self._instruments.items() if meta.status == LISTED}
+        stale_keys: list[str] = []
+        stale_syms: list[str] = []
+        for raw_key in self._valkey.scan_iter(match="quote:*"):
+            key = _text(raw_key)
+            sym = key.removeprefix("quote:")
+            if sym in listed:
+                continue
+            stored = self._read_hash(key)
+            raw_json = stored.get(JSON_FIELD)
+            if raw_json is not None:
+                try:
+                    quote = Quote.model_validate_json(raw_json)
+                    if _vn_date(quote.ts) >= today:
+                        continue
+                except (ValueError, pydantic.ValidationError):
+                    pass
+            stale_keys.append(key)
+            stale_syms.append(sym)
+        if not stale_keys:
+            return
+        pipe = self._valkey.pipeline(transaction=False)
+        for key in stale_keys:
+            pipe.delete(key)
+        pipe.execute()
+        for sym in stale_syms:
+            self._last_ids.pop(sym, None)
+        logger.info(
+            "trading date %s: cleared %d stale quote keys (%s)",
+            today,
+            len(stale_keys),
+            ", ".join(stale_syms[:5]),
+        )
 
     def _reload_limits(self) -> None:
         now = self._deps.monotonic()
@@ -406,7 +483,64 @@ class Processor:
     def _drain_system_messages(self) -> None:
         while (message := self._pubsub.get_message(timeout=0.0)) is not None:
             if message.get("type") == "message":
-                self._handle_system_message(str(message["data"]))
+                channel = _text(message["channel"])
+                data = _text(message["data"])
+                if channel == ALERTS_CHANGED_CHANNEL:
+                    self._handle_alert_change(data)
+                else:
+                    self._handle_system_message(data)
+
+    def _resync_alerts(self) -> None:
+        if self._alerts is None:
+            return
+        interval = (
+            self._options.alerts_resync_s
+            if self._alerts.is_loaded
+            else self._options.alerts_retry_s
+        )
+        if self._deps.monotonic() - self._last_alerts_sync < interval:
+            return
+        self._sync_alerts(self._alerts.resync)
+
+    def _sync_alerts(self, sync: Callable[[], None]) -> None:
+        # Quotes and bars must keep flowing while Postgres is down; alerts catch up later.
+        self._last_alerts_sync = self._deps.monotonic()
+        try:
+            sync()
+        except psycopg.Error:
+            logger.exception("loading active alerts failed; quotes continue, will retry")
+
+    def _handle_alert_change(self, raw: str) -> None:
+        if self._alerts is None:
+            return
+        try:
+            event = AlertChangeEvent.model_validate_json(raw)
+        except pydantic.ValidationError:
+            logger.exception("malformed %s message ignored: %s", ALERTS_CHANGED_CHANNEL, raw)
+            return
+        alert_id, op = str(event.id), event.op.value
+        try:
+            self._alerts.apply_change(alert_id, op)
+        except Exception:
+            logger.exception("failed to apply %s for %s (%s)", ALERTS_CHANGED_CHANNEL, alert_id, op)
+
+    def _evaluate_closed_bars(self, updates: Sequence[BarUpdate], batch: _Batch) -> None:
+        assert self._alerts is not None
+        for update in updates:
+            if not update.closed:
+                continue
+            bar = BarInput(
+                start_ms=update.bar.start_ms,
+                open=update.bar.open,
+                high=update.bar.high,
+                low=update.bar.low,
+                close=update.bar.close,
+                volume=update.bar.volume,
+                reference=self._quotes.reference_of(update.sym),
+            )
+            firings = self._alerts.on_bar_closed(update.sym, bar)
+            if firings:
+                batch.firings.extend(firings)
 
     def _handle_system_message(self, raw: str) -> None:
         try:
@@ -430,7 +564,10 @@ class Processor:
         closing = [sym for sym in self._instruments if self._session_of(sym) is Session.CLOSED]
         updates = self._bars.close_symbols(closing)
         if updates:
-            self._write(_Batch(bar_updates=updates))
+            close_batch = _Batch(bar_updates=updates)
+            if self._alerts is not None:
+                self._evaluate_closed_bars(updates, close_batch)
+            self._write(close_batch)
 
     def _rewrite_quote_sessions(self, symbols: Sequence[str]) -> None:
         """Snapshot-only: the gateway gets the phase from sys:session itself, so a burst of
@@ -449,9 +586,54 @@ class Processor:
             writes.hset(f"quote:{sym}", JSON_FIELD, updated.model_dump_json())
         writes.execute()
 
+    def _commit_firings(
+        self, new_firings: Sequence[Firing]
+    ) -> tuple[list[tuple[str, str]], dict[str, Firing], list[str]]:
+        """Commit queued then new firings; returns (notifications, to persist, to clear).
+
+        A Postgres error keeps the rest queued (and persisted in Valkey with this batch's
+        XACK), so the ticks are acked without losing a firing; alert_events dedupes retries.
+        """
+        queue = dict(self._pending_firings)
+        fresh: dict[str, Firing] = {}
+        for firing in new_firings:
+            key = _firing_key(firing)
+            if key not in queue:
+                queue[key] = fresh[key] = firing
+        notifications: list[tuple[str, str]] = []
+        done: list[str] = []
+        can_commit = self._alerts is not None and self._alerts.is_loaded
+        if queue and can_commit and self._deps.monotonic() >= self._firings_retry_at:
+            assert self._alerts is not None
+            for key, firing in queue.items():
+                try:
+                    notif_id = self._alerts.commit_firing(firing)
+                except psycopg.Error:
+                    logger.exception(
+                        "committing alert firing %s failed; %d queued for retry",
+                        key,
+                        len(queue) - len(done),
+                    )
+                    self._firings_retry_at = self._deps.monotonic() + self._options.alerts_retry_s
+                    break
+                done.append(key)
+                if notif_id is not None:
+                    notifications.append((firing.user_id, notif_id))
+        finished = set(done)
+        to_clear = [key for key in done if key in self._pending_firings]
+        self._pending_firings = {k: f for k, f in queue.items() if k not in finished}
+        to_persist = {k: f for k, f in fresh.items() if k not in finished}
+        return notifications, to_persist, to_clear
+
     def _write(self, batch: _Batch) -> None:
+        notifications, to_persist, to_clear = self._commit_firings(batch.firings)
+
         now_ms = self._now_ms()
         pipe = self._valkey.pipeline(transaction=True)
+        for key, firing in to_persist.items():
+            pipe.hset(PENDING_FIRINGS_KEY, key, _firing_to_json(firing))
+        if to_clear:
+            pipe.hdel(PENDING_FIRINGS_KEY, *to_clear)
         for sym, (quote, last_id) in batch.quotes.items():
             payload = quote.model_dump_json()
             pipe.hset(f"quote:{sym}", mapping={JSON_FIELD: payload, LAST_ID_FIELD: last_id})
@@ -465,6 +647,15 @@ class Processor:
         if batch.ack_ids:
             pipe.xack(TICK_STREAM, GROUP, *batch.ack_ids)
         pipe.execute()
+
+        if notifications:
+            notify_pipe = self._valkey.pipeline(transaction=False)
+            for user_id, notif_id in notifications:
+                notify_pipe.publish(
+                    f"user:{user_id}",
+                    json.dumps({"evt": "notification", "id": notif_id, "type": "alert_fired"}),
+                )
+            notify_pipe.execute()
 
     def _write_bar(self, pipe: Any, update: BarUpdate, now_ms: int) -> None:
         payload = bar_event(update.sym, update.bar, closed=update.closed).model_dump_json()
@@ -564,12 +755,45 @@ class Processor:
             bar = Bar1m(start_ms, open_, high, low, close, volume)
             self._pending_rows[row_key] = _bar_row(sym, bar)
 
+    def _restore_pending_firings(self) -> None:
+        for key, raw in self._read_hash(PENDING_FIRINGS_KEY).items():
+            self._pending_firings[key] = _firing_from_json(raw)
+
     def _read_hash(self, key: str | bytes) -> dict[str, str]:
         stored = self._valkey.hgetall(key)
         return {_text(name): _text(value) for name, value in stored.items()}
 
     def _now_ms(self) -> int:
         return _to_ms(self._clock.now())
+
+
+def _firing_key(firing: Firing) -> str:
+    return f"{firing.alert_id}|{firing.bar_ts_ms}"
+
+
+def _firing_to_json(firing: Firing) -> str:
+    return json.dumps(
+        {
+            "alert_id": firing.alert_id,
+            "user_id": firing.user_id,
+            "symbol": firing.symbol,
+            "bar_ts_ms": firing.bar_ts_ms,
+            "payload": firing.payload,
+            "fires_once": firing.fires_once,
+        }
+    )
+
+
+def _firing_from_json(raw: str) -> Firing:
+    data = json.loads(raw)
+    return Firing(
+        alert_id=str(data["alert_id"]),
+        user_id=str(data["user_id"]),
+        symbol=str(data["symbol"]),
+        bar_ts_ms=int(data["bar_ts_ms"]),
+        payload=dict(data["payload"]),
+        fires_once=bool(data["fires_once"]),
+    )
 
 
 def _text(value: str | bytes) -> str:

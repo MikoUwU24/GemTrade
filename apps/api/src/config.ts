@@ -4,6 +4,7 @@ import { compileTrustList, type TrustProxySetting } from "./client-ip.js";
 
 const DEFAULT_PORT = 3001;
 const MAX_PORT = 65_535;
+const NOTIFY_LINK_SECRET_MIN_LENGTH = 32;
 
 /** Throws with an operator-facing message on `true` or a malformed address. */
 export function parseTrustProxy(raw: string): TrustProxySetting {
@@ -32,6 +33,18 @@ function trustProxyFromEnvironment(raw: string, context: z.RefinementCtx): Trust
   }
 }
 
+function parseOptionalBotUsername(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim().replace(/^@/, "");
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function parseOptionalNonEmpty(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
   API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
@@ -48,7 +61,35 @@ const envSchema = z.object({
   MARKET_CLOCK: z.enum(["live", "replay"], {
     error: "MARKET_CLOCK must be one of: live, replay",
   }).default("live"),
+  NOTIFY_LINK_SECRET: z
+    .string({
+      error: "NOTIFY_LINK_SECRET is required and must be at least 32 characters.",
+    })
+    .min(
+      NOTIFY_LINK_SECRET_MIN_LENGTH,
+      "NOTIFY_LINK_SECRET is required and must be at least 32 characters.",
+    ),
+  TELEGRAM_BOT_USERNAME: z.string().optional().transform(parseOptionalBotUsername),
+  VAPID_PUBLIC_KEY: z.string().optional().transform(parseOptionalNonEmpty),
+  VAPID_PRIVATE_KEY: z.string().optional().transform(parseOptionalNonEmpty),
+  VAPID_SUBJECT: z.string().optional().transform(parseOptionalNonEmpty),
 });
+
+function resolveVapidPublicKey(values: z.infer<typeof envSchema>): string | undefined {
+  const entries = [
+    ["VAPID_PUBLIC_KEY", values.VAPID_PUBLIC_KEY],
+    ["VAPID_PRIVATE_KEY", values.VAPID_PRIVATE_KEY],
+    ["VAPID_SUBJECT", values.VAPID_SUBJECT],
+  ] as const;
+  const missing = entries.filter(([, value]) => value === undefined).map(([name]) => name);
+  if (missing.length === entries.length) return undefined;
+  if (missing.length > 0) {
+    throw new Error(
+      `Incomplete VAPID configuration: set all of VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT or leave all unset (missing: ${missing.join(", ")})`,
+    );
+  }
+  return values.VAPID_PUBLIC_KEY;
+}
 
 export interface ApiConfig {
   readonly databaseUrl: string;
@@ -61,6 +102,9 @@ export interface ApiConfig {
   readonly trustProxy: TrustProxySetting;
   readonly wsAllowMissingOrigin: boolean;
   readonly marketClock: "live" | "replay";
+  readonly notifyLinkSecret: string;
+  readonly telegramBotUsername?: string;
+  readonly vapidPublicKey?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -71,6 +115,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     });
   }
   const values = parsed.data;
+  const vapidPublicKey = resolveVapidPublicKey(values);
   return {
     databaseUrl: values.DATABASE_URL,
     port: values.API_PORT,
@@ -82,5 +127,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     trustProxy: values.TRUST_PROXY,
     wsAllowMissingOrigin: values.WS_ALLOW_MISSING_ORIGIN,
     marketClock: values.MARKET_CLOCK,
+    notifyLinkSecret: values.NOTIFY_LINK_SECRET,
+    ...(values.TELEGRAM_BOT_USERNAME === undefined
+      ? {}
+      : { telegramBotUsername: values.TELEGRAM_BOT_USERNAME }),
+    ...(vapidPublicKey === undefined ? {} : { vapidPublicKey }),
   };
 }

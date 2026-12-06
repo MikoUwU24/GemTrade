@@ -1,0 +1,233 @@
+[
+  {
+    "name": "rsi_below_30",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "indicator", "params": { "id": "rsi", "n": 14 } },
+          "op": "<",
+          "right": { "kind": "const", "value": 30 }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "sma20_crosses_above_sma50",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "indicator", "params": { "id": "sma", "n": 20 } },
+          "op": "crosses_above",
+          "right": { "kind": "indicator", "params": { "id": "sma", "n": 50 } }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "macd_crosses_below_signal",
+    "condition": {
+      "all": [
+        {
+          "left": {
+            "kind": "indicator",
+            "params": { "id": "macd", "fast": 12, "slow": 26, "signal": 9 },
+            "output": "macd"
+          },
+          "op": "crosses_below",
+          "right": {
+            "kind": "indicator",
+            "params": { "id": "macd", "fast": 12, "slow": 26, "signal": 9 },
+            "output": "signal"
+          }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "price_crosses_above_sma200",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "price" },
+          "op": "crosses_above",
+          "right": { "kind": "indicator", "params": { "id": "sma", "n": 200 } }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "volume_above_const",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "volume" },
+          "op": ">",
+          "right": { "kind": "const", "value": 1000000 }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "bollinger_missing_output",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "price" },
+          "op": ">=",
+          "right": { "kind": "indicator", "params": { "id": "bollinger", "n": 20, "k": 2 } }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["OUTPUT_REQUIRED"]
+  },
+  {
+    "name": "macd_unknown_output",
+    "condition": {
+      "all": [
+        {
+          "left": {
+            "kind": "indicator",
+            "params": { "id": "macd", "fast": 12, "slow": 26, "signal": 9 },
+            "output": "foo"
+          },
+          "op": ">",
+          "right": { "kind": "const", "value": 0 }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["OUTPUT_UNKNOWN"]
+  },
+  {
+    "name": "const_vs_const",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "const", "value": 10 },
+          "op": ">",
+          "right": { "kind": "const", "value": 5 }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["BOTH_CONST"]
+  },
+  {
+    "name": "crosses_const_vs_const",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "const", "value": 10 },
+          "op": "crosses_above",
+          "right": { "kind": "const", "value": 5 }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["BOTH_CONST", "CROSS_NEEDS_SERIES"]
+  },
+  {
+    "name": "four_clauses_schema_error",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "price" },
+          "op": ">",
+          "right": { "kind": "const", "value": 10000 }
+        },
+        {
+          "left": { "kind": "volume" },
+          "op": ">",
+          "right": { "kind": "const", "value": 1000 }
+        },
+        {
+          "left": { "kind": "changePct" },
+          "op": ">=",
+          "right": { "kind": "const", "value": 2 }
+        },
+        {
+          "left": { "kind": "indicator", "params": { "id": "rsi", "n": 14 } },
+          "op": "<",
+          "right": { "kind": "const", "value": 70 }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": []
+  },
+  {
+    "name": "rsi_period_below_min_schema_error",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "indicator", "params": { "id": "rsi", "n": 1 } },
+          "op": "<",
+          "right": { "kind": "const", "value": 30 }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": []
+  },
+  {
+    "name": "price_gte_const_tick_price",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "price" },
+          "op": ">=",
+          "right": { "kind": "const", "value": 44500 }
+        }
+      ]
+    },
+    "valid": true,
+    "issues": []
+  },
+  {
+    "name": "volume_vs_price",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "volume" },
+          "op": ">",
+          "right": { "kind": "price" }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["VOLUME_VS_PRICE"]
+  },
+  {
+    "name": "volume_vs_price_scale_indicator",
+    "condition": {
+      "all": [
+        {
+          "left": { "kind": "volume" },
+          "op": ">",
+          "right": { "kind": "indicator", "params": { "id": "sma", "n": 20 } }
+        }
+      ]
+    },
+    "valid": false,
+    "issues": ["VOLUME_VS_PRICE"]
+  },
+  {
+    "name": "empty_clauses_schema_error",
+    "condition": {
+      "all": []
+    },
+    "valid": false,
+    "issues": []
+  }
+]

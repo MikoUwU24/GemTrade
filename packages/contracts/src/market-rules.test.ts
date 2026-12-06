@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   corporateRuleParamsSchema,
+  futuresRuleParamsSchema,
   marketRulesSeedSchema,
   ruleSetRecordSchema,
   tickTableSchema,
@@ -30,7 +31,7 @@ describe("marketRulesSeedSchema", () => {
     expect(new Set(seed.map((record) => record.effectiveFrom))).toEqual(new Set(["2000-01-01"]));
   });
 
-  it("VN30F and CORPORATE seeds carry §6.5 / BR-47/48 values", () => {
+  it("VN30F and CORPORATE seeds carry §6.5 / BR-47/48 values and margin threshold defaults", () => {
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
     expect(seed.find((record) => record.scope === "VN30F")?.params).toEqual({
       lotSize: 1,
@@ -39,12 +40,46 @@ describe("marketRulesSeedSchema", () => {
       initialMarginBps: 1700,
       feePerContract: 20_000,
       taxBps: 5,
+      marginWarnBps: 8000,
+      marginLiquidateBps: 9000,
     });
     expect(seed.find((record) => record.scope === "CORPORATE")?.params).toEqual({
       cashPaymentFallbackDays: 15,
       stockDividendLockDays: 20,
       primarySource: "dnse",
     });
+  });
+});
+
+describe("futuresRuleParamsSchema margin thresholds", () => {
+  const DEFAULT_WARN_BPS = 8_000;
+  const DEFAULT_LIQUIDATE_BPS = 9_000;
+
+  it("VN30F params without thresholds default to 8000/9000 and reject warn >= liquidate", () => {
+    const base = {
+      lotSize: 1,
+      tickSizes: [{ minPrice: 0, tick: 1 }],
+      bandBps: 700,
+      initialMarginBps: 1700,
+      feePerContract: 20_000,
+      taxBps: 5,
+    };
+    const parsed = futuresRuleParamsSchema.parse(base);
+    expect(parsed.marginWarnBps).toBe(DEFAULT_WARN_BPS);
+    expect(parsed.marginLiquidateBps).toBe(DEFAULT_LIQUIDATE_BPS);
+
+    expect(
+      futuresRuleParamsSchema.safeParse({ ...base, marginWarnBps: 9000, marginLiquidateBps: 9000 })
+        .success,
+    ).toBe(false);
+    expect(
+      futuresRuleParamsSchema.safeParse({ ...base, marginWarnBps: 9500, marginLiquidateBps: 9000 })
+        .success,
+    ).toBe(false);
+    expect(
+      futuresRuleParamsSchema.safeParse({ ...base, marginWarnBps: 7500, marginLiquidateBps: 8500 })
+        .success,
+    ).toBe(true);
   });
 });
 

@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import date
 
+import httpx
 import psycopg
 from dagster import (
     AssetExecutionContext,
@@ -13,15 +14,31 @@ from dagster import (
     asset,
 )
 
+from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
+from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
 from gemtrade_data.jobs.entrypoints import (
+    alert_housekeeping,
     compute_indicators,
+    evaluate_alerts_1d,
     rebuild_calendar,
     refresh_market,
     seed_instruments,
+)
+from gemtrade_data.jobs.entrypoints import (
+    futures_daily_bars as run_futures_daily_bars,
+)
+from gemtrade_data.jobs.financials_sync import (
+    DEFAULT_MAX_SYMBOLS,
+    SyncOptions,
+    open_ssi_shares_lookup,
+    sync_financials,
+)
+from gemtrade_data.jobs.financials_sync import (
+    JOB_NAME as FINANCIALS_JOB_NAME,
 )
 from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
@@ -30,13 +47,33 @@ from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outco
 EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
 CORPORATE_GROUP = "corporate"
+FUNDAMENTALS_GROUP = "fundamentals"
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
 REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
+FUTURES_DAILY_METADATA_KEYS = ("contracts", "without_bars")
+ALERTS_1D_METADATA_KEYS = ("alerts", "fired", "skipped_missing_bar")
+ALERTS_HOUSEKEEPING_METADATA_KEYS = ("expired", "inactive", "notifications")
+FINANCIALS_METADATA_KEYS = (
+    "symbols_ok",
+    "symbols_empty",
+    "symbols_failed",
+    "ssi_cross_check",
+    "share_mismatches",
+)
 
 Gemtrade = ResourceParam[EodServices]
 MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
+
+
+def _raise_if_failed(job: str, outcome: JobOutcome) -> JobOutcome:
+    if outcome.status == "failed":
+        raise Failure(
+            description=f"{job} failed for every item; see job_runs.detail for the failures",
+            metadata=outcome_metadata(outcome, tuple(outcome.detail)),
+        )
+    return outcome
 
 
 def run_recorded(
@@ -52,16 +89,13 @@ def run_recorded(
         raise Failure(
             description=f"{job} raised {exc!r}; see job_runs for the recorded failure",
         ) from exc
-    if outcome.status == "failed":
-        raise Failure(
-            description=f"{job} failed for every item; see job_runs.detail for the failures",
-            metadata=outcome_metadata(outcome, tuple(outcome.detail)),
-        )
-    return outcome
+    return _raise_if_failed(job, outcome)
 
 
 def to_metadata_value(value: object) -> MetadataEntry:
     """Job detail is JSON (it is stored as jsonb in job_runs), so these cases cover it."""
+    if isinstance(value, bool):
+        return MetadataValue.text(str(value).lower())
     if isinstance(value, int):
         return MetadataValue.int(value)
     if isinstance(value, list | dict):
@@ -144,11 +178,43 @@ def trading_calendar(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d, trading_calendar])
+def futures_daily_bars(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    trading_date = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "futures_daily_bars",
+            trading_date.isoformat(),
+            lambda: run_futures_daily_bars(conn, trading_date=trading_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, FUTURES_DAILY_METADATA_KEYS))
+
+
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d, futures_daily_bars])
 def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     with gemtrade.connect() as conn:
         outcome = run_recorded(conn, "compute_indicators", "all", lambda: compute_indicators(conn))
     context.add_output_metadata(outcome_metadata(outcome))
+
+
+@asset(group_name=EOD_GROUP, deps=[indicators_daily, futures_daily_bars])
+def alerts_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    now = gemtrade.now()
+    trading_date = now.date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "alerts_1d",
+            trading_date.isoformat(),
+            lambda: evaluate_alerts_1d(
+                conn,
+                trading_date=trading_date,
+                now=now,
+                publish=gemtrade.publish_notification,
+            ),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, ALERTS_1D_METADATA_KEYS))
 
 
 def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_name: str) -> None:
@@ -181,7 +247,12 @@ def corporate_actions_postcheck(context: AssetExecutionContext, gemtrade: Gemtra
     context.add_output_metadata(outcome_metadata(outcome))
 
 
-@asset(group_name=EOD_GROUP)
+@asset(group_name=EOD_GROUP, deps=[futures_daily_bars])
+def trading_mark_to_market(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    _run_trading_job(context, gemtrade, "mark-to-market")
+
+
+@asset(group_name=EOD_GROUP, deps=[trading_mark_to_market])
 def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     _run_trading_job(context, gemtrade, "reconcile-ledger")
 
@@ -192,8 +263,11 @@ EOD_ASSETS = [
     instrument_groups,
     ohlcv_1d,
     trading_calendar,
+    futures_daily_bars,
     indicators_daily,
+    alerts_1d,
     corporate_actions_postcheck,
+    trading_mark_to_market,
     trading_ledger_reconcile,
 ]
 
@@ -245,9 +319,64 @@ def trading_instrument_expiry(context: AssetExecutionContext, gemtrade: Gemtrade
     _run_trading_job(context, gemtrade, "expire-instruments")
 
 
+@asset(group_name=PREOPEN_GROUP, deps=[trading_instrument_expiry])
+def alerts_housekeeping(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    now = gemtrade.now()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "alerts_housekeeping",
+            now.date().isoformat(),
+            lambda: alert_housekeeping(
+                conn,
+                now=now,
+                publish=gemtrade.publish_alert_changed,
+                publish_notification=gemtrade.publish_notification,
+            ),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, ALERTS_HOUSEKEEPING_METADATA_KEYS))
+
+
 PREOPEN_ASSETS = [
     reference_prices,
     trading_settle_t2,
     trading_corporate_actions,
     trading_instrument_expiry,
+    alerts_housekeeping,
 ]
+
+
+@asset(group_name=FUNDAMENTALS_GROUP)
+def financial_statements(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Nightly Vietcap financial statements and company profiles (budgeted to 250 symbols/run)."""
+    settings = gemtrade.settings()
+    bronze = BronzeWriter(settings.bronze_uri, settings.storage_options())
+    with (
+        gemtrade.connect() as conn,
+        httpx.Client(timeout=30.0) as http_client,
+        open_ssi_shares_lookup(settings) as ssi_shares,
+    ):
+        source = VietcapFinancials(http_client)
+        try:
+            outcome = sync_financials(
+                conn,
+                source,
+                bronze,
+                SyncOptions(
+                    max_symbols=DEFAULT_MAX_SYMBOLS,
+                    run_id=context.run.run_id,
+                    now=gemtrade.now,
+                    ssi_shares=ssi_shares,
+                ),
+            )
+        except Exception as exc:
+            raise Failure(
+                description=(
+                    f"{FINANCIALS_JOB_NAME} raised {exc!r}; see job_runs for the recorded failure"
+                ),
+            ) from exc
+    outcome = _raise_if_failed(FINANCIALS_JOB_NAME, outcome)
+    context.add_output_metadata(outcome_metadata(outcome, FINANCIALS_METADATA_KEYS))
+
+
+FUNDAMENTALS_ASSETS = [financial_statements]

@@ -1,8 +1,11 @@
 import type { InternalJobName, InternalJobResult } from "@gemtrade/contracts";
+import { publishNotification } from "@gemtrade/notification-store";
 import {
   applyCorporateActions,
+  markFuturesToMarket,
   reconcileAllAccounts,
   settleDueSecurities,
+  settleExpiredFutures,
   settleMaturedWarrants,
 } from "@gemtrade/trading-store";
 
@@ -41,18 +44,48 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
 }
 
 async function runExpireInstruments(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
+  const now = deps.now();
+  const warrants = await settleMaturedWarrants(deps.db, { tradingDate, now, rules: deps.rules });
+  const futures = await settleExpiredFutures(deps.db, { tradingDate, now });
+  for (const notification of futures.notifications) {
+    try {
+      await publishNotification(deps.redis, notification);
+    } catch (error) {
+      deps.log.warn(
+        { err: error, notificationId: notification.id, userId: notification.userId },
+        "failed to publish futures_settled notification",
+      );
+    }
+  }
   const ordersExpired = await expireInactiveInstrumentOrders(deps);
-  const warrants = await settleMaturedWarrants(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
+  const missingPrices = [...warrants.missingPrices, ...futures.missingPrices];
   return {
     job: "expire-instruments",
     tradingDate,
-    status: warrants.missingPrices.length > 0 ? "partial" : "success",
-    rows: ordersExpired + warrants.journalsPosted,
+    status: missingPrices.length > 0 ? "partial" : "success",
+    rows: ordersExpired + warrants.journalsPosted + futures.accounts,
     detail: {
       ordersExpired,
       warrantsSettled: warrants.warrantsSettled,
       journalsPosted: warrants.journalsPosted,
-      missingPrices: [...warrants.missingPrices],
+      futuresContracts: [...futures.contracts],
+      futuresAccounts: futures.accounts,
+      missingPrices,
+    },
+  };
+}
+
+async function runMarkToMarket(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
+  const result = await markFuturesToMarket(deps.db, { tradingDate, now: deps.now() });
+  return {
+    job: "mark-to-market",
+    tradingDate,
+    status: result.missingPrices.length > 0 ? "partial" : "success",
+    rows: result.journals,
+    detail: {
+      accounts: result.accounts,
+      journals: result.journals,
+      missingPrices: [...result.missingPrices],
     },
   };
 }
@@ -78,6 +111,7 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["settle-t2"]: (tradingDate) => runSettleT2(deps, tradingDate),
     ["apply-corporate-actions"]: (tradingDate) => runCorporateActions(deps, tradingDate),
     ["expire-instruments"]: (tradingDate) => runExpireInstruments(deps, tradingDate),
+    ["mark-to-market"]: (tradingDate) => runMarkToMarket(deps, tradingDate),
     ["reconcile-ledger"]: (tradingDate) => runReconcileLedger(deps, tradingDate),
   };
 }
