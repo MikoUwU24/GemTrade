@@ -1,6 +1,6 @@
 # Fundamentals — Vietcap Financial Statements Ingest (merged spec + plan)
 
-**Status:** Implemented on `feat/s8` (2026-12-05, S8 Plan F: `P6.1`, `ADR-25`, `BR-82` 🟡). Verify against `db/migrations/20270308000001_financial_statements.sql`, `data/src/gemtrade_data/adapters/vietcap_financials.py`, `data/src/gemtrade_data/fundamentals/normalize.py`, `data/src/gemtrade_data/jobs/financials_sync.py`, and `data/src/gemtrade_data/orchestration/{assets,definitions}.py` before relying on it.
+**Status:** In review on `feat/s8` (PR to `main`; implemented 2026-12-05, S8 Plan F: `P6.1`, `ADR-25`, `BR-82` 🟡). Verify against `db/migrations/20270308000001_financial_statements.sql`, `data/src/gemtrade_data/adapters/vietcap_financials.py`, `data/src/gemtrade_data/fundamentals/normalize.py`, `data/src/gemtrade_data/jobs/financials_sync.py`, and `data/src/gemtrade_data/orchestration/{assets,definitions}.py` before relying on it.
 
 **Source files merged:** `docs/superpowers/plans/2026-12-05-s8-financials.md`, `docs/superpowers/notes/p6-financials-sources.md`, ADR-25 in `docs/architecture.md`.
 
