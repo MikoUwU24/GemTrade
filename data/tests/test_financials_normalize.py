@@ -194,14 +194,14 @@ def test_statement_rows_maps_sections_notes_and_filters_keys() -> None:
 
     rows = statement_rows("FPT", "BALANCE_SHEET", raw)
 
-    assert len(rows) == 4
+    assert len(rows) == 3
     by_key = {
         (row.period_type, row.fiscal_year, row.fiscal_quarter, row.statement, row.item_code): row
         for row in rows
     }
     assert ("year", 2025, 0, "balance_sheet", "bsa1") in by_key
     assert ("year", 2025, 0, "note", "nos1") in by_key
-    assert ("quarter", 2026, 3, "balance_sheet", "bsa2") in by_key
+    assert ("quarter", 2026, 3, "balance_sheet", "bsa2") not in by_key
     assert ("quarter", 2026, 3, "note", "nos9") in by_key
 
     bsa1_row = by_key[("year", 2025, 0, "balance_sheet", "bsa1")]
@@ -360,6 +360,35 @@ def test_statement_rows_warns_when_unknown_valid_pattern_codes_are_excluded(
         record.message for record in caplog.records if record.levelno == logging.WARNING
     ]
     assert any("FPT" in msg and "bsx999" in msg and "1" in msg for msg in warning_messages)
+
+
+def test_statement_rows_omits_zero_values() -> None:
+    raw = RawStatements(
+        symbol="VCB",
+        section="BALANCE_SHEET",
+        statement="balance_sheet",
+        years=[
+            RawPeriod(
+                period_type="year",
+                fiscal_year=2025,
+                fiscal_quarter=0,
+                public_date=None,
+                source_updated_at=None,
+                values={
+                    "bsb1": Decimal("500000"),
+                    "bsb2": Decimal("-12500"),
+                    "bsa1": Decimal("0"),
+                    "bss1": Decimal("0.0"),
+                },
+            )
+        ],
+        quarters=[],
+    )
+    rows = statement_rows("VCB", "BALANCE_SHEET", raw)
+    assert [(row.item_code, row.value) for row in rows] == [
+        ("bsb1", Decimal("500000")),
+        ("bsb2", Decimal("-12500")),
+    ]
 
 
 def test_statement_rows_preserves_revision_metadata_for_upsert() -> None:

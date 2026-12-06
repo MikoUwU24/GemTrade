@@ -105,6 +105,8 @@ def statement_rows(
         for item_code, value in period.values.items():
             if not ITEM_CODE_PATTERN.match(item_code):
                 continue
+            if not _is_nonzero_decimal(value):
+                continue
             if allowed_codes is not None and item_code not in allowed_codes:
                 excluded_codes.add(item_code)
                 excluded_cells += 1
