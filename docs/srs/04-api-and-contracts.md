@@ -61,6 +61,11 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /notification-settings` | A | | 200 `NotificationSettings` (ghép mặc định theo `email_verified_at`, `telegram_chats`, `push_subscriptions`) | 401 |
 | `PUT /notification-settings` | A | `NotificationSettingsUpdate` (`quiet`, `preferences`; không chứa `channels`) | 200 `NotificationSettings` | 400, 401, 422 `VALIDATION_FAILED` (bật kênh chưa kết nối / email chưa xác thực) |
 | `GET /notifications/unsubscribe` | G | `?token=<HMAC-SHA256>` (ký bằng `NOTIFY_LINK_SECRET` ≥ 32 ký tự) | 200 HTML ngắn tiếng Việt, tắt email cho nhóm trong token | 400 (token thiếu/sai chữ ký). *Chưa có rate limiter trên API; chữ ký HMAC là lớp bảo vệ duy nhất.* |
+| `POST /notification-channels/telegram/link` | A | | 201 `{url, expiresAt}` (mã dùng 1 lần, hạn 10 phút) | 401, 422 `VALIDATION_FAILED` (thiếu `TELEGRAM_BOT_USERNAME`) |
+| `DELETE /notification-channels/telegram` | A | | 204 (gỡ `telegram_chats`) | 401 |
+| `GET /notification-channels/push/key` | A | | 200 `{publicKey}` | 401, 422 `VALIDATION_FAILED` (thiếu `VAPID_PUBLIC_KEY`) |
+| `POST /notification-channels/push` | A | `{endpoint (https://), keys: {p256dh, auth}}` | 204 (upsert `push_subscriptions`) | 400, 401 |
+| `DELETE /notification-channels/push` | A | `{endpoint? (https://)}` | 204 (xoá 1 hoặc toàn bộ subscription của user) | 400, 401 |
 
 ### Cảnh báo (`apps/api/src/alerts/routes.ts`, hook `requireVerifiedUser`)
 
