@@ -767,6 +767,8 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 
 ### 18.12 Spike đầu F-31 (chặn việc code)
 
+> Một phần đã có kết quả từ spike ngày 23/11 (điều khoản Yahoo, Alpaca, ECB; `yfinance`; `exchange_calendars`): xem `docs/superpowers/notes/international-market-sources.md`. Yahoo cấm phân phối lại, nên điều kiện dừng ở §18.11 cần được chốt lại trước P9.1.
+
 1. Điều khoản hiển thị lại giá cho nhiều người dùng của Alpaca và Yahoo.
 2. Yahoo: độ trễ thực tế của từng sàn, giới hạn tần suất với khoảng 400 mã mỗi 15 phút, dữ liệu chia tách và cổ tức, giá LSE theo GBX.
 3. Hệ số bù IEX (BR-185) và danh sách rổ realtime (BR-173).
