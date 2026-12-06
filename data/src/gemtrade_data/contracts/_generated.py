@@ -627,5 +627,35 @@ class DerivativeScreenQuery(RootModel[CwScreenQuery | FutureScreenQuery]):
     root: CwScreenQuery | FutureScreenQuery = Field(..., title="DerivativeScreenQuery")
 
 
+class DerivativeMoneyness(StrEnum):
+    itm = "itm"
+    otm = "otm"
+    atm = "atm"
+
+
+class MaturityDate(RootModel[date]):
+    root: date
+
+
+class DerivativeScreenRow(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr
+    underlying: StrictStr
+    maturityDate: MaturityDate | None
+    exercisePrice: StrictFloat | None
+    conversionRatio: StrictFloat | None
+    underlyingPrice: StrictFloat | None
+    moneyness: DerivativeMoneyness | None
+
+
+class DerivativeScreenResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rows: list[DerivativeScreenRow]
+
+
 class Model(RootModel[IndicatorParams]):
     root: IndicatorParams

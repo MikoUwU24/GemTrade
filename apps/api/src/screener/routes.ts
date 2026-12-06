@@ -1,6 +1,8 @@
 import { Readable } from "node:stream";
 
 import {
+  derivativeScreenQuerySchema,
+  derivativeScreenResultSchema,
   problemSchema,
   SCREENER_PRESETS,
   screenerFieldInfoSchema,
@@ -8,6 +10,7 @@ import {
   screenResultSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { tradingDateOf } from "@gemtrade/trading-core";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { Kysely } from "kysely";
 import { z } from "zod";
@@ -16,11 +19,13 @@ import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
 import { selectedFields } from "./compile.js";
 import { screenRowsToCsv } from "./csv.js";
+import { runDerivativeScreen } from "./derivatives.js";
 import { listFieldInfo } from "./fields.js";
 import { getSnapshotAsOf, runScreen, SnapshotMissingError, streamScreen } from "./queries.js";
 
 export interface ScreenerRoutesOptions {
   readonly db: Kysely<DB>;
+  readonly clock: () => Date;
 }
 
 const HTTP = {
@@ -130,8 +135,26 @@ function registerExportRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): v
   );
 }
 
+function registerDerivativesRoute(app: ScreenerApp, { db, clock }: ScreenerRoutesOptions): void {
+  app.post(
+    "/screener/derivatives",
+    {
+      schema: {
+        summary: "Screen active covered warrants (CW) and futures contracts",
+        body: derivativeScreenQuerySchema,
+        response: {
+          [HTTP.ok]: derivativeScreenResultSchema,
+          ...PROBLEMS,
+        },
+      },
+    },
+    async (request) => runDerivativeScreen(db, request.body, tradingDateOf(clock())),
+  );
+}
+
 export const screenerRoutes: FastifyPluginAsyncZod<ScreenerRoutesOptions> = async (app, options) => {
   registerMetadataRoutes(app);
   registerRunRoute(app, options);
   registerExportRoute(app, options);
+  registerDerivativesRoute(app, options);
 };

@@ -60,6 +60,7 @@ export const SCREENER_FIELD_UNITS = ["ratio", "vnd", "price", "sessions", "index
 export const SCREENER_FIELD_GROUPS = ["fundamental", "technical", "descriptive"] as const;
 export const SCREENER_COMPANY_TYPES = ["normal", "bank", "insurance", "securities"] as const;
 export const CW_MONEYNESS_VALUES = ["itm", "otm"] as const;
+export const DERIVATIVE_MONEYNESS_VALUES = ["itm", "otm", "atm"] as const;
 
 export const screenerNumericFieldSchema = z
   .enum(SCREENER_NUMERIC_FIELDS)
@@ -211,6 +212,28 @@ export const derivativeScreenQuerySchema = z
   .discriminatedUnion("kind", [cwScreenQuerySchema, futureScreenQuerySchema])
   .meta({ title: "DerivativeScreenQuery" });
 
+export const derivativeMoneynessSchema = z
+  .enum(DERIVATIVE_MONEYNESS_VALUES)
+  .meta({ title: "DerivativeMoneyness" });
+
+export const derivativeScreenRowSchema = z
+  .strictObject({
+    symbol: z.string(),
+    underlying: z.string(),
+    maturityDate: z.iso.date().nullable(),
+    exercisePrice: z.number().nullable(),
+    conversionRatio: z.number().nullable(),
+    underlyingPrice: z.number().nullable(),
+    moneyness: derivativeMoneynessSchema.nullable(),
+  })
+  .meta({ title: "DerivativeScreenRow" });
+
+export const derivativeScreenResultSchema = z
+  .strictObject({
+    rows: z.array(derivativeScreenRowSchema),
+  })
+  .meta({ title: "DerivativeScreenResult" });
+
 export type ScreenerNumericField = z.infer<typeof screenerNumericFieldSchema>;
 export type ScreenerEnumField = z.infer<typeof screenerEnumFieldSchema>;
 export type ScreenerBooleanField = z.infer<typeof screenerBooleanFieldSchema>;
@@ -222,6 +245,9 @@ export type ScreenRow = z.infer<typeof screenRowSchema>;
 export type ScreenResult = z.infer<typeof screenResultSchema>;
 export type ScreenerFieldInfo = z.infer<typeof screenerFieldInfoSchema>;
 export type DerivativeScreenQuery = z.infer<typeof derivativeScreenQuerySchema>;
+export type DerivativeMoneyness = z.infer<typeof derivativeMoneynessSchema>;
+export type DerivativeScreenRow = z.infer<typeof derivativeScreenRowSchema>;
+export type DerivativeScreenResult = z.infer<typeof derivativeScreenResultSchema>;
 
 export type ScreenerPresetId = "value" | "growth" | "momentum";
 

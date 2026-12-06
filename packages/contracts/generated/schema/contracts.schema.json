@@ -1290,6 +1290,93 @@
         }
       ],
       "title": "DerivativeScreenQuery"
+    },
+    "DerivativeMoneyness": {
+      "type": "string",
+      "enum": [
+        "itm",
+        "otm",
+        "atm"
+      ],
+      "title": "DerivativeMoneyness"
+    },
+    "DerivativeScreenRow": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string"
+        },
+        "underlying": {
+          "type": "string"
+        },
+        "maturityDate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exercisePrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "conversionRatio": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "underlyingPrice": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moneyness": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DerivativeMoneyness"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "symbol",
+        "underlying",
+        "maturityDate",
+        "exercisePrice",
+        "conversionRatio",
+        "underlyingPrice",
+        "moneyness"
+      ],
+      "additionalProperties": false,
+      "title": "DerivativeScreenRow"
+    },
+    "DerivativeScreenResult": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DerivativeScreenRow"
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ],
+      "additionalProperties": false,
+      "title": "DerivativeScreenResult"
     }
   }
 }
