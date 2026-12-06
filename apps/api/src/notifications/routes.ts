@@ -5,6 +5,9 @@ import {
   notificationSettingsUpdateSchema,
   notificationsQuerySchema,
   problemSchema,
+  pushKeyResponseSchema,
+  pushSubscribeRequestSchema,
+  pushUnsubscribeRequestSchema,
   telegramLinkResponseSchema,
   unreadCountSchema,
 } from "@gemtrade/contracts";
@@ -13,12 +16,14 @@ import {
   ChannelUnavailableError,
   countUnread,
   createTelegramLink,
+  deletePushSubscription,
   disableEmailCategory,
   listNotifications,
   loadSettings,
   markAllRead,
   markRead,
   type NotificationCursor,
+  savePushSubscription,
   saveSettings,
   unlinkTelegramChat,
   verifyUnsubscribe,
@@ -35,6 +40,7 @@ export interface NotificationsRoutesOptions {
   readonly clock: () => Date;
   readonly notifyLinkSecret: string;
   readonly telegramBotUsername?: string;
+  readonly vapidPublicKey?: string;
 }
 
 type NotificationsApp = Parameters<FastifyPluginAsyncZod<NotificationsRoutesOptions>>[0];
@@ -201,6 +207,7 @@ function registerSettingsRoutes(app: NotificationsApp, options: NotificationsRou
       const { userId } = requireAuth(request);
       return loadSettings(options.db, userId, {
         telegramAvailable: options.telegramBotUsername !== undefined,
+        pushAvailable: options.vapidPublicKey !== undefined,
       });
     },
   );
@@ -221,7 +228,10 @@ function registerSettingsRoutes(app: NotificationsApp, options: NotificationsRou
           userId,
           update: request.body,
           now: options.clock(),
-          availability: { telegramAvailable: options.telegramBotUsername !== undefined },
+          availability: {
+            telegramAvailable: options.telegramBotUsername !== undefined,
+            pushAvailable: options.vapidPublicKey !== undefined,
+          },
         });
       } catch (error) {
         if (error instanceof ChannelUnavailableError) {
@@ -305,6 +315,81 @@ function registerTelegramRoutes(app: NotificationsApp, options: NotificationsRou
   );
 }
 
+function registerPushKeyRoute(app: NotificationsApp, options: NotificationsRoutesOptions): void {
+  app.get(
+    "/notification-channels/push/key",
+    {
+      schema: {
+        summary: "Return the server's VAPID public key for Web Push subscriptions",
+        response: {
+          [HTTP.ok]: pushKeyResponseSchema,
+          [HTTP.unprocessable]: problemSchema,
+          ...PROBLEMS,
+        },
+      },
+    },
+    async (request) => {
+      requireAuth(request);
+      const publicKey = options.vapidPublicKey;
+      if (publicKey === undefined) {
+        throw new ProblemError(
+          HTTP.unprocessable,
+          "VALIDATION_FAILED",
+          "Web Push notifications are not enabled on this server.",
+        );
+      }
+      return { publicKey };
+    },
+  );
+}
+
+function registerPushSubscriptionRoutes(
+  app: NotificationsApp,
+  options: NotificationsRoutesOptions,
+): void {
+  app.post(
+    "/notification-channels/push",
+    {
+      schema: {
+        summary: "Save or update a browser Web Push subscription for the caller",
+        body: pushSubscribeRequestSchema,
+        response: { [HTTP.noContent]: z.undefined(), ...PROBLEMS },
+      },
+    },
+    async (request, reply) => {
+      const { userId } = requireAuth(request);
+      await savePushSubscription(options.db, {
+        userId,
+        endpoint: request.body.endpoint,
+        p256dh: request.body.keys.p256dh,
+        auth: request.body.keys.auth,
+        now: options.clock(),
+      });
+      return reply.code(HTTP.noContent).send();
+    },
+  );
+
+  app.delete(
+    "/notification-channels/push",
+    {
+      schema: {
+        summary: "Delete one or all Web Push subscriptions for the caller",
+        body: pushUnsubscribeRequestSchema.nullish(),
+        response: { [HTTP.noContent]: z.undefined(), ...PROBLEMS },
+      },
+    },
+    async (request, reply) => {
+      const { userId } = requireAuth(request);
+      const endpoint = request.body?.endpoint;
+      await deletePushSubscription(options.db, {
+        userId,
+        ...(endpoint === undefined ? {} : { endpoint }),
+      });
+      return reply.code(HTTP.noContent).send();
+    },
+  );
+}
+
 export const notificationsRoutes: FastifyPluginAsyncZod<NotificationsRoutesOptions> = async (
   app,
   options,
@@ -317,5 +402,7 @@ export const notificationsRoutes: FastifyPluginAsyncZod<NotificationsRoutesOptio
 
   registerSettingsRoutes(app, options);
   registerTelegramRoutes(app, options);
+  registerPushKeyRoute(app, options);
+  registerPushSubscriptionRoutes(app, options);
   registerUnsubscribeRoute(app, options);
 };

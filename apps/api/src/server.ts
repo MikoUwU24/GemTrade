@@ -27,6 +27,9 @@ const app = buildApp(
     ...(config.telegramBotUsername === undefined
       ? {}
       : { telegramBotUsername: config.telegramBotUsername }),
+    ...(config.vapidPublicKey === undefined
+      ? {}
+      : { vapidPublicKey: config.vapidPublicKey }),
   },
   {
     logger: true,

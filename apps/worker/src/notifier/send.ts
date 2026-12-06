@@ -21,6 +21,7 @@ export interface DeliveryTarget {
   readonly email: string;
   readonly category: NotificationCategory;
   readonly telegramChatId?: number | null;
+  readonly url?: string;
 }
 
 export type SendResult =
@@ -394,6 +395,33 @@ async function invokeSender(
   }
 }
 
+function readPayloadSymbol(payload: Readonly<Record<string, unknown>>): string | null {
+  const value = payload["symbol"];
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function resolveNotificationUrl(notification: Notification, appOrigin: string): string {
+  switch (notification.type) {
+    case "alert_fired":
+    case "alert_expired":
+    case "alert_disabled": {
+      const symbol = readPayloadSymbol(notification.payload);
+      return symbol === null
+        ? `${appOrigin}/notifications`
+        : `${appOrigin}/symbol/${encodeURIComponent(symbol)}`;
+    }
+    case "order_filled":
+    case "margin_warning":
+    case "margin_liquidation":
+    case "futures_settled":
+      return `${appOrigin}/trade`;
+    case "email_limit_reached":
+      return `${appOrigin}/notifications`;
+  }
+}
+
 async function deliverUnit(
   deps: SenderDeps,
   unit: SendUnit,
@@ -426,6 +454,7 @@ async function deliverUnit(
       email: first.email,
       category,
       telegramChatId: first.telegramChatId,
+      url: resolveNotificationUrl(first.notification, deps.appOrigin),
     },
     message,
   );

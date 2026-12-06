@@ -9,6 +9,7 @@ import { NotificationSettings } from "./NotificationSettings";
 const SETTINGS_PATH = "/notification-settings";
 const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
 const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
+const PUSH_CHANNEL_PATH = "/notification-channels/push";
 const SAVE_BUTTON = "Lưu cài đặt thông báo";
 const TELEGRAM_BOT_LINK_URL = "https://t.me/GemTradeBot?start=one-time-code-123";
 const TELEGRAM_LINK_EXPIRES_AT = "2030-01-09T03:10:00.000Z";
@@ -195,5 +196,60 @@ describe("NotificationSettings — Telegram disconnect (F-13)", () => {
 
     await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", TELEGRAM_CHANNEL_PATH));
     await screen.findByRole("button", { name: "Kết nối" });
+  });
+});
+
+describe("NotificationSettings — Web Push (F-13)", () => {
+  it("hides Web Push connect button when push is unavailable or browser lacks PushManager", async () => {
+    const pushUnavailable = makeSettings({
+      channels: {
+        email: { connected: true, verified: true },
+        telegram: { connected: false, available: false },
+        push: { connected: false, available: false },
+      },
+    });
+    renderSettings([route("GET", SETTINGS_PATH, () => pushUnavailable)]);
+
+    await screen.findByRole("switch", { name: "Cảnh báo - Web Push" });
+    expect(screen.queryByRole("button", { name: "Kết nối" })).toBeNull();
+  });
+
+  it("shows Ngắt kết nối when Web Push is connected and calls DELETE /notification-channels/push", async () => {
+    let connected = true;
+    const { send } = renderSettings([
+      route("GET", SETTINGS_PATH, () =>
+        makeSettings({
+          channels: {
+            email: { connected: true, verified: true },
+            telegram: { connected: false, available: false },
+            push: { connected, available: true },
+          },
+          preferences: {
+            alerts: { email: true, telegram: false, push: connected },
+            orders: { email: true, telegram: false, push: connected },
+            margin: { email: true, telegram: false, push: connected },
+            expiry: { email: true, telegram: false, push: connected },
+            system: { email: true, telegram: false, push: connected },
+          },
+        }),
+      ),
+      route("DELETE", PUSH_CHANNEL_PATH, () => {
+        connected = false;
+        return undefined;
+      }),
+    ]);
+
+    const pushSwitch = await screen.findByRole("switch", { name: "Cảnh báo - Web Push" });
+    expect((pushSwitch as HTMLInputElement).disabled).toBe(false);
+
+    const disconnectButton = screen.getByRole("button", { name: "Ngắt kết nối" });
+    fireEvent.click(disconnectButton);
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", PUSH_CHANNEL_PATH, undefined));
+    await waitFor(() => {
+      expect((screen.getByRole("switch", { name: "Cảnh báo - Web Push" }) as HTMLInputElement).disabled).toBe(
+        true,
+      );
+    });
   });
 });

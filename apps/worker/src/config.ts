@@ -25,12 +25,21 @@ const envSchema = z.object({
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
   NOTIFY_LINK_SECRET: z.string().optional(),
   TELEGRAM_BOT_TOKEN: z.string().optional(),
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().optional(),
 });
 
 interface WorkerJobsConfig {
   readonly host: string;
   readonly port: number;
   readonly token: string;
+}
+
+interface WorkerVapidConfig {
+  readonly publicKey: string;
+  readonly privateKey: string;
+  readonly subject: string;
 }
 
 interface WorkerNotifierConfig {
@@ -40,6 +49,7 @@ interface WorkerNotifierConfig {
   readonly appOrigin: string;
   readonly notifyLinkSecret: string;
   readonly telegramBotToken?: string;
+  readonly vapid?: WorkerVapidConfig;
 }
 
 export interface WorkerConfig {
@@ -68,6 +78,43 @@ function parseRoles(raw: string): readonly WorkerRole[] {
   return roles as readonly WorkerRole[];
 }
 
+function parseVapidConfig(values: z.infer<typeof envSchema>): WorkerVapidConfig | undefined {
+  const publicKey = values.VAPID_PUBLIC_KEY?.trim();
+  const privateKey = values.VAPID_PRIVATE_KEY?.trim();
+  const subject = values.VAPID_SUBJECT?.trim();
+  if (
+    publicKey === undefined ||
+    publicKey.length === 0 ||
+    privateKey === undefined ||
+    privateKey.length === 0 ||
+    subject === undefined ||
+    subject.length === 0
+  ) {
+    return undefined;
+  }
+  return { publicKey, privateKey, subject };
+}
+
+function buildNotifierConfig(values: z.infer<typeof envSchema>): WorkerNotifierConfig {
+  const secret = values.NOTIFY_LINK_SECRET;
+  if (secret === undefined || secret.length < MIN_SECRET_LENGTH) {
+    throw new Error(
+      `NOTIFY_LINK_SECRET must be set (at least ${String(MIN_SECRET_LENGTH)} characters) when notifier role is enabled`,
+    );
+  }
+  const telegramBotToken = values.TELEGRAM_BOT_TOKEN?.trim();
+  const vapid = parseVapidConfig(values);
+  return {
+    pollMs: values.NOTIFIER_POLL_MS,
+    smtpUrl: values.SMTP_URL,
+    mailFrom: values.MAIL_FROM,
+    appOrigin: values.APP_ORIGIN,
+    notifyLinkSecret: secret,
+    ...(telegramBotToken !== undefined && telegramBotToken.length > 0 ? { telegramBotToken } : {}),
+    ...(vapid === undefined ? {} : { vapid }),
+  };
+}
+
 export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
@@ -87,26 +134,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     }
     jobs = { host: values.INTERNAL_JOBS_HOST, port: values.INTERNAL_JOBS_PORT, token };
   }
-  let notifier: WorkerNotifierConfig | null = null;
-  if (roles.includes("notifier")) {
-    const secret = values.NOTIFY_LINK_SECRET;
-    if (secret === undefined || secret.length < MIN_SECRET_LENGTH) {
-      throw new Error(
-        `NOTIFY_LINK_SECRET must be set (at least ${String(MIN_SECRET_LENGTH)} characters) when notifier role is enabled`,
-      );
-    }
-    const telegramBotToken = values.TELEGRAM_BOT_TOKEN?.trim();
-    notifier = {
-      pollMs: values.NOTIFIER_POLL_MS,
-      smtpUrl: values.SMTP_URL,
-      mailFrom: values.MAIL_FROM,
-      appOrigin: values.APP_ORIGIN,
-      notifyLinkSecret: secret,
-      ...(telegramBotToken !== undefined && telegramBotToken.length > 0
-        ? { telegramBotToken }
-        : {}),
-    };
-  }
+  const notifier = roles.includes("notifier") ? buildNotifierConfig(values) : null;
   return {
     databaseUrl: values.DATABASE_URL,
     valkeyUrl: values.VALKEY_URL,

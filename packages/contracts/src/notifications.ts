@@ -85,6 +85,22 @@ export const telegramLinkResponseSchema = z.object({
   expiresAt: z.iso.datetime(),
 });
 
+export const pushKeyResponseSchema = z.object({
+  publicKey: z.string().min(1),
+});
+
+export const pushSubscribeRequestSchema = z.object({
+  endpoint: z.url(),
+  keys: z.object({
+    p256dh: z.string().min(1),
+    auth: z.string().min(1),
+  }),
+});
+
+export const pushUnsubscribeRequestSchema = z.object({
+  endpoint: z.url().optional(),
+});
+
 export const unreadCountSchema = z.object({
   count: z.number().int().min(0),
 });
@@ -118,4 +134,7 @@ export type NotificationsQuery = z.infer<typeof notificationsQuerySchema>;
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
 export type NotificationSettingsUpdate = z.infer<typeof notificationSettingsUpdateSchema>;
 export type TelegramLinkResponse = z.infer<typeof telegramLinkResponseSchema>;
+export type PushKeyResponse = z.infer<typeof pushKeyResponseSchema>;
+export type PushSubscribeRequest = z.infer<typeof pushSubscribeRequestSchema>;
+export type PushUnsubscribeRequest = z.infer<typeof pushUnsubscribeRequestSchema>;
 export type UnreadCount = z.infer<typeof unreadCountSchema>;

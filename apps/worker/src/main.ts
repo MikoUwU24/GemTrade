@@ -10,6 +10,7 @@ import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
 import { startNotifierLoop } from "./notifier/dispatch.js";
+import { createPushChannelSender, createWebPushSender } from "./notifier/push.js";
 import { type ChannelSender, createEmailChannelSender } from "./notifier/send.js";
 import {
   createTelegramApiSendMessage,
@@ -75,6 +76,13 @@ try {
           log,
           signal: controller.signal,
         }),
+      );
+    }
+    if (config.notifier.vapid !== undefined) {
+      const sendPush = createWebPushSender(config.notifier.vapid);
+      senders.set(
+        "push",
+        createPushChannelSender({ db, sendPush, appOrigin: config.notifier.appOrigin }),
       );
     }
     log.info({ pollMs: config.notifier.pollMs }, "notifier loop starting");

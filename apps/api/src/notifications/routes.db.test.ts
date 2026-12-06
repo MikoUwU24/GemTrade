@@ -3,6 +3,7 @@ import type {
   NotificationChannel,
   NotificationSettings,
   NotificationType,
+  PushKeyResponse,
   TelegramLinkResponse,
 } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
@@ -45,6 +46,14 @@ const UNREAD_COUNT_PATH = "/notifications/unread-count";
 const SETTINGS_PATH = "/notification-settings";
 const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
 const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
+const PUSH_KEY_PATH = "/notification-channels/push/key";
+const PUSH_CHANNEL_PATH = "/notification-channels/push";
+const TEST_VAPID_PUBLIC_KEY =
+  "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U";
+const PUSH_ENDPOINT_A = "https://push.example.test/api-sub-a";
+const PUSH_ENDPOINT_B = "https://push.example.test/api-sub-b";
+const PUSH_P256DH = "test-push-p256dh-key-fixture";
+const PUSH_AUTH = "test-push-auth-fixture";
 
 interface NotificationDto {
   readonly id: string;
@@ -379,7 +388,7 @@ describe("Notification settings for unverified user (Ruling 2)", () => {
       channels: {
         email: { connected: true, verified: false },
         telegram: { connected: false, available: false },
-        push: { connected: false },
+        push: { connected: false, available: false },
       },
       preferences: buildPreferences({ email: false, telegram: false, push: false }),
     });
@@ -557,6 +566,124 @@ describe("Telegram channel unlink route (F-13)", () => {
       expect(chatAfterDelete).toBeUndefined();
     } finally {
       await appWithTelegram.close();
+    }
+  });
+});
+
+async function buildPushApp(): Promise<FastifyInstance> {
+  const instance = buildApp({
+    db,
+    redis,
+    subscriber: inertSubscriber(),
+    mailer: new FakeMailer(),
+    clock: () => clock.now(),
+    appOrigin: APP_ORIGIN,
+    notifyLinkSecret: TEST_LINK_SECRET,
+    vapidPublicKey: TEST_VAPID_PUBLIC_KEY,
+  });
+  await instance.ready();
+  return instance;
+}
+
+describe("Web Push channel key route (F-13)", () => {
+  it("returns 422 when VAPID_PUBLIC_KEY is unset and 200 with publicKey when set", async () => {
+    const user = await createUser("notif-push-key", true);
+    const disabledResponse = await requestApi({
+      method: "GET",
+      path: PUSH_KEY_PATH,
+      cookie: user.cookie,
+    });
+    expect(disabledResponse.statusCode).toBe(HTTP.unprocessable);
+    expect(disabledResponse.headers["content-type"]).toContain("application/problem+json");
+
+    const appWithPush = await buildPushApp();
+    try {
+      const settingsResponse = await requestApi({
+        method: "GET",
+        path: SETTINGS_PATH,
+        cookie: user.cookie,
+        targetApp: appWithPush,
+      });
+      expect(settingsResponse.statusCode).toBe(HTTP.ok);
+      expect(settingsResponse.json<NotificationSettings>().channels.push).toEqual({
+        connected: false,
+        available: true,
+      });
+
+      const keyResponse = await requestApi({
+        method: "GET",
+        path: PUSH_KEY_PATH,
+        cookie: user.cookie,
+        targetApp: appWithPush,
+      });
+      expect(keyResponse.statusCode).toBe(HTTP.ok);
+      expect(keyResponse.json<PushKeyResponse>()).toEqual({ publicKey: TEST_VAPID_PUBLIC_KEY });
+    } finally {
+      await appWithPush.close();
+    }
+  });
+});
+
+async function subscribePushEndpoint(
+  targetApp: FastifyInstance,
+  cookie: string,
+  endpoint: string,
+) {
+  return requestApi({
+    method: "POST",
+    path: PUSH_CHANNEL_PATH,
+    cookie,
+    payload: { endpoint, keys: { p256dh: PUSH_P256DH, auth: PUSH_AUTH } },
+    targetApp,
+  });
+}
+
+async function listPushEndpoints(userId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom("push_subscriptions")
+    .select("endpoint")
+    .where("user_id", "=", userId)
+    .execute();
+  return rows.map((row) => row.endpoint);
+}
+
+describe("Web Push subscription routes (F-13)", () => {
+  it("saves via POST, deletes single endpoint or all subscriptions via DELETE", async () => {
+    const appWithPush = await buildPushApp();
+    try {
+      const user = await createUser("notif-push-subs", true);
+
+      expect((await subscribePushEndpoint(appWithPush, user.cookie, PUSH_ENDPOINT_A)).statusCode).toBe(HTTP.noContent);
+      expect((await subscribePushEndpoint(appWithPush, user.cookie, PUSH_ENDPOINT_B)).statusCode).toBe(HTTP.noContent);
+
+      const settingsConnected = await requestApi({
+        method: "GET",
+        path: SETTINGS_PATH,
+        cookie: user.cookie,
+        targetApp: appWithPush,
+      });
+      expect(settingsConnected.json<NotificationSettings>().channels.push.connected).toBe(true);
+
+      const deleteOne = await requestApi({
+        method: "DELETE",
+        path: PUSH_CHANNEL_PATH,
+        cookie: user.cookie,
+        payload: { endpoint: PUSH_ENDPOINT_A },
+        targetApp: appWithPush,
+      });
+      expect(deleteOne.statusCode).toBe(HTTP.noContent);
+      expect(await listPushEndpoints(user.userId)).toEqual([PUSH_ENDPOINT_B]);
+
+      const deleteAll = await requestApi({
+        method: "DELETE",
+        path: PUSH_CHANNEL_PATH,
+        cookie: user.cookie,
+        targetApp: appWithPush,
+      });
+      expect(deleteAll.statusCode).toBe(HTTP.noContent);
+      expect(await listPushEndpoints(user.userId)).toHaveLength(COUNT_ZERO);
+    } finally {
+      await appWithPush.close();
     }
   });
 });

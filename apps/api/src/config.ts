@@ -39,6 +39,12 @@ function parseOptionalBotUsername(raw: string | undefined): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+function parseOptionalNonEmpty(raw: string | undefined): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
   API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
@@ -64,6 +70,7 @@ const envSchema = z.object({
       "NOTIFY_LINK_SECRET is required and must be at least 32 characters.",
     ),
   TELEGRAM_BOT_USERNAME: z.string().optional().transform(parseOptionalBotUsername),
+  VAPID_PUBLIC_KEY: z.string().optional().transform(parseOptionalNonEmpty),
 });
 
 export interface ApiConfig {
@@ -79,6 +86,7 @@ export interface ApiConfig {
   readonly marketClock: "live" | "replay";
   readonly notifyLinkSecret: string;
   readonly telegramBotUsername?: string;
+  readonly vapidPublicKey?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -104,5 +112,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ...(values.TELEGRAM_BOT_USERNAME === undefined
       ? {}
       : { telegramBotUsername: values.TELEGRAM_BOT_USERNAME }),
+    ...(values.VAPID_PUBLIC_KEY === undefined
+      ? {}
+      : { vapidPublicKey: values.VAPID_PUBLIC_KEY }),
   };
 }
