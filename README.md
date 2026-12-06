@@ -35,7 +35,7 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
-cp infra/.env.example infra/.env   # then fill in DNSE_API_KEY / DNSE_API_SECRET (or SSI_CONSUMER_ID / SSI_CONSUMER_SECRET for the SSI fallback)
+cp infra/.env.example infra/.env   # fill in DNSE_API_KEY / DNSE_API_SECRET, and set NOTIFY_LINK_SECRET (>= 32 chars, required by API and worker notifier)
 pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
 cd data && uv sync
 ```
@@ -75,7 +75,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `NOTIFY_LINK_SECRET` (required, ≥ 32 chars, HMAC key for notification unsubscribe links), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
 
 ### Accounts (dev)
 

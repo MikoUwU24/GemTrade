@@ -50,11 +50,17 @@ Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; 
 
 Luật chi tiết ở [05](05-accounts-watchlists.md).
 
-### Thông báo (`apps/api/src/notifications/routes.ts`, hook `requireVerifiedUser`)
+### Thông báo (`apps/api/src/notifications/routes.ts`)
 
-| Route | Auth | Tham số | Thành công | Lỗi chính |
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
 | `GET /notifications` | V | `cursor` (`<createdAt>\|<id>`), `limit` 1–100 (mặc định 20) | 200 `{items[], nextCursor}` mới nhất trước | 400 `VALIDATION_FAILED`, 401, 403 |
+| `GET /notifications/unread-count` | V | | 200 `{count}` | 401, 403 |
+| `POST /notifications/:id/read` | V | | 204 (idempotent; chỉ sở hữu) | 404 `NOT_FOUND`, 401, 403 |
+| `POST /notifications/read-all` | V | | 200 `{updated}` | 401, 403 |
+| `GET /notification-settings` | A | | 200 `NotificationSettings` (ghép mặc định theo `email_verified_at`, `telegram_chats`, `push_subscriptions`) | 401 |
+| `PUT /notification-settings` | A | `NotificationSettingsUpdate` (`quiet`, `preferences`; không chứa `channels`) | 200 `NotificationSettings` | 400, 401, 422 `VALIDATION_FAILED` (bật kênh chưa kết nối / email chưa xác thực) |
+| `GET /notifications/unsubscribe` | G | `?token=<HMAC-SHA256>` (ký bằng `NOTIFY_LINK_SECRET` ≥ 32 ký tự) | 200 HTML ngắn tiếng Việt, tắt email cho nhóm trong token | 400 (token thiếu/sai chữ ký). *Chưa có rate limiter trên API; chữ ký HMAC là lớp bảo vệ duy nhất.* |
 
 ### Cảnh báo (`apps/api/src/alerts/routes.ts`, hook `requireVerifiedUser`)
 

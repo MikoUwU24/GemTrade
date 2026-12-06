@@ -5,7 +5,7 @@
 | Tiến trình | Mã nguồn | Cổng / vai trò | Khởi chạy |
 |---|---|---|---|
 | `api` | `apps/api` (Fastify 5, `src/server.ts`) | `API_PORT`, mặc định 3001; HTTP `/api/v1` và WebSocket `/ws` | `pnpm --filter @gemtrade/api build` rồi `node apps/api/dist/server.js` (`pnpm start`) |
-| `worker` | `apps/worker` (`src/main.ts`) | `WORKER_ROLES` (`matcher,eod`): khớp lệnh theo `md:bars:1m`, hết hạn phiên, thanh toán T+2; `eod` mở HTTP nội bộ `INTERNAL_JOBS_PORT` (8091) | `pnpm --filter @gemtrade/worker build` rồi `node apps/worker/dist/main.js` (`pnpm worker:start`) |
+| `worker` | `apps/worker` (`src/main.ts`) | `WORKER_ROLES` (`matcher,eod,notifier`): khớp lệnh theo `md:bars:1m`, hết hạn phiên, thanh toán T+2; `eod` mở HTTP nội bộ `INTERNAL_JOBS_PORT` (8091); `notifier` phân phối và gửi thông báo đa kênh | `pnpm --filter @gemtrade/worker build` rồi `node apps/worker/dist/main.js` (`pnpm worker:start`) |
 | `web` | `apps/web` (React 19 + Vite) | 5173; proxy `/api` và `/ws` (ws) tới `API_DEV_URL` (mặc định `http://127.0.0.1:3001`), `apps/web/vite.config.ts` | `pnpm --filter @gemtrade/web dev` |
 | `ingestor` | `data/src/gemtrade_data/realtime/ingestor.py` | Nguồn tick → `md:ticks`, `sys:session`; failover | Compose profile `realtime` |
 | `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
@@ -70,9 +70,10 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `SSI_BASE_URL`, `SSI_CONSUMER_ID`, `SSI_CONSUMER_SECRET` | data | Nguồn dự phòng SSI |
 | `VALKEY_URL` | data, api | Mặc định `redis://localhost:6380/0` (cả `cli.py` và `config.ts`) |
 | `TEST_VALKEY_URL` | test | Valkey db 15 |
-| `APP_ORIGIN` | api | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF (mutation) và kiểm `Origin` khi nâng cấp WS, và gốc link trong mail |
-| `SMTP_URL` | api | Mặc định `smtp://127.0.0.1:1025` |
-| `MAIL_FROM` | api | Mặc định `GemTrade <no-reply@gemtrade.local>` |
+| `APP_ORIGIN` | api, worker | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF (mutation), kiểm `Origin` khi nâng cấp WS, và gốc link trong mail (kể cả link huỷ nhận của worker `notifier`) |
+| `SMTP_URL` | api, worker | Mặc định `smtp://127.0.0.1:1025` |
+| `MAIL_FROM` | api, worker | Mặc định `GemTrade <no-reply@gemtrade.local>` |
+| `NOTIFY_LINK_SECRET` | api, worker | **Bắt buộc** (≥ 32 ký tự) khi khởi động `api` và khi `worker` bật role `notifier`; ký/xác thực token HMAC-SHA256 cho `GET /api/v1/notifications/unsubscribe` |
 | `API_PORT` | api | Mặc định 3001 (`config.ts`); có trong `.env.example` |
 | `TRUST_PROXY` | api | `false` (mặc định) hoặc danh sách IP/CIDR của proxy phân cách dấu phẩy (Fastify `trustProxy`). `true` bị từ chối khi khởi động (sẽ tin `X-Forwarded-For` của mọi client). Chỉ khi peer socket trực tiếp nằm trong danh sách thì mới tin `CF-Connecting-IP` (ưu tiên) hoặc `X-Forwarded-For`; peer khác dùng địa chỉ socket bất kể header (`client-ip.ts`, `createClientIpResolver`). Cùng một resolver cho giới hạn kết nối WS theo IP và khoá đăng nhập `login_fail:{email}:{ip}`. Nếu Caddy nhận kết nối không qua Cloudflare, Caddy phải ghi đè `CF-Connecting-IP` |
 | `WS_ALLOW_MISSING_ORIGIN` | api | `false` (mặc định) hoặc `true`: `true` cho phép nâng cấp `/ws` không có `Origin` khi không kèm cookie `gt_session` (công cụ không phải trình duyệt); không bao giờ cho request mang cookie |
@@ -82,7 +83,8 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `REALTIME_INGEST_ARGS`, `REALTIME_PROCESSOR_CLOCK`, `REALTIME_REPLAY_DIR` | Compose | Xem mục 2 |
 | `PLAYWRIGHT_WEB_PORT`, `PLAYWRIGHT_API_PORT` | e2e | Mặc định 5175 và 3005 (`apps/web/playwright.config.ts`) |
 | `MARKET_CLOCK` | api, worker | `live` (mặc định) hoặc `replay` (đồng hồ theo `sys:session`) |
-| `WORKER_ROLES` | worker | Danh sách vai trò phân cách dấu phẩy (`matcher`, `eod`), mặc định `matcher` |
+| `WORKER_ROLES` | worker | Danh sách vai trò phân cách dấu phẩy (`matcher`, `eod`, `notifier`), mặc định `matcher` |
+| `NOTIFIER_POLL_MS` | worker | Chu kỳ poll của role `notifier` (ms), mặc định `2000` |
 | `WORKER_CONSUMER` | worker | Tên consumer trong group `matcher` trên `md:bars:1m`, mặc định `matcher-1` |
 | `INTERNAL_JOBS_PORT` | worker | Cổng HTTP nội bộ cho role `eod`, mặc định `8091` |
 | `INTERNAL_JOBS_TOKEN` | worker, data | Bearer token (≥ 32 ký tự) xác thực `POST /internal/jobs/{name}` |
