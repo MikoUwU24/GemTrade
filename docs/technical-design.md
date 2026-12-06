@@ -309,6 +309,7 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 - `portfolio_nav_daily(account_id, date, cash, market_value, nav, net_flow, twr_index)` do asset Dagster `portfolio_nav` ghi sau EOD giao dịch (SQL thuần trên projection + giá đóng cửa).
 - **Chỉ số BR-90** (TWR, max drawdown, volatility, Sharpe, beta, alpha): hàm thuần `packages/trading-core/src/metrics.ts`, API tính lúc request từ chuỗi NAV (≤ vài nghìn điểm). Python (backtest) có bản tương ứng; cả hai test trên `fixtures/metrics/`.
 - `benchmark_daily` cho VN-Index, VN30, HNX-Index từ `ohlcv_1d`.
+- **Chuẩn bị cho F-31 (§4.12):** `portfolio_nav_daily` có cột `currency` (VN = `VND`); benchmark là tham số (mã chỉ số) chứ không cố định VN-Index; `metrics.ts` không giả định đơn vị tiền.
 - NAV trong phiên: client tính từ vị thế + quote WS (không tốn server).
 - Bố cục widget: `react-grid-layout`, lưu `user_settings.dashboard_layout` (jsonb).
 
@@ -325,7 +326,7 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 
 ### 4.10 F-18 Thi đấu
 
-- `seasons(id, name, starts_on, ends_on, account_kind, initial_cash, rules jsonb, status)`; `season_entries(season_id, user_id, account_id, status, disqualified_reason)`.
+- `seasons(id, name, market, starts_on, ends_on, account_kind, initial_cash, rules jsonb, status)` — `market` mặc định `'vn'`, có sẵn để F-31 thêm mùa theo thị trường (BR-199), giờ chốt bảng xếp hạng lấy theo giờ đóng cửa của `market`; `season_entries(season_id, user_id, account_id, status, disqualified_reason)`.
 - Đăng ký → tạo `paper_accounts` với `purpose = 'competition'`, `season_id`; dùng lại toàn bộ đường ống giao dịch.
 - Asset Dagster `season_standings` sau `portfolio_nav`: tính TWR, max drawdown, số lệnh khớp, số mã → `season_standings(season_id, date, user_id, rank, …)` (BR-93, 94).
 - API công khai `GET /seasons/{id}/standings` cache 5 phút qua Cloudflare; ẩn vị thế khi mùa đang chạy.
@@ -336,6 +337,32 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 - Trang job: đọc `job_runs` + link sang Dagster UI (bảo vệ bằng Caddy basic auth).
 - Luật thị trường: form sinh từ Zod schema `RuleSetParams`; lưu = thêm bản ghi mới có `effective_from` > hôm nay.
 - Chuyển nguồn realtime thủ công: `PUBLISH sys:ingestor {cmd:"switch", source}`.
+
+### 4.12 F-31 Thị trường quốc tế: ảnh hưởng tới code hiện có
+
+Nghiệp vụ: `business-spec.md` §18. Mã quốc tế giữ `instruments.symbol` làm khóa, có hậu tố sàn (`AAPL.US`, `SAP.DE`, `VOD.L`, `MC.PA`, `7203.T`), nên **không migration lại dữ liệu VN**. Tuy vậy, nhiều chỗ đang ngầm giả định chỉ có thị trường VN. Kiểm kê ngày 2026-12-06 (đường dẫn đã grep):
+
+**Hỏng ngay khi có mã quốc tế — phải sửa trong P9.1a, trước khi seed mã quốc tế đầu tiên:**
+
+| Chỗ | Vấn đề | Cách sửa |
+|---|---|---|
+| `packages/contracts/src/ws.ts` (`CHANNEL_PATTERN`) | Kênh `q:`/`bar:` chỉ nhận `[A-Z0-9:]`, không có `.` → không subscribe được `q:AAPL.US` | Cho phép `.` và `-` trong mã |
+| `db/migrations/20270118000003_ledger.sql` (CHECK `cash.%` ⇒ `unit = 'VND'`) và `20270201000002_ledger_s6.sql` | Sổ cái từ chối tiền USD/EUR/GBP/JPY | Migration nới CHECK: `cash.%` nhận `VND` với tài khoản VN, `USD/EUR/GBP/JPY` với tài khoản `international` (trigger theo loại tài khoản, như `20270201000006_ledger_postings_kind_guard.sql`) |
+| `packages/trading-core/src/ledger.ts` (`CASH_UNIT = "VND"`) | Hằng số dùng trong `base-policy`, `derivatives-policy`, `corporate-actions`, `warrant-expiry`, `trading-store/reconcile` | Đơn vị tiền thành tham số của policy/tài khoản; policy VN truyền `VND`, hành vi không đổi |
+| `paper_accounts.kind` (`20270118000002_paper_trading.sql`) | Chỉ `system/base/derivatives` | Thêm `international` |
+| `trading_calendar` (khóa `date`) | Một lịch duy nhất | Thêm `market`, khóa `(market, date)`; mọi truy vấn hiện có lọc `market = 'vn'`: `trading-store/src/calendar.ts`, `realtime/session_hours.py`, `db/repo.py`, `orchestration/assets.py`, `orchestration/checks.py`, `jobs/entrypoints.py`, `jobs/corporate_actions_postcheck.py`, `jobs/futures_daily_bars.py` |
+| **Job dữ liệu VN** đọc toàn bộ `instruments`: `db/repo.py`, `realtime/universe.py`, `realtime/reference_prices.py`, `jobs/corporate_actions_sync.py`, `jobs/financials_sync.py`, `jobs/alerts_daily.py`, `jobs/futures_daily_bars.py`, `jobs/derivatives_catalog.py` | Sẽ gọi DNSE/SSI, đăng ký realtime, tính cảnh báo/BCTC cho mã quốc tế | Lọc `market = 'vn'`. **Rủi ro cao nhất**: mỗi job cần test "có mã quốc tế trong `instruments` thì job VN bỏ qua" |
+
+**Mở rộng, hành vi VN giữ nguyên:**
+- `instruments`: thêm `market`, `currency` (mặc định `vn`, `VND`); mở rộng CHECK `exchange`, `kind`.
+- `SYMBOL_MAX_LENGTH` đang lặp ở `contracts/src/market.ts`, `market-data.ts`, `trading.ts`, `watchlist.ts`, `alerts.ts` (20 hoặc 24) → gom một hằng số. Mã Mỹ có dấu chấm (`BRK.B`) nên tách hậu tố sàn theo **dấu chấm cuối cùng**.
+- Múi giờ cố định UTC+7: `trading-core/src/auction.ts`, `apps/web/src/chart/chart-time.ts`, `pages/symbol/live-bucket.ts`, `trading/OrderBook.tsx`, `trading/ResetAccountDialog.tsx` → nhận múi giờ theo `market`; VN vẫn `Asia/Ho_Chi_Minh`.
+- `apps/worker` matcher: thêm vòng khớp nến 15 phút (mã trễ) cạnh vòng `md:bars:1m`; luật VN BR-40…45 không đổi.
+- Web: định dạng tiền và giá theo `currency`, nhãn sàn, trạng thái độ tươi (BR-174), bộ lọc `pages/board/board-filters.ts`, `api/src/market/quotes.ts` (nhóm theo sàn).
+
+**Không đổi:** sổ cái kép và trigger cân, idempotency lệnh, thanh toán T+n, watchlist, route `/:symbol` (dấu chấm hợp lệ), bảng `ohlcv_*` và continuous aggregate (khóa `symbol`, bucket UTC), `indicators-ts`.
+
+**Làm sẵn trong S9–S10 để khỏi làm lại:** P6.5 NAV/benchmark đa tiền tệ (§4.8), cột `seasons.market` (§4.10).
 
 ---
 

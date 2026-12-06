@@ -246,7 +246,7 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 |---|---|
 | P6.3 DSL lọc → SQL, CSV, bộ lọc mẫu | F-14, F-15, BR-80…85 |
 | P6.4 `saved_screens` + `screen-diff` | BR-84 |
-| P6.5 NAV, benchmark, `trading-core/metrics` + golden | BR-90 |
+| P6.5 NAV, benchmark, `trading-core/metrics` + golden — **chuẩn bị F-31:** `portfolio_nav_daily.currency`, benchmark là tham số, metrics không giả định VND | BR-90, technical-design §4.8, §4.12 |
 | P6.6 Web screener + dashboard widget | F-16 |
 | P7.1 Xuất Parquet gold | |
 | P7.2 Worker backtest + test chống nhìn trước | F-17, BR-100…107 |
@@ -258,7 +258,7 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | Backlog | Liên kết |
 |---|---|
 | P7.3 Web backtest | |
-| P7.4–7.5 Mùa thi đấu, bảng xếp hạng, admin | F-18, BR-91…96 |
+| P7.4–7.5 Mùa thi đấu, bảng xếp hạng, admin — **chuẩn bị F-31:** cột `seasons.market` (mặc định `vn`) | F-18, BR-91…96, technical-design §4.10 |
 | P8.1 Prometheus, Grafana, Uptime Kuma, sức khỏe dữ liệu | architecture §11 |
 | P8.2 Load test replay ×60 + k6 | architecture §10 |
 | P8.3 Backup + diễn tập restore | |
@@ -316,7 +316,7 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | Backlog | Liên kết |
 |---|---|
 | P9.0 Spike điều khoản và dữ liệu (Alpaca, Yahoo, hệ số IEX, rổ realtime, `exchange_calendars`, bảng TSE) — **chặn phần còn lại** | business-spec §18.12 |
-| P9.1a `instruments` thêm `market`/`currency`, mã có hậu tố, `trading_calendar` theo thị trường, rule set Mỹ | BR-170…172, BR-177…179 |
+| P9.1a Sửa các chỗ hỏng khi có mã quốc tế (kênh WS, CHECK sổ cái, `CASH_UNIT`, `paper_accounts.kind`, `trading_calendar` theo `market`, **lọc `market = 'vn'` ở mọi job dữ liệu VN** kèm test) **trước khi seed mã quốc tế đầu tiên**; rồi `instruments` thêm `market`/`currency`, mã có hậu tố, rule set Mỹ | BR-170…172, BR-177…179, technical-design §4.12 |
 | P9.1b Adapter Alpaca (rổ realtime ≤ 30 mã) + job giá trễ 15 phút; trạng thái độ tươi | BR-173…176 |
 | P9.1c `AccountPolicy` `international`, ví, đổi tiền theo lần cập nhật tỷ giá kế tiếp, khớp theo BR-182…187 | BR-180…193 |
 | P9.1d Watchlist trộn mã, biểu đồ và chỉ báo, dashboard hiệu suất quốc tế, chia tách và cổ tức Mỹ | BR-194…198 |
