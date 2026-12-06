@@ -5,7 +5,7 @@ import {
   type PushSubscriptionRecord,
 } from "@gemtrade/notification-store";
 import type { Kysely } from "kysely";
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 
 import type { RenderedMessage } from "./email-templates.js";
 import type { ChannelSender, DeliveryTarget, SendResult } from "./send.js";
@@ -104,7 +104,7 @@ function summarizeOutcomes(counts: DeliveryOutcomeCounts): SendResult {
 /** Creates a PushSendFunction backed by the web-push library using per-call VAPID details. */
 export function createWebPushSender(vapid: WebPushVapidConfig): PushSendFunction {
   return async (subscription: PushSubscriptionRecord, payloadJson: string): Promise<void> => {
-    await webpush.sendNotification(
+    await sendNotification(
       {
         endpoint: subscription.endpoint,
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
