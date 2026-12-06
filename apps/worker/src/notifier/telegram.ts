@@ -187,3 +187,15 @@ export async function startTelegramBot(deps: TelegramBotDeps): Promise<void> {
     deps.signal.removeEventListener("abort", onAbort);
   }
 }
+
+/** Runs the Telegram bot without letting startup/polling failures tear down other worker loops. */
+export async function runTelegramBotSafely(
+  start: () => Promise<void>,
+  log: WorkerLogger,
+): Promise<void> {
+  try {
+    await start();
+  } catch (error) {
+    log.error({ err: error }, "telegram bot stopped due to error; other worker loops continue");
+  }
+}

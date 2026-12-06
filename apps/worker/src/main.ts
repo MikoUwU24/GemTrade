@@ -15,6 +15,7 @@ import { type ChannelSender, createEmailChannelSender } from "./notifier/send.js
 import {
   createTelegramApiSendMessage,
   createTelegramChannelSender,
+  runTelegramBotSafely,
   startTelegramBot,
 } from "./notifier/telegram.js";
 import type { WorkerLogger } from "./publish.js";
@@ -66,16 +67,21 @@ try {
     const mailer = createSmtpMailer({ smtpUrl: config.notifier.smtpUrl, from: config.notifier.mailFrom });
     const senders = new Map<NotificationChannel, ChannelSender>([["email", createEmailChannelSender(mailer)]]);
     if (config.notifier.telegramBotToken !== undefined) {
-      const sendMessage = createTelegramApiSendMessage(config.notifier.telegramBotToken);
+      const telegramBotToken = config.notifier.telegramBotToken;
+      const sendMessage = createTelegramApiSendMessage(telegramBotToken);
       senders.set("telegram", createTelegramChannelSender({ db, sendMessage }));
       loops.push(
-        startTelegramBot({
-          token: config.notifier.telegramBotToken,
-          db,
-          now,
+        runTelegramBotSafely(
+          () =>
+            startTelegramBot({
+              token: telegramBotToken,
+              db,
+              now,
+              log,
+              signal: controller.signal,
+            }),
           log,
-          signal: controller.signal,
-        }),
+        ),
       );
     }
     if (config.notifier.vapid !== undefined) {
