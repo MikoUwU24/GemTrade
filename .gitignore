@@ -49,6 +49,10 @@ docs/superpowers/plans/*
 infra/.env
 data/.venv/
 data/.bronze/
+data/dbt/target/
+data/dbt/logs/
+data/dbt/dbt_packages/
+data/dbt/.user.yml
 
 # Quality tooling artifacts
 reports/

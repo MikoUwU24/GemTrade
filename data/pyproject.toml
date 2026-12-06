@@ -17,6 +17,8 @@ dependencies = [
   "dagster-postgres>=0.29.31",
   "websockets>=17.4",
   "msgpack>=1.2.4",
+  "dbt-core>=1.12.8",
+  "dbt-postgres>=1.11.0",
 ]
 
 [project.scripts]

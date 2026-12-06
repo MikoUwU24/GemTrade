@@ -64,15 +64,25 @@ function isAllowedOrCompound(license) {
   return false;
 }
 
+function hasValidDualLicenseChoice(normalized, exception) {
+  if (!exception || exception.license !== normalized) return false;
+  if (typeof exception.chosenLicense !== "string" || !exception.chosenLicense.trim()) return false;
+  const chosen = exception.chosenLicense.trim();
+  if (isDenied(chosen)) return false;
+  const parts = normalized.split(/\s+AND\s+/).map((part) => part.trim());
+  return parts.includes(chosen);
+}
+
 export function checkPackage(input) {
   const { ecosystem, name, license, exceptions, errors } = input;
   const normalized = normalizeLicense(license);
+  const exception = exceptions.get(`${ecosystem}|${name.toLowerCase()}`);
+  if (hasValidDualLicenseChoice(normalized, exception)) return;
   if (isDenied(license) || isDenied(normalized)) {
     errors.push(`license: ${ecosystem} ${name} ${normalized} is denied`);
     return;
   }
   if (isAllowedOrCompound(normalized)) return;
-  const exception = exceptions.get(`${ecosystem}|${name.toLowerCase()}`);
   if (exception && exception.license === normalized) return;
   errors.push(`license: ${ecosystem} ${name} ${normalized} is not allowlisted and has no exception`);
 }

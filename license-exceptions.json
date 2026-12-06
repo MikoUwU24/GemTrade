@@ -49,6 +49,12 @@
   },
   {
     "ecosystem": "pypi",
+    "package": "pathspec",
+    "license": "MPL-2.0",
+    "reason": "Mozilla Public License 2.0 (weak file-level copyleft, unmodified library) transitive dependency of dbt-core."
+  },
+  {
+    "ecosystem": "pypi",
     "package": "psycopg",
     "license": "LGPL-3.0-only",
     "reason": "LGPL-3.0 dynamically linked Postgres driver used by data/."
@@ -64,6 +70,13 @@
     "package": "psycopg2-binary",
     "license": "LGPL-3.0-only",
     "reason": "LGPL-3.0 Postgres driver required by dagster-postgres."
+  },
+  {
+    "ecosystem": "pypi",
+    "package": "text-unidecode",
+    "license": "Artistic License AND GNU General Public License (GPL) AND GNU General Public License v2 or later (GPLv2+)",
+    "chosenLicense": "Artistic License",
+    "reason": "Dual-licensed Perl Artistic License 1.0 OR GPLv2+ (transitive dependency of dbt-core via agate/python-slugify); we elect the Artistic License branch."
   },
   {
     "ecosystem": "pypi",

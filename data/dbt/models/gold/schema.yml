@@ -1,0 +1,24 @@
+version: 2
+
+models:
+  - name: screener_snapshot
+    description: Latest daily screener snapshot (one row per listed stock/ETF) for S9 screener queries.
+    columns:
+      - name: symbol
+        data_tests:
+          - unique
+          - not_null
+      - name: company_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["normal", "bank", "insurance", "securities"]
+  - name: screener_snapshot_history
+    description: Daily historical archive of gold.screener_snapshot keyed by (as_of, symbol).
+    columns:
+      - name: as_of
+        data_tests:
+          - not_null
+      - name: symbol
+        data_tests:
+          - not_null

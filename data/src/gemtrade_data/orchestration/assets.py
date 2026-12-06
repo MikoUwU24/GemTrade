@@ -40,6 +40,8 @@ from gemtrade_data.jobs.financials_sync import (
 from gemtrade_data.jobs.financials_sync import (
     JOB_NAME as FINANCIALS_JOB_NAME,
 )
+from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
+from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.orchestration.resources import EodServices
 from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
@@ -48,6 +50,7 @@ EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
 CORPORATE_GROUP = "corporate"
 FUNDAMENTALS_GROUP = "fundamentals"
+SCREENER_GROUP = "screener"
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
@@ -62,6 +65,7 @@ FINANCIALS_METADATA_KEYS = (
     "ssi_cross_check",
     "share_mismatches",
 )
+SCREENER_METADATA_KEYS = ("as_of", "failed_nodes")
 
 Gemtrade = ResourceParam[EodServices]
 MetadataEntry = IntMetadataValue | JsonMetadataValue | TextMetadataValue
@@ -380,3 +384,22 @@ def financial_statements(context: AssetExecutionContext, gemtrade: Gemtrade) -> 
 
 
 FUNDAMENTALS_ASSETS = [financial_statements]
+
+
+@asset(group_name=SCREENER_GROUP)
+def screener_snapshot(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Build gold.screener_snapshot and append daily history via dbt."""
+    settings = gemtrade.settings()
+    try:
+        outcome = build_screener(settings)
+    except Exception as exc:
+        raise Failure(
+            description=(
+                f"{SCREENER_JOB_NAME} raised {exc!r}; see job_runs for the recorded failure"
+            ),
+        ) from exc
+    outcome = _raise_if_failed(SCREENER_JOB_NAME, outcome)
+    context.add_output_metadata(outcome_metadata(outcome, SCREENER_METADATA_KEYS))
+
+
+SCREENER_ASSETS = [screener_snapshot]

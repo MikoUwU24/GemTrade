@@ -62,6 +62,7 @@ from gemtrade_data.jobs.ingest_daily import (
     vn_today,
 )
 from gemtrade_data.jobs.refresh_daily import RefreshReport
+from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.logging_setup import configure_logging
 from gemtrade_data.marketdata.bus import TickBus
@@ -284,6 +285,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     financials.add_argument("--max-symbols", type=int, default=DEFAULT_MAX_SYMBOLS)
     financials.add_argument("--symbols", type=_parse_symbols, default=None)
+
+    commands.add_parser(
+        "build-screener",
+        help="build gold.screener_snapshot and daily history via dbt",
+    )
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -989,6 +995,10 @@ def _run(
     run_id: str,
     build_catalog: Callable[[Settings], DerivativesCatalogSource],
 ) -> JobOutcome:
+    if args.command == "build-screener":
+        outcome = build_screener(settings)
+        print(f"build-screener: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+        return outcome
     conn = connect(settings)
     try:
         if args.command == "sync-financials":

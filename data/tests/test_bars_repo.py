@@ -5,7 +5,7 @@ import pytest
 
 from gemtrade_data.db.repo import upsert_instruments
 from gemtrade_data.domain import InstrumentInfo
-from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m
+from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m, upsert_latest_prices
 
 pytestmark = pytest.mark.db
 
@@ -109,3 +109,37 @@ def _drop_recent_bars(conn: psycopg.Connection, since: datetime.datetime) -> Non
     until = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)
     for view in ("ohlcv_5m", "ohlcv_15m", "ohlcv_1h"):
         conn.execute(f"CALL refresh_continuous_aggregate('{view}', %s, %s)", (since, until))
+
+
+def test_upsert_latest_prices_keeps_newest_bar(db_conn: psycopg.Connection) -> None:
+    _seed(db_conn)
+    ts_0915 = datetime.datetime(2026, 1, 5, 2, 15, tzinfo=datetime.UTC)
+    ts_0916 = datetime.datetime(2026, 1, 5, 2, 16, tzinfo=datetime.UTC)
+    upsert_latest_prices(db_conn, [Bar1mRow("FPT", ts_0915, 100, 102, 99, 101, 10)])
+    upsert_latest_prices(db_conn, [Bar1mRow("FPT", ts_0916, 101, 105, 100, 104, 20)])
+    # Late tick revising 09:15 bar must not overwrite newer 09:16 price.
+    upsert_latest_prices(db_conn, [Bar1mRow("FPT", ts_0915, 100, 103, 98, 999, 15)])
+
+    row = db_conn.execute("SELECT close, ts FROM latest_prices WHERE symbol = 'FPT'").fetchone()
+    assert row == (104, ts_0916)
+
+
+def test_upsert_latest_prices_one_row_per_symbol(db_conn: psycopg.Connection) -> None:
+    upsert_instruments(
+        db_conn,
+        [
+            InstrumentInfo(symbol="FPT", exchange="HOSE", name="FPT", kind="stock", price_scale=0),
+            InstrumentInfo(symbol="VCB", exchange="HOSE", name="VCB", kind="stock", price_scale=0),
+        ],
+    )
+    ts_0915 = datetime.datetime(2026, 1, 5, 2, 15, tzinfo=datetime.UTC)
+    ts_0916 = datetime.datetime(2026, 1, 5, 2, 16, tzinfo=datetime.UTC)
+    batch = [
+        Bar1mRow("FPT", ts_0916, 100, 102, 99, 102, 10),
+        Bar1mRow("VCB", ts_0915, 80, 82, 79, 81, 5),
+        Bar1mRow("FPT", ts_0915, 100, 101, 98, 99, 8),
+    ]
+    assert upsert_latest_prices(db_conn, batch) == 2
+
+    rows = db_conn.execute("SELECT symbol, close, ts FROM latest_prices ORDER BY symbol").fetchall()
+    assert rows == [("FPT", 102, ts_0916), ("VCB", 81, ts_0915)]

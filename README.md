@@ -113,6 +113,7 @@ uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1GC000] [--date 2026-11-25]
 uv run --env-file ../infra/.env gemtrade-data sync-financials [--max-symbols 250] [--symbols FPT,VCB]
+uv run --env-file ../infra/.env gemtrade-data build-screener
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -130,6 +131,13 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
 
 `sync-financials [--max-symbols 250] [--symbols FPT,VCB]` fetches annual and quarterly financial statements and company profiles from Vietcap (ADR-25, ≥ 10 s between calls, no Vietcap credentials needed) into `financial_items`, `financial_statements`, `company_profiles`, and `financial_fetch_state`, archiving verbatim JSON responses to bronze Parquet (`bronze/vietcap/financials/`). It commits per symbol, prioritizes never-fetched → failed → oldest symbols with `FOR UPDATE SKIP LOCKED`, skips empty symbols for 7 days, stops early with `partial` after 5 consecutive failures, and optionally cross-checks `issue_shares` against SSI `ListedShare` when `SSI_CONSUMER_ID` is set.
+
+`build-screener` runs `dbt build --select +screener_snapshot+` (`data/dbt/`, ADR-26) in-process via `dbtRunner` to materialize `gold.screener_snapshot` (one row per listed/suspended stock or ETF) and append to `gold.screener_snapshot_history`, recording the run in `job_runs` (`screener_build`). Dagster schedules it at 20:30 VN Mon–Fri (`screener_build_schedule`). To inspect dbt model lineage locally, generate static docs into `data/dbt/target/` (gitignored):
+
+```bash
+cd data
+uv run python -c "import os; from gemtrade_data.screener.dbt_runner import run_dbt; print(run_dbt(['docs', 'generate'], os.environ['DATABASE_URL']))"
+```
 
 ## Realtime market data (dev)
 

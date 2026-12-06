@@ -24,6 +24,7 @@ from gemtrade_data.orchestration.assets import (
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
     PREOPEN_ASSETS,
+    SCREENER_GROUP,
 )
 from gemtrade_data.orchestration.definitions import CHECKS, defs
 
@@ -258,6 +259,15 @@ def test_definitions_load() -> None:
     asset_graph = defs.resolve_asset_graph()
     assert asset_graph.get(AssetKey("financial_statements")).group_name == FUNDAMENTALS_GROUP
     assert FUNDAMENTALS_GROUP == "fundamentals"
+    screener_schedule = defs.resolve_schedule_def("screener_build_schedule")
+    assert screener_schedule.cron_schedule == "30 20 * * 1-5"
+    assert screener_schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    screener_job = defs.resolve_job_def("screener_build")
+    assert {key.to_user_string() for key in screener_job.asset_layer.executable_asset_keys} == {
+        "screener_snapshot"
+    }
+    assert asset_graph.get(AssetKey("screener_snapshot")).group_name == SCREENER_GROUP
+    assert SCREENER_GROUP == "screener"
     # The code server loads every job; a job named like one of its assets only fails here.
     defs.get_repository_def().load_all_definitions()
 

@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: public
+    schema: public
+    tables:
+      - name: instruments
+      - name: ohlcv_1d
+      - name: indicators_daily
+      - name: financial_statements
+      - name: company_profiles
