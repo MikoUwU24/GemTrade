@@ -179,7 +179,6 @@ export const problemCodeSchema = z.enum([
   "ALERT_CONDITION_INVALID",
   "ALERT_EXPIRED",
   "ALERT_STATUS_CONFLICT",
-  "SCREEN_INVALID",
   "SCREENER_SNAPSHOT_MISSING",
 ]);
 

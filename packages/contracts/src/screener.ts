@@ -205,6 +205,8 @@ export const futureScreenQuerySchema = z
   .strictObject({
     kind: z.literal("future"),
     underlying: derivativeSymbolSchema.optional(),
+    maturityFrom: z.iso.date().optional(),
+    maturityTo: z.iso.date().optional(),
   })
   .meta({ title: "FutureScreenQuery" });
 

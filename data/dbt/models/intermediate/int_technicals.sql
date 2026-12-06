@@ -181,7 +181,8 @@ macd_cross_window as (
             end
         ) as macd_cross_down_age
     from indicators_with_lag
-    where session_rank <= 20
+    -- age = session_rank - 1, so rank 21 keeps a cross exactly 20 sessions ago (ages 0..20).
+    where session_rank <= 21
     group by symbol
 )
 

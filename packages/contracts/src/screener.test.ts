@@ -45,7 +45,6 @@ describe("screener constants and field catalogs", () => {
   });
 
   it("includes screener problem codes in problemCodeSchema", () => {
-    expect(problemCodeSchema.parse("SCREEN_INVALID")).toBe("SCREEN_INVALID");
     expect(problemCodeSchema.parse("SCREENER_SNAPSHOT_MISSING")).toBe("SCREENER_SNAPSHOT_MISSING");
   });
 });
@@ -255,6 +254,8 @@ describe("derivativeScreenQuerySchema", () => {
     const future = derivativeScreenQuerySchema.parse({
       kind: "future",
       underlying: "VN30",
+      maturityFrom: "2026-12-01",
+      maturityTo: "2027-03-31",
     });
     expect(future.kind).toBe("future");
 

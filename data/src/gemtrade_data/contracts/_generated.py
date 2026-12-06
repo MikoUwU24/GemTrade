@@ -621,6 +621,8 @@ class FutureScreenQuery(BaseModel):
     )
     kind: Literal["future"]
     underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
+    maturityFrom: date | None = None
+    maturityTo: date | None = None
 
 
 class DerivativeScreenQuery(RootModel[CwScreenQuery | FutureScreenQuery]):

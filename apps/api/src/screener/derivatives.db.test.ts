@@ -24,6 +24,8 @@ const VN_NEXT_DAY_UTC_ISO = "2030-05-31T18:00:00.000Z";
 const LIVE_PRICE_TS = new Date("2030-06-01T03:00:00.000Z");
 
 const PREFIX = "SCRD";
+// Separate prefix keeps the stale-price fixture out of the `startsWith(PREFIX)` listings below.
+const STALE_PREFIX = "SCRT";
 const SYM = {
   uLive: `${PREFIX}U1`,
   uEod: `${PREFIX}U2`,
@@ -40,6 +42,8 @@ const SYM = {
   fut1: `${PREFIX}F1`,
   fut2: `${PREFIX}F2`,
   futExpired: `${PREFIX}F_EXP`,
+  uStale: `${STALE_PREFIX}U`,
+  cwStale: `${STALE_PREFIX}CW`,
 } as const;
 
 const ALL_SYMBOLS: readonly string[] = Object.values(SYM);
@@ -51,6 +55,9 @@ const PRICE_SCALE_INDEX = 2;
 const LIVE_UNDERLYING_PRICE = 25_000;
 const LIVE_UNDERLYING_SCALED = 2_500_000;
 const EOD_UNDERLYING_PRICE = 32_000;
+const STALE_LIVE_SCALED = 4_000_000;
+const STALE_LIVE_TS = new Date("2030-05-20T03:00:00.000Z");
+const FRESH_EOD_PRICE = 18_000;
 
 const HTTP = {
   ok: 200,
@@ -73,6 +80,8 @@ const SEED_INSTRUMENTS = [
   { symbol: SYM.fut1, exchange: "HNX", kind: "future", price_scale: PRICE_SCALE_FUTURE, status: "listed" },
   { symbol: SYM.fut2, exchange: "HNX", kind: "future", price_scale: PRICE_SCALE_FUTURE, status: "listed" },
   { symbol: SYM.futExpired, exchange: "HNX", kind: "future", price_scale: PRICE_SCALE_FUTURE, status: "listed" },
+  { symbol: SYM.uStale, exchange: "HOSE", kind: "stock", price_scale: PRICE_SCALE_STOCK, status: "listed" },
+  { symbol: SYM.cwStale, exchange: "HOSE", kind: "cw", price_scale: PRICE_SCALE_CW, status: "listed" },
 ] as const;
 
 const SEED_CW_DETAILS = [
@@ -131,6 +140,15 @@ const SEED_CW_DETAILS = [
     last_trading_date: "2030-09-10",
   },
   {
+    symbol: SYM.cwStale,
+    underlying: SYM.uStale,
+    issuer: "TEST",
+    exercise_price: 20_000,
+    conversion_ratio: "2.0000",
+    maturity_date: "2030-07-25",
+    last_trading_date: "2030-07-22",
+  },
+  {
     symbol: SYM.cwExpired,
     underlying: SYM.uLive,
     issuer: "TEST",
@@ -166,6 +184,16 @@ const SEED_FUTURE_DETAILS = [
 ] as const;
 
 const SEED_OHLCV_1D = [
+  {
+    symbol: SYM.uStale,
+    date: "2030-05-30",
+    open: 1_800_000,
+    high: 1_800_000,
+    low: 1_800_000,
+    close: 1_800_000,
+    volume: 1000,
+    source: "test",
+  },
   {
     symbol: SYM.uLive,
     date: "2030-05-31",
@@ -214,7 +242,11 @@ async function seedTestData(db: Kysely<DB>): Promise<void> {
   // uLive has latest_prices = 2_500_000 (price_scale=2 => 25_000) and older ohlcv_1d = 1_000_000 (10_000).
   await db
     .insertInto("latest_prices")
-    .values({ symbol: SYM.uLive, ts: LIVE_PRICE_TS, close: LIVE_UNDERLYING_SCALED })
+    .values([
+      { symbol: SYM.uLive, ts: LIVE_PRICE_TS, close: LIVE_UNDERLYING_SCALED },
+      // Realtime stopped on 2030-05-20; the 2030-05-30 daily bar is newer and must win.
+      { symbol: SYM.uStale, ts: STALE_LIVE_TS, close: STALE_LIVE_SCALED },
+    ])
     .execute();
   await db.insertInto("ohlcv_1d").values([...SEED_OHLCV_1D]).execute();
 }
@@ -292,6 +324,24 @@ describe("runDerivativeScreen CW queries (BR-80)", () => {
   });
 });
 
+describe("runDerivativeScreen CW underlying price freshness (BR-80, BR-81)", () => {
+  it("ignores a latest_prices row older than the newest daily bar of the underlying", async () => {
+    const result = await runDerivativeScreen(db, { kind: "cw", underlying: SYM.uStale }, TODAY);
+
+    expect(result.rows).toEqual([
+      {
+        symbol: SYM.cwStale,
+        underlying: SYM.uStale,
+        maturityDate: "2030-07-25",
+        exercisePrice: 20_000,
+        conversionRatio: 2,
+        underlyingPrice: FRESH_EOD_PRICE,
+        moneyness: "otm",
+      },
+    ]);
+  });
+});
+
 describe("runDerivativeScreen CW filters (BR-80)", () => {
   it("filters CW maturity range inclusively on both maturityFrom and maturityTo", async () => {
     const result = await runDerivativeScreen(
@@ -354,6 +404,19 @@ describe("runDerivativeScreen moneyness & futures (BR-80)", () => {
         moneyness: null,
       },
     ]);
+  });
+});
+
+describe("runDerivativeScreen futures maturity filter (BR-80)", () => {
+  it("filters futures by last_trading_date range inclusively", async () => {
+    const result = await runDerivativeScreen(
+      db,
+      { kind: "future", maturityFrom: "2030-08-01", maturityTo: "2030-08-31" },
+      TODAY,
+    );
+    const ownRows = result.rows.filter((row) => row.symbol.startsWith(PREFIX));
+
+    expect(ownRows.map((row) => row.symbol)).toEqual([SYM.fut2]);
   });
 });
 

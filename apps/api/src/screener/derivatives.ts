@@ -85,13 +85,19 @@ async function runCwScreen(
       cw.conversion_ratio,
       cw_inst.price_scale AS cw_price_scale,
       underlying_inst.price_scale AS underlying_price_scale,
-      COALESCE(lp.close, eod.close) AS underlying_raw_close
+      -- latest_prices stops moving when the realtime pipeline is down; never prefer it over a newer daily bar.
+      CASE
+        WHEN lp.close IS NOT NULL
+         AND (eod.date IS NULL OR (lp.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date >= eod.date)
+          THEN lp.close
+        ELSE eod.close
+      END AS underlying_raw_close
     FROM public.cw_details cw
     INNER JOIN public.instruments cw_inst ON cw_inst.symbol = cw.symbol
     INNER JOIN public.instruments underlying_inst ON underlying_inst.symbol = cw.underlying
     LEFT JOIN public.latest_prices lp ON lp.symbol = cw.underlying
     LEFT JOIN LATERAL (
-      SELECT o.close
+      SELECT o.close, o.date
       FROM public.ohlcv_1d o
       WHERE o.symbol = cw.underlying
       ORDER BY o.date DESC
@@ -122,6 +128,12 @@ async function runFutureScreen(
 
   if (query.underlying !== undefined) {
     builder = builder.where("underlying_index", "=", query.underlying);
+  }
+  if (query.maturityFrom !== undefined) {
+    builder = builder.where("last_trading_date", ">=", query.maturityFrom);
+  }
+  if (query.maturityTo !== undefined) {
+    builder = builder.where("last_trading_date", "<=", query.maturityTo);
   }
 
   const rawRows = await builder

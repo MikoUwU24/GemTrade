@@ -31,6 +31,7 @@ TEST_SYMBOLS = (
     "TSTSH",
     "TSTMU",
     "TSTMO",
+    "TSTM20",
     "TSTDIV",
 )
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -181,6 +182,7 @@ def _seed_all(conn: psycopg.Connection) -> None:
         ("TSTSH", "HOSE", "Test Short History", "stock", 0, "listed"),
         ("TSTMU", "HOSE", "Test MACD Cross", "stock", 0, "listed"),
         ("TSTMO", "HOSE", "Test MACD Old", "stock", 0, "listed"),
+        ("TSTM20", "HOSE", "Test MACD Age 20", "stock", 0, "listed"),
         ("TSTDIV", "HOSE", "Test Dividends", "stock", 0, "listed"),
     ]
     with conn.cursor() as cur:
@@ -380,11 +382,13 @@ def _seed_all(conn: psycopg.Connection) -> None:
         _insert_bar(conn, "TSTSH", day, 15_000 + offset * 10, 50_000)
 
     # TSTMU: 25 bars; MACD crosses down at AS_OF - 7 (age 7) and crosses up at AS_OF - 3 (age 3)
-    # TSTMO: 25 bars; MACD crosses up at AS_OF - 21 (age 21, outside 20-bar window -> None)
+    # TSTMO: 25 bars; MACD crosses up at AS_OF - 21 (age 21, beyond the 0..20 window -> None)
+    # TSTM20: 25 bars; MACD crosses up at AS_OF - 20 (age 20, last age inside the window)
     for offset in range(24, -1, -1):
         day = AS_OF - datetime.timedelta(days=offset)
         _insert_bar(conn, "TSTMU", day, 10_000, 10_000)
         _insert_bar(conn, "TSTMO", day, 10_000, 10_000)
+        _insert_bar(conn, "TSTM20", day, 10_000, 10_000)
 
         if offset > 7:
             mu_macd, mu_sig = 2.0, 1.0
@@ -399,6 +403,9 @@ def _seed_all(conn: psycopg.Connection) -> None:
         else:
             mo_macd, mo_sig = 2.0, 1.0
         _insert_ind(conn, "TSTMO", day, macd=mo_macd, macd_signal=mo_sig)
+
+        m20_macd = 0.5 if offset > 20 else 2.0
+        _insert_ind(conn, "TSTM20", day, macd=m20_macd, macd_signal=1.0)
 
     # TSTDIV: 2 valid cash dividends inside (AS_OF - 365, AS_OF], 1 outside, 1 conflict
     _insert_bar(conn, "TSTDIV", AS_OF, 30_000, 100_000)
@@ -652,6 +659,10 @@ def test_macd_cross_age(snapshot_rows: dict[str, dict[str, Any]]) -> None:
     old = snapshot_rows["TSTMO"]
     assert old["macd_cross_up_age"] is None
     assert old["macd_cross_down_age"] is None
+
+    boundary = snapshot_rows["TSTM20"]
+    assert boundary["macd_cross_up_age"] == 20
+    assert boundary["macd_cross_down_age"] is None
 
 
 def test_dividend_ttm(snapshot_rows: dict[str, dict[str, Any]]) -> None:
