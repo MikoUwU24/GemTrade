@@ -1,6 +1,6 @@
 # Web UI redesign, light and dark themes (merged spec + plan)
 
-**Status:** In progress on `feat/ui-redesign` (not pushed). Verify against `apps/web/src/{theme,market,pages}` and `docs/srs/06-web.md` before relying on it.
+**Status:** In review on `feat/ui-redesign` (PR to `main`, rebased on `bb49fd7`). Verify against `apps/web/src/{theme,market,pages}` and `docs/srs/06-web.md` before relying on it.
 
 **Source files merged:** none; designed directly from the user's request (TradingView and cophieu68 as references).
 
