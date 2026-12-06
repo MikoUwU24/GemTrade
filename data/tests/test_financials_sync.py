@@ -749,5 +749,6 @@ def test_open_ssi_shares_lookup_warns_on_partial_credentials(
 
     warnings = [r.message for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 2
-    assert all("SSI_CONSUMER_ID" in msg and "SSI_CONSUMER_SECRET" in msg for msg in warnings)
+    assert warnings[0].startswith("SSI_CONSUMER_SECRET is not set")
+    assert warnings[1].startswith("SSI_CONSUMER_ID is not set")
     assert all("only-id" not in msg and "only-secret" not in msg for msg in warnings)

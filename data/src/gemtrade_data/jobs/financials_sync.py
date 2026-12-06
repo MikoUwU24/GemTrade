@@ -83,12 +83,8 @@ def open_ssi_shares_lookup(settings: Settings) -> Iterator[SsiSharesLookup | Non
     consumer_secret = settings.ssi_consumer_secret
     if not consumer_id or not consumer_secret:
         if bool(consumer_id) != bool(consumer_secret):
-            logger.warning(
-                "SSI credentials incomplete (SSI_CONSUMER_ID=%s, SSI_CONSUMER_SECRET=%s); "
-                "skipping SSI share-count cross-check",
-                "set" if consumer_id else "missing",
-                "set" if consumer_secret else "missing",
-            )
+            unset_variable = "SSI_CONSUMER_ID" if consumer_secret else "SSI_CONSUMER_SECRET"
+            logger.warning("%s is not set; skipping SSI share-count cross-check", unset_variable)
         yield None
         return
     client = SsiFcDataClient(settings.ssi_base_url, consumer_id, consumer_secret)
