@@ -9,10 +9,11 @@ import { closeDb, createDb } from "@gemtrade/db";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Redis } from "ioredis";
 import { sql } from "kysely";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { API_PREFIX, buildApp } from "../app.js";
 import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
+import { hashToken } from "../auth/tokens.js";
 import {
   createGoldSnapshotFixture,
   dropGoldSnapshotFixture,
@@ -27,7 +28,9 @@ const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:638
 const TEST_VALKEY_DB = 15;
 
 const APP_ORIGIN = "http://app.test";
+const EMAIL_DOMAIN = "@screener-test.example";
 const RUN_PATH = "/screener/run";
+const EXPORT_PATH = "/screener/export.csv";
 const BASE_TIME_ISO = "2030-04-02T03:00:00.000Z";
 const SNAPSHOT_DATE = "2030-04-01";
 const LIVE_TS_ISO = "2030-04-02T03:00:00.000Z"; // 10:00 Asia/Ho_Chi_Minh on 2030-04-02 (> SNAPSHOT_DATE)
@@ -63,6 +66,8 @@ const EXPECTED_MISSING_DETAIL =
 const HTTP = {
   ok: 200,
   badRequest: 400,
+  unauthorized: 401,
+  forbidden: 403,
   serviceUnavailable: 503,
 } as const;
 
@@ -194,17 +199,52 @@ const SEED_SNAPSHOT_ROWS: readonly SnapshotRowInput[] = [
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
 let app: FastifyInstance;
+let clock: FakeClock;
 
-async function call(method: InjectOptions["method"], path: string, body?: object) {
+interface CallOptions {
+  readonly body?: object;
+  readonly cookie?: string;
+}
+
+async function call(method: InjectOptions["method"], path: string, options: CallOptions = {}) {
+  const headers: Record<string, string> = { origin: APP_ORIGIN };
+  if (options.cookie !== undefined) headers["cookie"] = options.cookie;
   return app.inject({
     method,
     url: `${API_PREFIX}${path}`,
-    headers: { origin: APP_ORIGIN },
-    ...(body === undefined ? {} : { payload: body }),
+    headers,
+    ...(options.body === undefined ? {} : { payload: options.body }),
   });
 }
 
+async function createUserCookie(name: string, emailVerified: boolean): Promise<string> {
+  const created = await db
+    .insertInto("users")
+    .values({
+      email: `${name}${EMAIL_DOMAIN}`,
+      password_hash: "unused",
+      nickname: name,
+      terms_accepted_at: clock.now(),
+      email_verified_at: emailVerified ? clock.now() : null,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const token = `${name}-screener-session-token`;
+  await db
+    .insertInto("sessions")
+    .values({
+      user_id: created.id,
+      token_hash: hashToken(token),
+      last_seen_at: clock.now(),
+      created_at: clock.now(),
+      ip: "10.0.0.1",
+    })
+    .execute();
+  return `gt_session=${token}`;
+}
+
 async function cleanUpScrRecords(): Promise<void> {
+  await db.deleteFrom("users").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
   await db.deleteFrom("latest_prices").where("symbol", "like", `${SYMBOL_PREFIX}%`).execute();
   await db.deleteFrom("instruments").where("symbol", "like", `${SYMBOL_PREFIX}%`).execute();
 }
@@ -234,7 +274,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await seedFixture();
   await redis.flushdb();
-  const clock = new FakeClock(new Date(BASE_TIME_ISO));
+  clock = new FakeClock(new Date(BASE_TIME_ISO));
   app = buildApp({
     db,
     redis,
@@ -246,12 +286,15 @@ beforeEach(async () => {
   await app.ready();
 });
 
+afterEach(async () => {
+  await app?.close();
+});
+
 afterAll(async () => {
   try {
     await dropGoldSnapshotFixture(db);
     await cleanUpScrRecords();
   } finally {
-    await app?.close();
     await redis.quit();
     await closeDb(db);
   }
@@ -260,9 +303,11 @@ afterAll(async () => {
 describe("POST /screener/run — queries", () => {
   it("runs without a session cookie (public endpoint)", async () => {
     const response = await call("POST", RUN_PATH, {
-      conditions: [],
-      sort: { field: "symbol", direction: "asc" },
-      columns: ["price"],
+      body: {
+        conditions: [],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["price"],
+      },
     });
 
     expect(response.statusCode).toBe(HTTP.ok);
@@ -274,13 +319,15 @@ describe("POST /screener/run — queries", () => {
 
   it("demo query from S9 (pe < 12, roe > 0.15, price_vs_sma200 > 0) returns exact expected symbols", async () => {
     const response = await call("POST", RUN_PATH, {
-      conditions: [
-        { field: "pe", op: "lt", value: DEMO_PE_LIMIT },
-        { field: "roe", op: "gt", value: DEMO_ROE_MIN },
-        { field: "price_vs_sma200", op: "gt", value: DEMO_SMA200_MIN },
-      ],
-      sort: { field: "symbol", direction: "asc" },
-      columns: ["pe", "roe", "price_vs_sma200"],
+      body: {
+        conditions: [
+          { field: "pe", op: "lt", value: DEMO_PE_LIMIT },
+          { field: "roe", op: "gt", value: DEMO_ROE_MIN },
+          { field: "price_vs_sma200", op: "gt", value: DEMO_SMA200_MIN },
+        ],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["pe", "roe", "price_vs_sma200"],
+      },
     });
 
     expect(response.statusCode).toBe(HTTP.ok);
@@ -296,9 +343,11 @@ describe("POST /screener/run — queries", () => {
 describe("POST /screener/run — pricing and business rules", () => {
   it("pe lt 12 excludes stocks with EPS <= 0 (pe null)", async () => {
     const unfiltered = await call("POST", RUN_PATH, {
-      conditions: [],
-      sort: { field: "symbol", direction: "asc" },
-      columns: ["pe"],
+      body: {
+        conditions: [],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["pe"],
+      },
     });
     expect(unfiltered.statusCode).toBe(HTTP.ok);
     const allRows = unfiltered.json<ScreenResult>().rows;
@@ -306,9 +355,11 @@ describe("POST /screener/run — pricing and business rules", () => {
     expect(findRow(allRows, SYMBOL.zeroEps).values.pe).toBeNull();
 
     const filtered = await call("POST", RUN_PATH, {
-      conditions: [{ field: "pe", op: "lt", value: DEMO_PE_LIMIT }],
-      sort: { field: "symbol", direction: "asc" },
-      columns: ["pe"],
+      body: {
+        conditions: [{ field: "pe", op: "lt", value: DEMO_PE_LIMIT }],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["pe"],
+      },
     });
     expect(filtered.statusCode).toBe(HTTP.ok);
     const symbols = filtered.json<ScreenResult>().rows.map((row) => row.symbol);
@@ -320,9 +371,11 @@ describe("POST /screener/run — pricing and business rules", () => {
 
   it("stale latest price falls back to EOD while newer latest price uses live", async () => {
     const response = await call("POST", RUN_PATH, {
-      conditions: [],
-      sort: { field: "symbol", direction: "asc" },
-      columns: ["price"],
+      body: {
+        conditions: [],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["price"],
+      },
     });
 
     expect(response.statusCode).toBe(HTTP.ok);
@@ -346,14 +399,16 @@ describe("POST /screener/run — validation and errors", () => {
       value: DEMO_PE_LIMIT,
     }));
 
-    const response = await call("POST", RUN_PATH, { conditions });
+    const response = await call("POST", RUN_PATH, { body: { conditions } });
     expect(response.statusCode).toBe(HTTP.badRequest);
     expect(response.json()).toMatchObject({ code: "VALIDATION_FAILED" });
   });
 
   it("rejects an unknown field with 400 VALIDATION_FAILED", async () => {
     const response = await call("POST", RUN_PATH, {
-      conditions: [{ field: "not_a_real_field", op: "gt", value: 1 }],
+      body: {
+        conditions: [{ field: "not_a_real_field", op: "gt", value: 1 }],
+      },
     });
     expect(response.statusCode).toBe(HTTP.badRequest);
     expect(response.json()).toMatchObject({ code: "VALIDATION_FAILED" });
@@ -361,7 +416,7 @@ describe("POST /screener/run — validation and errors", () => {
 
   it("returns 503 SCREENER_SNAPSHOT_MISSING when snapshot table is missing or empty", async () => {
     await sql`DELETE FROM gold.screener_snapshot`.execute(db);
-    const emptyResponse = await call("POST", RUN_PATH, { conditions: [] });
+    const emptyResponse = await call("POST", RUN_PATH, { body: { conditions: [] } });
     expect(emptyResponse.statusCode).toBe(HTTP.serviceUnavailable);
     expect(emptyResponse.json()).toMatchObject({
       status: HTTP.serviceUnavailable,
@@ -370,7 +425,7 @@ describe("POST /screener/run — validation and errors", () => {
     });
 
     await dropGoldSnapshotFixture(db);
-    const missingResponse = await call("POST", RUN_PATH, { conditions: [] });
+    const missingResponse = await call("POST", RUN_PATH, { body: { conditions: [] } });
     expect(missingResponse.statusCode).toBe(HTTP.serviceUnavailable);
     expect(missingResponse.json()).toMatchObject({
       status: HTTP.serviceUnavailable,
@@ -401,10 +456,103 @@ describe("GET /screener/presets", () => {
     expect(body.presets).toHaveLength(EXPECTED_PRESET_COUNT);
 
     for (const preset of body.presets) {
-      const runResponse = await call("POST", RUN_PATH, preset.query);
+      const runResponse = await call("POST", RUN_PATH, { body: preset.query });
       expect(runResponse.statusCode).toBe(HTTP.ok);
       const result = runResponse.json<ScreenResult>();
       expect(result.asOf).toBe(SNAPSHOT_DATE);
     }
+  });
+});
+
+describe("POST /screener/export.csv — auth", () => {
+  it("export requires login -> 401", async () => {
+    const response = await call("POST", EXPORT_PATH, {
+      body: { conditions: [] },
+    });
+
+    expect(response.statusCode).toBe(HTTP.unauthorized);
+    expect(response.json()).toMatchObject({ code: "UNAUTHENTICATED" });
+  });
+
+  it("unverified -> 403 EMAIL_NOT_VERIFIED", async () => {
+    const unverifiedCookie = await createUserCookie("unverified-exporter", false);
+
+    const response = await call("POST", EXPORT_PATH, {
+      cookie: unverifiedCookie,
+      body: { conditions: [] },
+    });
+
+    expect(response.statusCode).toBe(HTTP.forbidden);
+    expect(response.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
+  });
+});
+
+describe("POST /screener/export.csv — output", () => {
+  it("verified user gets all matching rows ignoring limit", async () => {
+    const verifiedCookie = await createUserCookie("verified-exporter", true);
+
+    const response = await call("POST", EXPORT_PATH, {
+      cookie: verifiedCookie,
+      body: {
+        conditions: [],
+        sort: { field: "symbol", direction: "asc" },
+        columns: ["pe", "roe"],
+        limit: 1,
+      },
+    });
+
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(response.headers["content-type"]).toBe("text/csv; charset=utf-8");
+    expect(response.body.startsWith("\uFEFF")).toBe(true);
+
+    const lines = response.body.slice(1).split("\r\n");
+    expect(lines[lines.length - 1]).toBe("");
+    const nonEmptyLines = lines.slice(0, -1);
+    expect(nonEmptyLines[0]).toBe("symbol,exchange,kind,company_type,industry,price_source,pe,roe");
+    expect(nonEmptyLines).toHaveLength(SEED_SNAPSHOT_ROWS.length + 1);
+  });
+
+  it("content-disposition carries asOf", async () => {
+    const verifiedCookie = await createUserCookie("disposition-exporter", true);
+
+    const response = await call("POST", EXPORT_PATH, {
+      cookie: verifiedCookie,
+      body: { conditions: [] },
+    });
+
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(response.headers["content-disposition"]).toBe(
+      `attachment; filename="screener-${SNAPSHOT_DATE}.csv"`,
+    );
+  });
+});
+
+describe("POST /screener/export.csv — errors", () => {
+  it("returns 503 SCREENER_SNAPSHOT_MISSING when snapshot is missing or empty", async () => {
+    const verifiedCookie = await createUserCookie("missing-snapshot-exporter", true);
+
+    await sql`DELETE FROM gold.screener_snapshot`.execute(db);
+    const emptyResponse = await call("POST", EXPORT_PATH, {
+      cookie: verifiedCookie,
+      body: { conditions: [] },
+    });
+    expect(emptyResponse.statusCode).toBe(HTTP.serviceUnavailable);
+    expect(emptyResponse.json()).toMatchObject({
+      status: HTTP.serviceUnavailable,
+      code: "SCREENER_SNAPSHOT_MISSING",
+      detail: EXPECTED_MISSING_DETAIL,
+    });
+
+    await dropGoldSnapshotFixture(db);
+    const missingResponse = await call("POST", EXPORT_PATH, {
+      cookie: verifiedCookie,
+      body: { conditions: [] },
+    });
+    expect(missingResponse.statusCode).toBe(HTTP.serviceUnavailable);
+    expect(missingResponse.json()).toMatchObject({
+      status: HTTP.serviceUnavailable,
+      code: "SCREENER_SNAPSHOT_MISSING",
+      detail: EXPECTED_MISSING_DETAIL,
+    });
   });
 });

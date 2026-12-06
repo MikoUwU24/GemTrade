@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+
 import {
   problemSchema,
   SCREENER_PRESETS,
@@ -10,9 +12,12 @@ import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
+import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
+import { selectedFields } from "./compile.js";
+import { screenRowsToCsv } from "./csv.js";
 import { listFieldInfo } from "./fields.js";
-import { runScreen, SnapshotMissingError } from "./queries.js";
+import { getSnapshotAsOf, runScreen, SnapshotMissingError, streamScreen } from "./queries.js";
 
 export interface ScreenerRoutesOptions {
   readonly db: Kysely<DB>;
@@ -71,6 +76,21 @@ function registerMetadataRoutes(app: ScreenerApp): void {
   );
 }
 
+async function withSnapshotAvailable<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error: unknown) {
+    if (error instanceof SnapshotMissingError) {
+      throw new ProblemError(
+        HTTP.serviceUnavailable,
+        "SCREENER_SNAPSHOT_MISSING",
+        SNAPSHOT_MISSING_DETAIL,
+      );
+    }
+    throw error;
+  }
+}
+
 function registerRunRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void {
   app.post(
     "/screener/run",
@@ -85,19 +105,27 @@ function registerRunRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void
         },
       },
     },
-    async (request) => {
-      try {
-        return await runScreen(db, request.body);
-      } catch (error: unknown) {
-        if (error instanceof SnapshotMissingError) {
-          throw new ProblemError(
-            HTTP.serviceUnavailable,
-            "SCREENER_SNAPSHOT_MISSING",
-            SNAPSHOT_MISSING_DETAIL,
-          );
-        }
-        throw error;
-      }
+    async (request) => withSnapshotAvailable(async () => runScreen(db, request.body)),
+  );
+}
+
+function registerExportRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void {
+  app.post(
+    "/screener/export.csv",
+    {
+      preHandler: requireVerifiedUser,
+      schema: {
+        summary: "Export matching screener rows as a streamed RFC 4180 CSV file",
+        body: screenQuerySchema,
+      },
+    },
+    async (request, reply) => {
+      const asOf = await withSnapshotAvailable(async () => getSnapshotAsOf(db));
+      const fields = selectedFields(request.body);
+      reply
+        .header("content-type", "text/csv; charset=utf-8")
+        .header("content-disposition", `attachment; filename="screener-${asOf}.csv"`);
+      return Readable.from(screenRowsToCsv(streamScreen(db, request.body), fields));
     },
   );
 }
@@ -105,4 +133,5 @@ function registerRunRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void
 export const screenerRoutes: FastifyPluginAsyncZod<ScreenerRoutesOptions> = async (app, options) => {
   registerMetadataRoutes(app);
   registerRunRoute(app, options);
+  registerExportRoute(app, options);
 };
