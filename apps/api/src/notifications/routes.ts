@@ -5,12 +5,14 @@ import {
   notificationSettingsUpdateSchema,
   notificationsQuerySchema,
   problemSchema,
+  telegramLinkResponseSchema,
   unreadCountSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   ChannelUnavailableError,
   countUnread,
+  createTelegramLink,
   disableEmailCategory,
   listNotifications,
   loadSettings,
@@ -18,6 +20,7 @@ import {
   markRead,
   type NotificationCursor,
   saveSettings,
+  unlinkTelegramChat,
   verifyUnsubscribe,
 } from "@gemtrade/notification-store";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
@@ -31,12 +34,14 @@ export interface NotificationsRoutesOptions {
   readonly db: Kysely<DB>;
   readonly clock: () => Date;
   readonly notifyLinkSecret: string;
+  readonly telegramBotUsername?: string;
 }
 
 type NotificationsApp = Parameters<FastifyPluginAsyncZod<NotificationsRoutesOptions>>[0];
 
 const HTTP = {
   ok: 200,
+  created: 201,
   noContent: 204,
   badRequest: 400,
   notFound: 404,
@@ -194,7 +199,9 @@ function registerSettingsRoutes(app: NotificationsApp, options: NotificationsRou
     },
     async (request) => {
       const { userId } = requireAuth(request);
-      return loadSettings(options.db, userId);
+      return loadSettings(options.db, userId, {
+        telegramAvailable: options.telegramBotUsername !== undefined,
+      });
     },
   );
 
@@ -214,6 +221,7 @@ function registerSettingsRoutes(app: NotificationsApp, options: NotificationsRou
           userId,
           update: request.body,
           now: options.clock(),
+          availability: { telegramAvailable: options.telegramBotUsername !== undefined },
         });
       } catch (error) {
         if (error instanceof ChannelUnavailableError) {
@@ -250,6 +258,53 @@ function registerUnsubscribeRoute(app: NotificationsApp, options: NotificationsR
   );
 }
 
+function registerTelegramRoutes(app: NotificationsApp, options: NotificationsRoutesOptions): void {
+  app.post(
+    "/notification-channels/telegram/link",
+    {
+      schema: {
+        summary: "Create a one-time Telegram bot link expiring in 10 minutes",
+        response: {
+          [HTTP.created]: telegramLinkResponseSchema,
+          [HTTP.unprocessable]: problemSchema,
+          ...PROBLEMS,
+        },
+      },
+    },
+    async (request, reply) => {
+      const { userId } = requireAuth(request);
+      const botUsername = options.telegramBotUsername;
+      if (botUsername === undefined) {
+        throw new ProblemError(
+          HTTP.unprocessable,
+          "VALIDATION_FAILED",
+          "Telegram notifications are not enabled on this server.",
+        );
+      }
+      const link = await createTelegramLink(options.db, { userId, now: options.clock() });
+      return reply.code(HTTP.created).send({
+        url: `https://t.me/${botUsername}?start=${link.code}`,
+        expiresAt: link.expiresAt,
+      });
+    },
+  );
+
+  app.delete(
+    "/notification-channels/telegram",
+    {
+      schema: {
+        summary: "Unlink the caller's Telegram chat",
+        response: { [HTTP.noContent]: z.undefined(), ...PROBLEMS },
+      },
+    },
+    async (request, reply) => {
+      const { userId } = requireAuth(request);
+      await unlinkTelegramChat(options.db, userId);
+      return reply.code(HTTP.noContent).send();
+    },
+  );
+}
+
 export const notificationsRoutes: FastifyPluginAsyncZod<NotificationsRoutesOptions> = async (
   app,
   options,
@@ -261,5 +316,6 @@ export const notificationsRoutes: FastifyPluginAsyncZod<NotificationsRoutesOptio
   });
 
   registerSettingsRoutes(app, options);
+  registerTelegramRoutes(app, options);
   registerUnsubscribeRoute(app, options);
 };

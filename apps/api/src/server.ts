@@ -24,6 +24,9 @@ const app = buildApp(
     marketClock: replayClock === null ? () => new Date() : () => replayClock.now(),
     appOrigin: config.appOrigin,
     notifyLinkSecret: config.notifyLinkSecret,
+    ...(config.telegramBotUsername === undefined
+      ? {}
+      : { telegramBotUsername: config.telegramBotUsername }),
   },
   {
     logger: true,

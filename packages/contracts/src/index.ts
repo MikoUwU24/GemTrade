@@ -235,6 +235,7 @@ export {
   notificationSettingsUpdateSchema,
   notificationsQuerySchema,
   notificationTypeSchema,
+  telegramLinkResponseSchema,
   unreadCountSchema,
   type Notification,
   type NotificationCategory,
@@ -244,6 +245,7 @@ export {
   type NotificationSettingsUpdate,
   type NotificationsQuery,
   type NotificationType,
+  type TelegramLinkResponse,
   type UnreadCount,
 } from "./notifications.js";
 export {

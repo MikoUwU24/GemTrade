@@ -11,6 +11,11 @@ import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
 import { startNotifierLoop } from "./notifier/dispatch.js";
 import { type ChannelSender, createEmailChannelSender } from "./notifier/send.js";
+import {
+  createTelegramApiSendMessage,
+  createTelegramChannelSender,
+  startTelegramBot,
+} from "./notifier/telegram.js";
 import type { WorkerLogger } from "./publish.js";
 import { seedFuturesMarkBook } from "./risk/futures-mark-book.js";
 import { createRulesMemo } from "./rules-memo.js";
@@ -59,6 +64,19 @@ try {
   if (config.notifier !== null) {
     const mailer = createSmtpMailer({ smtpUrl: config.notifier.smtpUrl, from: config.notifier.mailFrom });
     const senders = new Map<NotificationChannel, ChannelSender>([["email", createEmailChannelSender(mailer)]]);
+    if (config.notifier.telegramBotToken !== undefined) {
+      const sendMessage = createTelegramApiSendMessage(config.notifier.telegramBotToken);
+      senders.set("telegram", createTelegramChannelSender({ db, sendMessage }));
+      loops.push(
+        startTelegramBot({
+          token: config.notifier.telegramBotToken,
+          db,
+          now,
+          log,
+          signal: controller.signal,
+        }),
+      );
+    }
     log.info({ pollMs: config.notifier.pollMs }, "notifier loop starting");
     loops.push(
       startNotifierLoop(

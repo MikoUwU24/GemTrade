@@ -1,4 +1,10 @@
-import type { NotificationCategory, NotificationChannel, NotificationSettings, NotificationType } from "@gemtrade/contracts";
+import type {
+  NotificationCategory,
+  NotificationChannel,
+  NotificationSettings,
+  NotificationType,
+  TelegramLinkResponse,
+} from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { insertNotification, signUnsubscribe } from "@gemtrade/notification-store";
 import type { FastifyInstance } from "fastify";
@@ -20,6 +26,7 @@ const TEST_LINK_SECRET = "test-notify-link-secret-with-at-least-32-chars";
 
 const HTTP = {
   ok: 200,
+  created: 201,
   noContent: 204,
   badRequest: 400,
   unauthorized: 401,
@@ -31,8 +38,13 @@ const HTTP = {
 const COUNT_ZERO = 0;
 const COUNT_ONE = 1;
 const COUNT_TWO = 2;
+const TEN_MINUTES_MS = 600_000;
+const TEST_TELEGRAM_BOT_USERNAME = "GemTradeTestBot";
+const TEST_TELEGRAM_CHAT_ID = 888_001_001;
 const UNREAD_COUNT_PATH = "/notifications/unread-count";
 const SETTINGS_PATH = "/notification-settings";
+const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
+const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
 
 interface NotificationDto {
   readonly id: string;
@@ -106,16 +118,18 @@ async function getNotifications(path: string, cookie?: string) {
 }
 
 async function requestApi(input: {
-  readonly method: "GET" | "POST" | "PUT";
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
   readonly path: string;
   readonly cookie?: string;
   readonly payload?: Record<string, unknown>;
   readonly omitOrigin?: boolean;
+  readonly targetApp?: FastifyInstance;
 }) {
   const headers: Record<string, string> = {};
   if (!input.omitOrigin) headers["origin"] = APP_ORIGIN;
   if (input.cookie !== undefined) headers["cookie"] = input.cookie;
-  return app.inject({
+  const instance = input.targetApp ?? app;
+  return instance.inject({
     method: input.method,
     url: `${API_PREFIX}${input.path}`,
     headers,
@@ -364,7 +378,7 @@ describe("Notification settings for unverified user (Ruling 2)", () => {
       quiet: { enabled: true, start: "22:00", end: "07:00" },
       channels: {
         email: { connected: true, verified: false },
-        telegram: { connected: false },
+        telegram: { connected: false, available: false },
         push: { connected: false },
       },
       preferences: buildPreferences({ email: false, telegram: false, push: false }),
@@ -442,5 +456,107 @@ describe("GET /api/v1/notifications/unsubscribe (public, Ruling 8)", () => {
     const settings = afterValid.json<NotificationSettings>();
     expect(settings.preferences.alerts.email).toBe(false);
     expect(settings.preferences.orders.email).toBe(true);
+  });
+});
+
+async function buildTelegramApp(): Promise<FastifyInstance> {
+  const instance = buildApp({
+    db,
+    redis,
+    subscriber: inertSubscriber(),
+    mailer: new FakeMailer(),
+    clock: () => clock.now(),
+    appOrigin: APP_ORIGIN,
+    notifyLinkSecret: TEST_LINK_SECRET,
+    telegramBotUsername: TEST_TELEGRAM_BOT_USERNAME,
+  });
+  await instance.ready();
+  return instance;
+}
+
+describe("Telegram channel routes disabled (F-13)", () => {
+  it("returns 422 on POST /notification-channels/telegram/link when TELEGRAM_BOT_USERNAME is unset", async () => {
+    const user = await createUser("notif-tg-disabled", true);
+    const response = await requestApi({
+      method: "POST",
+      path: TELEGRAM_LINK_PATH,
+      cookie: user.cookie,
+    });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.headers["content-type"]).toContain("application/problem+json");
+  });
+});
+
+describe("Telegram channel link route (F-13)", () => {
+  it("creates a 10-minute one-time link and exposes channels.telegram.available=true", async () => {
+    const appWithTelegram = await buildTelegramApp();
+    try {
+      const user = await createUser("notif-tg-link", true);
+      const settingsResponse = await requestApi({
+        method: "GET",
+        path: SETTINGS_PATH,
+        cookie: user.cookie,
+        targetApp: appWithTelegram,
+      });
+      expect(settingsResponse.statusCode).toBe(HTTP.ok);
+      expect(settingsResponse.json<NotificationSettings>().channels.telegram).toEqual({
+        connected: false,
+        available: true,
+      });
+
+      const linkResponse = await requestApi({
+        method: "POST",
+        path: TELEGRAM_LINK_PATH,
+        cookie: user.cookie,
+        targetApp: appWithTelegram,
+      });
+      expect(linkResponse.statusCode).toBe(HTTP.created);
+      const body = linkResponse.json<TelegramLinkResponse>();
+      const parsedUrl = new URL(body.url);
+      expect(parsedUrl.origin).toBe("https://t.me");
+      expect(parsedUrl.pathname).toBe(`/${TEST_TELEGRAM_BOT_USERNAME}`);
+      const code = parsedUrl.searchParams.get("start");
+      expect(code).not.toBeNull();
+      expect(new Date(body.expiresAt).getTime()).toBe(clock.now().getTime() + TEN_MINUTES_MS);
+
+      const dbLink = await db
+        .selectFrom("telegram_links")
+        .select(["user_id", "expires_at"])
+        .where("code", "=", code ?? "")
+        .executeTakeFirst();
+      expect(dbLink?.user_id).toBe(user.userId);
+    } finally {
+      await appWithTelegram.close();
+    }
+  });
+});
+
+describe("Telegram channel unlink route (F-13)", () => {
+  it("unlinks telegram_chats via DELETE /notification-channels/telegram", async () => {
+    const appWithTelegram = await buildTelegramApp();
+    try {
+      const user = await createUser("notif-tg-delete", true);
+      await db
+        .insertInto("telegram_chats")
+        .values({ user_id: user.userId, chat_id: TEST_TELEGRAM_CHAT_ID, linked_at: clock.now() })
+        .execute();
+
+      const deleteResponse = await requestApi({
+        method: "DELETE",
+        path: TELEGRAM_CHANNEL_PATH,
+        cookie: user.cookie,
+        targetApp: appWithTelegram,
+      });
+      expect(deleteResponse.statusCode).toBe(HTTP.noContent);
+
+      const chatAfterDelete = await db
+        .selectFrom("telegram_chats")
+        .select("chat_id")
+        .where("user_id", "=", user.userId)
+        .executeTakeFirst();
+      expect(chatAfterDelete).toBeUndefined();
+    } finally {
+      await appWithTelegram.close();
+    }
   });
 });

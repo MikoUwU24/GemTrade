@@ -47,6 +47,8 @@ export interface AppDeps {
   readonly appOrigin: string;
   /** HMAC secret for signing/verifying notification unsubscribe links (>= 32 chars). */
   readonly notifyLinkSecret?: string;
+  /** Optional Telegram bot username (without leading @); when omitted, Telegram linking is disabled. */
+  readonly telegramBotUsername?: string;
   readonly wsOptions?: GatewayOptions;
 }
 
@@ -119,6 +121,9 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     db: deps.db,
     clock: deps.clock,
     notifyLinkSecret: deps.notifyLinkSecret ?? DEFAULT_TEST_NOTIFY_LINK_SECRET,
+    ...(deps.telegramBotUsername === undefined
+      ? {}
+      : { telegramBotUsername: deps.telegramBotUsername }),
   });
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(tradingRoutes, {

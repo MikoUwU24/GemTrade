@@ -2,6 +2,7 @@ import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
   notificationSettingsSchema,
+  telegramLinkResponseSchema,
   type NotificationCategory,
   type NotificationChannel,
   type NotificationSettings as NotificationSettingsData,
@@ -17,6 +18,8 @@ import { messageForError } from "../../auth/error-messages";
 
 const SETTINGS_QUERY_KEY = ["notification-settings"] as const;
 const SETTINGS_PATH = "/notification-settings";
+const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
+const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
 
 const CATEGORY_LABELS: Readonly<Record<NotificationCategory, string>> = {
   alerts: "Cảnh báo",
@@ -41,12 +44,55 @@ function isChannelAvailable(
   return channels.push.connected;
 }
 
+interface TelegramHeaderActions {
+  readonly onConnect: () => void;
+  readonly onDisconnect: () => void;
+  readonly busy: boolean;
+}
+
 interface ChannelHeaderProperties {
   readonly channel: NotificationChannel;
   readonly channels: NotificationSettingsData["channels"];
+  readonly telegram: TelegramHeaderActions;
 }
 
-function ChannelHeader({ channel, channels }: ChannelHeaderProperties) {
+function TelegramChannelControl({
+  channelState,
+  actions,
+}: {
+  readonly channelState: NotificationSettingsData["channels"]["telegram"];
+  readonly actions: TelegramHeaderActions;
+}) {
+  if (channelState.connected) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={actions.busy}
+        onClick={actions.onDisconnect}
+        className="h-6 px-2 text-xs"
+      >
+        Ngắt kết nối
+      </Button>
+    );
+  }
+  if (channelState.available === false) return null;
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={actions.busy}
+      onClick={actions.onConnect}
+      className="h-6 px-2 text-xs"
+    >
+      Kết nối
+    </Button>
+  );
+}
+
+function ChannelHeader({ channel, channels, telegram }: ChannelHeaderProperties) {
   const available = isChannelAvailable(channels, channel);
   return (
     <th scope="col" className={`px-3 py-2 text-center font-medium ${available ? "" : "opacity-50"}`}>
@@ -55,7 +101,10 @@ function ChannelHeader({ channel, channels }: ChannelHeaderProperties) {
         {!available && channel === "email" && (
           <span className="text-xs font-normal text-muted-foreground">Xác thực email để nhận</span>
         )}
-        {!available && channel !== "email" && (
+        {channel === "telegram" && (
+          <TelegramChannelControl channelState={channels.telegram} actions={telegram} />
+        )}
+        {!available && channel === "push" && channels.push.available !== false && (
           <Button
             type="button"
             variant="outline"
@@ -101,9 +150,10 @@ interface PreferencesTableProperties {
   readonly channels: NotificationSettingsData["channels"];
   readonly preferences: NotificationSettingsUpdate["preferences"];
   readonly onToggle: (category: NotificationCategory, channel: NotificationChannel) => void;
+  readonly telegram: TelegramHeaderActions;
 }
 
-function PreferencesTable({ channels, preferences, onToggle }: PreferencesTableProperties) {
+function PreferencesTable({ channels, preferences, onToggle, telegram }: PreferencesTableProperties) {
   return (
     <div className="overflow-x-auto rounded-md border">
       <table className="w-full text-sm">
@@ -113,7 +163,7 @@ function PreferencesTable({ channels, preferences, onToggle }: PreferencesTableP
               Nhóm thông báo
             </th>
             {NOTIFICATION_CHANNELS.map((channel) => (
-              <ChannelHeader key={channel} channel={channel} channels={channels} />
+              <ChannelHeader key={channel} channel={channel} channels={channels} telegram={telegram} />
             ))}
           </tr>
         </thead>
@@ -253,9 +303,91 @@ function useNotificationSettingsState() {
   return { settingsQuery, saveMutation, current, savedNotice, setSavedNotice, handleToggle, handleQuietChange };
 }
 
+function TelegramLinkBanner({ url }: { readonly url: string }) {
+  return (
+    <div className="rounded-md border bg-muted/30 p-3 text-sm">
+      <p>Mở liên kết dưới đây trong vòng 10 phút để hoàn tất kết nối Telegram:</p>
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="mt-1 inline-block break-all font-medium text-primary underline"
+      >
+        {url}
+      </a>
+    </div>
+  );
+}
+
+function useTelegramChannel() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [linkUrl, setLinkUrl] = useState<string | null>(null);
+
+  const linkMutation = useMutation({
+    mutationFn: async () => telegramLinkResponseSchema.parse(await api.send("POST", TELEGRAM_LINK_PATH)),
+    onSuccess: (data) => {
+      setLinkUrl(data.url);
+    },
+  });
+
+  const unlinkMutation = useMutation({
+    mutationFn: async () => {
+      await api.send("DELETE", TELEGRAM_CHANNEL_PATH);
+    },
+    onSuccess: () => {
+      setLinkUrl(null);
+      // fire-and-forget: refresh settings cache after unlinking Telegram
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
+    },
+  });
+
+  const onConnect = useCallback(() => {
+    linkMutation.mutate();
+  }, [linkMutation]);
+
+  const onDisconnect = useCallback(() => {
+    unlinkMutation.mutate();
+  }, [unlinkMutation]);
+
+  const error = linkMutation.error ?? unlinkMutation.error;
+  const actions: TelegramHeaderActions = useMemo(
+    () => ({
+      onConnect,
+      onDisconnect,
+      busy: linkMutation.isPending || unlinkMutation.isPending,
+    }),
+    [onConnect, onDisconnect, linkMutation.isPending, unlinkMutation.isPending],
+  );
+
+  return { linkUrl, error, actions };
+}
+
+function TelegramFeedback({
+  linkUrl,
+  connected,
+  error,
+}: {
+  readonly linkUrl: string | null;
+  readonly connected: boolean;
+  readonly error: unknown;
+}) {
+  return (
+    <>
+      {linkUrl !== null && !connected && <TelegramLinkBanner url={linkUrl} />}
+      {error !== null && (
+        <p role="alert" className="text-sm text-destructive">
+          {messageForError(error)}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function NotificationSettings() {
   const { settingsQuery, saveMutation, current, savedNotice, setSavedNotice, handleToggle, handleQuietChange } =
     useNotificationSettingsState();
+  const telegram = useTelegramChannel();
 
   const handleSubmit = useCallback(
     (event: FormEvent) => {
@@ -282,6 +414,12 @@ export function NotificationSettings() {
             channels={settingsQuery.data.channels}
             preferences={current.preferences}
             onToggle={handleToggle}
+            telegram={telegram.actions}
+          />
+          <TelegramFeedback
+            linkUrl={telegram.linkUrl}
+            connected={settingsQuery.data.channels.telegram.connected}
+            error={telegram.error}
           />
           <QuietHoursSection quiet={current.quiet} onChange={handleQuietChange} />
           {saveMutation.isError && (

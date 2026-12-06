@@ -7,7 +7,11 @@ import { createFakeClient, problem, route, type FakeRoute } from "../../auth/tes
 import { NotificationSettings } from "./NotificationSettings";
 
 const SETTINGS_PATH = "/notification-settings";
+const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
+const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
 const SAVE_BUTTON = "Lưu cài đặt thông báo";
+const TELEGRAM_BOT_LINK_URL = "https://t.me/GemTradeBot?start=one-time-code-123";
+const TELEGRAM_LINK_EXPIRES_AT = "2030-01-09T03:10:00.000Z";
 
 function makeSettings(
   overrides: Partial<NotificationSettingsDto> = {},
@@ -122,5 +126,74 @@ describe("NotificationSettings — saving", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Thông tin không hợp lệ");
+  });
+});
+
+describe("NotificationSettings — Telegram connect (F-13)", () => {
+  it("hides the Telegram connect button when channels.telegram.available is false", async () => {
+    const disabled = makeSettings({
+      channels: {
+        email: { connected: true, verified: true },
+        telegram: { connected: false, available: false },
+        push: { connected: false, available: false },
+      },
+    });
+    renderSettings([route("GET", SETTINGS_PATH, () => disabled)]);
+
+    await screen.findByRole("switch", { name: "Cảnh báo - Telegram" });
+    expect(screen.queryByRole("button", { name: "Kết nối" })).toBeNull();
+  });
+
+  it("creates and displays a Telegram deep link when clicking Kết nối", async () => {
+    const enabled = makeSettings({
+      channels: {
+        email: { connected: true, verified: true },
+        telegram: { connected: false, available: true },
+        push: { connected: false, available: false },
+      },
+    });
+    const { send } = renderSettings([
+      route("GET", SETTINGS_PATH, () => enabled),
+      route("POST", TELEGRAM_LINK_PATH, () => ({
+        url: TELEGRAM_BOT_LINK_URL,
+        expiresAt: TELEGRAM_LINK_EXPIRES_AT,
+      })),
+    ]);
+
+    const connectButton = await screen.findByRole("button", { name: "Kết nối" });
+    fireEvent.click(connectButton);
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith("POST", TELEGRAM_LINK_PATH));
+    const link = await screen.findByRole("link", { name: TELEGRAM_BOT_LINK_URL });
+    expect(link.getAttribute("href")).toBe(TELEGRAM_BOT_LINK_URL);
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+});
+
+describe("NotificationSettings — Telegram disconnect (F-13)", () => {
+  it("shows Ngắt kết nối when Telegram is connected and calls DELETE on click", async () => {
+    let connected = true;
+    const { send } = renderSettings([
+      route("GET", SETTINGS_PATH, () =>
+        makeSettings({
+          channels: {
+            email: { connected: true, verified: true },
+            telegram: { connected, available: true },
+            push: { connected: false, available: false },
+          },
+        }),
+      ),
+      route("DELETE", TELEGRAM_CHANNEL_PATH, () => {
+        connected = false;
+        return undefined;
+      }),
+    ]);
+
+    const disconnectButton = await screen.findByRole("button", { name: "Ngắt kết nối" });
+    fireEvent.click(disconnectButton);
+
+    await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", TELEGRAM_CHANNEL_PATH));
+    await screen.findByRole("button", { name: "Kết nối" });
   });
 });

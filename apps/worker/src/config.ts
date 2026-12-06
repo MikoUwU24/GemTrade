@@ -24,6 +24,7 @@ const envSchema = z.object({
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
   NOTIFY_LINK_SECRET: z.string().optional(),
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
 });
 
 interface WorkerJobsConfig {
@@ -38,6 +39,7 @@ interface WorkerNotifierConfig {
   readonly mailFrom: string;
   readonly appOrigin: string;
   readonly notifyLinkSecret: string;
+  readonly telegramBotToken?: string;
 }
 
 export interface WorkerConfig {
@@ -93,12 +95,16 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
         `NOTIFY_LINK_SECRET must be set (at least ${String(MIN_SECRET_LENGTH)} characters) when notifier role is enabled`,
       );
     }
+    const telegramBotToken = values.TELEGRAM_BOT_TOKEN?.trim();
     notifier = {
       pollMs: values.NOTIFIER_POLL_MS,
       smtpUrl: values.SMTP_URL,
       mailFrom: values.MAIL_FROM,
       appOrigin: values.APP_ORIGIN,
       notifyLinkSecret: secret,
+      ...(telegramBotToken !== undefined && telegramBotToken.length > 0
+        ? { telegramBotToken }
+        : {}),
     };
   }
   return {

@@ -65,9 +65,11 @@ export const notificationSettingsSchema = z.object({
     }),
     telegram: z.object({
       connected: z.boolean(),
+      available: z.boolean().optional(),
     }),
     push: z.object({
       connected: z.boolean(),
+      available: z.boolean().optional(),
     }),
   }),
   preferences: notificationPreferencesSchema,
@@ -76,6 +78,11 @@ export const notificationSettingsSchema = z.object({
 export const notificationSettingsUpdateSchema = z.strictObject({
   quiet: quietHoursSchema,
   preferences: notificationPreferencesSchema,
+});
+
+export const telegramLinkResponseSchema = z.object({
+  url: z.url(),
+  expiresAt: z.iso.datetime(),
 });
 
 export const unreadCountSchema = z.object({
@@ -110,4 +117,5 @@ export type NotificationList = z.infer<typeof notificationListSchema>;
 export type NotificationsQuery = z.infer<typeof notificationsQuerySchema>;
 export type NotificationSettings = z.infer<typeof notificationSettingsSchema>;
 export type NotificationSettingsUpdate = z.infer<typeof notificationSettingsUpdateSchema>;
+export type TelegramLinkResponse = z.infer<typeof telegramLinkResponseSchema>;
 export type UnreadCount = z.infer<typeof unreadCountSchema>;

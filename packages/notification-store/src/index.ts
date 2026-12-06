@@ -30,8 +30,17 @@ export {
   saveSettings,
   type ChannelUnavailableReason,
   type DisableEmailCategoryInput,
+  type LoadSettingsOptions,
   type SaveSettingsInput,
 } from "./settings.js";
+export {
+  createTelegramLink,
+  TELEGRAM_LINK_TTL_MS,
+  unlinkTelegramChat,
+  unlinkTelegramChatByChatId,
+  type CreateTelegramLinkInput,
+  type TelegramLinkResult,
+} from "./telegram.js";
 export {
   signUnsubscribe,
   verifyUnsubscribe,

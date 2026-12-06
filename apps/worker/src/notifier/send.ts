@@ -20,6 +20,7 @@ export interface DeliveryTarget {
   readonly userId: string;
   readonly email: string;
   readonly category: NotificationCategory;
+  readonly telegramChatId?: number | null;
 }
 
 export type SendResult =
@@ -53,6 +54,7 @@ interface RawClaimedRow {
   readonly notification_created_at: Date;
   readonly read_at: Date | null;
   readonly email: string;
+  readonly telegram_chat_id: number | null;
 }
 
 interface ClaimedDelivery {
@@ -63,6 +65,7 @@ interface ClaimedDelivery {
   readonly deliveryCreatedAt: Date;
   readonly userId: string;
   readonly email: string;
+  readonly telegramChatId: number | null;
   readonly notificationCreatedAt: Date;
   readonly notification: Notification;
 }
@@ -159,6 +162,7 @@ function mapClaimedRow(row: RawClaimedRow): ClaimedDelivery {
     deliveryCreatedAt: new Date(row.delivery_created_at),
     userId: row.user_id,
     email: row.email,
+    telegramChatId: row.telegram_chat_id,
     notificationCreatedAt: createdAt,
     notification,
   };
@@ -222,10 +226,12 @@ async function selectDueDeliveries(
       n.payload,
       n.created_at AS notification_created_at,
       n.read_at,
-      u.email
+      u.email,
+      tc.chat_id AS telegram_chat_id
     FROM notification_deliveries nd
     JOIN notifications n ON n.id = nd.notification_id
     JOIN users u ON u.id = n.user_id
+    LEFT JOIN telegram_chats tc ON tc.user_id = n.user_id
     WHERE nd.status = 'pending'
       AND nd.scheduled_at <= ${now}
       AND nd.channel IN (${sql.join(options.channels)})
@@ -415,7 +421,12 @@ async function deliverUnit(
 
   const result = await invokeSender(
     sender,
-    { userId: first.userId, email: first.email, category },
+    {
+      userId: first.userId,
+      email: first.email,
+      category,
+      telegramChatId: first.telegramChatId,
+    },
     message,
   );
 

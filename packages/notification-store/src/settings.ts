@@ -9,10 +9,16 @@ import {
 import type { DB } from "@gemtrade/db";
 import type { Kysely, Transaction } from "kysely";
 
+export interface LoadSettingsOptions {
+  readonly telegramAvailable?: boolean;
+  readonly pushAvailable?: boolean;
+}
+
 export interface SaveSettingsInput {
   readonly userId: string;
   readonly update: NotificationSettingsUpdate;
   readonly now?: Date;
+  readonly availability?: LoadSettingsOptions;
 }
 
 export interface DisableEmailCategoryInput {
@@ -59,7 +65,11 @@ function defaultEnabledForChannel(channels: ChannelStates, channel: Notification
   }
 }
 
-async function loadChannelStates(db: DatabaseExecutor, userId: string): Promise<ChannelStates> {
+async function loadChannelStates(
+  db: DatabaseExecutor,
+  userId: string,
+  options?: LoadSettingsOptions,
+): Promise<ChannelStates> {
   const [user, telegram, push] = await Promise.all([
     db
       .selectFrom("users")
@@ -85,8 +95,14 @@ async function loadChannelStates(db: DatabaseExecutor, userId: string): Promise<
 
   return {
     email: { connected: true, verified: user.email_verified_at !== null },
-    telegram: { connected: telegram !== undefined },
-    push: { connected: push !== undefined },
+    telegram: {
+      connected: telegram !== undefined,
+      ...(options?.telegramAvailable === undefined ? {} : { available: options.telegramAvailable }),
+    },
+    push: {
+      connected: push !== undefined,
+      ...(options?.pushAvailable === undefined ? {} : { available: options.pushAvailable }),
+    },
   };
 }
 
@@ -153,9 +169,13 @@ function collectOverrideRows(
 }
 
 /** Loads notification settings for a user, merging stored overrides with Ruling 2 defaults. */
-export async function loadSettings(db: Kysely<DB>, userId: string): Promise<NotificationSettings> {
+export async function loadSettings(
+  db: Kysely<DB>,
+  userId: string,
+  options?: LoadSettingsOptions,
+): Promise<NotificationSettings> {
   const [channels, settingsRow, overrideRows] = await Promise.all([
-    loadChannelStates(db, userId),
+    loadChannelStates(db, userId, options),
     db
       .selectFrom("notification_settings")
       .select(["quiet_enabled", "quiet_start", "quiet_end"])
@@ -192,7 +212,7 @@ export async function saveSettings(
   const now = input.now ?? new Date();
 
   return db.transaction().execute(async (trx) => {
-    const channels = await loadChannelStates(trx, input.userId);
+    const channels = await loadChannelStates(trx, input.userId, input.availability);
     assertChannelsAvailable(channels, input.update.preferences);
 
     await trx
