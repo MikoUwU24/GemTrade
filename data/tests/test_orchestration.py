@@ -24,6 +24,7 @@ from gemtrade_data.orchestration.assets import (
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
     PREOPEN_ASSETS,
+    SCREENER_ASSETS,
     SCREENER_GROUP,
 )
 from gemtrade_data.orchestration.definitions import CHECKS, defs
@@ -264,9 +265,12 @@ def test_definitions_load() -> None:
     assert screener_schedule.execution_timezone == "Asia/Ho_Chi_Minh"
     screener_job = defs.resolve_job_def("screener_build")
     assert {key.to_user_string() for key in screener_job.asset_layer.executable_asset_keys} == {
-        "screener_snapshot"
+        "screener_snapshot",
+        "screen_diff",
     }
     assert asset_graph.get(AssetKey("screener_snapshot")).group_name == SCREENER_GROUP
+    assert asset_graph.get(AssetKey("screen_diff")).group_name == SCREENER_GROUP
+    assert asset_graph.get(AssetKey("screen_diff")).parent_keys == {AssetKey("screener_snapshot")}
     assert SCREENER_GROUP == "screener"
     # The code server loads every job; a job named like one of its assets only fails here.
     defs.get_repository_def().load_all_definitions()
@@ -314,6 +318,61 @@ def test_financial_statements_asset_invokes_sync_financials_and_records_metadata
     assert mat.metadata["status"].value == "success"
     assert mat.metadata["symbols_ok"].value == 2
     assert mat.metadata["ssi_cross_check"].value == "skipped"
+
+
+def test_screen_diff_asset_calls_trading_jobs_with_latest_as_of(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    latest_date = datetime.date(2030, 4, 2)
+    called: list[tuple[str, datetime.date]] = []
+
+    class RecordingJobs:
+        def run(self, name: str, trading_date: datetime.date) -> InternalJobResult:
+            called.append((name, trading_date))
+            return InternalJobResult.model_validate(
+                {
+                    "job": name,
+                    "tradingDate": trading_date.isoformat(),
+                    "status": "success",
+                    "rows": 1,
+                    "detail": {
+                        "asOf": trading_date.isoformat(),
+                        "previousAsOf": "2030-04-01",
+                        "screensChecked": 1,
+                        "notificationsSent": 1,
+                    },
+                }
+            )
+
+    monkeypatch.setattr(assets_module, "_latest_screener_as_of", lambda _conn, _fb: latest_date)
+    monkeypatch.setattr(
+        assets_module,
+        "build_screener",
+        lambda _settings: JobOutcome(
+            rows=10,
+            status="success",
+            detail={"as_of": latest_date.isoformat(), "failed_nodes": []},
+        ),
+    )
+    monkeypatch.setattr(
+        assets_module,
+        "run_recorded",
+        lambda _conn, _job, _partition, work: work(),
+    )
+
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+    gemtrade.trading_jobs = lambda: RecordingJobs()  # type: ignore[method-assign, assignment]
+
+    result = materialize(
+        SCREENER_ASSETS,
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+
+    assert result.success
+    assert _materialized(result) == {"screener_snapshot", "screen_diff"}
+    assert called == [("screen-diff", latest_date)]
 
 
 def test_financial_statements_asset_fails_when_sync_returns_failed(

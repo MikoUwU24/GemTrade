@@ -12,6 +12,7 @@ export const NEW_NOTIFICATION_TOAST = "Bạn có thông báo mới.";
 const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const FALLBACK_HREF = "/notifications";
 const TRADE_HREF = "/trade";
+const SCREENER_HREF = "/screener";
 
 const VI_NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN");
 const ORDER_SIDE_LABELS: Readonly<Record<string, string>> = {
@@ -157,6 +158,24 @@ function formatEmailLimitReached(payload: Payload): NotificationDisplay {
   };
 }
 
+function readCount(payload: Payload, key: string): number {
+  const value = payload[key];
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+  return 0;
+}
+
+function formatScreenChanged(payload: Payload): NotificationDisplay {
+  const name = readString(payload, "screenName");
+  const label = name === null ? "Bộ lọc đã lưu" : `Bộ lọc "${name}"`;
+  const enteredCount = readCount(payload, "enteredCount");
+  const exitedCount = readCount(payload, "exitedCount");
+  return {
+    title: `${label} có thay đổi`,
+    body: `Có ${String(enteredCount)} mã mới vào và ${String(exitedCount)} mã rời khỏi danh sách.`,
+    href: SCREENER_HREF,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -166,6 +185,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => Notifi
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,
   email_limit_reached: formatEmailLimitReached,
+  screen_changed: formatScreenChanged,
 };
 
 export function formatNotification(notification: Pick<Notification, "type" | "payload">): NotificationDisplay {

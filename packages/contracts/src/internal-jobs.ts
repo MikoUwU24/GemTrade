@@ -6,6 +6,7 @@ export const INTERNAL_JOB_NAMES = [
   "expire-instruments",
   "mark-to-market",
   "reconcile-ledger",
+  "screen-diff",
 ] as const;
 
 export const internalJobNameSchema = z.enum(INTERNAL_JOB_NAMES);

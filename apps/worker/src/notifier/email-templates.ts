@@ -118,6 +118,36 @@ function formatEmailLimitReached(payload: Readonly<Record<string, unknown>>): No
   };
 }
 
+const SCREEN_PREVIEW_LIMIT = 5;
+
+function readNonNegativeInt(payload: Readonly<Record<string, unknown>>, key: string): number {
+  const value = payload[key];
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0) return value;
+  return 0;
+}
+
+function readSymbolPreview(payload: Readonly<Record<string, unknown>>, key: string): string {
+  const value = payload[key];
+  if (!Array.isArray(value)) return "";
+  const symbols = value
+    .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    .slice(0, SCREEN_PREVIEW_LIMIT);
+  return symbols.length > 0 ? ` (${symbols.join(", ")})` : "";
+}
+
+function formatScreenChanged(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const name = readString(payload, "screenName");
+  const label = name === null ? "Bộ lọc đã lưu" : `Bộ lọc "${name}"`;
+  const enteredCount = readNonNegativeInt(payload, "enteredCount");
+  const exitedCount = readNonNegativeInt(payload, "exitedCount");
+  const enteredPreview = readSymbolPreview(payload, "entered");
+  const exitedPreview = readSymbolPreview(payload, "exited");
+  return {
+    subject: `${label} có thay đổi`,
+    summary: `${label} có ${String(enteredCount)} mã mới vào${enteredPreview} và ${String(exitedCount)} mã rời khỏi danh sách${exitedPreview}.`,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -127,6 +157,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<st
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,
   email_limit_reached: formatEmailLimitReached,
+  screen_changed: formatScreenChanged,
 };
 
 function describeNotification(notification: Notification): NotificationCopy {

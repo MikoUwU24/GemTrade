@@ -589,7 +589,8 @@
             "apply-corporate-actions",
             "expire-instruments",
             "mark-to-market",
-            "reconcile-ledger"
+            "reconcile-ledger",
+            "screen-diff"
           ]
         },
         "tradingDate": {

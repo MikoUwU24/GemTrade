@@ -246,6 +246,9 @@ importers:
       '@gemtrade/notification-store':
         specifier: workspace:*
         version: link:../../packages/notification-store
+      '@gemtrade/screener':
+        specifier: workspace:*
+        version: link:../../packages/screener
       '@gemtrade/trading-core':
         specifier: workspace:*
         version: link:../../packages/trading-core
