@@ -156,6 +156,37 @@ describe("handleTelegramStart one-time link", () => {
   });
 });
 
+describe("handleTelegramStart private-chat guard (R13)", () => {
+  it("rejects non-private chats without consuming the link code (R13)", async () => {
+    const user = await createTestUser("link-group");
+    const link = await createTelegramLink(db, { userId: user.id, now: BASE_NOW });
+
+    const groupAttempt = await handleTelegramStart(db, {
+      chatId: CHAT_ID_SECONDARY,
+      code: link.code,
+      chatType: "group",
+      now: BASE_NOW,
+    });
+    expect(groupAttempt.linked).toBe(false);
+    expect(groupAttempt.reply).toMatch(/riêng|trực tiếp/i);
+
+    const afterGroup = await db
+      .selectFrom("telegram_chats")
+      .select("chat_id")
+      .where("user_id", "=", user.id)
+      .executeTakeFirst();
+    expect(afterGroup).toBeUndefined();
+
+    const privateAttempt = await handleTelegramStart(db, {
+      chatId: CHAT_ID_PRIMARY,
+      code: link.code,
+      chatType: "private",
+      now: BASE_NOW,
+    });
+    expect(privateAttempt.linked).toBe(true);
+  });
+});
+
 describe("handleTelegramStart expiry & handleTelegramStop", () => {
   it("rejects an expired link code (> 10 minutes) without modifying telegram_chats", async () => {
     const user = await createTestUser("link-expired");

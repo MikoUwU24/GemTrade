@@ -18,10 +18,13 @@ const REPLY_LINKED =
 const REPLY_UNLINKED =
   "Đã ngắt kết nối Telegram khỏi GemTrade. Bạn sẽ không nhận thêm thông báo tại đây.";
 const REPLY_NOT_LINKED = "Tài khoản Telegram này hiện chưa kết nối với GemTrade.";
+const REPLY_PRIVATE_CHAT_ONLY =
+  "Vui lòng nhắn tin trực tiếp (chat riêng) với bot để kết nối tài khoản GemTrade.";
 
 export interface TelegramStartInput {
   readonly chatId: number;
   readonly code: string;
+  readonly chatType?: string;
   readonly now?: Date;
 }
 
@@ -78,6 +81,9 @@ export async function handleTelegramStart(
   db: Kysely<DB>,
   input: TelegramStartInput,
 ): Promise<TelegramStartResult> {
+  if (input.chatType !== undefined && input.chatType !== "private") {
+    return { linked: false, reply: REPLY_PRIVATE_CHAT_ONLY };
+  }
   const code = input.code.trim();
   if (code.length === 0) {
     return { linked: false, reply: REPLY_MISSING_CODE };
@@ -160,6 +166,7 @@ export async function startTelegramBot(deps: TelegramBotDeps): Promise<void> {
     const result = await handleTelegramStart(deps.db, {
       chatId: context.chat.id,
       code: context.match,
+      chatType: context.chat.type,
       now: deps.now(),
     });
     await context.reply(result.reply);
