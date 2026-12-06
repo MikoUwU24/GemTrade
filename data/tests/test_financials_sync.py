@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, SAFE_DATABASE_NAME
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.vietcap_financials import (
     VN_TZ,
     FinancialItem,
@@ -364,10 +364,57 @@ def test_source_failure_keeps_old_rows_and_requeues(
     assert after_b_count_row is not None
     assert int(after_b_count_row[0]) == old_b_count
 
-    # Next pick_symbols picks failed FS_BBB BEFORE ok FS_AAA
-    next_pick = pick_symbols(fin_db, limit=2, now=BASE_NOW + timedelta(hours=2))
+    # Within 24h cooldown failed FS_BBB is skipped; after 24h it is picked BEFORE ok FS_AAA
+    during_cooldown = pick_symbols(fin_db, limit=2, now=BASE_NOW + timedelta(hours=2))
     fin_db.rollback()
-    assert next_pick == ["FS_BBB", "FS_AAA"]
+    assert during_cooldown == ["FS_AAA"]
+
+    after_cooldown = pick_symbols(fin_db, limit=2, now=BASE_NOW + timedelta(hours=26))
+    fin_db.rollback()
+    assert after_cooldown == ["FS_BBB", "FS_AAA"]
+
+
+@pytest.mark.db
+def test_permanent_symbol_errors_do_not_stall_nightly_sync(
+    fin_db: psycopg.Connection, tmp_path: Path
+) -> None:
+    bad_symbols = [f"FS_BAD{i}" for i in range(1, 6)]
+    good_symbols = [f"FS_GOOD{i}" for i in range(1, 4)]
+    all_symbols = [*bad_symbols, *good_symbols]
+    _seed_stocks(fin_db, all_symbols)
+
+    bundles = {sym: _load_fixture_symbol("FPT", sym) for sym in all_symbols}
+    fail_map: dict[str, Exception] = {
+        sym: SourceSymbolError(f"Vietcap returned HTTP 404 for /{sym}") for sym in bad_symbols
+    }
+    source = FakeFinancialsSource(bundles, fail_symbols=fail_map)
+
+    run1 = sync_financials(
+        fin_db,
+        source,
+        _make_bronze(tmp_path),
+        SyncOptions(max_symbols=20, run_id="r3-run1", now=lambda: BASE_NOW),
+    )
+    assert run1.status == "partial"
+    assert run1.detail["stopped_early"] is False
+    assert run1.detail["symbols_ok"] == len(good_symbols)
+    assert sorted(str(s) for s in run1.detail["symbols_failed"]) == sorted(bad_symbols)
+
+    # Second run 2 hours later (within 24h failed cooldown): still refreshes all 3 good symbols
+    run2 = sync_financials(
+        fin_db,
+        source,
+        _make_bronze(tmp_path),
+        SyncOptions(
+            max_symbols=20,
+            run_id="r3-run2",
+            now=lambda: BASE_NOW + timedelta(hours=2),
+        ),
+    )
+    assert run2.status == "success"
+    assert run2.detail["stopped_early"] is False
+    assert run2.detail["symbols_ok"] == len(good_symbols)
+    assert run2.detail["symbols_failed"] == []
 
 
 @pytest.mark.db

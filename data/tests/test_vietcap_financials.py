@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from gemtrade_data.adapters.base import SourceUnavailable
+from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.vietcap_financials import (
     DEFAULT_BASE_URL,
     FinancialsSource,
@@ -356,3 +356,33 @@ def test_non_numeric_int_fields_return_none() -> None:
     assert profile.issue_shares is None
     assert profile.shares_mkt_cap is None
     assert profile.name_vi == "Test Corp"
+
+
+def test_http_404_and_empty_data_raise_source_symbol_error() -> None:
+    def handle_404(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"successful": False, "msg": "Not Found"})
+
+    adapter_404 = VietcapFinancials(
+        _mock_client(httpx.MockTransport(handle_404)),
+        min_interval_s=0.0,
+        clock=lambda: 0.0,
+        sleep=lambda _s: None,
+    )
+    with pytest.raises(SourceSymbolError, match="404"):
+        adapter_404.statements("UNKNOWN", "INCOME_STATEMENT")
+
+    for empty_data in (None, {}):
+        adapter_empty = VietcapFinancials(
+            _mock_client(
+                httpx.MockTransport(
+                    lambda _req, d=empty_data: httpx.Response(
+                        200, json={"successful": True, "data": d}
+                    )
+                )
+            ),
+            min_interval_s=0.0,
+            clock=lambda: 0.0,
+            sleep=lambda _s: None,
+        )
+        with pytest.raises(SourceSymbolError):
+            adapter_empty.profile("UNKNOWN")

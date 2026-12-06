@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from gemtrade_data.adapters.base import SourceUnavailable
+from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 
 DEFAULT_BASE_URL = "https://trading.vietcap.com.vn/api/iq-insight-service/v1/company"
 DEFAULT_MIN_INTERVAL_S = 10.0
@@ -20,6 +20,7 @@ VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 HTTP_OK_MIN = 200
 HTTP_OK_MAX = 299
+HTTP_NOT_FOUND = 404
 YEAR_LENGTH_REPORT = 5
 MAX_QUARTER = 4
 
@@ -325,6 +326,9 @@ class VietcapFinancials:
         finally:
             self._last_call_at = self._clock()
 
+        if response.status_code == HTTP_NOT_FOUND:
+            raise SourceSymbolError(f"Vietcap returned HTTP 404 for {path}")
+
         if not (HTTP_OK_MIN <= response.status_code <= HTTP_OK_MAX):
             raise SourceUnavailable(
                 f"Vietcap returned HTTP {response.status_code} for {path}; wait and retry"
@@ -346,6 +350,8 @@ class VietcapFinancials:
             )
 
         data = payload.get("data")
+        if data is None or (isinstance(data, Mapping) and len(data) == 0):
+            raise SourceSymbolError(f"Vietcap returned empty data envelope for {path}")
         if not isinstance(data, Mapping):
             raise SourceUnavailable(f"Vietcap returned invalid data envelope for {path}")
         return data, response.text

@@ -49,6 +49,7 @@ BRONZE_DATASET = "financials"
 DEFAULT_MAX_SYMBOLS = 250
 MAX_CONSECUTIVE_FAILURES = 5
 EMPTY_COOLDOWN_DAYS = 7
+FAILED_COOLDOWN_HOURS = 24
 SHARE_MISMATCH_THRESHOLD = 0.01
 SECTIONS: tuple[Section, ...] = ("INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW")
 
@@ -157,6 +158,7 @@ def pick_symbols(
     now: datetime,
     exclude: Collection[str] = (),
     empty_cooldown_days: int = EMPTY_COOLDOWN_DAYS,
+    failed_cooldown_hours: int = FAILED_COOLDOWN_HOURS,
 ) -> list[str]:
     """Pick up to `limit` listed stocks by priority, locking rows with FOR UPDATE SKIP LOCKED."""
     if limit <= 0:
@@ -168,7 +170,8 @@ def pick_symbols(
         # block on uncommitted INSERT ... ON CONFLICT DO NOTHING.
         conn.commit()
 
-    cutoff = now - timedelta(days=empty_cooldown_days)
+    empty_cutoff = now - timedelta(days=empty_cooldown_days)
+    failed_cutoff = now - timedelta(hours=failed_cooldown_hours)
     rows = conn.execute(
         "SELECT f.symbol"
         " FROM financial_fetch_state f"
@@ -177,6 +180,11 @@ def pick_symbols(
         "   AND i.status = 'listed'"
         "   AND NOT ("
         "     f.status = 'empty'"
+        "     AND f.fetched_at IS NOT NULL"
+        "     AND f.fetched_at > %s"
+        "   )"
+        "   AND NOT ("
+        "     f.status = 'failed'"
         "     AND f.fetched_at IS NOT NULL"
         "     AND f.fetched_at > %s"
         "   )"
@@ -191,7 +199,7 @@ def pick_symbols(
         "   f.symbol ASC"
         " LIMIT %s"
         " FOR UPDATE OF f SKIP LOCKED",
-        (cutoff, list(exclude), limit),
+        (empty_cutoff, failed_cutoff, list(exclude), limit),
     ).fetchall()
     return [str(row[0]) for row in rows]
 
@@ -459,6 +467,13 @@ def _sync_one_symbol(
             section: source.statements(symbol, section) for section in SECTIONS
         }
         raw_profile = source.profile(symbol)
+    except SourceSymbolError as exc:
+        _update_fetch_state_failed(conn, symbol, now, str(exc))
+        conn.commit()
+        acc.symbols_failed.append(symbol)
+        acc.failures[symbol] = str(exc)
+        logger.warning("financials sync symbol error for %s: %s", symbol, exc)
+        return
     except SourceUnavailable as exc:
         _update_fetch_state_failed(conn, symbol, now, str(exc))
         conn.commit()
