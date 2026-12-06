@@ -2,6 +2,7 @@ import { RequireAuth } from "../../auth/RequireAuth";
 import { useMe } from "../../auth/use-me";
 import { DeleteAccountForm } from "./DeleteAccountForm";
 import { NicknameForm } from "./NicknameForm";
+import { NotificationSettings } from "./NotificationSettings";
 import { SessionList } from "./SessionList";
 
 function AccountContent() {
@@ -12,6 +13,7 @@ function AccountContent() {
       <h1 className="text-2xl font-semibold">Tài khoản</h1>
       <p className="text-sm text-muted-foreground">{me.email}</p>
       <NicknameForm nickname={me.nickname} />
+      <NotificationSettings />
       <SessionList />
       <DeleteAccountForm />
     </main>

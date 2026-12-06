@@ -22,6 +22,9 @@ export function AppHeader() {
         <Link to="/trade" className={NAV_CLASS}>
           Giao dịch
         </Link>
+        <Link to="/alerts" className={NAV_CLASS}>
+          Cảnh báo
+        </Link>
       </nav>
       <SymbolSearch className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0" />
       <div className="ml-auto flex items-center gap-3 py-1.5">

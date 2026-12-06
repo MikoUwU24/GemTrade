@@ -14,6 +14,7 @@ import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AccountPage } from "./pages/account/AccountPage";
+import { AlertsPage } from "./pages/alerts/AlertsPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
@@ -157,11 +158,30 @@ const notificationsRoute = createRoute({
   },
 });
 
+const alertsSearchSchema = z.object({
+  symbol: z.string().optional().catch(undefined),
+});
+
+const alertsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/alerts",
+  validateSearch: alertsSearchSchema,
+  component: function AlertsRoute() {
+    const { symbol } = alertsRoute.useSearch();
+    return (
+      <RequireAuth>
+        <AlertsPage initialSymbol={symbol} />
+      </RequireAuth>
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   boardRoute,
   symbolRoute,
   tradeRoute,
+  alertsRoute,
   notificationsRoute,
   loginRoute,
   registerRoute,

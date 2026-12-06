@@ -55,11 +55,18 @@ function SymbolSummary({ symbol, instrument, quote }: SymbolSummaryProperties) {
     <header className="panel flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3">
       <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
       {quote && quote.px > 0 && <QuoteHeader quote={quote} priceScale={instrument?.priceScale ?? 0} />}
-      <Button asChild className="ml-auto">
-        <Link to="/trade" search={tradeSearch}>
-          Đặt lệnh
-        </Link>
-      </Button>
+      <div className="ml-auto flex items-center gap-2">
+        <Button asChild variant="outline">
+          <Link to="/alerts" search={tradeSearch}>
+            Tạo cảnh báo
+          </Link>
+        </Button>
+        <Button asChild>
+          <Link to="/trade" search={tradeSearch}>
+            Đặt lệnh
+          </Link>
+        </Button>
+      </div>
     </header>
   );
 }
