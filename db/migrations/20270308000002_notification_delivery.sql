@@ -95,6 +95,9 @@ DROP TABLE notification_preferences;
 
 DROP INDEX notifications_undispatched_created_idx;
 
+DELETE FROM notifications
+  WHERE type IN ('order_filled', 'email_limit_reached');
+
 ALTER TABLE notifications
   DROP COLUMN dispatched_at,
   DROP CONSTRAINT notifications_type_check,
