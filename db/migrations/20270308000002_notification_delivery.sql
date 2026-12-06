@@ -15,6 +15,10 @@ ALTER TABLE notifications
   ),
   ADD COLUMN dispatched_at timestamptz NULL;
 
+UPDATE notifications
+  SET dispatched_at = created_at
+  WHERE dispatched_at IS NULL;
+
 CREATE INDEX notifications_undispatched_created_idx
   ON notifications (created_at)
   WHERE dispatched_at IS NULL;

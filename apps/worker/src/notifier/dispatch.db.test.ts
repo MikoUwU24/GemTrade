@@ -368,3 +368,31 @@ describe("dispatchPending VN date and digest counting", () => {
     expect(limitRows).toEqual([{ dedupe_key: `email-limit:${VN_DAY_DATE}` }]);
   });
 });
+
+const STALE_NOTIFICATION_HOURS = 25;
+const MS_PER_HOUR = 3_600_000;
+
+describe("dispatchPending age guard (R1)", () => {
+  it("marks notification created 25 h ago as dispatched with 0 deliveries", async () => {
+    const userId = await createTestUser("stale-25h");
+    const staleCreatedAt = new Date(VN_DAY_NOW.getTime() - STALE_NOTIFICATION_HOURS * MS_PER_HOUR);
+    const notifId = await seedNotification({ userId, createdAt: staleCreatedAt });
+
+    const count = await dispatchPending({ db, now: () => VN_DAY_NOW, log: silentLog }, { batchSize: DEFAULT_BATCH });
+    expect(count).toBe(SINGLE_COUNT);
+
+    const notif = await db
+      .selectFrom("notifications")
+      .select("dispatched_at")
+      .where("id", "=", notifId)
+      .executeTakeFirstOrThrow();
+    expect(notif.dispatched_at).not.toBeNull();
+
+    const deliveries = await db
+      .selectFrom("notification_deliveries")
+      .select("id")
+      .where("notification_id", "=", notifId)
+      .execute();
+    expect(deliveries).toHaveLength(ZERO_COUNT);
+  });
+});

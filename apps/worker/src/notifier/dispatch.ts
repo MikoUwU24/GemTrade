@@ -37,11 +37,14 @@ interface DispatchContext {
 }
 
 const DEFAULT_BATCH_SIZE = 50;
+const MAX_DISPATCH_AGE_HOURS = 24;
 const VN_UTC_OFFSET_HOURS = 7;
 const MINUTES_PER_HOUR = 60;
 const SECONDS_PER_MINUTE = 60;
 const MS_PER_SECOND = 1_000;
-const VN_UTC_OFFSET_MS = VN_UTC_OFFSET_HOURS * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+const MS_PER_HOUR = MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+const MAX_DISPATCH_AGE_MS = MAX_DISPATCH_AGE_HOURS * MS_PER_HOUR;
+const VN_UTC_OFFSET_MS = VN_UTC_OFFSET_HOURS * MS_PER_HOUR;
 const ISO_DATE_LENGTH = 10;
 
 function formatVnDate(date: Date): string {
@@ -70,8 +73,21 @@ async function countEmailsSentToday(
   return Number(row.count);
 }
 
+async function markDispatched(trx: Transaction<DB>, id: string, now: Date): Promise<void> {
+  await trx
+    .updateTable("notifications")
+    .set({ dispatched_at: now })
+    .where("id", "=", id)
+    .execute();
+}
+
 async function dispatchOne(context: DispatchContext, row: PendingNotificationRow): Promise<void> {
   const { trx, now, todayVnDate, plannedEmailsByUser } = context;
+  if (now.getTime() - row.created_at.getTime() > MAX_DISPATCH_AGE_MS) {
+    await markDispatched(trx, row.id, now);
+    return;
+  }
+
   const settings = await loadSettings(trx, row.user_id);
   const sentToday = await countEmailsSentToday(trx, row.user_id, todayVnDate);
   const plannedInBatch = plannedEmailsByUser.get(row.user_id) ?? 0;
@@ -114,11 +130,7 @@ async function dispatchOne(context: DispatchContext, row: PendingNotificationRow
     });
   }
 
-  await trx
-    .updateTable("notifications")
-    .set({ dispatched_at: now })
-    .where("id", "=", row.id)
-    .execute();
+  await markDispatched(trx, row.id, now);
 }
 
 /** Claims a batch of undispatched notifications using FOR UPDATE SKIP LOCKED and plans their deliveries. */
