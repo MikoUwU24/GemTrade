@@ -29,7 +29,7 @@ quarterly_items as (
         on p.symbol = qi.symbol
 ),
 
-all_quarters as (
+income_quarters as (
     select
         symbol,
         fiscal_year,
@@ -46,38 +46,17 @@ all_quarters as (
             fiscal_quarter,
             period_index
         from quarterly_items
-    ) distinct_all_quarters
-),
-
-latest_quarter as (
-    select
-        symbol,
-        fiscal_year as latest_fiscal_year,
-        fiscal_quarter as latest_fiscal_quarter
-    from all_quarters
-    where quarter_rank = 1
-),
-
-income_quarters as (
-    select
-        symbol,
-        period_index,
-        row_number() over (
-            partition by symbol
-            order by period_index desc
-        ) as quarter_rank
-    from (
-        select distinct
-            symbol,
-            period_index
-        from quarterly_items
         where statement = 'income_statement'
     ) distinct_income_quarters
 ),
 
+-- The reported quarter labels the TTM and YoY window, so it follows the income statement
+-- even when a newer balance sheet has been published.
 latest_income_quarter as (
     select
         symbol,
+        fiscal_year as latest_fiscal_year,
+        fiscal_quarter as latest_fiscal_quarter,
         period_index as latest_income_period_index
     from income_quarters
     where quarter_rank = 1
@@ -174,8 +153,8 @@ select
     p.company_type,
     p.issue_shares,
     p.industry,
-    lq.latest_fiscal_year,
-    lq.latest_fiscal_quarter,
+    liq.latest_fiscal_year,
+    liq.latest_fiscal_quarter,
     case
         when tw.has_4_consecutive_quarters then ts.net_income_ttm_raw
     end as net_income_ttm,
@@ -201,8 +180,8 @@ select
             then (li.latest_net_income - pyq.prior_net_income) / pyq.prior_net_income
     end as profit_growth_yoy
 from profiles p
-left join latest_quarter lq
-    on lq.symbol = p.symbol
+left join latest_income_quarter liq
+    on liq.symbol = p.symbol
 left join ttm_window tw
     on tw.symbol = p.symbol
 left join ttm_sums ts

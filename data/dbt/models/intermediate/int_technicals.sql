@@ -38,7 +38,7 @@ latest_bars as (
     select
         rb.symbol,
         rb.price_date,
-        (rb.close::numeric / power(10::numeric, ei.price_scale)) as price,
+        round(rb.close::numeric / power(10::numeric, ei.price_scale), ei.price_scale) as price,
         rb.volume
     from ranked_bars rb
     inner join eligible_instruments ei

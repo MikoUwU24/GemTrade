@@ -334,6 +334,8 @@ def test_normal_company_ratios(snapshot_rows: dict[str, dict[str, Any]]) -> None
     assert row["as_of"] == AS_OF
     assert row["price_date"] == AS_OF
     assert float(row["price"]) == pytest.approx(20_000.0, rel=1e-9)
+    # price_scale 0 means whole VND: no trailing fractional digits from the scale division.
+    assert row["price"].as_tuple().exponent == 0
     assert float(row["eps_ttm"]) == pytest.approx(1_000.0, rel=1e-9)
     assert float(row["pe"]) == pytest.approx(20.0, rel=1e-9)
     assert float(row["market_cap"]) == pytest.approx(2e13, rel=1e-9)
@@ -372,6 +374,9 @@ def test_mixed_balance_sheet_quarter_does_not_fake_ttm(
     assert row["roe"] is None
     assert float(row["equity"]) == pytest.approx(2_000 * BILLION, rel=1e-9)
     assert float(row["pb"]) == pytest.approx(5.0, rel=1e-9)
+    # The reported quarter labels the income-statement window, not the newer balance sheet.
+    assert row["latest_fiscal_year"] == 2026
+    assert row["latest_fiscal_quarter"] == 3
 
 
 def test_non_positive_denominators(snapshot_rows: dict[str, dict[str, Any]]) -> None:
