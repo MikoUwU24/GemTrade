@@ -1,6 +1,12 @@
 [
   {
     "ecosystem": "npm",
+    "package": "@fontsource-variable/archivo",
+    "license": "OFL-1.1",
+    "reason": "SIL Open Font License (permissive for bundling) UI typeface self-hosted by apps/web."
+  },
+  {
+    "ecosystem": "npm",
     "package": "isbot",
     "license": "Unlicense",
     "reason": "Public-domain equivalent transitive dependency of fastify/user-agent detection; permissive, no copyleft."

@@ -7,7 +7,7 @@ interface AuthCardProperties {
 
 export function AuthCard({ title, children }: AuthCardProperties) {
   return (
-    <main className="mx-auto mt-16 max-w-sm space-y-4 p-4">
+    <main className="panel mx-auto mt-12 w-[calc(100%-1.5rem)] max-w-sm space-y-4 p-6">
       <h1 className="text-2xl font-semibold">{title}</h1>
       {children}
     </main>

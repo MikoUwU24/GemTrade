@@ -87,14 +87,14 @@ export function IndicatorPicker({ active, onChange }: IndicatorPickerProperties)
   const handleCancel = useCallback(() => setEditingId(null), []);
 
   return (
-    <section aria-label="Chỉ báo" className="flex w-64 shrink-0 flex-col gap-3">
+    <section aria-label="Chỉ báo" className="panel flex flex-col gap-3 p-3">
       <h2 className="text-sm font-semibold">Chỉ báo</h2>
       <ul className="flex flex-wrap gap-1">
         {active.map((params, index) => (
           <ActiveChip key={`${index}-${indicatorLabel(params)}`} index={index} label={indicatorLabel(params)} onRemove={handleRemove} />
         ))}
       </ul>
-      <ul className="flex flex-col gap-1">
+      <ul className="flex flex-wrap gap-1.5">
         {INDICATOR_CATALOG.map((spec) => (
           <CatalogEntry key={spec.id} id={spec.id} label={spec.label} note={blockedNote(active, spec.id)} onSelect={setEditingId} />
         ))}

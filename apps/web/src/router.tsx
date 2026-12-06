@@ -3,16 +3,14 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
-  Link,
   Outlet,
-  useRouterState,
   stripSearchParams,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { timeframeSchema } from "@gemtrade/contracts";
+import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
-import { UserMenu } from "./components/UserMenu";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { RequireAuth } from "./auth/RequireAuth";
 import { AccountPage } from "./pages/account/AccountPage";
@@ -22,38 +20,19 @@ import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
-import { SymbolSearch } from "./search/SymbolSearch";
+import { HomePage } from "./pages/home/HomePage";
+import { IndexStrip } from "./market/IndexStrip";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
 
 function AppLayout() {
-  const isLanding = useRouterState({ select: (state) => state.location.pathname === "/" });
   return (
     <ToastProvider>
-      <header className="flex items-center justify-between gap-3 border-b p-3">
-        <div className="flex flex-1 items-center gap-4">
-          <Link to="/board" className="text-sm font-medium hover:underline">
-            Bảng giá
-          </Link>
-          <Link to="/trade" className="text-sm font-medium hover:underline">
-            Giao dịch
-          </Link>
-          {isLanding ? null : <SymbolSearch className="max-w-sm" />}
-        </div>
-        <UserMenu />
-      </header>
+      <AppHeader />
+      <IndexStrip />
       <VerifyEmailBanner />
       <Outlet />
     </ToastProvider>
-  );
-}
-
-function LandingPage() {
-  return (
-    <main className="mx-auto mt-24 max-w-xl p-4">
-      <h1 className="mb-4 text-2xl font-semibold">Tìm mã</h1>
-      <SymbolSearch autoFocus className="text-lg" />
-    </main>
   );
 }
 
@@ -62,7 +41,7 @@ const rootRoute = createRootRoute({ component: AppLayout });
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: LandingPage,
+  component: HomePage,
 });
 
 const SYMBOL_SEARCH_DEFAULTS = { tf: "1D", ind: "" } as const;

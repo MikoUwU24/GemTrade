@@ -1,9 +1,10 @@
 import type { Instrument } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useId, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useCallback, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { useApi } from "../api/context";
 import { Input } from "@/components/ui/input";
+import { useSlashFocus } from "./use-slash-focus";
 import { useDebounced } from "./useDebounced";
 
 const DEBOUNCE_MS = 200;
@@ -11,7 +12,6 @@ const SEARCH_LIMIT = 10;
 const NO_ACTIVE_ITEM = -1;
 
 interface SymbolSearchProperties {
-  readonly autoFocus?: boolean;
   readonly className?: string;
 }
 
@@ -98,14 +98,16 @@ function ResultItem({ id, instrument, isActive, onSelect }: ResultItemProperties
       className="flex cursor-pointer gap-2 px-3 py-2 text-sm aria-selected:bg-accent"
       onClick={handleClick}
     >
-      <span className="font-medium">{instrument.symbol}</span>
+      <span className="ticker">{instrument.symbol}</span>
       <span className="text-muted-foreground">{instrument.exchange}</span>
       <span className="truncate text-muted-foreground">{instrument.name}</span>
     </li>
   );
 }
 
-export function SymbolSearch({ autoFocus = false, className }: SymbolSearchProperties) {
+export function SymbolSearch({ className }: SymbolSearchProperties) {
+  const input = useRef<HTMLInputElement>(null);
+  useSlashFocus(input);
   const listId = useId();
   const { text, activeIndex, results, isOpen, select, handleChange, handleKeyDown } = useSymbolSearch();
   const activeId = isOpen && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
@@ -113,19 +115,19 @@ export function SymbolSearch({ autoFocus = false, className }: SymbolSearchPrope
   return (
     <div className={`relative ${className ?? ""}`}>
       <Input
+        ref={input}
         role="combobox"
         aria-label="Tìm mã"
         aria-expanded={isOpen}
         aria-controls={listId}
         aria-activedescendant={activeId}
-        placeholder="Tìm mã (FPT, VNINDEX...)"
-        autoFocus={autoFocus}
+        placeholder="Tìm mã, gõ / để nhập"
         value={text}
         onChange={handleChange}
         onKeyDown={handleKeyDown}
       />
       {isOpen && (
-        <ul id={listId} role="listbox" className="absolute z-10 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
+        <ul id={listId} role="listbox" className="absolute z-30 mt-1 w-full overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-md">
           {results.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">Không có mã phù hợp</li>}
           {results.map((instrument, index) => (
             <ResultItem key={instrument.symbol} id={`${listId}-${index}`} instrument={instrument} isActive={index === activeIndex} onSelect={select} />

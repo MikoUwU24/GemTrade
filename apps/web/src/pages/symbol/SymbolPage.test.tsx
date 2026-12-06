@@ -71,6 +71,7 @@ function createFakeClient(fetchBars: FetchBars = defaultFetchBars) {
 
 function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   return (): ChartSurface => ({
+    setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),

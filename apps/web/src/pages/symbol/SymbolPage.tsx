@@ -1,12 +1,18 @@
+import type { InstrumentDetail, Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
+import { DepthLadder } from "../../market/DepthLadder";
+import { useSeedQuotes } from "../../market/use-seed-quotes";
+import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { InstrumentInfo } from "./InstrumentInfo";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
+import { QuoteHeader } from "./QuoteHeader";
 import { TimeframeToggle } from "./TimeframeToggle";
 import { useChartData } from "./useChartData";
 import { useInstrument } from "./useInstrument";
@@ -28,7 +34,7 @@ interface SymbolHeaderProperties {
 function SymbolHeader({ symbol, exchange, name }: SymbolHeaderProperties) {
   return (
     <div>
-      <h1 className="text-xl font-bold">
+      <h1 className="ticker text-2xl">
         {symbol}
         {exchange && <span className="ml-2 text-sm font-normal text-muted-foreground">{exchange}</span>}
       </h1>
@@ -37,16 +43,47 @@ function SymbolHeader({ symbol, exchange, name }: SymbolHeaderProperties) {
   );
 }
 
-interface ChartPanelProperties {
-  readonly candles: Candle[];
-  readonly series: IndicatorSeries[];
-  readonly priceScale: number;
+interface SymbolSummaryProperties {
+  readonly symbol: string;
+  readonly instrument: InstrumentDetail | undefined;
+  readonly quote: Quote | undefined;
 }
 
-function ChartPanel({ candles, series, priceScale }: ChartPanelProperties) {
-  const [hoveredTime, setHoveredTime] = useState<string | null>(null);
+function SymbolSummary({ symbol, instrument, quote }: SymbolSummaryProperties) {
+  const tradeSearch = useMemo(() => ({ symbol }), [symbol]);
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-2">
+    <header className="panel flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3">
+      <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
+      {quote && quote.px > 0 && <QuoteHeader quote={quote} priceScale={instrument?.priceScale ?? 0} />}
+      <Button asChild className="ml-auto">
+        <Link to="/trade" search={tradeSearch}>
+          Đặt lệnh
+        </Link>
+      </Button>
+    </header>
+  );
+}
+
+function DepthPanel({ quote, priceScale }: { readonly quote: Quote | undefined; readonly priceScale: number }) {
+  return (
+    <section aria-label="Sổ lệnh" className="panel">
+      <h2 className="border-b px-3 py-2 text-sm font-semibold">Sổ lệnh</h2>
+      <DepthLadder quote={quote} priceScale={priceScale} />
+    </section>
+  );
+}
+
+interface ChartPanelProperties {
+  readonly priced: { readonly candles: Candle[]; readonly priceScale: number } | undefined;
+  readonly series: IndicatorSeries[];
+}
+
+function ChartPanel({ priced, series }: ChartPanelProperties) {
+  const [hoveredTime, setHoveredTime] = useState<string | null>(null);
+  if (!priced) return <p className="p-4 text-sm text-muted-foreground">Đang tải…</p>;
+  const { candles, priceScale } = priced;
+  return (
+    <div className="flex min-w-0 flex-col gap-2 p-2">
       <Legend candles={candles} series={series} time={hoveredTime} priceScale={priceScale} />
       <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime} />
     </div>
@@ -56,13 +93,16 @@ function ChartPanel({ candles, series, priceScale }: ChartPanelProperties) {
 export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, setIndicators } = useSymbolRoute();
   const instrument = useInstrument(symbol);
+  const liveSymbol = instrument?.liveSymbol ?? "";
   const { priced, series, error } = useChartData({
     symbol,
-    liveSymbol: instrument?.liveSymbol ?? "",
+    liveSymbol,
     tf,
     indicators,
   });
 
+  useSeedQuotes(liveSymbol);
+  const quote = useQuote(liveSymbol);
   // A failed background refetch keeps the bars already on screen; only a load with nothing to show is fatal.
   if (error && !priced) {
     return (
@@ -75,30 +115,26 @@ export function SymbolPage() {
   }
 
   return (
-    <main className="flex flex-col gap-4 p-4">
-      <header className="flex items-center justify-between gap-4">
-        <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} />
-        <div className="flex items-center gap-3">
-          <Link to="/trade" search={{ symbol }} className="rounded-md border px-3 py-1 text-sm font-medium hover:bg-accent">
-            Đặt lệnh
-          </Link>
-          <TimeframeToggle value={tf} onChange={setTimeframe} />
-        </div>
-      </header>
+    <main className="flex flex-col gap-3 p-3">
+      <SymbolSummary symbol={symbol} instrument={instrument} quote={quote} />
       <InstrumentInfo detail={instrument} />
       {error && (
         <p role="status" className="text-xs text-destructive">
           {STALE_DATA_NOTICE}
         </p>
       )}
-      <div className="flex gap-4">
-        {priced ? (
-          <ChartPanel candles={priced.candles} series={series} priceScale={priced.priceScale} />
-        ) : (
-          <p className="flex-1">Đang tải…</p>
-        )}
-        <IndicatorPicker active={indicators} onChange={setIndicators} />
-        <SymbolWatchlist symbol={symbol} />
+      <div className="flex flex-col gap-3 lg:flex-row">
+        <section aria-label="Biểu đồ" className="panel min-w-0 flex-1">
+          <div className="overflow-x-auto border-b p-2">
+            <TimeframeToggle value={tf} onChange={setTimeframe} />
+          </div>
+          <ChartPanel priced={priced} series={series} />
+        </section>
+        <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
+          <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />
+          <IndicatorPicker active={indicators} onChange={setIndicators} />
+          <SymbolWatchlist symbol={symbol} />
+        </div>
       </div>
     </main>
   );

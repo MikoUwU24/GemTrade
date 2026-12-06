@@ -22,10 +22,10 @@ const ONE_DECIMAL_FORMAT = new Intl.NumberFormat("vi-VN", {
 });
 
 const RISK_BADGE_CLASSES: Readonly<Record<MarginRiskLevel, string>> = {
-  ok: "border-emerald-200 bg-emerald-50 text-emerald-700",
-  warn: "border-amber-300 bg-amber-100 text-amber-800",
-  liquidate: "border-rose-300 bg-rose-100 text-rose-800",
-  insolvent: "border-rose-300 bg-rose-100 text-rose-800",
+  ok: "border-up/40 bg-up/10 text-up",
+  warn: "border-warn/50 bg-warn/15 text-warn",
+  liquidate: "border-down/50 bg-down/15 text-down",
+  insolvent: "border-down/50 bg-down/15 text-down",
 };
 
 export interface DerivativesPanelProperties {
@@ -134,9 +134,9 @@ function PositionRow({ row }: { readonly row: DerivativesRow }) {
   const formatPrice = useMemo(() => createScaledPriceFormatter(row.priceScale), [row.priceScale]);
   const pnlClass =
     row.unrealizedPnl > 0
-      ? "text-emerald-600"
+      ? "text-up"
       : row.unrealizedPnl < 0
-        ? "text-rose-600"
+        ? "text-down"
         : "";
 
   return (
@@ -216,7 +216,7 @@ export function DerivativesPanel({
   );
 
   return (
-    <section className="rounded-lg border p-4">
+    <section className="panel p-4">
       <div className="mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Danh mục phái sinh</h2>
       </div>
