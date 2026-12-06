@@ -89,8 +89,10 @@ export const pushKeyResponseSchema = z.object({
   publicKey: z.string().min(1),
 });
 
+const httpsUrlSchema = z.url({ protocol: /^https$/ });
+
 export const pushSubscribeRequestSchema = z.object({
-  endpoint: z.url(),
+  endpoint: httpsUrlSchema,
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
@@ -98,7 +100,7 @@ export const pushSubscribeRequestSchema = z.object({
 });
 
 export const pushUnsubscribeRequestSchema = z.object({
-  endpoint: z.url().optional(),
+  endpoint: httpsUrlSchema.optional(),
 });
 
 export const unreadCountSchema = z.object({

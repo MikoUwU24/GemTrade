@@ -34,6 +34,14 @@ function isWebPushSupported(): boolean {
   );
 }
 
+/** Error with a localized Vietnamese message produced by the browser Web Push flow. */
+export class PushError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PushError";
+  }
+}
+
 interface ExtractedSubscription {
   readonly endpoint: string;
   readonly keys: {
@@ -48,7 +56,7 @@ function extractSubscriptionPayload(subscription: PushSubscription): ExtractedSu
   const p256dh = json.keys?.["p256dh"];
   const auth = json.keys?.["auth"];
   if (!endpoint || !p256dh || !auth) {
-    throw new Error("Không thể tạo đăng ký Web Push trên trình duyệt này.");
+    throw new PushError("Không thể tạo đăng ký Web Push trên trình duyệt này.");
   }
   return { endpoint, keys: { p256dh, auth } };
 }
@@ -56,7 +64,7 @@ function extractSubscriptionPayload(subscription: PushSubscription): ExtractedSu
 async function subscribeBrowserPush(publicKey: string): Promise<ExtractedSubscription> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {
-    throw new Error("Trình duyệt đã từ chối quyền thông báo.");
+    throw new PushError("Trình duyệt đã từ chối quyền thông báo.");
   }
   await navigator.serviceWorker.register(SERVICE_WORKER_PATH);
   const registration = await navigator.serviceWorker.ready;

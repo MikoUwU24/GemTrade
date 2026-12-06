@@ -1,7 +1,7 @@
 import type { NotificationSettings as NotificationSettingsDto } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProvider } from "../../api/context";
 import { createFakeClient, problem, route, type FakeRoute } from "../../auth/test-utils";
 import { NotificationSettings } from "./NotificationSettings";
@@ -9,6 +9,7 @@ import { NotificationSettings } from "./NotificationSettings";
 const SETTINGS_PATH = "/notification-settings";
 const TELEGRAM_LINK_PATH = "/notification-channels/telegram/link";
 const TELEGRAM_CHANNEL_PATH = "/notification-channels/telegram";
+const PUSH_KEY_PATH = "/notification-channels/push/key";
 const PUSH_CHANNEL_PATH = "/notification-channels/push";
 const SAVE_BUTTON = "Lưu cài đặt thông báo";
 const TELEGRAM_BOT_LINK_URL = "https://t.me/GemTradeBot?start=one-time-code-123";
@@ -251,5 +252,41 @@ describe("NotificationSettings — Web Push (F-13)", () => {
         true,
       );
     });
+  });
+});
+
+describe("NotificationSettings — Web Push permission denied (F-13)", () => {
+  it("shows the localized Vietnamese permission-denied message in role=alert", async () => {
+    vi.stubGlobal("PushManager", function FakePushManager() {});
+    vi.stubGlobal("Notification", { requestPermission: vi.fn(async () => "denied" as const) });
+    const originalServiceWorker = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    Object.defineProperty(navigator, "serviceWorker", { value: {}, configurable: true });
+    try {
+      renderSettings([
+        route("GET", SETTINGS_PATH, () =>
+          makeSettings({
+            channels: {
+              email: { connected: true, verified: true },
+              telegram: { connected: false, available: false },
+              push: { connected: false, available: true },
+            },
+          }),
+        ),
+        route("GET", PUSH_KEY_PATH, () => ({ publicKey: "test-vapid-public-key" })),
+      ]);
+
+      const connectButton = await screen.findByRole("button", { name: "Kết nối" });
+      fireEvent.click(connectButton);
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Trình duyệt đã từ chối quyền thông báo.");
+    } finally {
+      vi.unstubAllGlobals();
+      if (originalServiceWorker) {
+        Object.defineProperty(navigator, "serviceWorker", originalServiceWorker);
+      } else {
+        Reflect.deleteProperty(navigator, "serviceWorker");
+      }
+    }
   });
 });

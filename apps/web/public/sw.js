@@ -33,17 +33,18 @@ self.addEventListener("notificationclick", (event) => {
   const data = event.notification.data;
   const targetUrl =
     data && typeof data.url === "string" && data.url.length > 0 ? data.url : DEFAULT_URL;
+  const resolvedUrl = new URL(targetUrl, self.location.origin).href;
 
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((windowClients) => {
         for (const client of windowClients) {
-          if (client.url === targetUrl && "focus" in client) {
+          if (client.url === resolvedUrl && "focus" in client) {
             return client.focus();
           }
         }
-        return self.clients.openWindow(targetUrl);
+        return self.clients.openWindow(resolvedUrl);
       }),
   );
 });

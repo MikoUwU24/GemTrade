@@ -10,6 +10,8 @@ import {
   notificationSettingsSchema,
   notificationSettingsUpdateSchema,
   notificationTypeSchema,
+  pushSubscribeRequestSchema,
+  pushUnsubscribeRequestSchema,
   unreadCountSchema,
   type NotificationCategory,
   type NotificationChannel,
@@ -185,5 +187,24 @@ describe("unreadCountSchema", () => {
     });
     expect(unreadCountSchema.safeParse({ count: NEGATIVE_UNREAD }).success).toBe(false);
     expect(unreadCountSchema.safeParse({ count: FRACTIONAL_UNREAD }).success).toBe(false);
+  });
+});
+
+describe("push subscription schemas (HTTPS-only endpoint)", () => {
+  const validKeys = { p256dh: "test-p256dh-key", auth: "test-auth-key" };
+  const httpsEndpoint = "https://fcm.googleapis.com/fcm/send/sample-token";
+  const httpEndpoint = "http://127.0.0.1:8091/push";
+
+  it("accepts https push endpoints and rejects http endpoints", () => {
+    expect(
+      pushSubscribeRequestSchema.safeParse({ endpoint: httpsEndpoint, keys: validKeys }).success,
+    ).toBe(true);
+    expect(
+      pushSubscribeRequestSchema.safeParse({ endpoint: httpEndpoint, keys: validKeys }).success,
+    ).toBe(false);
+
+    expect(pushUnsubscribeRequestSchema.safeParse({ endpoint: httpsEndpoint }).success).toBe(true);
+    expect(pushUnsubscribeRequestSchema.safeParse({ endpoint: httpEndpoint }).success).toBe(false);
+    expect(pushUnsubscribeRequestSchema.safeParse({}).success).toBe(true);
   });
 });

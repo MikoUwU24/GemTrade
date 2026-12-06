@@ -15,7 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useApi } from "../../api/context";
 import { messageForError } from "../../auth/error-messages";
-import { useWebPush } from "../../notifications/use-push";
+import { PushError, useWebPush } from "../../notifications/use-push";
 
 const SETTINGS_QUERY_KEY = ["notification-settings"] as const;
 const SETTINGS_PATH = "/notification-settings";
@@ -252,6 +252,21 @@ function togglePreference(
   };
 }
 
+function applyPreferenceToggle(
+  base: NotificationSettingsUpdate | null,
+  category: NotificationCategory,
+  channel: NotificationChannel,
+): NotificationSettingsUpdate | null {
+  return base === null ? null : togglePreference(base, category, channel);
+}
+
+function applyQuietUpdate(
+  base: NotificationSettingsUpdate | null,
+  quiet: NotificationSettingsUpdate["quiet"],
+): NotificationSettingsUpdate | null {
+  return base === null ? null : { ...base, quiet };
+}
+
 function useNotificationSettingsState() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -282,9 +297,7 @@ function useNotificationSettingsState() {
   const handleToggle = useCallback(
     (category: NotificationCategory, channel: NotificationChannel) => {
       setSavedNotice(false);
-      setDraft((previous) =>
-        (previous ?? serverSnapshot) ? togglePreference((previous ?? serverSnapshot)!, category, channel) : null,
-      );
+      setDraft((previous) => applyPreferenceToggle(previous ?? serverSnapshot, category, channel));
     },
     [serverSnapshot],
   );
@@ -292,7 +305,7 @@ function useNotificationSettingsState() {
   const handleQuietChange = useCallback(
     (quiet: NotificationSettingsUpdate["quiet"]) => {
       setSavedNotice(false);
-      setDraft((previous) => ((previous ?? serverSnapshot) ? { ...(previous ?? serverSnapshot)!, quiet } : null));
+      setDraft((previous) => applyQuietUpdate(previous ?? serverSnapshot, quiet));
     },
     [serverSnapshot],
   );
@@ -413,7 +426,7 @@ function ChannelFeedback({
       )}
       {pushError !== null && (
         <p role="alert" className="text-sm text-destructive">
-          {messageForError(pushError)}
+          {pushError instanceof PushError ? pushError.message : messageForError(pushError)}
         </p>
       )}
     </>
