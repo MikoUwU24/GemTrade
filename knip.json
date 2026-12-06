@@ -88,6 +88,14 @@
         "src/**/*.ts"
       ]
     },
+    "packages/screener": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/eslint-config": {
       "entry": [
         "base.mjs",

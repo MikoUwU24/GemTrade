@@ -19,7 +19,7 @@ module.exports = {
         pathNot: "\\.test\\.ts$",
       },
       to: {
-        path: [npmModule("kysely|pg|ioredis"), workspacePackage("db|trading-store|notification-store|mailer")],
+        path: [npmModule("kysely|pg|ioredis"), workspacePackage("db|trading-store|notification-store|screener|mailer")],
       },
     },
     {
@@ -49,14 +49,14 @@ module.exports = {
     },
     {
       name: "web-no-server-packages",
-      comment: "Web app must not import server-only packages (db, trading-store, notification-store, kysely, pg, ioredis, fastify). E2E tests may use pg.",
+      comment: "Web app must not import server-only packages (db, trading-store, notification-store, screener, kysely, pg, ioredis, fastify). E2E tests may use pg.",
       severity: "error",
       from: {
         path: "^apps/web/",
         pathNot: "^apps/web/e2e/",
       },
       to: {
-        path: [workspacePackage("db|trading-store|notification-store|mailer"), npmModule("kysely|pg|ioredis|fastify")],
+        path: [workspacePackage("db|trading-store|notification-store|screener|mailer"), npmModule("kysely|pg|ioredis|fastify")],
       },
     },
     {

@@ -299,10 +299,10 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 |---|---|
 | Dữ liệu | Gold `screener_snapshot` (1 dòng/mã, do dbt dựng sau EOD): chỉ số BCTC + tín hiệu kỹ thuật 1D |
 | Trường phụ thuộc giá (BR-81) | **Tính lúc query**, không có job refresh mỗi phút: `processor` upsert `latest_prices(symbol, price, ts)` mỗi khi nến 1m đóng; query join snapshot với `latest_prices` và tính vốn hóa/P/E/P/B trên ~1.600 dòng (vài ms) |
-| DSL → SQL | Ở `api` (TS). Catalog trường `screener-fields.ts`: id, biểu thức SQL, kiểu, đơn vị, áp dụng cho loại DN nào (BR-82). Chỉ id trong catalog được chấp nhận; giá trị luôn là tham số bind |
+| DSL → SQL | Package TS dùng chung `packages/screener` (`@gemtrade/screener`), để `api` và job `screen-diff` cùng dùng (app không được import app khác). Catalog trường `packages/screener/src/fields.ts`: id, biểu thức SQL, kiểu, đơn vị, áp dụng cho loại DN nào (BR-82). Chỉ id trong catalog được chấp nhận; giá trị luôn là tham số bind |
 | Lịch sử snapshot | `screener_snapshot_history` (partition theo ngày) — phục vụ "mã mới vào/ra" (BR-84) và vũ trụ backtest theo ngày |
 | Theo dõi bộ lọc | Job TS `screen-diff` trong DAG EOD (dùng chung trình biên dịch DSL): chạy mọi `saved_screens` có `notify_on_change` trên snapshot hôm nay và hôm trước → ghi `notifications` |
-| Xuất CSV | Stream từ API, chỉ cho người dùng đã đăng nhập |
+| Xuất CSV | Stream từ API, chỉ cho người dùng đã đăng nhập và xác thực email; ô chữ bắt đầu bằng `= + - @` tab/CR được thêm `'` để chặn công thức (CSV injection) |
 
 ### 4.8 F-16 Dashboard & hiệu suất
 

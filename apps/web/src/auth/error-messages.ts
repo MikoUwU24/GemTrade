@@ -54,6 +54,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   ALERT_CONDITION_INVALID: "Điều kiện cảnh báo không hợp lệ.",
   ALERT_EXPIRED: "Cảnh báo đã hết hạn.",
   ALERT_STATUS_CONFLICT: "Không thể thay đổi trạng thái của cảnh báo này.",
+  SCREENER_SNAPSHOT_MISSING: "Dữ liệu bộ lọc chưa sẵn sàng, vui lòng thử lại sau.",
 };
 
 export function messageForError(error: unknown): string {

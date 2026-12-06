@@ -13,6 +13,18 @@ models:
           - accepted_values:
               arguments:
                 values: ["normal", "bank", "insurance", "securities"]
+      - name: macd_cross_up_age
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 20
+      - name: macd_cross_down_age
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 20
   - name: screener_snapshot_history
     description: Daily historical archive of gold.screener_snapshot keyed by (as_of, symbol).
     columns:

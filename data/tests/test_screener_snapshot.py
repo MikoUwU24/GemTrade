@@ -1,6 +1,7 @@
 import datetime
 import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -27,7 +28,14 @@ TEST_SYMBOLS = (
     "TSTG6",
     "TSTGN",
     "TSTBS",
+    "TSTSH",
+    "TSTMU",
+    "TSTMO",
+    "TSTM20",
+    "TSTDIV",
 )
+REPO_ROOT = Path(__file__).resolve().parents[2]
+API_FIXTURE_DDL = REPO_ROOT / "apps" / "api" / "test-fixtures" / "gold-screener-snapshot.sql"
 
 
 def _test_db_url() -> str:
@@ -40,13 +48,24 @@ def _insert_bar(
     date: datetime.date,
     close: int,
     volume: int = 100_000,
+    *,
+    high: int | None = None,
+    low: int | None = None,
 ) -> None:
     conn.execute(
         """
         INSERT INTO ohlcv_1d (symbol, date, open, high, low, close, volume, source)
         VALUES (%s, %s, %s, %s, %s, %s, %s, 'test')
         """,
-        (symbol, date, close, close, close, close, volume),
+        (
+            symbol,
+            date,
+            close,
+            close if high is None else high,
+            close if low is None else low,
+            close,
+            volume,
+        ),
     )
 
 
@@ -55,21 +74,58 @@ def _insert_ind(
     symbol: str,
     date: datetime.date,
     *,
+    sma20: float | None = None,
     sma50: float | None = None,
     sma200: float | None = None,
     rsi14: float | None = None,
     macd: float | None = None,
     macd_signal: float | None = None,
+    bb_upper: float | None = None,
+    bb_lower: float | None = None,
     volume_ma20: float | None = None,
 ) -> None:
     conn.execute(
         """
         INSERT INTO indicators_daily (
-          symbol, date, sma50, sma200, rsi14, macd, macd_signal, volume_ma20
+          symbol, date, sma20, sma50, sma200, rsi14, macd, macd_signal,
+          bb_upper, bb_lower, volume_ma20
         )
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
-        (symbol, date, sma50, sma200, rsi14, macd, macd_signal, volume_ma20),
+        (
+            symbol,
+            date,
+            sma20,
+            sma50,
+            sma200,
+            rsi14,
+            macd,
+            macd_signal,
+            bb_upper,
+            bb_lower,
+            volume_ma20,
+        ),
+    )
+
+
+def _insert_corporate_action(
+    conn: psycopg.Connection,
+    symbol: str,
+    ex_date: datetime.date,
+    *,
+    kind: str = "cash_dividend",
+    cash_per_share: int | None = None,
+    source: str = "dnse",
+    status: str = "confirmed",
+) -> None:
+    conn.execute(
+        """
+        INSERT INTO corporate_actions (
+          symbol, kind, ex_date, cash_per_share, source, status
+        )
+        VALUES (%s, %s, %s, %s, %s, %s)
+        """,
+        (symbol, kind, ex_date, cash_per_share, source, status),
     )
 
 
@@ -96,7 +152,9 @@ def _insert_fs(
 def _cleanup(conn: psycopg.Connection) -> None:
     conn.rollback()
     conn.execute("DROP SCHEMA IF EXISTS gold CASCADE")
+    conn.execute("DROP SCHEMA IF EXISTS gold_fixture_check CASCADE")
     for table in (
+        "corporate_actions",
         "financial_statements",
         "company_profiles",
         "indicators_daily",
@@ -121,6 +179,11 @@ def _seed_all(conn: psycopg.Connection) -> None:
         ("TSTG6", "HOSE", "Test GC 6d", "stock", 0, "listed"),
         ("TSTGN", "HOSE", "Test GC Null", "stock", 0, "listed"),
         ("TSTBS", "HOSE", "Test Mixed BS", "stock", 0, "listed"),
+        ("TSTSH", "HOSE", "Test Short History", "stock", 0, "listed"),
+        ("TSTMU", "HOSE", "Test MACD Cross", "stock", 0, "listed"),
+        ("TSTMO", "HOSE", "Test MACD Old", "stock", 0, "listed"),
+        ("TSTM20", "HOSE", "Test MACD Age 20", "stock", 0, "listed"),
+        ("TSTDIV", "HOSE", "Test Dividends", "stock", 0, "listed"),
     ]
     with conn.cursor() as cur:
         cur.executemany(
@@ -152,29 +215,49 @@ def _seed_all(conn: psycopg.Connection) -> None:
             profiles,
         )
 
-    # TSTA: normal company with 4 consecutive quarters + YoY prior quarter
+    # TSTA: normal company with 300 bars (offset 299..0), 4 consecutive quarters + YoY prior quarter
+    for offset in range(299, 1, -1):
+        day = AS_OF - datetime.timedelta(days=offset)
+        close = 20_000 - offset * 10
+        high = close + 100
+        low = close - 100
+        if offset == 100:
+            high = 25_000
+        elif offset == 200:
+            low = 12_000
+        elif offset == 259:
+            # 260th bar (bar_rank = 260): outside the 252-bar window
+            high = 99_000
+            low = 1_000
+        _insert_bar(conn, "TSTA", day, close, 100_000, high=high, low=low)
     _insert_bar(conn, "TSTA", AS_OF - datetime.timedelta(days=1), 19_500, 300_000)
     _insert_bar(conn, "TSTA", AS_OF, 20_000, 500_000)
     _insert_ind(
         conn,
         "TSTA",
         AS_OF - datetime.timedelta(days=1),
+        sma20=19_600.0,
         sma50=19_000.0,
         sma200=18_000.0,
         rsi14=55.0,
         macd=1.0,
         macd_signal=1.5,
+        bb_upper=20_800.0,
+        bb_lower=18_400.0,
         volume_ma20=250_000.0,
     )
     _insert_ind(
         conn,
         "TSTA",
         AS_OF,
+        sma20=19_800.0,
         sma50=19_200.0,
         sma200=18_000.0,
         rsi14=62.5,
         macd=2.0,
         macd_signal=1.5,
+        bb_upper=21_000.0,
+        bb_lower=18_600.0,
         volume_ma20=250_000.0,
     )
     tsta_quarters = [
@@ -292,6 +375,68 @@ def _seed_all(conn: psycopg.Connection) -> None:
             sma200=100.0,
         )
         _insert_ind(conn, "TSTGN", day, sma50=None, sma200=100.0)
+
+    # TSTSH: short history with 15 bars (AS_OF - 14 .. AS_OF)
+    for offset in range(14, -1, -1):
+        day = AS_OF - datetime.timedelta(days=offset)
+        _insert_bar(conn, "TSTSH", day, 15_000 + offset * 10, 50_000)
+
+    # TSTMU: 25 bars; MACD crosses down at AS_OF - 7 (age 7) and crosses up at AS_OF - 3 (age 3)
+    # TSTMO: 25 bars; MACD crosses up at AS_OF - 21 (age 21, beyond the 0..20 window -> None)
+    # TSTM20: 25 bars; MACD crosses up at AS_OF - 20 (age 20, last age inside the window)
+    for offset in range(24, -1, -1):
+        day = AS_OF - datetime.timedelta(days=offset)
+        _insert_bar(conn, "TSTMU", day, 10_000, 10_000)
+        _insert_bar(conn, "TSTMO", day, 10_000, 10_000)
+        _insert_bar(conn, "TSTM20", day, 10_000, 10_000)
+
+        if offset > 7:
+            mu_macd, mu_sig = 2.0, 1.0
+        elif offset > 3:
+            mu_macd, mu_sig = 0.5, 1.0
+        else:
+            mu_macd, mu_sig = 2.0, 1.0
+        _insert_ind(conn, "TSTMU", day, macd=mu_macd, macd_signal=mu_sig)
+
+        if offset > 21:
+            mo_macd, mo_sig = 0.5, 1.0
+        else:
+            mo_macd, mo_sig = 2.0, 1.0
+        _insert_ind(conn, "TSTMO", day, macd=mo_macd, macd_signal=mo_sig)
+
+        m20_macd = 0.5 if offset > 20 else 2.0
+        _insert_ind(conn, "TSTM20", day, macd=m20_macd, macd_signal=1.0)
+
+    # TSTDIV: 2 valid cash dividends inside (AS_OF - 365, AS_OF], 1 outside, 1 conflict
+    _insert_bar(conn, "TSTDIV", AS_OF, 30_000, 100_000)
+    _insert_corporate_action(
+        conn,
+        "TSTDIV",
+        AS_OF - datetime.timedelta(days=30),
+        cash_per_share=1_000,
+        status="confirmed",
+    )
+    _insert_corporate_action(
+        conn,
+        "TSTDIV",
+        AS_OF - datetime.timedelta(days=200),
+        cash_per_share=1_500,
+        status="single_source",
+    )
+    _insert_corporate_action(
+        conn,
+        "TSTDIV",
+        AS_OF - datetime.timedelta(days=365),
+        cash_per_share=500,
+        status="confirmed",
+    )
+    _insert_corporate_action(
+        conn,
+        "TSTDIV",
+        AS_OF - datetime.timedelta(days=60),
+        cash_per_share=2_000,
+        status="conflict",
+    )
 
     conn.commit()
 
@@ -475,3 +620,127 @@ def test_history_idempotent(snapshot_rows: dict[str, dict[str, Any]]) -> None:
         ).fetchall()
     assert len(counts) == len(TEST_SYMBOLS)
     assert all(count == 1 for _, count in counts)
+
+
+def test_lookback_closes_and_52w(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    row = snapshot_rows["TSTA"]
+    assert float(row["close_5d_ago"]) == pytest.approx(19_950.0, rel=1e-9)
+    assert float(row["close_21d_ago"]) == pytest.approx(19_790.0, rel=1e-9)
+    assert float(row["close_63d_ago"]) == pytest.approx(19_370.0, rel=1e-9)
+    # 260th bar had high=99_000 and low=1_000, outside the 252-bar window.
+    assert float(row["high_52w"]) == pytest.approx(25_000.0, rel=1e-9)
+    assert float(row["low_52w"]) == pytest.approx(12_000.0, rel=1e-9)
+    assert row["sma20"] == pytest.approx(19_800.0, rel=1e-9)
+    assert row["sma50"] == pytest.approx(19_200.0, rel=1e-9)
+    assert row["bb_upper"] == pytest.approx(21_000.0, rel=1e-9)
+    assert row["bb_lower"] == pytest.approx(18_600.0, rel=1e-9)
+
+
+def test_short_history_nulls(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    row = snapshot_rows["TSTSH"]
+    assert float(row["close_5d_ago"]) == pytest.approx(15_050.0, rel=1e-9)
+    assert row["close_21d_ago"] is None
+    assert row["close_63d_ago"] is None
+    assert row["avg_traded_value_20d"] is None
+
+
+def test_avg_traded_value_20d(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    row = snapshot_rows["TSTA"]
+    # Hand-calculated average of close * volume over the last 20 bars:
+    # (20_000*500_000 + 19_500*300_000 + sum((20_000 - 10*k)*100_000 for k=2..19)) / 20
+    assert float(row["avg_traded_value_20d"]) == pytest.approx(2_583_050_000.0, rel=1e-9)
+
+
+def test_macd_cross_age(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    cross = snapshot_rows["TSTMU"]
+    assert cross["macd_cross_up_age"] == 3
+    assert cross["macd_cross_down_age"] == 7
+
+    old = snapshot_rows["TSTMO"]
+    assert old["macd_cross_up_age"] is None
+    assert old["macd_cross_down_age"] is None
+
+    boundary = snapshot_rows["TSTM20"]
+    assert boundary["macd_cross_up_age"] == 20
+    assert boundary["macd_cross_down_age"] is None
+
+
+def test_dividend_ttm(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    assert float(snapshot_rows["TSTDIV"]["dividend_ttm_per_share"]) == pytest.approx(
+        2_500.0, rel=1e-9
+    )
+    assert float(snapshot_rows["TSTB"]["dividend_ttm_per_share"]) == pytest.approx(0.0, rel=1e-9)
+    assert snapshot_rows["TSTETF"]["dividend_ttm_per_share"] is None
+
+
+def test_dividend_ttm_null_without_full_year_of_history(
+    snapshot_rows: dict[str, dict[str, Any]],
+) -> None:
+    """corporate_actions only starts at the first sync: before a full year is covered,
+    "no dividend row" is unknown, not zero (BR-82)."""
+    assert "TSTDIV" in snapshot_rows
+    url = _test_db_url()
+    with psycopg.connect(url, autocommit=False) as conn:
+        conn.execute(
+            "DELETE FROM corporate_actions WHERE symbol = 'TSTDIV' AND ex_date = %s",
+            (AS_OF - datetime.timedelta(days=365),),
+        )
+        row = conn.execute(
+            "SELECT min(ex_date) FROM corporate_actions WHERE kind = 'cash_dividend'"
+        ).fetchone()
+        conn.commit()
+        assert row is not None
+        assert row[0] == AS_OF - datetime.timedelta(days=200), (
+            f"unexpected cash_dividend rows in the test DB (min ex_date {row[0]})"
+        )
+
+        result = run_dbt(["run", "--select", "screener_snapshot"], url)
+        assert result.success is True, f"dbt run failed: {result.failed_nodes}"
+
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT symbol, dividend_ttm_per_share FROM gold.screener_snapshot"
+                " WHERE symbol = ANY(%s)",
+                (["TSTDIV", "TSTB"],),
+            )
+            rebuilt = {str(r["symbol"]): r["dividend_ttm_per_share"] for r in cur.fetchall()}
+        conn.commit()
+
+    assert rebuilt == {"TSTDIV": None, "TSTB": None}
+
+
+def test_api_fixture_matches_model(snapshot_rows: dict[str, dict[str, Any]]) -> None:
+    assert "TSTA" in snapshot_rows
+    ddl = API_FIXTURE_DDL.read_text(encoding="utf-8")
+    assert "gold.screener_snapshot" in ddl
+
+    url = _test_db_url()
+    with psycopg.connect(url, autocommit=False) as conn:
+        try:
+            conn.execute("DROP SCHEMA IF EXISTS gold_fixture_check CASCADE")
+            conn.execute("CREATE SCHEMA gold_fixture_check")
+            conn.execute(
+                ddl.replace("gold.screener_snapshot", "gold_fixture_check.screener_snapshot")
+            )
+            model_cols = conn.execute(
+                """
+                SELECT column_name, data_type
+                FROM information_schema.columns
+                WHERE table_schema = 'gold' AND table_name = 'screener_snapshot'
+                ORDER BY ordinal_position
+                """
+            ).fetchall()
+            fixture_cols = conn.execute(
+                """
+                SELECT column_name, data_type
+                FROM information_schema.columns
+                WHERE table_schema = 'gold_fixture_check' AND table_name = 'screener_snapshot'
+                ORDER BY ordinal_position
+                """
+            ).fetchall()
+        finally:
+            conn.rollback()
+            conn.execute("DROP SCHEMA IF EXISTS gold_fixture_check CASCADE")
+            conn.commit()
+
+    assert fixture_cols == model_cols

@@ -20,6 +20,7 @@
     "@gemtrade/db": "workspace:*",
     "@gemtrade/mailer": "workspace:*",
     "@gemtrade/notification-store": "workspace:*",
+    "@gemtrade/screener": "workspace:*",
     "@gemtrade/trading-core": "workspace:*",
     "@gemtrade/trading-store": "workspace:*",
     "@node-rs/argon2": "^2.2.2",

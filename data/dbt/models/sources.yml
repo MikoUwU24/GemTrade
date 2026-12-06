@@ -9,3 +9,4 @@ sources:
       - name: indicators_daily
       - name: financial_statements
       - name: company_profiles
+      - name: corporate_actions
