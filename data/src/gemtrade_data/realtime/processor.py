@@ -30,7 +30,7 @@ from gemtrade_data.marketdata.bus import (
 )
 from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
 from gemtrade_data.realtime.bar_builder import DEFAULT_LATE_MS, Bar1m, BarBuilder, BarUpdate
-from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m
+from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m, upsert_latest_prices
 from gemtrade_data.realtime.coalescer import Coalescer
 from gemtrade_data.realtime.quote_book import PriceLimits, QuoteBook
 from gemtrade_data.realtime.reference_prices import (
@@ -114,6 +114,7 @@ class PgProcessorStore:
         conn = self._connection()
         try:
             upsert_bars_1m(conn, rows)
+            upsert_latest_prices(conn, rows)
             conn.commit()
         except Exception:
             self._discard_transaction(conn)

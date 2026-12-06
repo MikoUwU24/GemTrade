@@ -1,10 +1,12 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 import psycopg
 
-from gemtrade_data.alerts.model import BarInput
+if TYPE_CHECKING:
+    from gemtrade_data.alerts.model import BarInput
 
 MS_PER_SECOND = 1_000
 DEFAULT_RECENT_BARS_LIMIT = 600
@@ -18,6 +20,16 @@ ON CONFLICT (symbol, ts) DO UPDATE SET
   low = EXCLUDED.low,
   close = EXCLUDED.close,
   volume = EXCLUDED.volume
+"""
+
+_UPSERT_LATEST_PRICE_SQL = """
+INSERT INTO latest_prices (symbol, close, ts, updated_at)
+VALUES (%s, %s, %s, now())
+ON CONFLICT (symbol) DO UPDATE SET
+  close = EXCLUDED.close,
+  ts = EXCLUDED.ts,
+  updated_at = now()
+WHERE EXCLUDED.ts >= latest_prices.ts
 """
 
 _LOAD_RECENT_BARS_1M_SQL = """
@@ -60,12 +72,34 @@ def upsert_bars_1m(conn: psycopg.Connection, bars: Sequence[Bar1mRow]) -> int:
     return len(rows)
 
 
+def upsert_latest_prices(conn: psycopg.Connection, bars: Sequence[Bar1mRow]) -> int:
+    """Upsert latest intraday close per symbol, ignoring bars older than what is stored.
+
+    Deduplicates the batch in Python first (keeping the newest ts per symbol) so a single
+    batch containing multiple bars for one symbol does not do redundant updates.
+    Caller owns the transaction.
+    """
+    if not bars:
+        return 0
+    latest: dict[str, Bar1mRow] = {}
+    for bar in bars:
+        prev = latest.get(bar.symbol)
+        if prev is None or bar.ts >= prev.ts:
+            latest[bar.symbol] = bar
+    rows = [(b.symbol, b.close, b.ts) for b in latest.values()]
+    with conn.cursor() as cur:
+        cur.executemany(_UPSERT_LATEST_PRICE_SQL, rows)
+    return len(rows)
+
+
 def load_recent_bars_1m(
     conn: psycopg.Connection,
     symbols: Sequence[str],
     limit: int = DEFAULT_RECENT_BARS_LIMIT,
-) -> dict[str, list[BarInput]]:
+) -> dict[str, list["BarInput"]]:
     """Load up to `limit` most recent 1m bars per symbol in ascending timestamp order."""
+    from gemtrade_data.alerts.model import BarInput
+
     unique_symbols = list(dict.fromkeys(symbols))
     if not unique_symbols or limit <= 0:
         return {}

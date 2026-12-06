@@ -259,6 +259,13 @@ export interface JobRuns {
   status: string;
 }
 
+export interface LatestPrices {
+  close: number;
+  symbol: string;
+  ts: Timestamp;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface LedgerJournals {
   account_id: string;
   id: Generated<number>;
@@ -540,6 +547,7 @@ export interface DB {
   instrument_settlements: InstrumentSettlements;
   instruments: Instruments;
   job_runs: JobRuns;
+  latest_prices: LatestPrices;
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
