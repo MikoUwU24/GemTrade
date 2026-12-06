@@ -355,7 +355,7 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
 | S13: chưa chốt prerender/SSR cho route công khai? | Ra mắt `/`, `/news` dạng SPA trước, SEO (BR-159) để S14 |
 | S14: spike F-23/F-25 không có nguồn? | Bỏ chức năng đó (BR-125, BR-130), dồn thời gian cho F-28 |
-| S15: điều khoản Yahoo không cho hiển thị lại? | F-31 chỉ làm Mỹ, ví USD; bỏ S16 (business-spec §18.11). Alpaca cũng không → dừng F-31 |
+| S15: Yahoo hoặc Alpaca chặn truy cập, hay yêu cầu gỡ? | Rủi ro điều khoản đã chấp nhận (business-spec §18.11); tạm dừng thị trường mất nguồn, giữ các thị trường còn lại |
 | S15: còn chậm > 1 tuần? | Cắt P9.3, rồi P9.2 |
 
 ## Retro

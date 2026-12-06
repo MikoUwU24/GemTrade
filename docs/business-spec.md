@@ -418,7 +418,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
 | Bản quyền tin tức (F-29) | Chỉ dùng nguồn có RSS công khai, chỉ hiển thị tiêu đề + tóm tắt do nguồn cung cấp + liên kết; gỡ nguồn ngay khi có yêu cầu. Nguồn quốc tế qua cùng kiểm tra trước khi bật khu vực (BR-166) |
-| Điều khoản nguồn giá quốc tế không cho hiển thị lại (F-31) | Spike §18.12 trước khi code; Yahoo không cho phép → chỉ làm Mỹ (ví USD); Alpaca cũng không → dừng F-31 (§18.11) |
+| Điều khoản nguồn giá quốc tế không cho hiển thị lại (F-31) | Chủ dự án chấp nhận rủi ro (§18.11): chỉ public ở giai đoạn cuối, ghi nguồn, demo trên replay; nhà cung cấp yêu cầu gỡ hoặc API bị chặn → tạm dừng thị trường đó |
 | Bài blog nhận định bị hiểu là khuyến nghị (F-30) | Cảnh báo BR-158 trên mọi bài nhận định; không có bài "nên mua/bán mã X" |
 
 ---
@@ -752,7 +752,7 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 
 ### 18.11 Lộ trình và điều kiện dừng
 
-**Khi điều khoản nguồn không cho phép** (người dùng chốt 2026-12-06): nếu spike §18.12 cho thấy điều khoản Yahoo không cho hiển thị giá cho nhiều người dùng, F-31 **chỉ làm thị trường Mỹ**. Giá trễ lấy từ Alpaca REST. Tài khoản quốc tế chỉ có ví USD, không có đổi tiền. Bỏ châu Âu, Nhật và tỷ giá. Nếu Alpaca cũng không cho phép thì dừng F-31.
+**Điều khoản nguồn** (người dùng chốt 2026-12-06, giữ quyết định ngày 2026-11-23): điều khoản Yahoo cấm phân phối lại, Alpaca cần văn bản đồng ý trước khi hiển thị cho người khác. Chủ dự án **chấp nhận rủi ro điều khoản** như với nguồn VN (D1, đồ án phi thương mại): làm đủ 5 thị trường; **chỉ public web ở giai đoạn cuối**; ghi nguồn dữ liệu trên trang; demo chạy được trên replay từ bronze. Nếu nhà cung cấp yêu cầu gỡ, hoặc API bị chặn lâu dài, thị trường đó tạm dừng nhận lệnh (như BR-176) và F-31 lùi về các thị trường còn nguồn.
 
 **Lộ trình**: F-31 làm **sau P8**, thành P9, chia ba phần:
 
@@ -767,7 +767,7 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 
 ### 18.12 Spike đầu F-31 (chặn việc code)
 
-> Một phần đã có kết quả từ spike ngày 23/11 (điều khoản Yahoo, Alpaca, ECB; `yfinance`; `exchange_calendars`): xem `docs/superpowers/notes/international-market-sources.md`. Yahoo cấm phân phối lại, nên điều kiện dừng ở §18.11 cần được chốt lại trước P9.1.
+> Một phần đã có kết quả từ spike ngày 23/11 (điều khoản Yahoo, Alpaca, ECB; `yfinance`; `exchange_calendars`): xem `docs/superpowers/notes/international-market-sources.md`. Yahoo cấm phân phối lại; chủ dự án đã chấp nhận rủi ro này (§18.11), nên mục 1 của spike chỉ còn là ghi nhận, không chặn việc code.
 
 1. Điều khoản hiển thị lại giá cho nhiều người dùng của Alpaca và Yahoo.
 2. Yahoo: độ trễ thực tế của từng sàn, giới hạn tần suất với khoảng 400 mã mỗi 15 phút, dữ liệu chia tách và cổ tức, giá LSE theo GBX.

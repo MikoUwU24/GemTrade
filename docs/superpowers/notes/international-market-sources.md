@@ -27,7 +27,7 @@ Chuyển từ nhánh `docs/p9-international` (đã đóng 2026-12-06, lịch s�
 - Massive (Polygon) free: endpoint grouped daily cho toàn bộ cổ phiếu Mỹ trong 1 lời gọi; ngày hiện tại trả 403 tới sau nửa đêm ET [3P + KB] → hợp làm nguồn đối chiếu Mỹ chạy hôm sau.
 - `exchange_calendars` 4.13.3 [live]: phủ XNYS, XNAS, XETR, XLON, XPAR, XTKS; chỉ sinh lịch tới 1 năm sau hôm nay → job dựng lịch chạy lại hằng tháng; một số sàn không có phiên 31/12.
 
-**Hệ quả cho F-31 (chờ người dùng chốt):** theo lựa chọn (a) ở `business-spec.md` §18.11, việc Yahoo cấm phân phối lại nghĩa là F-31 chỉ làm Mỹ, trừ khi người dùng giữ lại quyết định chấp nhận rủi ro như ngày 23/11. Phần Mỹ cũng cần văn bản đồng ý của Alpaca. Tỷ giá ECB hợp lệ nhưng chỉ có một lần mỗi ngày, nên BR-189 (đổi tiền ở lần cập nhật tỷ giá kế tiếp) sẽ chờ tới ngày làm việc sau nếu dùng ECB.
+**Hệ quả cho F-31 (người dùng chốt 2026-12-06):** giữ quyết định ngày 23/11, **chấp nhận rủi ro điều khoản** của Yahoo và Alpaca; làm đủ 5 thị trường, chỉ public ở giai đoạn cuối, ghi nguồn (`business-spec.md` §18.11). Tỷ giá ECB hợp lệ nhưng chỉ có một lần mỗi ngày, nên BR-189 (đổi tiền ở lần cập nhật tỷ giá kế tiếp) sẽ chờ tới ngày làm việc sau nếu dùng ECB.
 
 ## Quyết định của người dùng (2026-12-06)
 
