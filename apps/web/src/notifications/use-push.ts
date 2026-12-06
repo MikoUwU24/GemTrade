@@ -1,6 +1,7 @@
 import { pushKeyResponseSchema } from "@gemtrade/contracts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
+import type { ApiClient } from "../api/client";
 import { useApi } from "../api/context";
 
 const SETTINGS_QUERY_KEY = ["notification-settings"] as const;
@@ -86,6 +87,24 @@ async function unsubscribeBrowserPush(): Promise<string | undefined> {
   const endpoint = subscription.endpoint;
   await subscription.unsubscribe();
   return endpoint;
+}
+
+/** Best-effort Web Push cleanup before logout so another user on a shared browser does not receive push alerts. */
+export async function cleanupPushSubscriptionOnLogout(client: ApiClient): Promise<void> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration(SERVICE_WORKER_PATH);
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) return;
+    try {
+      await client.send("DELETE", PUSH_CHANNEL_PATH, { body: { endpoint: subscription.endpoint } });
+    } catch {
+      // Never block logout on push channel deletion errors.
+    }
+    await subscription.unsubscribe();
+  } catch {
+    // Never block logout on browser service-worker errors.
+  }
 }
 
 export interface UseWebPushResult {
