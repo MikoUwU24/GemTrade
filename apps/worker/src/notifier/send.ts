@@ -11,7 +11,7 @@ import {
 import type { DB } from "@gemtrade/db";
 import type { Mailer } from "@gemtrade/mailer";
 import { signUnsubscribe } from "@gemtrade/notification-store";
-import { type Kysely, sql } from "kysely";
+import { type Kysely, sql, type Transaction } from "kysely";
 
 import type { WorkerLogger } from "../publish.js";
 import { renderDigest, type RenderedMessage, renderNotification } from "./email-templates.js";

@@ -48,7 +48,6 @@ export interface WorkerConfig {
   readonly consumer: string;
   readonly jobs: WorkerJobsConfig | null;
   readonly notifier: WorkerNotifierConfig | null;
-  readonly notifierPollMs: number;
 }
 
 function parseRoles(raw: string): readonly WorkerRole[] {
@@ -110,6 +109,5 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     consumer: values.WORKER_CONSUMER,
     jobs,
     notifier,
-    notifierPollMs: values.NOTIFIER_POLL_MS,
   };
 }

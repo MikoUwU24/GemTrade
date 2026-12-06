@@ -5,7 +5,6 @@ import { loadWorkerConfig } from "./config.js";
 const TEST_DB_URL = "postgres://u:p@localhost:5433/db";
 const VALID_TOKEN_LEN = 32;
 const SHORT_TOKEN_LEN = 31;
-const DEFAULT_NOTIFIER_POLL_MS = 2000;
 const CUSTOM_NOTIFIER_POLL_MS = 500;
 
 describe("loadWorkerConfig", () => {
@@ -19,7 +18,6 @@ describe("loadWorkerConfig", () => {
       consumer: "matcher-1",
       jobs: null,
       notifier: null,
-      notifierPollMs: DEFAULT_NOTIFIER_POLL_MS,
     });
 
     expect(() =>
@@ -53,7 +51,6 @@ describe("loadWorkerConfig notifier role", () => {
       NOTIFY_LINK_SECRET: validSecret,
     });
     expect(config.roles).toEqual(["matcher", "notifier"]);
-    expect(config.notifierPollMs).toBe(CUSTOM_NOTIFIER_POLL_MS);
     expect(config.notifier).toEqual({
       pollMs: CUSTOM_NOTIFIER_POLL_MS,
       smtpUrl: "smtp://127.0.0.1:1025",
