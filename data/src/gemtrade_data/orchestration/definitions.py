@@ -21,11 +21,13 @@ from gemtrade_data.orchestration.assets import (
     FUNDAMENTALS_GROUP,
     PREOPEN_ASSETS,
     PREOPEN_GROUP,
+    SCREENER_ASSETS,
+    SCREENER_GROUP,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
-ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS, *FUNDAMENTALS_ASSETS]
+ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS, *FUNDAMENTALS_ASSETS, *SCREENER_ASSETS]
 CHECKS = EOD_CHECKS
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
@@ -75,15 +77,26 @@ financials_sync_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
+screener_build = define_asset_job("screener_build", selection=AssetSelection.groups(SCREENER_GROUP))
+
+# 20:30 VN Mon-Fri: after nightly_eod (16:00) and after the 19:00 financials sync is under way.
+screener_build_schedule = ScheduleDefinition(
+    name="screener_build_schedule",
+    job=screener_build,
+    cron_schedule="30 20 * * 1-5",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
-    jobs=[nightly_eod, preopen_reference, corporate_actions_job, financials_sync],
+    jobs=[nightly_eod, preopen_reference, corporate_actions_job, financials_sync, screener_build],
     schedules=[
         nightly_eod_schedule,
         preopen_reference_schedule,
         corporate_actions_sync_schedule,
         financials_sync_schedule,
+        screener_build_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(
