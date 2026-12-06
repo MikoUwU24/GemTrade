@@ -101,6 +101,18 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
 | `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
 
+### Bộ lọc cổ phiếu — Screener (`apps/api/src/screener/routes.ts`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /screener/fields` | G | | 200 `{fields: ScreenerFieldInfo[]}` (33 trường: 27 số, 4 enum, 2 boolean) | |
+| `GET /screener/presets` | G | | 200 `{presets[]}` (3 bộ lọc mẫu: `value`, `growth`, `momentum`) | |
+| `POST /screener/run` | G | `ScreenQuery` (`conditions[]`, `sort?`, `columns?`, `limit?`, `offset?`) | 200 `ScreenResult` (`asOf`, `total`, `offset`, `limit`, `rows[]`) | 400 `VALIDATION_FAILED`, 503 `SCREENER_SNAPSHOT_MISSING` |
+| `POST /screener/export.csv` | V | `ScreenQuery` (bỏ qua `limit`/`offset`, tối đa `SCREEN_EXPORT_MAX_ROWS = 2000` dòng) | 200 CSV RFC 4180 có UTF-8 BOM (`Content-Type: text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="screener-<asOf>.csv"`) | 400, 401, 403, 503 `SCREENER_SNAPSHOT_MISSING` |
+| `POST /screener/derivatives` | G | `DerivativeScreenQuery` (`kind: "cw"` kèm tuỳ chọn `underlying`, `maturityFrom`, `maturityTo`, `moneyness` ∈ `itm\|otm`; hoặc `kind: "future"` kèm tuỳ chọn `underlying`) | 200 `{rows: DerivativeScreenRow[]}` (chỉ hợp đồng còn hạn `last_trading_date >= hôm nay` VN) | 400 `VALIDATION_FAILED` |
+
+Chi tiết screener: giới hạn `SCREEN_MAX_CONDITIONS = 10` (BR-83), `SCREEN_PAGE_MAX = 200`, `SCREEN_PAGE_DEFAULT = 50`, `SCREEN_EXPORT_MAX_ROWS = 2000`. Phân trang dùng `offset` (ngoại lệ có chủ đích so với phân trang cursor vì vũ trụ ~1.600 mã `stock`/`etf` và cho phép sắp xếp theo trường bất kỳ; luôn sắp `NULLS LAST, symbol ASC`). Nguồn dữ liệu `liveSnapshotSource` (`apps/api/src/screener/live-source.ts`, BR-81) join `gold.screener_snapshot` với `public.instruments` và `public.latest_prices`: dùng `lp.close / 10^price_scale` (`priceSource = "live"`) khi ngày VN của `lp.ts` (`AT TIME ZONE 'Asia/Ho_Chi_Minh'`) lớn hơn `s.price_date`, ngược lại dùng `s.price` (`"eod"`), và tính lại 15 trường phụ thuộc giá lúc truy vấn (`market_cap`, `pe`, `pb`, `dividend_yield`, `price`, `price_vs_sma{20,50,200}`, `price_vs_bb_{upper,lower}`, `change_{1w,1m,3m}`, `from_{high,low}_52w`). Theo BR-82, `applicableExpression` (`apps/api/src/screener/fields.ts`) trả `NULL` cho trường không áp dụng theo `company_type` (vd. `gross_margin` chỉ áp dụng cho `normal`) và mọi điều kiện trên giá trị `NULL` đều loại dòng đó. CW/HĐTL tách khỏi vũ trụ cổ phiếu/ETF (BR-80) qua `/screener/derivatives`.
+
 ## 3. Mã lỗi problem+json
 
 Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phát từ `apps/api/src/problem.ts` (`toProblem`) và route. Mã đã lộ ra client là hợp đồng: không đổi tên, chỉ thêm.
@@ -139,6 +151,8 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `ALERT_NOT_FOUND` | 404 | cảnh báo không tồn tại hoặc thuộc tài khoản khác |
 | `ALERT_EXPIRED`, `ALERT_STATUS_CONFLICT` | 409 | bật lại cảnh báo đã hết hạn hoặc ở trạng thái kết thúc (`PATCH /alerts/:id`) |
 | `ALERT_LIMIT`, `ALERT_INSTRUMENT_INACTIVE` | 422 (và 409 khi `PATCH` cảnh báo `instrument_inactive`) | quá 50 cảnh báo hoạt động hoặc mã không ở trạng thái `listed` |
+| `SCREEN_INVALID` | 400 | mã lỗi dành cho điều kiện screener không hợp lệ (`problemCodeSchema`) |
+| `SCREENER_SNAPSHOT_MISSING` | 503 | bảng `gold.screener_snapshot` chưa tồn tại hoặc rỗng (`POST /screener/run`, `POST /screener/export.csv`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
 
@@ -213,6 +227,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
 | `notifications.ts` | `NOTIFICATION_TYPES`, `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 | `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
+| `screener.ts` | `SCREEN_MAX_CONDITIONS = 10`, `SCREEN_PAGE_MAX = 200`, `SCREEN_PAGE_DEFAULT = 50`, `SCREEN_EXPORT_MAX_ROWS = 2000`, `SCREENER_NUMERIC_FIELDS`, `SCREENER_ENUM_FIELDS`, `SCREENER_BOOLEAN_FIELDS`, `SCREENER_FIELD_IDS`, `screenConditionSchema`, `screenQuerySchema`, `screenRowSchema`, `screenResultSchema`, `screenerFieldInfoSchema` (TS-only), `SCREENER_PRESETS`, `derivativeScreenQuerySchema`, `derivativeScreenRowSchema`, `derivativeScreenResultSchema` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
