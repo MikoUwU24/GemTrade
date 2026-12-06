@@ -1,6 +1,6 @@
 # Operations, Observability & Backup (merged spec + plan)
 
-**Status:** `P8.1` (🟡 — API & Worker Prometheus metrics + `monitoring` Compose profile shipped; Python metrics pending) and `P8.3` (🟡 — consistent MVCC snapshot `pg_dump` + `.counts` sidecar + retention rotation + restore drill RTO `7.25s` shipped; `wal-g` / R2 WAL archiving pending) implemented on `feat/p8-ops-security` (2026-12-08, Rulings 15–17). Verify against the files in the Architecture / File Map below before relying on this doc.
+**Status:** Shipped on `main` (PR #34, 2026-12-08); `P8.2`, `P8.4` and the 🟡 remainder moved to S18. `P8.1` (🟡 — API & Worker Prometheus metrics + `monitoring` Compose profile shipped; Python metrics pending) and `P8.3` (🟡 — consistent MVCC snapshot `pg_dump` + `.counts` sidecar + retention rotation + restore drill RTO `7.25s` shipped; `wal-g` / R2 WAL archiving pending) implemented on `feat/p8-ops-security` (2026-12-08, Rulings 15–17). Verify against the files in the Architecture / File Map below before relying on this doc.
 
 **Source files merged:**
 - `docs/superpowers/plans/2026-12-07-s10-overnight.md` Part E (`P8.1`, `P8.3`, Rulings 15–17)
