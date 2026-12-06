@@ -43,4 +43,47 @@ describe("license policy denylist (Ruling 18d)", () => {
   it("allows MIT", () => {
     assert.deepEqual(check("MIT License"), []);
   });
+
+  it("allows a dual-licensed package when exception selects a non-denied branch", () => {
+    const dual =
+      "Artistic License; GNU General Public License (GPL); GNU General Public License v2 or later (GPLv2+)";
+    const exceptions = new Map([
+      [
+        "pypi|somepkg",
+        {
+          license:
+            "Artistic License AND GNU General Public License (GPL) AND GNU General Public License v2 or later (GPLv2+)",
+          chosenLicense: "Artistic License",
+          reason: "Dual-licensed Perl Artistic 1.0 OR GPLv2+; we elect Artistic License.",
+        },
+      ],
+    ]);
+    assert.deepEqual(check(dual, exceptions), []);
+  });
+
+  it("still denies when chosenLicense is itself denied or absent from the package", () => {
+    const dual = "Artistic License; GNU General Public License (GPL)";
+    const badChoice = new Map([
+      [
+        "pypi|somepkg",
+        {
+          license: "Artistic License AND GNU General Public License (GPL)",
+          chosenLicense: "GNU General Public License (GPL)",
+          reason: "invalid choice",
+        },
+      ],
+    ]);
+    const missingChoice = new Map([
+      [
+        "pypi|somepkg",
+        {
+          license: "Artistic License AND GNU General Public License (GPL)",
+          chosenLicense: "MIT",
+          reason: "not offered by package",
+        },
+      ],
+    ]);
+    assert.match(check(dual, badChoice).join("\n"), /is denied/);
+    assert.match(check(dual, missingChoice).join("\n"), /is denied/);
+  });
 });
