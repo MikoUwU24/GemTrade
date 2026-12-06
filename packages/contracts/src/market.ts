@@ -180,6 +180,8 @@ export const problemCodeSchema = z.enum([
   "ALERT_EXPIRED",
   "ALERT_STATUS_CONFLICT",
   "SCREENER_SNAPSHOT_MISSING",
+  "SCREEN_LIMIT_REACHED",
+  "SCREEN_NAME_TAKEN",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

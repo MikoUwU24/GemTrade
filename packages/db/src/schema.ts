@@ -464,6 +464,16 @@ export interface ReferencePrices {
   updated_at: Generated<Timestamp>;
 }
 
+export interface SavedScreens {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  name: string;
+  notify_on_change: Generated<boolean>;
+  query: Json;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface SchemaMigrations {
   version: string;
 }
@@ -566,6 +576,7 @@ export interface DB {
   positions: Positions;
   push_subscriptions: PushSubscriptions;
   reference_prices: ReferencePrices;
+  saved_screens: SavedScreens;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
   telegram_chats: TelegramChats;
