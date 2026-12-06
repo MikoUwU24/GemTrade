@@ -414,7 +414,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 | Luật thị trường thay đổi (lô, biên độ, T+…) | Mọi thông số trong cấu hình có ngày hiệu lực (F-19) |
 | Người dùng hiểu nhầm là khuyến nghị đầu tư | Điều khoản BR-07, cảnh báo BR-106, không có tính năng "gợi ý mua/bán" |
 | Phạm vi lớn so với thời gian | Thứ tự cắt ở §14 |
-| Bản quyền tin tức (F-29) | Chỉ dùng nguồn có RSS công khai, chỉ hiển thị tiêu đề + tóm tắt do nguồn cung cấp + liên kết; gỡ nguồn ngay khi có yêu cầu |
+| Bản quyền tin tức (F-29) | Chỉ dùng nguồn có RSS công khai, chỉ hiển thị tiêu đề + tóm tắt do nguồn cung cấp + liên kết; gỡ nguồn ngay khi có yêu cầu. Nguồn quốc tế qua cùng kiểm tra trước khi bật khu vực (BR-166) |
 | Bài blog nhận định bị hiểu là khuyến nghị (F-30) | Cảnh báo BR-158 trên mọi bài nhận định; không có bài "nên mua/bán mã X" |
 
 ---
@@ -571,6 +571,18 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 | BR-152 | Giữ tin **90 ngày**, sau đó xóa. |
 | BR-153 | Gắn mã tự động: một mã được gắn khi xuất hiện dạng chữ in hoa đứng riêng trong tiêu đề/tóm tắt và có trong `instruments`. Có danh sách loại trừ cho các mã trùng từ thông dụng (cấu hình). Gắn sai thì admin gỡ. |
 | BR-154 | Tin chỉ để tham khảo; không tạo cảnh báo hay tín hiệu giao dịch từ tin. |
+
+**Tin theo khu vực (bổ sung 2026-12-06).** Tin chia thành bốn khu vực `vn` · `us` · `eu` · `jp`, chuẩn bị cho thị trường quốc tế (F-31, đề xuất, spec riêng). `/news` có tab theo khu vực. Trang chủ (F-22) chỉ hiện tin `vn`. Widget tin trên dashboard (F-16) có thiết lập khu vực. Làm đủ code cho bốn khu vực nhưng chỉ bật `vn`; khu vực quốc tế bật khi qua BR-166. Nguồn giá quốc tế cho F-31: `docs/superpowers/notes/international-market-sources.md`.
+
+| Mã | Luật |
+|---|---|
+| BR-160 | Khu vực của tin = khu vực của **nguồn**, không xét nội dung. Mỗi nguồn có đúng một khu vực. |
+| BR-161 | Tin quốc tế gắn mã quốc tế khi chứa một **tên gọi đang bật** trong bảng tên gọi (khớp nguyên từ, không phân biệt hoa thường) hoặc mẫu `SÀN: MÃ` (ví dụ `NASDAQ: AAPL`) có trong `instruments`. Bảng tên gọi chỉ gồm mã thuộc rổ chỉ số F-31; tên trùng từ thông dụng phải tắt. Tin quốc tế không gắn mã VN; tin VN không gắn mã quốc tế. Gắn sai thì admin gỡ. |
+| BR-162 | Tiêu đề và tóm tắt giữ **nguyên ngôn ngữ nguồn**, không dịch máy, có nhãn ngôn ngữ (ví dụ `EN`). Giao diện vẫn chỉ tiếng Việt: đây là ngoại lệ có kiểm soát của non-goal "đa ngôn ngữ" (§0), chỉ cho nội dung tin. |
+| BR-163 | Dashboard và trang tổng quan của một thị trường chỉ hiện tin thuộc khu vực của thị trường đó; không trộn khu vực. |
+| BR-164 | Tab khu vực trên `/news` chỉ hiện khi khu vực có ≥ 1 nguồn đang bật và ≥ 1 tin trong 7 ngày gần nhất. |
+| BR-165 | Trước khi có F-31, tin quốc tế không gắn mã; khi gắn mã được bật, tin cũ không gắn lại. |
+| BR-166 | Một khu vực chỉ bật khi có ≥ 2 nguồn qua kiểm tra điều khoản (BR-150). Nguồn lỗi ≥ 4 lần liên tiếp thì bắn cảnh báo vận hành; nguồn lỗi không chặn nguồn khác. Lọc trùng BR-151 tính trong từng khu vực. |
 
 ### 17.11 F-30 — Blog
 

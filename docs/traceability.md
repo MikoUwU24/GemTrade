@@ -47,7 +47,7 @@ Viết tắt archive: `TD` = [trading-eod-web-derivatives](superpowers/archive/t
 | F-26 | Lệnh điều kiện | P5 | ⬜ | — | — | Ngoại lệ BR-34 (BR-136); cắt sau F-18 khi trễ | — |
 | F-27 | Nhật ký giao dịch, thống kê theo lệnh | P6 | ⬜ | — | — |  | — |
 | F-28 | Tiện ích giao diện | P5, P8 | ⬜ | — | — |  | — |
-| F-29 | Tin tức tổng hợp | P6 | ⬜ | — | — |  | — |
+| F-29 | Tin tức tổng hợp | P6 | ⬜ | — | — | Mở rộng 4 khu vực `vn/us/eu/jp` (BR-160…166), chỉ bật `vn` trước | — |
 | F-30 | Blog | P7 | ⬜ | — | — |  | — |
 
 ## 2. Luật BR đã trong phạm vi (P0 → S4 phần 1)
