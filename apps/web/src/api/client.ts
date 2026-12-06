@@ -15,17 +15,29 @@ const HTTP_NO_CONTENT = 204;
 // The session cookie is HttpOnly and same-site; the API also rejects writes lacking a browser Origin header.
 const SAME_ORIGIN = { credentials: "same-origin" } as const;
 
+export interface ApiIssue {
+  readonly path: string;
+  readonly code: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: ProblemCode;
   readonly detail?: string;
+  readonly issues?: readonly ApiIssue[];
 
-  constructor(fields: { status: number; code: ProblemCode; detail?: string }) {
+  constructor(fields: {
+    status: number;
+    code: ProblemCode;
+    detail?: string;
+    issues?: readonly ApiIssue[];
+  }) {
     super(`API error ${fields.status} ${fields.code}${fields.detail ? `: ${fields.detail}` : ""}`);
     this.name = "ApiError";
     this.status = fields.status;
     this.code = fields.code;
     this.detail = fields.detail;
+    this.issues = fields.issues;
   }
 }
 
@@ -61,6 +73,7 @@ const readApiError = async (response: Response): Promise<ApiError> => {
     status: response.status,
     code: problem.data.code,
     detail: problem.data.detail,
+    issues: problem.data.issues,
   });
 };
 

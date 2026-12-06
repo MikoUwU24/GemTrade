@@ -1,0 +1,193 @@
+import type { Notification, NotificationType } from "@gemtrade/contracts";
+
+export interface NotificationLinks {
+  readonly appOrigin: string;
+  readonly unsubscribeUrl: string;
+}
+
+export interface RenderedMessage {
+  readonly subject: string;
+  readonly text: string;
+  readonly html: string;
+}
+
+interface NotificationCopy {
+  readonly subject: string;
+  readonly summary: string;
+}
+
+const TERMS_FOOTER =
+  "GemTrade là công cụ học tập/giả lập, không phải khuyến nghị đầu tư và không giao dịch tiền thật.";
+
+const HTML_ESCAPES: Readonly<Record<string, string>> = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+};
+
+function escapeHtml(value: string): string {
+  return value.replaceAll(/[&<>"']/g, (char) => HTML_ESCAPES[char] ?? char);
+}
+
+function readString(payload: Readonly<Record<string, unknown>>, key: string): string | null {
+  const value = payload[key];
+  if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function formatAlertFired(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const symbol = readString(payload, "symbol");
+  const condition = readString(payload, "condition") ?? readString(payload, "description");
+  if (symbol !== null && condition !== null) {
+    return {
+      subject: `Cảnh báo ${symbol}: ${condition}`,
+      summary: `Cảnh báo ${symbol} (${condition}) vừa được kích hoạt.`,
+    };
+  }
+  if (symbol !== null) {
+    return {
+      subject: `Cảnh báo ${symbol}: đã kích hoạt`,
+      summary: `Cảnh báo cho mã ${symbol} vừa được kích hoạt.`,
+    };
+  }
+  return {
+    subject: "Cảnh báo giá GemTrade đã kích hoạt",
+    summary: "Một cảnh báo giá của bạn trên GemTrade vừa được kích hoạt.",
+  };
+}
+
+function formatOrderFilled(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const symbol = readString(payload, "symbol") ?? "tài khoản";
+  const side = readString(payload, "side");
+  const quantity = readString(payload, "filledQty") ?? readString(payload, "quantity");
+  const price = readString(payload, "avgPrice") ?? readString(payload, "price");
+  const parts = [side, quantity, price === null ? null : `giá ${price}`].filter(
+    (part): part is string => part !== null,
+  );
+  const detail = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  return {
+    subject: `Khớp lệnh ${symbol}`,
+    summary: `Lệnh ${symbol}${detail} của bạn đã khớp trên GemTrade.`,
+  };
+}
+
+function formatAlertExpired(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const symbol = readString(payload, "symbol");
+  const label = symbol === null ? "Cảnh báo giá" : `Cảnh báo ${symbol}`;
+  return { subject: `${label} đã hết hạn`, summary: `${label} trên GemTrade đã hết hạn.` };
+}
+
+function formatAlertDisabled(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const symbol = readString(payload, "symbol");
+  const label = symbol === null ? "Cảnh báo giá" : `Cảnh báo ${symbol}`;
+  return { subject: `${label} đã bị tắt`, summary: `${label} trên GemTrade đã bị tắt.` };
+}
+
+function formatMarginWarning(): NotificationCopy {
+  return {
+    subject: "Cảnh báo ký quỹ tài khoản GemTrade",
+    summary: "Tỷ lệ ký quỹ tài khoản của bạn đang ở mức cảnh báo. Hãy kiểm tra vị thế ngay.",
+  };
+}
+
+function formatMarginLiquidation(): NotificationCopy {
+  return {
+    subject: "Thanh lý bắt buộc vị thế ký quỹ GemTrade",
+    summary: "Hệ thống đã thực hiện thanh lý bắt buộc vị thế do thiếu ký quỹ duy trì.",
+  };
+}
+
+function formatFuturesSettled(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const symbol = readString(payload, "symbol");
+  const suffix = symbol === null ? "" : ` ${symbol}`;
+  return {
+    subject: `Tất toán hợp đồng phái sinh${suffix}`,
+    summary: `Hợp đồng phái sinh${suffix} của bạn đã được tất toán cuối ngày.`,
+  };
+}
+
+function formatEmailLimitReached(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const limit = readString(payload, "limit");
+  const limitNote = limit === null ? "" : ` (${limit} email/ngày)`;
+  return {
+    subject: "Đã đạt giới hạn email trong ngày trên GemTrade",
+    summary: `Bạn đã đạt giới hạn gửi email trong ngày${limitNote}. Thông báo mới vẫn có trong ứng dụng.`,
+  };
+}
+
+const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
+  alert_fired: formatAlertFired,
+  alert_expired: formatAlertExpired,
+  alert_disabled: formatAlertDisabled,
+  order_filled: formatOrderFilled,
+  margin_warning: formatMarginWarning,
+  margin_liquidation: formatMarginLiquidation,
+  futures_settled: formatFuturesSettled,
+  email_limit_reached: formatEmailLimitReached,
+};
+
+function describeNotification(notification: Notification): NotificationCopy {
+  return FORMATTERS[notification.type](notification.payload);
+}
+
+/** Renders a single notification into Vietnamese plain text and HTML email content with an unsubscribe link. */
+export function renderNotification(notification: Notification, links: NotificationLinks): RenderedMessage {
+  const copy = describeNotification(notification);
+  const text = [
+    copy.summary,
+    "",
+    `Xem chi tiết trên GemTrade: ${links.appOrigin}`,
+    "",
+    `Hủy nhận email loại này: ${links.unsubscribeUrl}`,
+    "",
+    "--",
+    TERMS_FOOTER,
+  ].join("\n");
+
+  const safeOrigin = escapeHtml(links.appOrigin);
+  const safeUnsubscribe = escapeHtml(links.unsubscribeUrl);
+  const html = [
+    `<p>${escapeHtml(copy.summary)}</p>`,
+    `<p><a href="${safeOrigin}">Mở GemTrade</a></p>`,
+    `<p style="color:#666;font-size:12px"><a href="${safeUnsubscribe}">Hủy nhận email loại này</a></p>`,
+    `<hr><p style="color:#666;font-size:12px">${escapeHtml(TERMS_FOOTER)}</p>`,
+  ].join("\n");
+
+  return { subject: copy.subject, text, html };
+}
+
+/** Renders multiple notifications into a single Vietnamese digest email with an unsubscribe link. */
+export function renderDigest(items: readonly Notification[], links: NotificationLinks): RenderedMessage {
+  const subject = `GemTrade: ${String(items.length)} thông báo mới`;
+  const copies = items.map(describeNotification);
+
+  const textLines = copies.map((copy) => `- ${copy.subject}: ${copy.summary}`);
+  const text = [
+    `Bạn có ${String(items.length)} thông báo mới trên GemTrade:`,
+    "",
+    ...textLines,
+    "",
+    `Xem tất cả trên GemTrade: ${links.appOrigin}`,
+    "",
+    `Hủy nhận email loại này: ${links.unsubscribeUrl}`,
+    "",
+    "--",
+    TERMS_FOOTER,
+  ].join("\n");
+
+  const htmlItems = copies.map((copy) => `<li><strong>${escapeHtml(copy.subject)}</strong>: ${escapeHtml(copy.summary)}</li>`);
+  const safeOrigin = escapeHtml(links.appOrigin);
+  const safeUnsubscribe = escapeHtml(links.unsubscribeUrl);
+  const html = [
+    `<p>Bạn có ${String(items.length)} thông báo mới trên GemTrade:</p>`,
+    `<ul>${htmlItems.join("")}</ul>`,
+    `<p><a href="${safeOrigin}">Mở GemTrade</a></p>`,
+    `<p style="color:#666;font-size:12px"><a href="${safeUnsubscribe}">Hủy nhận email loại này</a></p>`,
+    `<hr><p style="color:#666;font-size:12px">${escapeHtml(TERMS_FOOTER)}</p>`,
+  ].join("\n");
+
+  return { subject, text, html };
+}

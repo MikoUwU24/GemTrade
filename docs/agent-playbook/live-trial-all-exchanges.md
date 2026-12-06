@@ -16,7 +16,7 @@ Stack live trước đây chạy code S6 từ `.worktrees/main-live` (chưa có 
 4. **Phiên sau đó mới chạy toàn thị trường:** Chỉ chuyển sang mục 2 ở một phiên giao dịch tiếp theo sau khi bước 3 đã sạch.
 
 Điều kiện môi trường trước giờ mở cửa:
-- Compose stack `gemtrade` đang chạy (`pnpm db:up`), `infra/.env` đã có `DNSE_API_KEY` / `DNSE_API_SECRET`.
+- Compose stack `gemtrade` đang chạy (`pnpm db:up`), `infra/.env` đã có `DNSE_API_KEY` / `DNSE_API_SECRET` và `NOTIFY_LINK_SECRET` (≥ 32 ký tự — bắt buộc để khởi động `api` và worker role `notifier`).
 - Không chạy trên máy cùng lúc nhiều tiến trình `ingestor`/`processor` lạc từ worktree khác.
 
 ---

@@ -1,0 +1,3469 @@
+{
+  "serverDateTime": "2026-12-05T07:06:08.964721241",
+  "traceId": "b85267ebd88fef59c2482f858162589c",
+  "status": 200,
+  "code": 0,
+  "msg": "Successful",
+  "exception": null,
+  "successful": true,
+  "data": {
+    "BALANCE_SHEET": [
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "CURRENT ASSETS",
+        "titleVi": "TÀI SẢN NGẮN HẠN",
+        "fullTitleVi": "TÀI SẢN NGẮN HẠN",
+        "fullTitleEn": "CURRENT ASSETS",
+        "field": "bsa1",
+        "name": "BSA1"
+      },
+      {
+        "level": 1,
+        "parent": "BSA1",
+        "titleEn": "Cash and cash equivalents",
+        "titleVi": "Tiền và tương đương tiền",
+        "fullTitleVi": "Tiền và tương đương tiền",
+        "fullTitleEn": "Cash and cash equivalents",
+        "field": "bsa2",
+        "name": "BSA2"
+      },
+      {
+        "level": 2,
+        "parent": "BSA2",
+        "titleEn": "Cash",
+        "titleVi": "Tiền",
+        "fullTitleVi": "Tiền",
+        "fullTitleEn": "Cash",
+        "field": "bsa3",
+        "name": "BSA3"
+      },
+      {
+        "level": 2,
+        "parent": "BSA2",
+        "titleEn": "Cash equivalents",
+        "titleVi": "Các khoản tương đương tiền",
+        "fullTitleVi": "Các khoản tương đương tiền",
+        "fullTitleEn": "Cash equivalents",
+        "field": "bsa4",
+        "name": "BSA4"
+      },
+      {
+        "level": 1,
+        "parent": "BSA1",
+        "titleEn": "Short-term investments",
+        "titleVi": "Đầu tư ngắn hạn",
+        "fullTitleVi": "Đầu tư ngắn hạn",
+        "fullTitleEn": "Short-term investments",
+        "field": "bsa5",
+        "name": "BSA5"
+      },
+      {
+        "level": 2,
+        "parent": "BSA5",
+        "titleEn": "Short-term investments",
+        "titleVi": "Đầu tư ngắn hạn",
+        "fullTitleVi": "Đầu tư ngắn hạn",
+        "fullTitleEn": "Short-term investments",
+        "field": "bsa6",
+        "name": "BSA6"
+      },
+      {
+        "level": 2,
+        "parent": "BSA5",
+        "titleEn": "Provision for diminution",
+        "titleVi": "Dự phòng giảm giá",
+        "fullTitleVi": "Dự phòng giảm giá",
+        "fullTitleEn": "Provision for diminution",
+        "field": "bsa7",
+        "name": "BSA7"
+      },
+      {
+        "level": 2,
+        "parent": "BSA5",
+        "titleEn": "Held-to-maturity investment",
+        "titleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleEn": "Held-to-maturity investment",
+        "field": "bsb108",
+        "name": "BSB108"
+      },
+      {
+        "level": 1,
+        "parent": "BSA1",
+        "titleEn": "Accounts receivable",
+        "titleVi": "Các khoản phải thu",
+        "fullTitleVi": "Các khoản phải thu",
+        "fullTitleEn": "Accounts receivable",
+        "field": "bsa8",
+        "name": "BSA8"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Trade accounts receivable",
+        "titleVi": "Phải thu khách hàng",
+        "fullTitleVi": "Phải thu khách hàng",
+        "fullTitleEn": "Trade accounts receivable",
+        "field": "bsa9",
+        "name": "BSA9"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Prepayments to suppliers",
+        "titleVi": "Trả trước người bán",
+        "fullTitleVi": "Trả trước người bán",
+        "fullTitleEn": "Prepayments to suppliers",
+        "field": "bsa10",
+        "name": "BSA10"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Intercompany receivables",
+        "titleVi": "Phải thu nội bộ",
+        "fullTitleVi": "Phải thu nội bộ",
+        "fullTitleEn": "Intercompany receivables",
+        "field": "bsa11",
+        "name": "BSA11"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Construction contract in progress receivables",
+        "titleVi": "Phải thu hợp đồng xây dựng đang thực hiện",
+        "fullTitleVi": "Phải thu hợp đồng xây dựng đang thực hiện",
+        "fullTitleEn": "Construction contract in progress receivables",
+        "field": "bsa12",
+        "name": "BSA12"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Short-term loans receivables",
+        "titleVi": "Phải thu cho vay ngắn hạn",
+        "fullTitleVi": "Phải thu cho vay ngắn hạn",
+        "fullTitleEn": "Short-term loans receivables",
+        "field": "bsa159",
+        "name": "BSA159"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Other receivables",
+        "titleVi": "Phải thu khác",
+        "fullTitleVi": "Phải thu khác",
+        "fullTitleEn": "Other receivables",
+        "field": "bsa13",
+        "name": "BSA13"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Provision for doubtful debts",
+        "titleVi": "Dự phòng nợ khó đòi",
+        "fullTitleVi": "Dự phòng nợ khó đòi",
+        "fullTitleEn": "Provision for doubtful debts",
+        "field": "bsa14",
+        "name": "BSA14"
+      },
+      {
+        "level": 2,
+        "parent": "BSA8",
+        "titleEn": "Shortage of current assets waiting for solution",
+        "titleVi": "Tài sản thiếu cần xử lý",
+        "fullTitleVi": "Tài sản thiếu cần xử lý",
+        "fullTitleEn": "Shortage of current assets waiting for solution",
+        "field": "bsi141",
+        "name": "BSI141"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Inventories, Net",
+        "titleVi": "Hàng tồn kho, ròng",
+        "fullTitleVi": "Hàng tồn kho, ròng",
+        "fullTitleEn": "Inventories, Net",
+        "field": "bsa15",
+        "name": "BSA15"
+      },
+      {
+        "level": 2,
+        "parent": "BSA15",
+        "titleEn": "Inventories",
+        "titleVi": "Hàng tồn kho",
+        "fullTitleVi": "Hàng tồn kho",
+        "fullTitleEn": "Inventories",
+        "field": "bsa16",
+        "name": "BSA16"
+      },
+      {
+        "level": 2,
+        "parent": "BSA15",
+        "titleEn": "Provision for decline in inventories",
+        "titleVi": "Dự phòng giảm giá hàng tồn kho",
+        "fullTitleVi": "Dự phòng giảm giá hàng tồn kho",
+        "fullTitleEn": "Provision for decline in inventories",
+        "field": "bsa17",
+        "name": "BSA17"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other current assets",
+        "titleVi": "Tài sản lưu động khác",
+        "fullTitleVi": "Tài sản lưu động khác",
+        "fullTitleEn": "Other current assets",
+        "field": "bsa18",
+        "name": "BSA18"
+      },
+      {
+        "level": 2,
+        "parent": "BSA18",
+        "titleEn": "Short-term prepayments",
+        "titleVi": "Chi phí trả trước ngắn hạn",
+        "fullTitleVi": "Chi phí trả trước ngắn hạn",
+        "fullTitleEn": "Short-term prepayments",
+        "field": "bsa19",
+        "name": "BSA19"
+      },
+      {
+        "level": 2,
+        "parent": "BSA18",
+        "titleEn": "VAT to be claimed",
+        "titleVi": "Thuế GTGT được khấu trừ",
+        "fullTitleVi": "Thuế GTGT được khấu trừ",
+        "fullTitleEn": "VAT to be claimed",
+        "field": "bsa20",
+        "name": "BSA20"
+      },
+      {
+        "level": 2,
+        "parent": "BSA18",
+        "titleEn": "Other taxes receivable",
+        "titleVi": "Phải thu thuế khác",
+        "fullTitleVi": "Phải thu thuế khác",
+        "fullTitleEn": "Other taxes receivable",
+        "field": "bsa21",
+        "name": "BSA21"
+      },
+      {
+        "level": 2,
+        "parent": "BSA18",
+        "titleEn": "Government bonds purchased for resale",
+        "titleVi": "Giao dịch mua bán lại trái phiếu Chính phủ",
+        "fullTitleVi": "Giao dịch mua bán lại trái phiếu Chính phủ",
+        "fullTitleEn": "Government bonds purchased for resale",
+        "field": "bsa160",
+        "name": "BSA160"
+      },
+      {
+        "level": 2,
+        "parent": "BSA18",
+        "titleEn": "Other current assets",
+        "titleVi": "Tài sản lưu động khác",
+        "fullTitleVi": "Tài sản lưu động khác",
+        "fullTitleEn": "Other current assets",
+        "field": "bsa22",
+        "name": "BSA22"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "LONG-TERM ASSETS",
+        "titleVi": "TÀI SẢN DÀI HẠN",
+        "fullTitleVi": "TÀI SẢN DÀI HẠN",
+        "fullTitleEn": "LONG-TERM ASSETS",
+        "field": "bsa23",
+        "name": "BSA23"
+      },
+      {
+        "level": 1,
+        "parent": "BSA23",
+        "titleEn": "Long-term trade receivables",
+        "titleVi": "Phải thu dài hạn",
+        "fullTitleVi": "Phải thu dài hạn",
+        "fullTitleEn": "Long-term trade receivables",
+        "field": "bsa24",
+        "name": "BSA24"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Long-term trade receivables from customers",
+        "titleVi": "Phải thu khách hàng dài hạn",
+        "fullTitleVi": "Phải thu khách hàng dài hạn",
+        "fullTitleEn": "Long-term trade receivables from customers",
+        "field": "bsa25",
+        "name": "BSA25"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Long-term prepayments to suppliers",
+        "titleVi": "Trả trước người bán dài hạn",
+        "fullTitleVi": "Trả trước người bán dài hạn",
+        "fullTitleEn": "Long-term prepayments to suppliers",
+        "field": "bsa161",
+        "name": "BSA161"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Paid-in capital in wholly-owned subsidiaries",
+        "titleVi": "Vốn kinh doanh ở các đơn vị trực thuộc",
+        "fullTitleVi": "Vốn kinh doanh ở các đơn vị trực thuộc",
+        "fullTitleEn": "Paid-in capital in wholly-owned subsidiaries",
+        "field": "bss134",
+        "name": "BSS134"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Long-term intercompany receivables",
+        "titleVi": "Phải thu nội bộ dài hạn",
+        "fullTitleVi": "Phải thu nội bộ dài hạn",
+        "fullTitleEn": "Long-term intercompany receivables",
+        "field": "bsa26",
+        "name": "BSA26"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Long-term loans receivables",
+        "titleVi": "Phải thu cho vay dài hạn",
+        "fullTitleVi": "Phải thu cho vay dài hạn",
+        "fullTitleEn": "Long-term loans receivables",
+        "field": "bsa162",
+        "name": "BSA162"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Other long-term receivables",
+        "titleVi": "Phải thu dài hạn khác",
+        "fullTitleVi": "Phải thu dài hạn khác",
+        "fullTitleEn": "Other long-term receivables",
+        "field": "bsa27",
+        "name": "BSA27"
+      },
+      {
+        "level": 2,
+        "parent": "BSA24",
+        "titleEn": "Provision for doubtful LT receivable",
+        "titleVi": "Dự phòng phải thu dài hạn",
+        "fullTitleVi": "Dự phòng phải thu dài hạn",
+        "fullTitleEn": "Provision for doubtful LT receivable",
+        "field": "bsa28",
+        "name": "BSA28"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Fixed assets",
+        "titleVi": "Tài sản cố định",
+        "fullTitleVi": "Tài sản cố định",
+        "fullTitleEn": "Fixed assets",
+        "field": "bsa29",
+        "name": "BSA29"
+      },
+      {
+        "level": 1,
+        "parent": "BSA29",
+        "titleEn": "Tangible fixed assets",
+        "titleVi": "GTCL TSCĐ hữu hình",
+        "fullTitleVi": "GTCL TSCĐ hữu hình",
+        "fullTitleEn": "Tangible fixed assets",
+        "field": "bsa30",
+        "name": "BSA30"
+      },
+      {
+        "level": 2,
+        "parent": "BSA30",
+        "titleEn": "Cost",
+        "titleVi": "Nguyên giá TSCĐ hữu hình",
+        "fullTitleVi": "Nguyên giá TSCĐ hữu hình",
+        "fullTitleEn": "Cost",
+        "field": "bsa31",
+        "name": "BSA31"
+      },
+      {
+        "level": 2,
+        "parent": "BSA30",
+        "titleEn": "Accumulated depreciation",
+        "titleVi": "Khấu hao lũy kế TSCĐ hữu hình",
+        "fullTitleVi": "Khấu hao lũy kế TSCĐ hữu hình",
+        "fullTitleEn": "Accumulated depreciation",
+        "field": "bsa32",
+        "name": "BSA32"
+      },
+      {
+        "level": 1,
+        "parent": "BSA29",
+        "titleEn": "Finance lease assets",
+        "titleVi": "GTCL tài sản thuê tài chính",
+        "fullTitleVi": "GTCL tài sản thuê tài chính",
+        "fullTitleEn": "Finance lease assets",
+        "field": "bsa33",
+        "name": "BSA33"
+      },
+      {
+        "level": 2,
+        "parent": "BSA33",
+        "titleEn": "Cost",
+        "titleVi": "Nguyên giá tài sản thuê tài chính",
+        "fullTitleVi": "Nguyên giá tài sản thuê tài chính",
+        "fullTitleEn": "Cost",
+        "field": "bsa34",
+        "name": "BSA34"
+      },
+      {
+        "level": 2,
+        "parent": "BSA33",
+        "titleEn": "Accumulated depreciation",
+        "titleVi": "Khấu hao lũy kế tài sản thuê tài chính",
+        "fullTitleVi": "Khấu hao lũy kế tài sản thuê tài chính",
+        "fullTitleEn": "Accumulated depreciation",
+        "field": "bsa35",
+        "name": "BSA35"
+      },
+      {
+        "level": 1,
+        "parent": "BSA29",
+        "titleEn": "Intangible fixed assets",
+        "titleVi": "GTCL tài sản cố định vô hình",
+        "fullTitleVi": "GTCL tài sản cố định vô hình",
+        "fullTitleEn": "Intangible fixed assets",
+        "field": "bsa36",
+        "name": "BSA36"
+      },
+      {
+        "level": 2,
+        "parent": "BSA36",
+        "titleEn": "Cost",
+        "titleVi": "Nguyên giá TSCĐ vô hình",
+        "fullTitleVi": "Nguyên giá TSCĐ vô hình",
+        "fullTitleEn": "Cost",
+        "field": "bsa37",
+        "name": "BSA37"
+      },
+      {
+        "level": 2,
+        "parent": "BSA36",
+        "titleEn": "Accumulated depreciation",
+        "titleVi": "Khấu hao lũy kế TSCĐ vô hình",
+        "fullTitleVi": "Khấu hao lũy kế TSCĐ vô hình",
+        "fullTitleEn": "Accumulated depreciation",
+        "field": "bsa38",
+        "name": "BSA38"
+      },
+      {
+        "level": 1,
+        "parent": "BSA29",
+        "titleEn": "Construction in progress (before 2015)",
+        "titleVi": "Xây dựng cơ bản đang dang dở (trước 2015)",
+        "fullTitleVi": "Xây dựng cơ bản đang dang dở (trước 2015)",
+        "fullTitleEn": "Construction in progress (before 2015)",
+        "field": "bsa39",
+        "name": "BSA39"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Investment properties",
+        "titleVi": "Giá trị ròng tài sản đầu tư",
+        "fullTitleVi": "Giá trị ròng tài sản đầu tư",
+        "fullTitleEn": "Investment properties",
+        "field": "bsa40",
+        "name": "BSA40"
+      },
+      {
+        "level": 2,
+        "parent": "BSA40",
+        "titleEn": "Cost",
+        "titleVi": "Nguyên giá tài sản đầu tư",
+        "fullTitleVi": "Nguyên giá tài sản đầu tư",
+        "fullTitleEn": "Cost",
+        "field": "bsa41",
+        "name": "BSA41"
+      },
+      {
+        "level": 2,
+        "parent": "BSA40",
+        "titleEn": "Accumulated depreciation",
+        "titleVi": "Khấu hao lũy kế tài sản đầu tư",
+        "fullTitleVi": "Khấu hao lũy kế tài sản đầu tư",
+        "fullTitleEn": "Accumulated depreciation",
+        "field": "bsa42",
+        "name": "BSA42"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Long-term incomplete assets",
+        "titleVi": "Tài sản dở dang dài hạn",
+        "fullTitleVi": "Tài sản dở dang dài hạn",
+        "fullTitleEn": "Long-term incomplete assets",
+        "field": "bsa163",
+        "name": "BSA163"
+      },
+      {
+        "level": 2,
+        "parent": "BSA163",
+        "titleEn": "Long-term cost of work in progress",
+        "titleVi": "Chi phí sản xuất, kinh doanh dở dang dài hạn",
+        "fullTitleVi": "Chi phí sản xuất, kinh doanh dở dang dài hạn",
+        "fullTitleEn": "Long-term cost of work in progress",
+        "field": "bsa164",
+        "name": "BSA164"
+      },
+      {
+        "level": 2,
+        "parent": "BSA163",
+        "titleEn": "Construction in progress",
+        "titleVi": "Xây dựng cơ bản đang dở dang",
+        "fullTitleVi": "Xây dựng cơ bản đang dở dang",
+        "fullTitleEn": "Construction in progress",
+        "field": "bsa188",
+        "name": "BSA188"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Long-term investments",
+        "titleVi": "Đầu tư dài hạn",
+        "fullTitleVi": "Đầu tư dài hạn",
+        "fullTitleEn": "Long-term investments",
+        "field": "bsa43",
+        "name": "BSA43"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Investments in subsidiaries",
+        "titleVi": "Đầu tư vào các công ty con",
+        "fullTitleVi": "Đầu tư vào các công ty con",
+        "fullTitleEn": "Investments in subsidiaries",
+        "field": "bsa44",
+        "name": "BSA44"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Investments in associates",
+        "titleVi": "Đầu tư vào các công ty liên kết",
+        "fullTitleVi": "Đầu tư vào các công ty liên kết",
+        "fullTitleEn": "Investments in associates",
+        "field": "bsa45",
+        "name": "BSA45"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Other long-term investments",
+        "titleVi": "Đầu tư dài hạn khác",
+        "fullTitleVi": "Đầu tư dài hạn khác",
+        "fullTitleEn": "Other long-term investments",
+        "field": "bsa46",
+        "name": "BSA46"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Provision for long-term investments",
+        "titleVi": "Dự phòng giảm giá đầu tư dài hạn",
+        "fullTitleVi": "Dự phòng giảm giá đầu tư dài hạn",
+        "fullTitleEn": "Provision for long-term investments",
+        "field": "bsa47",
+        "name": "BSA47"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Held-to-maturity investment",
+        "titleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleEn": "Held-to-maturity investment",
+        "field": "bsa165",
+        "name": "BSA165"
+      },
+      {
+        "level": 2,
+        "parent": "BSA43",
+        "titleEn": "Goodwill (before 2015)",
+        "titleVi": "Lợi thế thương mại (trước 2015)",
+        "fullTitleVi": "Lợi thế thương mại (trước 2015)",
+        "fullTitleEn": "Goodwill (before 2015)",
+        "field": "bsa48",
+        "name": "BSA48"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other long-term assets",
+        "titleVi": "Tài sản dài hạn khác",
+        "fullTitleVi": "Tài sản dài hạn khác",
+        "fullTitleEn": "Other long-term assets",
+        "field": "bsa49",
+        "name": "BSA49"
+      },
+      {
+        "level": 2,
+        "parent": "BSA49",
+        "titleEn": "Long-term prepayments",
+        "titleVi": "Trả trước dài hạn",
+        "fullTitleVi": "Trả trước dài hạn",
+        "fullTitleEn": "Long-term prepayments",
+        "field": "bsa50",
+        "name": "BSA50"
+      },
+      {
+        "level": 2,
+        "parent": "BSA49",
+        "titleEn": "Deferred income tax assets",
+        "titleVi": "Thuế thu nhập hoãn lại",
+        "fullTitleVi": "Thuế thu nhập hoãn lại",
+        "fullTitleEn": "Deferred income tax assets",
+        "field": "bsa51",
+        "name": "BSA51"
+      },
+      {
+        "level": 2,
+        "parent": "BSA49",
+        "titleEn": "Long-term equipment, material and spare parts",
+        "titleVi": "Thiết bị, vật tư, phụ tùng thay thế dài hạn",
+        "fullTitleVi": "Thiết bị, vật tư, phụ tùng thay thế dài hạn",
+        "fullTitleEn": "Long-term equipment, material and spare parts",
+        "field": "bsa166",
+        "name": "BSA166"
+      },
+      {
+        "level": 2,
+        "parent": "BSA49",
+        "titleEn": "Other long-term assets",
+        "titleVi": "Các tài sản dài hạn khác",
+        "fullTitleVi": "Các tài sản dài hạn khác",
+        "fullTitleEn": "Other long-term assets",
+        "field": "bsa52",
+        "name": "BSA52"
+      },
+      {
+        "level": 2,
+        "parent": "BSA49",
+        "titleEn": "Goodwill",
+        "titleVi": "Lợi thế thương mại",
+        "fullTitleVi": "Lợi thế thương mại",
+        "fullTitleEn": "Goodwill",
+        "field": "bsa209",
+        "name": "BSA209"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Total Assets",
+        "titleVi": "TỔNG CỘNG TÀI SẢN",
+        "fullTitleVi": "TỔNG CỘNG TÀI SẢN",
+        "fullTitleEn": "Total Assets",
+        "field": "bsa53",
+        "name": "BSA53"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Liabilities",
+        "titleVi": "NỢ PHẢI TRẢ",
+        "fullTitleVi": "NỢ PHẢI TRẢ",
+        "fullTitleEn": "Liabilities",
+        "field": "bsa54",
+        "name": "BSA54"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Current liabilities",
+        "titleVi": "Nợ ngắn hạn",
+        "fullTitleVi": "Nợ ngắn hạn",
+        "fullTitleEn": "Current liabilities",
+        "field": "bsa55",
+        "name": "BSA55"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Trade accounts payable",
+        "titleVi": "Phải trả người bán",
+        "fullTitleVi": "Phải trả người bán",
+        "fullTitleEn": "Trade accounts payable",
+        "field": "bsa57",
+        "name": "BSA57"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Advances from customers",
+        "titleVi": "Người mua trả tiền trước",
+        "fullTitleVi": "Người mua trả tiền trước",
+        "fullTitleEn": "Advances from customers",
+        "field": "bsa58",
+        "name": "BSA58"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Taxes and other payable to State Budget",
+        "titleVi": "Thuế và các khoản phải trả Nhà nước",
+        "fullTitleVi": "Thuế và các khoản phải trả Nhà nước",
+        "fullTitleEn": "Taxes and other payable to State Budget",
+        "field": "bsa59",
+        "name": "BSA59"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Payable to employees",
+        "titleVi": "Phải trả người lao động",
+        "fullTitleVi": "Phải trả người lao động",
+        "fullTitleEn": "Payable to employees",
+        "field": "bsa60",
+        "name": "BSA60"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Accrued expenses",
+        "titleVi": "Chi phí phải trả",
+        "fullTitleVi": "Chi phí phải trả",
+        "fullTitleEn": "Accrued expenses",
+        "field": "bsa61",
+        "name": "BSA61"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Intercompany payables",
+        "titleVi": "Phải trả nội bộ",
+        "fullTitleVi": "Phải trả nội bộ",
+        "fullTitleEn": "Intercompany payables",
+        "field": "bsa62",
+        "name": "BSA62"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Construction contract in progress payables",
+        "titleVi": "Phải trả về xây dựng cơ bản",
+        "fullTitleVi": "Phải trả về xây dựng cơ bản",
+        "fullTitleEn": "Construction contract in progress payables",
+        "field": "bsa63",
+        "name": "BSA63"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Short-term unrealized revenue",
+        "titleVi": "Doanh thu chưa thực hiện ngắn hạn",
+        "fullTitleVi": "Doanh thu chưa thực hiện ngắn hạn",
+        "fullTitleEn": "Short-term unrealized revenue",
+        "field": "bsa167",
+        "name": "BSA167"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Other payables",
+        "titleVi": "Phải trả khác",
+        "fullTitleVi": "Phải trả khác",
+        "fullTitleEn": "Other payables",
+        "field": "bsa64",
+        "name": "BSA64"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Short-term borrowings",
+        "titleVi": "Vay ngắn hạn",
+        "fullTitleVi": "Vay ngắn hạn",
+        "fullTitleEn": "Short-term borrowings",
+        "field": "bsa56",
+        "name": "BSA56"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Provision for ST liabilities",
+        "titleVi": "Dự phòng các khoản phải trả ngắn hạn",
+        "fullTitleVi": "Dự phòng các khoản phải trả ngắn hạn",
+        "fullTitleEn": "Provision for ST liabilities",
+        "field": "bsa65",
+        "name": "BSA65"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Bonus and welfare funds",
+        "titleVi": "Quỹ khen thưởng, phúc lợi",
+        "fullTitleVi": "Quỹ khen thưởng, phúc lợi",
+        "fullTitleEn": "Bonus and welfare funds",
+        "field": "bsa66",
+        "name": "BSA66"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Price stabilization fund",
+        "titleVi": "Quỹ bình ổn giá",
+        "fullTitleVi": "Quỹ bình ổn giá",
+        "fullTitleEn": "Price stabilization fund",
+        "field": "bsa168",
+        "name": "BSA168"
+      },
+      {
+        "level": 2,
+        "parent": "BSA55",
+        "titleEn": "Government bonds purchased for resale",
+        "titleVi": "Giao dịch mua bán lại trái phiếu chính phủ",
+        "fullTitleVi": "Giao dịch mua bán lại trái phiếu chính phủ",
+        "fullTitleEn": "Government bonds purchased for resale",
+        "field": "bsa169",
+        "name": "BSA169"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Long-term liabilities",
+        "titleVi": "Nợ dài hạn",
+        "fullTitleVi": "Nợ dài hạn",
+        "fullTitleEn": "Long-term liabilities",
+        "field": "bsa67",
+        "name": "BSA67"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Long-term trade payables",
+        "titleVi": "Phải trả nhà cung cấp dài hạn",
+        "fullTitleVi": "Phải trả nhà cung cấp dài hạn",
+        "fullTitleEn": "Long-term trade payables",
+        "field": "bsa68",
+        "name": "BSA68"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Long-term advances from customers",
+        "titleVi": "Người mua trả tiền trước dài hạn",
+        "fullTitleVi": "Người mua trả tiền trước dài hạn",
+        "fullTitleEn": "Long-term advances from customers",
+        "field": "bsa170",
+        "name": "BSA170"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Long-term accrued expenses",
+        "titleVi": "Chi phí phải trả dài hạn",
+        "fullTitleVi": "Chi phí phải trả dài hạn",
+        "fullTitleEn": "Long-term accrued expenses",
+        "field": "bsa171",
+        "name": "BSA171"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Intra-company payables for operating capital received",
+        "titleVi": "Phải trả nội bộ về vốn kinh doanh",
+        "fullTitleVi": "Phải trả nội bộ về vốn kinh doanh",
+        "fullTitleEn": "Intra-company payables for operating capital received",
+        "field": "bsa172",
+        "name": "BSA172"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Long-term intercompany payables",
+        "titleVi": "Phải trả nội bộ dài hạn",
+        "fullTitleVi": "Phải trả nội bộ dài hạn",
+        "fullTitleEn": "Long-term intercompany payables",
+        "field": "bsa69",
+        "name": "BSA69"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Deferred revenue",
+        "titleVi": "Doanh thu chưa thực hiện",
+        "fullTitleVi": "Doanh thu chưa thực hiện",
+        "fullTitleEn": "Deferred revenue",
+        "field": "bsa76",
+        "name": "BSA76"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Other long-term payables",
+        "titleVi": "Phải trả dài hạn khác",
+        "fullTitleVi": "Phải trả dài hạn khác",
+        "fullTitleEn": "Other long-term payables",
+        "field": "bsa70",
+        "name": "BSA70"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Long-term borrowings",
+        "titleVi": "Vay dài hạn",
+        "fullTitleVi": "Vay dài hạn",
+        "fullTitleEn": "Long-term borrowings",
+        "field": "bsa71",
+        "name": "BSA71"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Convertible bonds",
+        "titleVi": "Trái phiếu chuyển đổi",
+        "fullTitleVi": "Trái phiếu chuyển đổi",
+        "fullTitleEn": "Convertible bonds",
+        "field": "bsa173",
+        "name": "BSA173"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Preferred shares",
+        "titleVi": "Cổ phiếu ưu đãi",
+        "fullTitleVi": "Cổ phiếu ưu đãi",
+        "fullTitleEn": "Preferred shares",
+        "field": "bsa120",
+        "name": "BSA120"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Deferred income tax liabilities",
+        "titleVi": "Thuế thu nhập hoãn lại",
+        "fullTitleVi": "Thuế thu nhập hoãn lại",
+        "fullTitleEn": "Deferred income tax liabilities",
+        "field": "bsa72",
+        "name": "BSA72"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Provision for severance allowances",
+        "titleVi": "Dự phòng trợ cấp thôi việc",
+        "fullTitleVi": "Dự phòng trợ cấp thôi việc",
+        "fullTitleEn": "Provision for severance allowances",
+        "field": "bsa73",
+        "name": "BSA73"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Provision for long-term liabilities",
+        "titleVi": "Dự phòng các khoản nợ dài hạn",
+        "fullTitleVi": "Dự phòng các khoản nợ dài hạn",
+        "fullTitleEn": "Provision for long-term liabilities",
+        "field": "bsa74",
+        "name": "BSA74"
+      },
+      {
+        "level": 2,
+        "parent": "BSA67",
+        "titleEn": "Technology-science development fund",
+        "titleVi": "Quỹ phát triển khoa học công nghệ",
+        "fullTitleVi": "Quỹ phát triển khoa học công nghệ",
+        "fullTitleEn": "Technology-science development fund",
+        "field": "bsa77",
+        "name": "BSA77"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Owner's Equity",
+        "titleVi": "Vốn chủ sở hữu",
+        "fullTitleVi": "Vốn chủ sở hữu",
+        "fullTitleEn": "Owner's Equity",
+        "field": "bsa78",
+        "name": "BSA78"
+      },
+      {
+        "level": 1,
+        "parent": "BSA78",
+        "titleEn": "Capital and reserves",
+        "titleVi": "Vốn và các quỹ",
+        "fullTitleVi": "Vốn và các quỹ",
+        "fullTitleEn": "Capital and reserves",
+        "field": "bsa79",
+        "name": "BSA79"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Paid-in capital",
+        "titleVi": "Vốn góp",
+        "fullTitleVi": "Vốn góp",
+        "fullTitleEn": "Paid-in capital",
+        "field": "bsa80",
+        "name": "BSA80"
+      },
+      {
+        "level": 3,
+        "parent": "BSA80",
+        "titleEn": "Common shares",
+        "titleVi": "Cổ phiếu phổ thông",
+        "fullTitleVi": "Cổ phiếu phổ thông",
+        "fullTitleEn": "Common shares",
+        "field": "bsa175",
+        "name": "BSA175"
+      },
+      {
+        "level": 3,
+        "parent": "BSA80",
+        "titleEn": "Preferred shares",
+        "titleVi": "Cổ phiếu ưu đãi",
+        "fullTitleVi": "Cổ phiếu ưu đãi",
+        "fullTitleEn": "Preferred shares",
+        "field": "bsa174",
+        "name": "BSA174"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Share premium",
+        "titleVi": "Thặng dư vốn cổ phần",
+        "fullTitleVi": "Thặng dư vốn cổ phần",
+        "fullTitleEn": "Share premium",
+        "field": "bsa81",
+        "name": "BSA81"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Conversion options on convertible bonds",
+        "titleVi": "Quyền chọn chuyển đổi trái phiếu",
+        "fullTitleVi": "Quyền chọn chuyển đổi trái phiếu",
+        "fullTitleEn": "Conversion options on convertible bonds",
+        "field": "bsa176",
+        "name": "BSA176"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Owner's other capital",
+        "titleVi": "Vốn khác",
+        "fullTitleVi": "Vốn khác",
+        "fullTitleEn": "Owner's other capital",
+        "field": "bsa82",
+        "name": "BSA82"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Treasury shares",
+        "titleVi": "Cổ phiếu quỹ",
+        "fullTitleVi": "Cổ phiếu quỹ",
+        "fullTitleEn": "Treasury shares",
+        "field": "bsa83",
+        "name": "BSA83"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Differences upon asset revaluation",
+        "titleVi": "Chênh lệch đánh giá lại tài sản",
+        "fullTitleVi": "Chênh lệch đánh giá lại tài sản",
+        "fullTitleEn": "Differences upon asset revaluation",
+        "field": "bsa84",
+        "name": "BSA84"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Foreign exchange differences",
+        "titleVi": "Chênh lệch tỷ giá",
+        "fullTitleVi": "Chênh lệch tỷ giá",
+        "fullTitleEn": "Foreign exchange differences",
+        "field": "bsa85",
+        "name": "BSA85"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Investment and development funds",
+        "titleVi": "Quỹ đầu tư và phát triển",
+        "fullTitleVi": "Quỹ đầu tư và phát triển",
+        "fullTitleEn": "Investment and development funds",
+        "field": "bsa86",
+        "name": "BSA86"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Enterprise arrangement fund",
+        "titleVi": "Quỹ hỗ trợ sắp xếp doanh nghiệp",
+        "fullTitleVi": "Quỹ hỗ trợ sắp xếp doanh nghiệp",
+        "fullTitleEn": "Enterprise arrangement fund",
+        "field": "bsa91",
+        "name": "BSA91"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Financial reserve funds",
+        "titleVi": "Quỹ dự phòng tài chính",
+        "fullTitleVi": "Quỹ dự phòng tài chính",
+        "fullTitleEn": "Financial reserve funds",
+        "field": "bsa87",
+        "name": "BSA87"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Other funds",
+        "titleVi": "Quỹ khác",
+        "fullTitleVi": "Quỹ khác",
+        "fullTitleEn": "Other funds",
+        "field": "bsa89",
+        "name": "BSA89"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Undistributed earnings",
+        "titleVi": "Lãi chưa phân phối",
+        "fullTitleVi": "Lãi chưa phân phối",
+        "fullTitleEn": "Undistributed earnings",
+        "field": "bsa90",
+        "name": "BSA90"
+      },
+      {
+        "level": 3,
+        "parent": "BSA90",
+        "titleEn": "Beginning accumulated undistributed earnings",
+        "titleVi": "LNST chưa phân phối lũy kế đến cuối kỳ trước",
+        "fullTitleVi": "LNST chưa phân phối lũy kế đến cuối kỳ trước",
+        "fullTitleEn": "Beginning accumulated undistributed earnings",
+        "field": "bsa177",
+        "name": "BSA177"
+      },
+      {
+        "level": 3,
+        "parent": "BSA90",
+        "titleEn": "Current period undistributed earnings",
+        "titleVi": "LNST chưa phân phối kỳ này",
+        "fullTitleVi": "LNST chưa phân phối kỳ này",
+        "fullTitleEn": "Current period undistributed earnings",
+        "field": "bsa178",
+        "name": "BSA178"
+      },
+      {
+        "level": 2,
+        "parent": "BSA79",
+        "titleEn": "Minority interests",
+        "titleVi": "Lợi ích cổ đông không kiểm soát",
+        "fullTitleVi": "Lợi ích cổ đông không kiểm soát",
+        "fullTitleEn": "Minority interests",
+        "field": "bsa210",
+        "name": "BSA210"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Budget sources and other funds",
+        "titleVi": "Vốn Ngân sách nhà nước và quỹ khác",
+        "fullTitleVi": "Vốn Ngân sách nhà nước và quỹ khác",
+        "fullTitleEn": "Budget sources and other funds",
+        "field": "bsa92",
+        "name": "BSA92"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Bonus and welfare funds (Before 2010)",
+        "titleVi": "Quỹ khen thưởng, phúc lợi (trước 2010)",
+        "fullTitleVi": "Quỹ khen thưởng, phúc lợi (trước 2010)",
+        "fullTitleEn": "Bonus and welfare funds (Before 2010)",
+        "field": "bsa93",
+        "name": "BSA93"
+      },
+      {
+        "level": 2,
+        "parent": "BSA93",
+        "titleEn": "Budget sources and other funds",
+        "titleVi": "Vốn ngân sách nhà nước và quỹ khác",
+        "fullTitleVi": "Vốn ngân sách nhà nước và quỹ khác",
+        "fullTitleEn": "Budget sources and other funds",
+        "field": "bsa94",
+        "name": "BSA94"
+      },
+      {
+        "level": 2,
+        "parent": "BSA93",
+        "titleEn": "Funds used for fixed asset acquisitions",
+        "titleVi": "Nguồn kinh phí đã hình thành TSCĐ",
+        "fullTitleVi": "Nguồn kinh phí đã hình thành TSCĐ",
+        "fullTitleEn": "Funds used for fixed asset acquisitions",
+        "field": "bsa211",
+        "name": "BSA211"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Minority interests (Before 2015)",
+        "titleVi": "Lợi ích của cổ đông thiểu số",
+        "fullTitleVi": "Lợi ích của cổ đông thiểu số",
+        "fullTitleEn": "Minority interests (Before 2015)",
+        "field": "bsa95",
+        "name": "BSA95"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Total resource",
+        "titleVi": "Tổng cộng nguồn vốn",
+        "fullTitleVi": "Tổng cộng nguồn vốn",
+        "fullTitleEn": "Total resource",
+        "field": "bsa96",
+        "name": "BSA96"
+      }
+    ],
+    "INCOME_STATEMENT": [
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Sales",
+        "titleVi": "Doanh thu bán hàng và cung cấp dịch vụ",
+        "fullTitleVi": "Doanh thu bán hàng và cung cấp dịch vụ",
+        "fullTitleEn": "Sales",
+        "field": "isa1",
+        "name": "ISA1"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Sales deductions",
+        "titleVi": "Các khoản giảm trừ doanh thu",
+        "fullTitleVi": "Các khoản giảm trừ doanh thu",
+        "fullTitleEn": "Sales deductions",
+        "field": "isa2",
+        "name": "ISA2"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net sales",
+        "titleVi": "Doanh thu thuần",
+        "fullTitleVi": "Doanh thu thuần",
+        "fullTitleEn": "Net sales",
+        "field": "isa3",
+        "name": "ISA3"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cost of sales",
+        "titleVi": "Giá vốn hàng bán",
+        "fullTitleVi": "Giá vốn hàng bán",
+        "fullTitleEn": "Cost of sales",
+        "field": "isa4",
+        "name": "ISA4"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Gross Profit",
+        "titleVi": "Lợi nhuận gộp",
+        "fullTitleVi": "Lợi nhuận gộp",
+        "fullTitleEn": "Gross Profit",
+        "field": "isa5",
+        "name": "ISA5"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Financial income",
+        "titleVi": "Doanh thu hoạt động tài chính",
+        "fullTitleVi": "Doanh thu hoạt động tài chính",
+        "fullTitleEn": "Financial income",
+        "field": "isa6",
+        "name": "ISA6"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Financial expenses",
+        "titleVi": "Chi phí tài chính",
+        "fullTitleVi": "Chi phí tài chính",
+        "fullTitleEn": "Financial expenses",
+        "field": "isa7",
+        "name": "ISA7"
+      },
+      {
+        "level": 2,
+        "parent": "ISA7",
+        "titleEn": "Interest expenses",
+        "titleVi": "Chi phí lãi vay",
+        "fullTitleVi": "Chi phí lãi vay",
+        "fullTitleEn": "Interest expenses",
+        "field": "isa8",
+        "name": "ISA8"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Gain/(loss) from joint ventures (from 2015)",
+        "titleVi": "Lãi/(lỗ) từ công ty liên doanh (từ năm 2015)",
+        "fullTitleVi": "Lãi/(lỗ) từ công ty liên doanh (từ năm 2015)",
+        "fullTitleEn": "Gain/(loss) from joint ventures (from 2015)",
+        "field": "isa102",
+        "name": "ISA102"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Selling expenses",
+        "titleVi": "Chi phí bán hàng",
+        "fullTitleVi": "Chi phí bán hàng",
+        "fullTitleEn": "Selling expenses",
+        "field": "isa9",
+        "name": "ISA9"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "General and admin expenses",
+        "titleVi": "Chi phí quản lý doanh nghiệp",
+        "fullTitleVi": "Chi phí quản lý doanh nghiệp",
+        "fullTitleEn": "General and admin expenses",
+        "field": "isa10",
+        "name": "ISA10"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Operating profit/(loss)",
+        "titleVi": "Lãi/(lỗ) từ hoạt động kinh doanh",
+        "fullTitleVi": "Lãi/(lỗ) từ hoạt động kinh doanh",
+        "fullTitleEn": "Operating profit/(loss)",
+        "field": "isa11",
+        "name": "ISA11"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net other income/(expenses)",
+        "titleVi": "Thu nhập khác, ròng",
+        "fullTitleVi": "Thu nhập khác, ròng",
+        "fullTitleEn": "Net other income/(expenses)",
+        "field": "isa14",
+        "name": "ISA14"
+      },
+      {
+        "level": 2,
+        "parent": "ISA14",
+        "titleEn": "Other incomes",
+        "titleVi": "Thu nhập khác",
+        "fullTitleVi": "Thu nhập khác",
+        "fullTitleEn": "Other incomes",
+        "field": "isa12",
+        "name": "ISA12"
+      },
+      {
+        "level": 2,
+        "parent": "ISA14",
+        "titleEn": "Other expenses",
+        "titleVi": "Chi phí khác",
+        "fullTitleVi": "Chi phí khác",
+        "fullTitleEn": "Other expenses",
+        "field": "isa13",
+        "name": "ISA13"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Income from investments in other entities",
+        "titleVi": "Lãi/(lỗ) từ công ty liên doanh",
+        "fullTitleVi": "Lãi/(lỗ) từ công ty liên doanh",
+        "fullTitleEn": "Income from investments in other entities",
+        "field": "isa15",
+        "name": "ISA15"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net accounting profit/(loss) before tax",
+        "titleVi": "Lãi/(lỗ) trước thuế",
+        "fullTitleVi": "Lãi/(lỗ) trước thuế",
+        "fullTitleEn": "Net accounting profit/(loss) before tax",
+        "field": "isa16",
+        "name": "ISA16"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Corporate income tax expenses",
+        "titleVi": "Chi phí thuế thu nhập doanh nghiệp",
+        "fullTitleVi": "Chi phí thuế thu nhập doanh nghiệp",
+        "fullTitleEn": "Corporate income tax expenses",
+        "field": "isa19",
+        "name": "ISA19"
+      },
+      {
+        "level": 2,
+        "parent": "ISA19",
+        "titleEn": "Business income tax - current",
+        "titleVi": "Thuế thu nhập doanh nghiệp - hiện thời",
+        "fullTitleVi": "Thuế thu nhập doanh nghiệp - hiện thời",
+        "fullTitleEn": "Business income tax - current",
+        "field": "isa17",
+        "name": "ISA17"
+      },
+      {
+        "level": 2,
+        "parent": "ISA19",
+        "titleEn": "Business income tax - deferred",
+        "titleVi": "Thuế thu nhập doanh nghiệp - hoãn lại",
+        "fullTitleVi": "Thuế thu nhập doanh nghiệp - hoãn lại",
+        "fullTitleEn": "Business income tax - deferred",
+        "field": "isa18",
+        "name": "ISA18"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net profit/(loss) after tax",
+        "titleVi": "Lãi/(lỗ) thuần sau thuế",
+        "fullTitleVi": "Lãi/(lỗ) thuần sau thuế",
+        "fullTitleEn": "Net profit/(loss) after tax",
+        "field": "isa20",
+        "name": "ISA20"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Minority interests",
+        "titleVi": "Lợi ích của cổ đông thiểu số",
+        "fullTitleVi": "Lợi ích của cổ đông thiểu số",
+        "fullTitleEn": "Minority interests",
+        "field": "isa21",
+        "name": "ISA21"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Attributable to parent company",
+        "titleVi": "Lợi nhuận của Cổ đông của Công ty mẹ",
+        "fullTitleVi": "Lợi nhuận của Cổ đông của Công ty mẹ",
+        "fullTitleEn": "Attributable to parent company",
+        "field": "isa22",
+        "name": "ISA22"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "EPS basic (VND)",
+        "titleVi": "Lãi cơ bản trên cổ phiếu (VND)",
+        "fullTitleVi": "Lãi cơ bản trên cổ phiếu (VND)",
+        "fullTitleEn": "EPS basic (VND)",
+        "field": "isa23",
+        "name": "ISA23"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "EPS diluted (VND)",
+        "titleVi": "Lãi trên cổ phiếu pha loãng (VND)",
+        "fullTitleVi": "Lãi trên cổ phiếu pha loãng (VND)",
+        "fullTitleEn": "EPS diluted (VND)",
+        "field": "isa24",
+        "name": "ISA24"
+      }
+    ],
+    "CASH_FLOW": [
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net profit/(loss) before tax",
+        "titleVi": "Lợi nhuận/(lỗ) trước thuế",
+        "fullTitleVi": "Lợi nhuận/(lỗ) trước thuế",
+        "fullTitleEn": "Net profit/(loss) before tax",
+        "field": "cfa1",
+        "name": "CFA1"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Depreciation and amortization",
+        "titleVi": "Khấu hao TSCĐ và BĐSĐT",
+        "fullTitleVi": "Khấu hao TSCĐ và BĐSĐT",
+        "fullTitleEn": "Depreciation and amortization",
+        "field": "cfa2",
+        "name": "CFA2"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Amortization of goodwill",
+        "titleVi": "Phân bổ lợi thế thương mại",
+        "fullTitleVi": "Phân bổ lợi thế thương mại",
+        "fullTitleEn": "Amortization of goodwill",
+        "field": "cfa103",
+        "name": "CFA103"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Provisions",
+        "titleVi": "Chi phí dự phòng",
+        "fullTitleVi": "Chi phí dự phòng",
+        "fullTitleEn": "Provisions",
+        "field": "cfa3",
+        "name": "CFA3"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Unrealized foreign exchange gain/(loss)",
+        "titleVi": "Lãi/lỗ chênh lệch tỷ giá hối đoái do đánh giá lại các khoản mục tiền tệ có gốc ngoại tệ",
+        "fullTitleVi": "Lãi/lỗ chênh lệch tỷ giá hối đoái do đánh giá lại các khoản mục tiền tệ có gốc ngoại tệ",
+        "fullTitleEn": "Unrealized foreign exchange gain/(loss)",
+        "field": "cfa4",
+        "name": "CFA4"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Profit/loss from liquidating fixed assets",
+        "titleVi": "Lãi/(lỗ) từ thanh lý tài sản cố định",
+        "fullTitleVi": "Lãi/(lỗ) từ thanh lý tài sản cố định",
+        "fullTitleEn": "Profit/loss from liquidating fixed assets",
+        "field": "cfa5",
+        "name": "CFA5"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Profit/loss from investing activities",
+        "titleVi": "(Lãi)/lỗ từ hoạt động đầu tư",
+        "fullTitleVi": "(Lãi)/lỗ từ hoạt động đầu tư",
+        "fullTitleEn": "Profit/loss from investing activities",
+        "field": "cfa6",
+        "name": "CFA6"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Interest expense",
+        "titleVi": "Chi phí lãi vay",
+        "fullTitleVi": "Chi phí lãi vay",
+        "fullTitleEn": "Interest expense",
+        "field": "cfa7",
+        "name": "CFA7"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Interest income and dividend",
+        "titleVi": "Thu lãi và cổ tức",
+        "fullTitleVi": "Thu lãi và cổ tức",
+        "fullTitleEn": "Interest income and dividend",
+        "field": "cfa8",
+        "name": "CFA8"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other adjustments",
+        "titleVi": "Các khoản điều chỉnh khác",
+        "fullTitleVi": "Các khoản điều chỉnh khác",
+        "fullTitleEn": "Other adjustments",
+        "field": "cfa104",
+        "name": "CFA104"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net cash inflows/(outflows) from operating activities",
+        "titleVi": "Lưu chuyển tiền tệ ròng từ các hoạt động sản xuất kinh doanh",
+        "fullTitleVi": "Lưu chuyển tiền tệ ròng từ các hoạt động sản xuất kinh doanh",
+        "fullTitleEn": "Net cash inflows/(outflows) from operating activities",
+        "field": "cfa18",
+        "name": "CFA18"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Operating profit/(loss) before changes in Working Capital",
+        "titleVi": "Lợi nhuận/(lỗ) từ hoạt động kinh doanh trước những thay đổi vốn lưu động",
+        "fullTitleVi": "Lợi nhuận/(lỗ) từ hoạt động kinh doanh trước những thay đổi vốn lưu động",
+        "fullTitleEn": "Operating profit/(loss) before changes in Working Capital",
+        "field": "cfa9",
+        "name": "CFA9"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "(Increase)/decrease in receivables",
+        "titleVi": "(Tăng)/giảm các khoản phải thu",
+        "fullTitleVi": "(Tăng)/giảm các khoản phải thu",
+        "fullTitleEn": "(Increase)/decrease in receivables",
+        "field": "cfa10",
+        "name": "CFA10"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "(Increase)/decrease in inventories",
+        "titleVi": "(Tăng)/giảm hàng tồn kho",
+        "fullTitleVi": "(Tăng)/giảm hàng tồn kho",
+        "fullTitleEn": "(Increase)/decrease in inventories",
+        "field": "cfa11",
+        "name": "CFA11"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Increase/(decrease) in payables",
+        "titleVi": "Tăng/(giảm) các khoản phải trả",
+        "fullTitleVi": "Tăng/(giảm) các khoản phải trả",
+        "fullTitleEn": "Increase/(decrease) in payables",
+        "field": "cfa12",
+        "name": "CFA12"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "(Increase)/decrease in prepaid expenses",
+        "titleVi": "(Tăng)/giảm chi phí trả trước",
+        "fullTitleVi": "(Tăng)/giảm chi phí trả trước",
+        "fullTitleEn": "(Increase)/decrease in prepaid expenses",
+        "field": "cfa13",
+        "name": "CFA13"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "(Increase)/decrease in trading securities",
+        "titleVi": "(Tăng)/giảm chứng khoán kinh doanh",
+        "fullTitleVi": "(Tăng)/giảm chứng khoán kinh doanh",
+        "fullTitleEn": "(Increase)/decrease in trading securities",
+        "field": "cfa105",
+        "name": "CFA105"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Interest paid",
+        "titleVi": "Tiền lãi vay đã trả",
+        "fullTitleVi": "Tiền lãi vay đã trả",
+        "fullTitleEn": "Interest paid",
+        "field": "cfa14",
+        "name": "CFA14"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Corporate Income Tax paid",
+        "titleVi": "Thuế thu nhập doanh nghiệp đã nộp",
+        "fullTitleVi": "Thuế thu nhập doanh nghiệp đã nộp",
+        "fullTitleEn": "Corporate Income Tax paid",
+        "field": "cfa15",
+        "name": "CFA15"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Other receipts from operating activities",
+        "titleVi": "Tiền thu khác từ hoạt động kinh doanh",
+        "fullTitleVi": "Tiền thu khác từ hoạt động kinh doanh",
+        "fullTitleEn": "Other receipts from operating activities",
+        "field": "cfa16",
+        "name": "CFA16"
+      },
+      {
+        "level": 2,
+        "parent": "CFA18",
+        "titleEn": "Other payments on operating activities",
+        "titleVi": "Tiền chi khác cho hoạt động kinh doanh",
+        "fullTitleVi": "Tiền chi khác cho hoạt động kinh doanh",
+        "fullTitleEn": "Other payments on operating activities",
+        "field": "cfa17",
+        "name": "CFA17"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net cash inflows/(outflows) from investing activities",
+        "titleVi": "Lưu chuyển tiền thuần từ hoạt động đầu tư",
+        "fullTitleVi": "Lưu chuyển tiền thuần từ hoạt động đầu tư",
+        "fullTitleEn": "Net cash inflows/(outflows) from investing activities",
+        "field": "cfa26",
+        "name": "CFA26"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Purchases of fixed assets and other long term assets",
+        "titleVi": "Tiền chi để mua sắm, xây dựng TSCĐ và các tài sản dài hạn khác",
+        "fullTitleVi": "Tiền chi để mua sắm, xây dựng TSCĐ và các tài sản dài hạn khác",
+        "fullTitleEn": "Purchases of fixed assets and other long term assets",
+        "field": "cfa19",
+        "name": "CFA19"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Proceeds from disposal of fixed assets",
+        "titleVi": "Tiền thu từ thanh lý, nhượng bán TSCĐ và các tài sản dài hạn khác",
+        "fullTitleVi": "Tiền thu từ thanh lý, nhượng bán TSCĐ và các tài sản dài hạn khác",
+        "fullTitleEn": "Proceeds from disposal of fixed assets",
+        "field": "cfa20",
+        "name": "CFA20"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Loans granted, purchases of debt instruments",
+        "titleVi": "Tiền chi cho vay, mua các công cụ nợ của đơn vị khác",
+        "fullTitleVi": "Tiền chi cho vay, mua các công cụ nợ của đơn vị khác",
+        "fullTitleEn": "Loans granted, purchases of debt instruments",
+        "field": "cfa21",
+        "name": "CFA21"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Collection of loans, proceeds from sales of debts instruments",
+        "titleVi": "Tiền thu hồi cho vay, bán lại các công cụ nợ của đơn vị khác",
+        "fullTitleVi": "Tiền thu hồi cho vay, bán lại các công cụ nợ của đơn vị khác",
+        "fullTitleEn": "Collection of loans, proceeds from sales of debts instruments",
+        "field": "cfa22",
+        "name": "CFA22"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Investments in other entities",
+        "titleVi": "Tiền chi đầu tư góp vốn vào đơn vị khác",
+        "fullTitleVi": "Tiền chi đầu tư góp vốn vào đơn vị khác",
+        "fullTitleEn": "Investments in other entities",
+        "field": "cfa23",
+        "name": "CFA23"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Proceeds from divestment in other entities",
+        "titleVi": "Tiền thu hồi đầu tư góp vốn vào đơn vị khác",
+        "fullTitleVi": "Tiền thu hồi đầu tư góp vốn vào đơn vị khác",
+        "fullTitleEn": "Proceeds from divestment in other entities",
+        "field": "cfa24",
+        "name": "CFA24"
+      },
+      {
+        "level": 2,
+        "parent": "CFA26",
+        "titleEn": "Dividends and interest received",
+        "titleVi": "Tiền thu lãi cho vay, cổ tức và lợi nhuận được chia",
+        "fullTitleVi": "Tiền thu lãi cho vay, cổ tức và lợi nhuận được chia",
+        "fullTitleEn": "Dividends and interest received",
+        "field": "cfa25",
+        "name": "CFA25"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net cash inflows/(outflows) from financing activities",
+        "titleVi": "Lưu chuyển tiền thuần từ hoạt động tài chính",
+        "fullTitleVi": "Lưu chuyển tiền thuần từ hoạt động tài chính",
+        "fullTitleEn": "Net cash inflows/(outflows) from financing activities",
+        "field": "cfa34",
+        "name": "CFA34"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Proceeds from issue of shares",
+        "titleVi": "Tiền thu từ phát hành cổ phiếu, nhận vốn góp của chủ sở hữu",
+        "fullTitleVi": "Tiền thu từ phát hành cổ phiếu, nhận vốn góp của chủ sở hữu",
+        "fullTitleEn": "Proceeds from issue of shares",
+        "field": "cfa27",
+        "name": "CFA27"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Payments for share returns and repurchases",
+        "titleVi": "Tiền chi trả vốn góp cho các chủ sở hữu, mua lại cổ phiếu của doanh nghiệp đã phát hành",
+        "fullTitleVi": "Tiền chi trả vốn góp cho các chủ sở hữu, mua lại cổ phiếu của doanh nghiệp đã phát hành",
+        "fullTitleEn": "Payments for share returns and repurchases",
+        "field": "cfa28",
+        "name": "CFA28"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Proceeds from loans",
+        "titleVi": "Tiền thu được các khoản đi vay",
+        "fullTitleVi": "Tiền thu được các khoản đi vay",
+        "fullTitleEn": "Proceeds from loans",
+        "field": "cfa29",
+        "name": "CFA29"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Repayment of loans",
+        "titleVi": "Tiền trả nợ gốc vay",
+        "fullTitleVi": "Tiền trả nợ gốc vay",
+        "fullTitleEn": "Repayment of loans",
+        "field": "cfa30",
+        "name": "CFA30"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Finance lease principal payments",
+        "titleVi": "Tiền trả nợ gốc thuê tài chính",
+        "fullTitleVi": "Tiền trả nợ gốc thuê tài chính",
+        "fullTitleEn": "Finance lease principal payments",
+        "field": "cfa31",
+        "name": "CFA31"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Dividends paid",
+        "titleVi": "Cổ tức, lợi nhuận đã trả cho chủ sở hữu",
+        "fullTitleVi": "Cổ tức, lợi nhuận đã trả cho chủ sở hữu",
+        "fullTitleEn": "Dividends paid",
+        "field": "cfa32",
+        "name": "CFA32"
+      },
+      {
+        "level": 2,
+        "parent": "CFA34",
+        "titleEn": "Interests, dividends, profits received",
+        "titleVi": "Tiền lãi đã nhận",
+        "fullTitleVi": "Tiền lãi đã nhận",
+        "fullTitleEn": "Interests, dividends, profits received",
+        "field": "cfa33",
+        "name": "CFA33"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net increase in cash and cash equivalents",
+        "titleVi": "Lưu chuyển tiền thuần trong kỳ",
+        "fullTitleVi": "Lưu chuyển tiền thuần trong kỳ",
+        "fullTitleEn": "Net increase in cash and cash equivalents",
+        "field": "cfa35",
+        "name": "CFA35"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cash and cash equivalents at the beginning of period",
+        "titleVi": "Tiền và tương đương tiền đầu kỳ",
+        "fullTitleVi": "Tiền và tương đương tiền đầu kỳ",
+        "fullTitleEn": "Cash and cash equivalents at the beginning of period",
+        "field": "cfa36",
+        "name": "CFA36"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Effect of foreign exchange differences",
+        "titleVi": "Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ",
+        "fullTitleVi": "Ảnh hưởng của thay đổi tỷ giá hối đoái quy đổi ngoại tệ",
+        "fullTitleEn": "Effect of foreign exchange differences",
+        "field": "cfa37",
+        "name": "CFA37"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cash and cash equivalents at the end of period",
+        "titleVi": "Tiền và tương đương tiền cuối kỳ",
+        "fullTitleVi": "Tiền và tương đương tiền cuối kỳ",
+        "fullTitleEn": "Cash and cash equivalents at the end of period",
+        "field": "cfa38",
+        "name": "CFA38"
+      }
+    ],
+    "NOTE": [
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cash and cash equivalents",
+        "titleVi": "Tiền và tương đương tiền",
+        "fullTitleVi": "Tiền và tương đương tiền",
+        "fullTitleEn": "Cash and cash equivalents",
+        "field": "noc1",
+        "name": "NOC1"
+      },
+      {
+        "level": 2,
+        "parent": "NOC1",
+        "titleEn": "Cash on hand",
+        "titleVi": "Tiền mặt",
+        "fullTitleVi": "Tiền mặt",
+        "fullTitleEn": "Cash on hand",
+        "field": "noc2",
+        "name": "NOC2"
+      },
+      {
+        "level": 2,
+        "parent": "NOC1",
+        "titleEn": "Cash in banks",
+        "titleVi": "Tiền gửi Ngân hàng",
+        "fullTitleVi": "Tiền gửi Ngân hàng",
+        "fullTitleEn": "Cash in banks",
+        "field": "noc3",
+        "name": "NOC3"
+      },
+      {
+        "level": 2,
+        "parent": "NOC1",
+        "titleEn": "Cash in transit",
+        "titleVi": "Tiền đang chuyển",
+        "fullTitleVi": "Tiền đang chuyển",
+        "fullTitleEn": "Cash in transit",
+        "field": "noc4",
+        "name": "NOC4"
+      },
+      {
+        "level": 2,
+        "parent": "NOC1",
+        "titleEn": "Cash equivalents",
+        "titleVi": "Tiền và tương đương tiền",
+        "fullTitleVi": "Tiền và tương đương tiền",
+        "fullTitleEn": "Cash equivalents",
+        "field": "noc5",
+        "name": "NOC5"
+      },
+      {
+        "level": 2,
+        "parent": "NOC1",
+        "titleEn": "Short-term investments",
+        "titleVi": "Đầu tư tài chính NH",
+        "fullTitleVi": "Đầu tư tài chính NH",
+        "fullTitleEn": "Short-term investments",
+        "field": "noc6",
+        "name": "NOC6"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Short-term securities investments",
+        "titleVi": "Chứng khoán đầu tư ngắn hạn",
+        "fullTitleVi": "Chứng khoán đầu tư ngắn hạn",
+        "fullTitleEn": "Short-term securities investments",
+        "field": "noc7",
+        "name": "NOC7"
+      },
+      {
+        "level": 2,
+        "parent": "NOC7",
+        "titleEn": "Held-to-maturity investment",
+        "titleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleVi": "Đầu tư nắm giữ đến ngày đáo hạn",
+        "fullTitleEn": "Held-to-maturity investment",
+        "field": "noc156",
+        "name": "NOC156"
+      },
+      {
+        "level": 2,
+        "parent": "NOC7",
+        "titleEn": "Short-term",
+        "titleVi": "Đầu tư ngắn hạn",
+        "fullTitleVi": "Đầu tư ngắn hạn",
+        "fullTitleEn": "Short-term",
+        "field": "noc157",
+        "name": "NOC157"
+      },
+      {
+        "level": 2,
+        "parent": "NOC7",
+        "titleEn": "Long-term",
+        "titleVi": "Đầu tư dài hạn",
+        "fullTitleVi": "Đầu tư dài hạn",
+        "fullTitleEn": "Long-term",
+        "field": "noc158",
+        "name": "NOC158"
+      },
+      {
+        "level": 2,
+        "parent": "NOC7",
+        "titleEn": "Other short-term investments",
+        "titleVi": "Đầu tư NH khác",
+        "fullTitleVi": "Đầu tư NH khác",
+        "fullTitleEn": "Other short-term investments",
+        "field": "noc8",
+        "name": "NOC8"
+      },
+      {
+        "level": 2,
+        "parent": "NOC7",
+        "titleEn": "Provision for diminution in value of short-term investments",
+        "titleVi": "Dự phòng giảm giá ĐTNH",
+        "fullTitleVi": "Dự phòng giảm giá ĐTNH",
+        "fullTitleEn": "Provision for diminution in value of short-term investments",
+        "field": "noc9",
+        "name": "NOC9"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other Receivables",
+        "titleVi": "Phải thu ngắn hạn khác",
+        "fullTitleVi": "Phải thu ngắn hạn khác",
+        "fullTitleEn": "Other Receivables",
+        "field": "noc10",
+        "name": "NOC10"
+      },
+      {
+        "level": 2,
+        "parent": "NOC10",
+        "titleEn": "Receivables from equitization",
+        "titleVi": "Phải thu về cổ phần hóa",
+        "fullTitleVi": "Phải thu về cổ phần hóa",
+        "fullTitleEn": "Receivables from equitization",
+        "field": "noc11",
+        "name": "NOC11"
+      },
+      {
+        "level": 2,
+        "parent": "NOC10",
+        "titleEn": "Interest income",
+        "titleVi": "Phải thu về cổ tức và lợi nhuận được chia",
+        "fullTitleVi": "Phải thu về cổ tức và lợi nhuận được chia",
+        "fullTitleEn": "Interest income",
+        "field": "noc12",
+        "name": "NOC12"
+      },
+      {
+        "level": 2,
+        "parent": "NOC10",
+        "titleEn": "Receivable from employees",
+        "titleVi": "Phải thu người lao động",
+        "fullTitleVi": "Phải thu người lao động",
+        "fullTitleEn": "Receivable from employees",
+        "field": "noc13",
+        "name": "NOC13"
+      },
+      {
+        "level": 2,
+        "parent": "NOC10",
+        "titleEn": "Other receivables",
+        "titleVi": "Phải thu khác",
+        "fullTitleVi": "Phải thu khác",
+        "fullTitleEn": "Other receivables",
+        "field": "noc14",
+        "name": "NOC14"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "INVENTORIES",
+        "titleVi": "Hàng tồn kho",
+        "fullTitleVi": "Hàng tồn kho",
+        "fullTitleEn": "INVENTORIES",
+        "field": "noc15",
+        "name": "NOC15"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Goods in transit",
+        "titleVi": "Hàng mua đang đi đường",
+        "fullTitleVi": "Hàng mua đang đi đường",
+        "fullTitleEn": "Goods in transit",
+        "field": "noc16",
+        "name": "NOC16"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Raw materials",
+        "titleVi": "Nguyên liệu, vật liệu",
+        "fullTitleVi": "Nguyên liệu, vật liệu",
+        "fullTitleEn": "Raw materials",
+        "field": "noc17",
+        "name": "NOC17"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Tools and supplies",
+        "titleVi": "Công cụ, dụng cụ",
+        "fullTitleVi": "Công cụ, dụng cụ",
+        "fullTitleEn": "Tools and supplies",
+        "field": "noc18",
+        "name": "NOC18"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Work in progress",
+        "titleVi": "Chi phí SX, KD dở dang",
+        "fullTitleVi": "Chi phí SX, KD dở dang",
+        "fullTitleEn": "Work in progress",
+        "field": "noc19",
+        "name": "NOC19"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Finished goods",
+        "titleVi": "Thành phẩm",
+        "fullTitleVi": "Thành phẩm",
+        "fullTitleEn": "Finished goods",
+        "field": "noc20",
+        "name": "NOC20"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Merchandise inventories",
+        "titleVi": "Hàng hóa",
+        "fullTitleVi": "Hàng hóa",
+        "fullTitleEn": "Merchandise inventories",
+        "field": "noc21",
+        "name": "NOC21"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Goods on consignment",
+        "titleVi": "Hàng gửi đi bán",
+        "fullTitleVi": "Hàng gửi đi bán",
+        "fullTitleEn": "Goods on consignment",
+        "field": "noc22",
+        "name": "NOC22"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Goods in bonded warehouses",
+        "titleVi": "Hàng hoá kho bảo thuế",
+        "fullTitleVi": "Hàng hoá kho bảo thuế",
+        "fullTitleEn": "Goods in bonded warehouses",
+        "field": "noc23",
+        "name": "NOC23"
+      },
+      {
+        "level": 2,
+        "parent": "NOC15",
+        "titleEn": "Property",
+        "titleVi": "Hàng hoá bất động sản",
+        "fullTitleVi": "Hàng hoá bất động sản",
+        "fullTitleEn": "Property",
+        "field": "noc24",
+        "name": "NOC24"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other current assets",
+        "titleVi": "Tài sản ngắn hạn khác",
+        "fullTitleVi": "Tài sản ngắn hạn khác",
+        "fullTitleEn": "Other current assets",
+        "field": "noc25",
+        "name": "NOC25"
+      },
+      {
+        "level": 2,
+        "parent": "NOC25",
+        "titleEn": "Advances",
+        "titleVi": "Tạm ứng",
+        "fullTitleVi": "Tạm ứng",
+        "fullTitleEn": "Advances",
+        "field": "noc26",
+        "name": "NOC26"
+      },
+      {
+        "level": 2,
+        "parent": "NOC25",
+        "titleEn": "Lack of assets awaiting handling",
+        "titleVi": "Tài sản thiếu chờ xử lý",
+        "fullTitleVi": "Tài sản thiếu chờ xử lý",
+        "fullTitleEn": "Lack of assets awaiting handling",
+        "field": "noc27",
+        "name": "NOC27"
+      },
+      {
+        "level": 2,
+        "parent": "NOC25",
+        "titleEn": "Short-term deposits or collateral",
+        "titleVi": "Cầm cố, ký quỹ, ký cược NH",
+        "fullTitleVi": "Cầm cố, ký quỹ, ký cược NH",
+        "fullTitleEn": "Short-term deposits or collateral",
+        "field": "noc28",
+        "name": "NOC28"
+      },
+      {
+        "level": 2,
+        "parent": "NOC25",
+        "titleEn": "Other",
+        "titleVi": "Khác",
+        "fullTitleVi": "Khác",
+        "fullTitleEn": "Other",
+        "field": "noc29",
+        "name": "NOC29"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other long-term receivables",
+        "titleVi": "Phải thu dài hạn khác",
+        "fullTitleVi": "Phải thu dài hạn khác",
+        "fullTitleEn": "Other long-term receivables",
+        "field": "noc30",
+        "name": "NOC30"
+      },
+      {
+        "level": 2,
+        "parent": "NOC30",
+        "titleEn": "Long-term deposits or collateral",
+        "titleVi": "Ký quỹ, ký cược dài hạn",
+        "fullTitleVi": "Ký quỹ, ký cược dài hạn",
+        "fullTitleEn": "Long-term deposits or collateral",
+        "field": "noc31",
+        "name": "NOC31"
+      },
+      {
+        "level": 2,
+        "parent": "NOC30",
+        "titleEn": "Sums received in Trust",
+        "titleVi": "Các khoản tiền nhận ủy thác",
+        "fullTitleVi": "Các khoản tiền nhận ủy thác",
+        "fullTitleEn": "Sums received in Trust",
+        "field": "noc32",
+        "name": "NOC32"
+      },
+      {
+        "level": 2,
+        "parent": "NOC30",
+        "titleEn": "Loans without interest",
+        "titleVi": "Cho vay không có lãi",
+        "fullTitleVi": "Cho vay không có lãi",
+        "fullTitleEn": "Loans without interest",
+        "field": "noc33",
+        "name": "NOC33"
+      },
+      {
+        "level": 2,
+        "parent": "NOC30",
+        "titleEn": "Others",
+        "titleVi": "Phải thu dài hạn khác",
+        "fullTitleVi": "Phải thu dài hạn khác",
+        "fullTitleEn": "Others",
+        "field": "noc34",
+        "name": "NOC34"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Tangible fixed assets - Historical Cost",
+        "titleVi": "Nguyên giá TSCĐHH",
+        "fullTitleVi": "Nguyên giá TSCĐHH",
+        "fullTitleEn": "Tangible fixed assets - Historical Cost",
+        "field": "noc35",
+        "name": "NOC35"
+      },
+      {
+        "level": 2,
+        "parent": "NOC35",
+        "titleEn": "Opening Balance",
+        "titleVi": "Nguyên giá đầu kỳ",
+        "fullTitleVi": "Nguyên giá đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc36",
+        "name": "NOC36"
+      },
+      {
+        "level": 2,
+        "parent": "NOC35",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc37",
+        "name": "NOC37"
+      },
+      {
+        "level": 2,
+        "parent": "NOC35",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc38",
+        "name": "NOC38"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Tangible fixed assets - Accumulated depreciation",
+        "titleVi": "Hao mòn TSCĐHH",
+        "fullTitleVi": "Hao mòn TSCĐHH",
+        "fullTitleEn": "Tangible fixed assets - Accumulated depreciation",
+        "field": "noc39",
+        "name": "NOC39"
+      },
+      {
+        "level": 2,
+        "parent": "NOC39",
+        "titleEn": "Opening Balance",
+        "titleVi": "Đầu kỳ",
+        "fullTitleVi": "Đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc40",
+        "name": "NOC40"
+      },
+      {
+        "level": 2,
+        "parent": "NOC39",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc41",
+        "name": "NOC41"
+      },
+      {
+        "level": 2,
+        "parent": "NOC39",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc42",
+        "name": "NOC42"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Finance lease assets - Historical Cost",
+        "titleVi": "Nguyên giá TSCĐ TTC",
+        "fullTitleVi": "Nguyên giá TSCĐ TTC",
+        "fullTitleEn": "Finance lease assets - Historical Cost",
+        "field": "noc43",
+        "name": "NOC43"
+      },
+      {
+        "level": 2,
+        "parent": "NOC43",
+        "titleEn": "Opening Balance",
+        "titleVi": "Nguyên giá đầu kỳ",
+        "fullTitleVi": "Nguyên giá đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc44",
+        "name": "NOC44"
+      },
+      {
+        "level": 2,
+        "parent": "NOC43",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc45",
+        "name": "NOC45"
+      },
+      {
+        "level": 2,
+        "parent": "NOC43",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc46",
+        "name": "NOC46"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Finance lease assets - Accumulated depreciation",
+        "titleVi": "Hao mòn TSCĐ TTC",
+        "fullTitleVi": "Hao mòn TSCĐ TTC",
+        "fullTitleEn": "Finance lease assets - Accumulated depreciation",
+        "field": "noc47",
+        "name": "NOC47"
+      },
+      {
+        "level": 2,
+        "parent": "NOC47",
+        "titleEn": "Opening Balance",
+        "titleVi": "Đầu kỳ",
+        "fullTitleVi": "Đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc48",
+        "name": "NOC48"
+      },
+      {
+        "level": 2,
+        "parent": "NOC47",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc49",
+        "name": "NOC49"
+      },
+      {
+        "level": 2,
+        "parent": "NOC47",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc50",
+        "name": "NOC50"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Intangible fixed assets - Historical Cost",
+        "titleVi": "Nguyên giá TSCĐVH",
+        "fullTitleVi": "Nguyên giá TSCĐVH",
+        "fullTitleEn": "Intangible fixed assets - Historical Cost",
+        "field": "noc51",
+        "name": "NOC51"
+      },
+      {
+        "level": 2,
+        "parent": "NOC51",
+        "titleEn": "Opening Balance",
+        "titleVi": "Nguyên giá đầu kỳ",
+        "fullTitleVi": "Nguyên giá đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc52",
+        "name": "NOC52"
+      },
+      {
+        "level": 2,
+        "parent": "NOC51",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc53",
+        "name": "NOC53"
+      },
+      {
+        "level": 2,
+        "parent": "NOC51",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc54",
+        "name": "NOC54"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Intangible fixed assets - Accumulated amortization",
+        "titleVi": "Hao mòn TSCĐVH",
+        "fullTitleVi": "Hao mòn TSCĐVH",
+        "fullTitleEn": "Intangible fixed assets - Accumulated amortization",
+        "field": "noc55",
+        "name": "NOC55"
+      },
+      {
+        "level": 2,
+        "parent": "NOC55",
+        "titleEn": "Opening Balance",
+        "titleVi": "Đầu kỳ",
+        "fullTitleVi": "Đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc56",
+        "name": "NOC56"
+      },
+      {
+        "level": 2,
+        "parent": "NOC55",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc57",
+        "name": "NOC57"
+      },
+      {
+        "level": 2,
+        "parent": "NOC55",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc58",
+        "name": "NOC58"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other long-term investments",
+        "titleVi": "Đầu tư dài hạn khác",
+        "fullTitleVi": "Đầu tư dài hạn khác",
+        "fullTitleEn": "Other long-term investments",
+        "field": "noc59",
+        "name": "NOC59"
+      },
+      {
+        "level": 2,
+        "parent": "NOC59",
+        "titleEn": "Investment in securities",
+        "titleVi": "Đầu tư cổ phiếu",
+        "fullTitleVi": "Đầu tư cổ phiếu",
+        "fullTitleEn": "Investment in securities",
+        "field": "noc60",
+        "name": "NOC60"
+      },
+      {
+        "level": 2,
+        "parent": "NOC59",
+        "titleEn": "Investment in bond",
+        "titleVi": "Đầu tư trái phiếu",
+        "fullTitleVi": "Đầu tư trái phiếu",
+        "fullTitleEn": "Investment in bond",
+        "field": "noc61",
+        "name": "NOC61"
+      },
+      {
+        "level": 2,
+        "parent": "NOC59",
+        "titleEn": "Investments in bills of exchange, treasury bonds",
+        "titleVi": "Đầu tư tín phiếu, kỳ phiếu",
+        "fullTitleVi": "Đầu tư tín phiếu, kỳ phiếu",
+        "fullTitleEn": "Investments in bills of exchange, treasury bonds",
+        "field": "noc62",
+        "name": "NOC62"
+      },
+      {
+        "level": 2,
+        "parent": "NOC59",
+        "titleEn": "Long-term loans",
+        "titleVi": "Cho vay dài hạn",
+        "fullTitleVi": "Cho vay dài hạn",
+        "fullTitleEn": "Long-term loans",
+        "field": "noc63",
+        "name": "NOC63"
+      },
+      {
+        "level": 2,
+        "parent": "NOC59",
+        "titleEn": "Other long-term investments",
+        "titleVi": "Đầu tư dài hạn khác",
+        "fullTitleVi": "Đầu tư dài hạn khác",
+        "fullTitleEn": "Other long-term investments",
+        "field": "noc64",
+        "name": "NOC64"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Short-term loans and liabilities",
+        "titleVi": "Vay và nợ ngắn hạn",
+        "fullTitleVi": "Vay và nợ ngắn hạn",
+        "fullTitleEn": "Short-term loans and liabilities",
+        "field": "noc65",
+        "name": "NOC65"
+      },
+      {
+        "level": 2,
+        "parent": "NOC65",
+        "titleEn": "Short-term loans",
+        "titleVi": "Vay ngắn hạn",
+        "fullTitleVi": "Vay ngắn hạn",
+        "fullTitleEn": "Short-term loans",
+        "field": "noc66",
+        "name": "NOC66"
+      },
+      {
+        "level": 2,
+        "parent": "NOC65",
+        "titleEn": "Long-term liabilities falling due",
+        "titleVi": "Vay dài hạn đến hạn trả",
+        "fullTitleVi": "Vay dài hạn đến hạn trả",
+        "fullTitleEn": "Long-term liabilities falling due",
+        "field": "noc67",
+        "name": "NOC67"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Good will - Historical Cost",
+        "titleVi": "Giá gốc Lợi thế thương mại",
+        "fullTitleVi": "Giá gốc Lợi thế thương mại",
+        "fullTitleEn": "Good will - Historical Cost",
+        "field": "noc147",
+        "name": "NOC147"
+      },
+      {
+        "level": 2,
+        "parent": "NOC147",
+        "titleEn": "Opening Balance",
+        "titleVi": "Số dư đầu kỳ",
+        "fullTitleVi": "Số dư đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc148",
+        "name": "NOC148"
+      },
+      {
+        "level": 2,
+        "parent": "NOC147",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc149",
+        "name": "NOC149"
+      },
+      {
+        "level": 2,
+        "parent": "NOC147",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc150",
+        "name": "NOC150"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Good will - Accumulated depreciation",
+        "titleVi": "Phân bổ Lũy kế",
+        "fullTitleVi": "Phân bổ Lũy kế",
+        "fullTitleEn": "Good will - Accumulated depreciation",
+        "field": "noc151",
+        "name": "NOC151"
+      },
+      {
+        "level": 2,
+        "parent": "NOC151",
+        "titleEn": "Opening Balance",
+        "titleVi": "Số dư đầu kỳ",
+        "fullTitleVi": "Số dư đầu kỳ",
+        "fullTitleEn": "Opening Balance",
+        "field": "noc152",
+        "name": "NOC152"
+      },
+      {
+        "level": 2,
+        "parent": "NOC151",
+        "titleEn": "Additions",
+        "titleVi": "Tăng trong kỳ",
+        "fullTitleVi": "Tăng trong kỳ",
+        "fullTitleEn": "Additions",
+        "field": "noc153",
+        "name": "NOC153"
+      },
+      {
+        "level": 2,
+        "parent": "NOC151",
+        "titleEn": "Decreases",
+        "titleVi": "Giảm trong kỳ",
+        "fullTitleVi": "Giảm trong kỳ",
+        "fullTitleEn": "Decreases",
+        "field": "noc154",
+        "name": "NOC154"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Taxes payable",
+        "titleVi": "Các khoản phải trả về Thuế",
+        "fullTitleVi": "Các khoản phải trả về Thuế",
+        "fullTitleEn": "Taxes payable",
+        "field": "noc68",
+        "name": "NOC68"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Value added tax",
+        "titleVi": "Thuế GTGT",
+        "fullTitleVi": "Thuế GTGT",
+        "fullTitleEn": "Value added tax",
+        "field": "noc69",
+        "name": "NOC69"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Special Sales Tax (SST)",
+        "titleVi": "Thuế TTĐB",
+        "fullTitleVi": "Thuế TTĐB",
+        "fullTitleEn": "Special Sales Tax (SST)",
+        "field": "noc70",
+        "name": "NOC70"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Import-Export tax",
+        "titleVi": "Thuế XNK",
+        "fullTitleVi": "Thuế XNK",
+        "fullTitleEn": "Import-Export tax",
+        "field": "noc71",
+        "name": "NOC71"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Corporate income Tax",
+        "titleVi": "Thuế TNDN",
+        "fullTitleVi": "Thuế TNDN",
+        "fullTitleEn": "Corporate income Tax",
+        "field": "noc72",
+        "name": "NOC72"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Personal Income Tax",
+        "titleVi": "Thuế TNCN",
+        "fullTitleVi": "Thuế TNCN",
+        "fullTitleEn": "Personal Income Tax",
+        "field": "noc73",
+        "name": "NOC73"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Natural Resources Tax",
+        "titleVi": "Thuế Tài nguyên",
+        "fullTitleVi": "Thuế Tài nguyên",
+        "fullTitleEn": "Natural Resources Tax",
+        "field": "noc74",
+        "name": "NOC74"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Housing and land Tax, and land rental",
+        "titleVi": "Thuế nhà đất và tiền thuê đất",
+        "fullTitleVi": "Thuế nhà đất và tiền thuê đất",
+        "fullTitleEn": "Housing and land Tax, and land rental",
+        "field": "noc75",
+        "name": "NOC75"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Other taxes",
+        "titleVi": "Các loại thuế khác",
+        "fullTitleVi": "Các loại thuế khác",
+        "fullTitleEn": "Other taxes",
+        "field": "noc76",
+        "name": "NOC76"
+      },
+      {
+        "level": 2,
+        "parent": "NOC68",
+        "titleEn": "Other fees, charges",
+        "titleVi": "Các khoản phí, lệ phí khác",
+        "fullTitleVi": "Các khoản phí, lệ phí khác",
+        "fullTitleEn": "Other fees, charges",
+        "field": "noc77",
+        "name": "NOC77"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Expenses payable",
+        "titleVi": "Chi phí phải trả",
+        "fullTitleVi": "Chi phí phải trả",
+        "fullTitleEn": "Expenses payable",
+        "field": "noc78",
+        "name": "NOC78"
+      },
+      {
+        "level": 2,
+        "parent": "NOC78",
+        "titleEn": "Advances on salary during the period of taking leave",
+        "titleVi": "Trích trước CP lương nghỉ phép",
+        "fullTitleVi": "Trích trước CP lương nghỉ phép",
+        "fullTitleEn": "Advances on salary during the period of taking leave",
+        "field": "noc79",
+        "name": "NOC79"
+      },
+      {
+        "level": 2,
+        "parent": "NOC78",
+        "titleEn": "Expenses for major repair to fixed assets",
+        "titleVi": "Chi phí SCL TSCĐ",
+        "fullTitleVi": "Chi phí SCL TSCĐ",
+        "fullTitleEn": "Expenses for major repair to fixed assets",
+        "field": "noc80",
+        "name": "NOC80"
+      },
+      {
+        "level": 2,
+        "parent": "NOC78",
+        "titleEn": "Expenses during the period of cessation of business activities",
+        "titleVi": "Chi phí trong thời gian ngừng KD",
+        "fullTitleVi": "Chi phí trong thời gian ngừng KD",
+        "fullTitleEn": "Expenses during the period of cessation of business activities",
+        "field": "noc81",
+        "name": "NOC81"
+      },
+      {
+        "level": 2,
+        "parent": "NOC78",
+        "titleEn": "Others",
+        "titleVi": "Khác",
+        "fullTitleVi": "Khác",
+        "fullTitleEn": "Others",
+        "field": "noc82",
+        "name": "NOC82"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Other Payables",
+        "titleVi": "Phải trả phải nộp khác",
+        "fullTitleVi": "Phải trả phải nộp khác",
+        "fullTitleEn": "Other Payables",
+        "field": "noc83",
+        "name": "NOC83"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Surplus assets awaiting handling",
+        "titleVi": "Tài sản thừa chờ XL",
+        "fullTitleVi": "Tài sản thừa chờ XL",
+        "fullTitleEn": "Surplus assets awaiting handling",
+        "field": "noc84",
+        "name": "NOC84"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Trade Union fees",
+        "titleVi": "Kinh phí công đoàn",
+        "fullTitleVi": "Kinh phí công đoàn",
+        "fullTitleEn": "Trade Union fees",
+        "field": "noc85",
+        "name": "NOC85"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Social insurance",
+        "titleVi": "Bảo hiểm xã hội",
+        "fullTitleVi": "Bảo hiểm xã hội",
+        "fullTitleEn": "Social insurance",
+        "field": "noc86",
+        "name": "NOC86"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Medical Insurance",
+        "titleVi": "Bảo hiểm y tế",
+        "fullTitleVi": "Bảo hiểm y tế",
+        "fullTitleEn": "Medical Insurance",
+        "field": "noc87",
+        "name": "NOC87"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Unemployment insurance",
+        "titleVi": "Bảo hiểm thất nghiệp",
+        "fullTitleVi": "Bảo hiểm thất nghiệp",
+        "fullTitleEn": "Unemployment insurance",
+        "field": "noc88",
+        "name": "NOC88"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Payables regarding equitization",
+        "titleVi": "Phải trả về CPH",
+        "fullTitleVi": "Phải trả về CPH",
+        "fullTitleEn": "Payables regarding equitization",
+        "field": "noc89",
+        "name": "NOC89"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Receipt of short-term deposits or collateral",
+        "titleVi": "Nhận ký quỹ, ký cược NH",
+        "fullTitleVi": "Nhận ký quỹ, ký cược NH",
+        "fullTitleEn": "Receipt of short-term deposits or collateral",
+        "field": "noc90",
+        "name": "NOC90"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Unrealized revenue",
+        "titleVi": "Doanh thu chưa thực hiện",
+        "fullTitleVi": "Doanh thu chưa thực hiện",
+        "fullTitleEn": "Unrealized revenue",
+        "field": "noc91",
+        "name": "NOC91"
+      },
+      {
+        "level": 2,
+        "parent": "NOC83",
+        "titleEn": "Others",
+        "titleVi": "Khác",
+        "fullTitleVi": "Khác",
+        "fullTitleEn": "Others",
+        "field": "noc92",
+        "name": "NOC92"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Long-term borrowings",
+        "titleVi": "Vay Dài hạn",
+        "fullTitleVi": "Vay Dài hạn",
+        "fullTitleEn": "Long-term borrowings",
+        "field": "noc93",
+        "name": "NOC93"
+      },
+      {
+        "level": 2,
+        "parent": "NOC93",
+        "titleEn": "Bank loans",
+        "titleVi": "Vay ngân hàng",
+        "fullTitleVi": "Vay ngân hàng",
+        "fullTitleEn": "Bank loans",
+        "field": "noc94",
+        "name": "NOC94"
+      },
+      {
+        "level": 2,
+        "parent": "NOC93",
+        "titleEn": "Loans from other lenders",
+        "titleVi": "Vay đối tượng khác",
+        "fullTitleVi": "Vay đối tượng khác",
+        "fullTitleEn": "Loans from other lenders",
+        "field": "noc95",
+        "name": "NOC95"
+      },
+      {
+        "level": 2,
+        "parent": "NOC93",
+        "titleEn": "Issued bonds",
+        "titleVi": "Trái phiếu phát hành",
+        "fullTitleVi": "Trái phiếu phát hành",
+        "fullTitleEn": "Issued bonds",
+        "field": "noc96",
+        "name": "NOC96"
+      },
+      {
+        "level": 2,
+        "parent": "NOC93",
+        "titleEn": "Financially leased liabilities",
+        "titleVi": "Thuê tài chính",
+        "fullTitleVi": "Thuê tài chính",
+        "fullTitleEn": "Financially leased liabilities",
+        "field": "noc97",
+        "name": "NOC97"
+      },
+      {
+        "level": 2,
+        "parent": "NOC93",
+        "titleEn": "Other long-term liabilities",
+        "titleVi": "Nợ dài hạn khác",
+        "fullTitleVi": "Nợ dài hạn khác",
+        "fullTitleEn": "Other long-term liabilities",
+        "field": "noc98",
+        "name": "NOC98"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Paid-in capital",
+        "titleVi": "Vốn chủ sở hữu",
+        "fullTitleVi": "Vốn chủ sở hữu",
+        "fullTitleEn": "Paid-in capital",
+        "field": "noc99",
+        "name": "NOC99"
+      },
+      {
+        "level": 2,
+        "parent": "NOC99",
+        "titleEn": "Capital contributed by the State",
+        "titleVi": "Vốn góp của nhà nước",
+        "fullTitleVi": "Vốn góp của nhà nước",
+        "fullTitleEn": "Capital contributed by the State",
+        "field": "noc100",
+        "name": "NOC100"
+      },
+      {
+        "level": 2,
+        "parent": "NOC99",
+        "titleEn": "Capital contributed by other entities",
+        "titleVi": "Vốn đầu tư của đối tượng khác",
+        "fullTitleVi": "Vốn đầu tư của đối tượng khác",
+        "fullTitleEn": "Capital contributed by other entities",
+        "field": "noc101",
+        "name": "NOC101"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Net sales",
+        "titleVi": "Doanh thu",
+        "fullTitleVi": "Doanh thu",
+        "fullTitleEn": "Net sales",
+        "field": "noc102",
+        "name": "NOC102"
+      },
+      {
+        "level": 2,
+        "parent": "NOC102",
+        "titleEn": "Sales of merchandise goods",
+        "titleVi": "Doanh thu bán hàng",
+        "fullTitleVi": "Doanh thu bán hàng",
+        "fullTitleEn": "Sales of merchandise goods",
+        "field": "noc103",
+        "name": "NOC103"
+      },
+      {
+        "level": 2,
+        "parent": "NOC102",
+        "titleEn": "Sale from services",
+        "titleVi": "Doanh thu cung cấp dịch vụ",
+        "fullTitleVi": "Doanh thu cung cấp dịch vụ",
+        "fullTitleEn": "Sale from services",
+        "field": "noc104",
+        "name": "NOC104"
+      },
+      {
+        "level": 2,
+        "parent": "NOC102",
+        "titleEn": "Sale from construction contracts",
+        "titleVi": "Doanh thu hợp đồng xây dựng",
+        "fullTitleVi": "Doanh thu hợp đồng xây dựng",
+        "fullTitleEn": "Sale from construction contracts",
+        "field": "noc105",
+        "name": "NOC105"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Sales of merchandise goods",
+        "titleVi": "Giảm trừ doanh thu",
+        "fullTitleVi": "Giảm trừ doanh thu",
+        "fullTitleEn": "Sales of merchandise goods",
+        "field": "noc106",
+        "name": "NOC106"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "Trade discounts",
+        "titleVi": "Chiết khấu thương mại",
+        "fullTitleVi": "Chiết khấu thương mại",
+        "fullTitleEn": "Trade discounts",
+        "field": "noc107",
+        "name": "NOC107"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "Reductions in prices of goods sold",
+        "titleVi": "Giảm giá hàng bán",
+        "fullTitleVi": "Giảm giá hàng bán",
+        "fullTitleEn": "Reductions in prices of goods sold",
+        "field": "noc108",
+        "name": "NOC108"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "Sales returns",
+        "titleVi": "Hàng bán bị trả lại",
+        "fullTitleVi": "Hàng bán bị trả lại",
+        "fullTitleEn": "Sales returns",
+        "field": "noc109",
+        "name": "NOC109"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "VAT payable",
+        "titleVi": "Thuế GTGT phải nộp",
+        "fullTitleVi": "Thuế GTGT phải nộp",
+        "fullTitleEn": "VAT payable",
+        "field": "noc110",
+        "name": "NOC110"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "Special sales tax",
+        "titleVi": "Thuế tiêu thụ đặc biệt",
+        "fullTitleVi": "Thuế tiêu thụ đặc biệt",
+        "fullTitleEn": "Special sales tax",
+        "field": "noc111",
+        "name": "NOC111"
+      },
+      {
+        "level": 2,
+        "parent": "NOC106",
+        "titleEn": "Export Duty",
+        "titleVi": "Thuế xuất khẩu",
+        "fullTitleVi": "Thuế xuất khẩu",
+        "fullTitleEn": "Export Duty",
+        "field": "noc112",
+        "name": "NOC112"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cost of sales",
+        "titleVi": "Giá vốn",
+        "fullTitleVi": "Giá vốn",
+        "fullTitleEn": "Cost of sales",
+        "field": "noc113",
+        "name": "NOC113"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Merchandise goods sold",
+        "titleVi": "Giá vốn hàng hóa đã bán",
+        "fullTitleVi": "Giá vốn hàng hóa đã bán",
+        "fullTitleEn": "Merchandise goods sold",
+        "field": "noc114",
+        "name": "NOC114"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Finished goods sold",
+        "titleVi": "Giá vốn thành phẩm đã bán",
+        "fullTitleVi": "Giá vốn thành phẩm đã bán",
+        "fullTitleEn": "Finished goods sold",
+        "field": "noc115",
+        "name": "NOC115"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Other services provided",
+        "titleVi": "Giá vốn của dịch vụ cung cấp",
+        "fullTitleVi": "Giá vốn của dịch vụ cung cấp",
+        "fullTitleEn": "Other services provided",
+        "field": "noc116",
+        "name": "NOC116"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Real estate services provided",
+        "titleVi": "Giá trị còn lại, chi phí nhượng bán, Thanh lý BĐS đầu tư đã bán",
+        "fullTitleVi": "Giá trị còn lại, chi phí nhượng bán, Thanh lý BĐS đầu tư đã bán",
+        "fullTitleEn": "Real estate services provided",
+        "field": "noc117",
+        "name": "NOC117"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Trade expenses of invested properties",
+        "titleVi": "Chi phí kinh doanh BĐS đầu tư",
+        "fullTitleVi": "Chi phí kinh doanh BĐS đầu tư",
+        "fullTitleEn": "Trade expenses of invested properties",
+        "field": "noc118",
+        "name": "NOC118"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Inventories deficiencies",
+        "titleVi": "Hao hụt, mất mát hàng tồn kho",
+        "fullTitleVi": "Hao hụt, mất mát hàng tồn kho",
+        "fullTitleEn": "Inventories deficiencies",
+        "field": "noc119",
+        "name": "NOC119"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Expenses in excess of normal value",
+        "titleVi": "Các khoản chi phí vượt mức bình thường",
+        "fullTitleVi": "Các khoản chi phí vượt mức bình thường",
+        "fullTitleEn": "Expenses in excess of normal value",
+        "field": "noc120",
+        "name": "NOC120"
+      },
+      {
+        "level": 2,
+        "parent": "NOC113",
+        "titleEn": "Provision/(reversal of provision) for the decline in value of inventory",
+        "titleVi": "Dự phòng",
+        "fullTitleVi": "Dự phòng",
+        "fullTitleEn": "Provision/(reversal of provision) for the decline in value of inventory",
+        "field": "noc121",
+        "name": "NOC121"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Financial income",
+        "titleVi": "Doanh thu tài chính",
+        "fullTitleVi": "Doanh thu tài chính",
+        "fullTitleEn": "Financial income",
+        "field": "noc122",
+        "name": "NOC122"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Interest income on loans and Deposits granted",
+        "titleVi": "Lãi tiền gửi, tiền cho vay",
+        "fullTitleVi": "Lãi tiền gửi, tiền cho vay",
+        "fullTitleEn": "Interest income on loans and Deposits granted",
+        "field": "noc123",
+        "name": "NOC123"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Gain on disposal of securities",
+        "titleVi": "Lãi đầu tư trái phiếu, kỳ phiếu, tín phiếu",
+        "fullTitleVi": "Lãi đầu tư trái phiếu, kỳ phiếu, tín phiếu",
+        "fullTitleEn": "Gain on disposal of securities",
+        "field": "noc124",
+        "name": "NOC124"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Dividends income",
+        "titleVi": "Cổ tức, lợi nhuận được chia",
+        "fullTitleVi": "Cổ tức, lợi nhuận được chia",
+        "fullTitleEn": "Dividends income",
+        "field": "noc125",
+        "name": "NOC125"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Gain from disposal of Short-term or long-term investments",
+        "titleVi": "Lãi từ bán, thanh lý các khoản đầu tư",
+        "fullTitleVi": "Lãi từ bán, thanh lý các khoản đầu tư",
+        "fullTitleEn": "Gain from disposal of Short-term or long-term investments",
+        "field": "noc155",
+        "name": "NOC155"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Gains from sale of foreign currency",
+        "titleVi": "Lãi bán ngoại tệ",
+        "fullTitleVi": "Lãi bán ngoại tệ",
+        "fullTitleEn": "Gains from sale of foreign currency",
+        "field": "noc126",
+        "name": "NOC126"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Realized foreign exchange gains",
+        "titleVi": "Lãi chênh lệch tỷ giá đã thực hiện",
+        "fullTitleVi": "Lãi chênh lệch tỷ giá đã thực hiện",
+        "fullTitleEn": "Realized foreign exchange gains",
+        "field": "noc127",
+        "name": "NOC127"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Unrealized foreign exchange gains",
+        "titleVi": "Lãi chênh lệch tỷ giá chưa thực hiện",
+        "fullTitleVi": "Lãi chênh lệch tỷ giá chưa thực hiện",
+        "fullTitleEn": "Unrealized foreign exchange gains",
+        "field": "noc128",
+        "name": "NOC128"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Gains from sale of deferred payments goods",
+        "titleVi": "Lãi bán hàng trả chậm",
+        "fullTitleVi": "Lãi bán hàng trả chậm",
+        "fullTitleEn": "Gains from sale of deferred payments goods",
+        "field": "noc129",
+        "name": "NOC129"
+      },
+      {
+        "level": 2,
+        "parent": "NOC122",
+        "titleEn": "Others",
+        "titleVi": "Doanh thu hoạt động tài chính khác",
+        "fullTitleVi": "Doanh thu hoạt động tài chính khác",
+        "fullTitleEn": "Others",
+        "field": "noc130",
+        "name": "NOC130"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Financial expenses",
+        "titleVi": "Chi phí tài chính",
+        "fullTitleVi": "Chi phí tài chính",
+        "fullTitleEn": "Financial expenses",
+        "field": "noc131",
+        "name": "NOC131"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Interest expenses on loans",
+        "titleVi": "Lãi tiền vay",
+        "fullTitleVi": "Lãi tiền vay",
+        "fullTitleEn": "Interest expenses on loans",
+        "field": "noc132",
+        "name": "NOC132"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Payments discount, gains from sale of deferred payments goods",
+        "titleVi": "Chiết khấu thanh toán, lãi bán hàng trả chậm",
+        "fullTitleVi": "Chiết khấu thanh toán, lãi bán hàng trả chậm",
+        "fullTitleEn": "Payments discount, gains from sale of deferred payments goods",
+        "field": "noc133",
+        "name": "NOC133"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Loss from disposal of Short-term or long-term investments",
+        "titleVi": "Lỗ do thanh lý các khoản đầu tư ngắn hạn, dài hạn",
+        "fullTitleVi": "Lỗ do thanh lý các khoản đầu tư ngắn hạn, dài hạn",
+        "fullTitleEn": "Loss from disposal of Short-term or long-term investments",
+        "field": "noc134",
+        "name": "NOC134"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Loss from sale of foreign currency",
+        "titleVi": "Lỗ bán ngoại tệ",
+        "fullTitleVi": "Lỗ bán ngoại tệ",
+        "fullTitleEn": "Loss from sale of foreign currency",
+        "field": "noc135",
+        "name": "NOC135"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Realized foreign exchange losses",
+        "titleVi": "Lỗ chênh lệch tỷ giá đã thực hiện",
+        "fullTitleVi": "Lỗ chênh lệch tỷ giá đã thực hiện",
+        "fullTitleEn": "Realized foreign exchange losses",
+        "field": "noc136",
+        "name": "NOC136"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Unrealized foreign exchange losses",
+        "titleVi": "Lỗ chênh lệch tỷ giá chưa thực hiện",
+        "fullTitleVi": "Lỗ chênh lệch tỷ giá chưa thực hiện",
+        "fullTitleEn": "Unrealized foreign exchange losses",
+        "field": "noc137",
+        "name": "NOC137"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Provisions for reduction in price of short-term or long-term investments",
+        "titleVi": "Dự phòng giảm giá các khoản đầu tư ngắn hạn, dài hạn",
+        "fullTitleVi": "Dự phòng giảm giá các khoản đầu tư ngắn hạn, dài hạn",
+        "fullTitleEn": "Provisions for reduction in price of short-term or long-term investments",
+        "field": "noc138",
+        "name": "NOC138"
+      },
+      {
+        "level": 2,
+        "parent": "NOC131",
+        "titleEn": "Others",
+        "titleVi": "Chi phí tài chính khác",
+        "fullTitleVi": "Chi phí tài chính khác",
+        "fullTitleEn": "Others",
+        "field": "noc139",
+        "name": "NOC139"
+      },
+      {
+        "level": 1,
+        "parent": null,
+        "titleEn": "Cost of goods manufactured by factors",
+        "titleVi": "Chi phí sản xuất theo yếu tố",
+        "fullTitleVi": "Chi phí sản xuất theo yếu tố",
+        "fullTitleEn": "Cost of goods manufactured by factors",
+        "field": "noc140",
+        "name": "NOC140"
+      },
+      {
+        "level": 2,
+        "parent": "NOC140",
+        "titleEn": "Raw materials",
+        "titleVi": "Chi phí nguyên liệu, vật liệu",
+        "fullTitleVi": "Chi phí nguyên liệu, vật liệu",
+        "fullTitleEn": "Raw materials",
+        "field": "noc141",
+        "name": "NOC141"
+      },
+      {
+        "level": 2,
+        "parent": "NOC140",
+        "titleEn": "Labor costs",
+        "titleVi": "Chi phí nhân công",
+        "fullTitleVi": "Chi phí nhân công",
+        "fullTitleEn": "Labor costs",
+        "field": "noc142",
+        "name": "NOC142"
+      },
+      {
+        "level": 2,
+        "parent": "NOC140",
+        "titleEn": "Depreciation expense",
+        "titleVi": "Chi phí khấu hao tài sản cố định",
+        "fullTitleVi": "Chi phí khấu hao tài sản cố định",
+        "fullTitleEn": "Depreciation expense",
+        "field": "noc143",
+        "name": "NOC143"
+      },
+      {
+        "level": 2,
+        "parent": "NOC140",
+        "titleEn": "Outside service expenses",
+        "titleVi": "Chi phí dịch vụ mua ngoài",
+        "fullTitleVi": "Chi phí dịch vụ mua ngoài",
+        "fullTitleEn": "Outside service expenses",
+        "field": "noc144",
+        "name": "NOC144"
+      },
+      {
+        "level": 2,
+        "parent": "NOC140",
+        "titleEn": "Other cash expenses",
+        "titleVi": "Chi phí khác bằng tiền",
+        "fullTitleVi": "Chi phí khác bằng tiền",
+        "fullTitleEn": "Other cash expenses",
+        "field": "noc145",
+        "name": "NOC145"
+      }
+    ]
+  }
+}

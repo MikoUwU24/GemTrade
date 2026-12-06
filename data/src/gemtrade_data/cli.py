@@ -11,6 +11,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import cast, get_args
 
+import httpx
 import psycopg
 import redis
 
@@ -20,6 +21,7 @@ from gemtrade_data.adapters.dnse_catalog import DerivativesCatalogSource, build_
 from gemtrade_data.adapters.dnse_events import DnseEvents
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.adapters.registry import build_source
+from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.store import PgAlertStore
 from gemtrade_data.bronze import BronzeWriter
@@ -46,6 +48,12 @@ from gemtrade_data.jobs.entrypoints import (
     report_status,
     run_refresh,
     seed_instruments,
+)
+from gemtrade_data.jobs.financials_sync import (
+    DEFAULT_MAX_SYMBOLS,
+    SyncOptions,
+    open_ssi_shares_lookup,
+    sync_financials,
 )
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
@@ -269,6 +277,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     corp_sync = corp_actions.add_parser("sync")
     corp_sync.add_argument("--since", type=date.fromisoformat, default=None)
     corp_actions.add_parser("postcheck")
+
+    financials = commands.add_parser(
+        "sync-financials",
+        help="sync Vietcap financial statements and company profiles",
+    )
+    financials.add_argument("--max-symbols", type=int, default=DEFAULT_MAX_SYMBOLS)
+    financials.add_argument("--symbols", type=_parse_symbols, default=None)
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
     live = market.add_parser("live")
@@ -940,6 +955,33 @@ def _corporate_actions(
     )
 
 
+def _sync_financials(
+    conn: psycopg.Connection,
+    settings: Settings,
+    args: argparse.Namespace,
+    run_id: str,
+) -> JobOutcome:
+    bronze = BronzeWriter(settings.bronze_uri, settings.storage_options())
+    with (
+        httpx.Client(timeout=30.0) as http_client,
+        open_ssi_shares_lookup(settings) as ssi_shares,
+    ):
+        source = VietcapFinancials(http_client)
+        outcome = sync_financials(
+            conn,
+            source,
+            bronze,
+            SyncOptions(
+                max_symbols=args.max_symbols,
+                symbols=args.symbols,
+                run_id=run_id,
+                ssi_shares=ssi_shares,
+            ),
+        )
+    print(f"sync-financials: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -949,6 +991,8 @@ def _run(
 ) -> JobOutcome:
     conn = connect(settings)
     try:
+        if args.command == "sync-financials":
+            return _sync_financials(conn, settings, args, run_id)
         if args.command == "import-corporate-actions":
             return _import_corporate_actions(conn, args)
         if args.command == "corporate-actions":

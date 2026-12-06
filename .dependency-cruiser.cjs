@@ -19,7 +19,7 @@ module.exports = {
         pathNot: "\\.test\\.ts$",
       },
       to: {
-        path: [npmModule("kysely|pg|ioredis"), workspacePackage("db|trading-store|notification-store")],
+        path: [npmModule("kysely|pg|ioredis"), workspacePackage("db|trading-store|notification-store|mailer")],
       },
     },
     {
@@ -56,7 +56,7 @@ module.exports = {
         pathNot: "^apps/web/e2e/",
       },
       to: {
-        path: [workspacePackage("db|trading-store|notification-store"), npmModule("kysely|pg|ioredis|fastify")],
+        path: [workspacePackage("db|trading-store|notification-store|mailer"), npmModule("kysely|pg|ioredis|fastify")],
       },
     },
     {

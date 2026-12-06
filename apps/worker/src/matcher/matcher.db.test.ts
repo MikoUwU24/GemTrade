@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { BASE_INITIAL_CASH } from "@gemtrade/contracts";
-import { closeDb, createDb } from "@gemtrade/db";
+import { closeDb, createDb, type DB } from "@gemtrade/db";
 import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
   closeOrder,
@@ -17,10 +17,12 @@ import {
   reconcileAccount,
 } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
+import type { Kysely, Transaction } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { WorkerLogger } from "../publish.js";
 import { applyBarFill } from "./apply-bar-fill.js";
+import { fillMarketOrderNow } from "./market-order.js";
 import { runMatcher } from "./matcher.js";
 import { placeTestOrder, silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitForSubscriber, waitUntil } from "./test-support.js";
 
@@ -538,5 +540,182 @@ describe("matcher poison messages (review I5, m12)", () => {
       tradeOrdersChannel: `test:to:${randomUUID()}`, sysSessionChannel: `test:sys:${randomUUID()}`,
     });
     expect(await fills(mktId)).toEqual([]);
+  });
+});
+
+const NOTIF_LIMIT_PRICE = 44_500;
+const NOTIF_SINGLE_QTY = 100;
+const NOTIF_MKT_QTY = 1_000;
+const NOTIF_MKT_FILLED_QTY = 300;
+const NOTIF_MKT_PRICE = 45_045;
+const NOTIF_ONE = 1;
+
+async function userNotifications(userId: string) {
+  return db
+    .selectFrom("notifications")
+    .select(["id", "type", "payload", "dedupe_key", "created_at"])
+    .where("user_id", "=", userId)
+    .orderBy("created_at", "asc")
+    .execute();
+}
+
+function makeDirectDeps(overrides: { db?: Kysely<DB>; now?: () => Date } = {}) {
+  return {
+    db: overrides.db ?? db,
+    redis,
+    rules: (tradingDate: string) => loadRuleSet(db, tradingDate),
+    now: overrides.now ?? (() => PLACED_AT),
+    log: silentLog,
+    channels: { tradeOrders: `test:to:${randomUUID()}` },
+  };
+}
+
+async function subscribeUserChannel(userId: string): Promise<{
+  readonly events: Record<string, unknown>[];
+  readonly cleanup: () => Promise<void>;
+}> {
+  const userSub = new Redis(TEST_VALKEY_URL);
+  await userSub.select(TEST_VALKEY_DB);
+  const events: Record<string, unknown>[] = [];
+  const channel = `user:${userId}`;
+  userSub.on("message", (channelName, message) => {
+    if (channelName === channel) events.push(JSON.parse(message) as Record<string, unknown>);
+  });
+  await userSub.subscribe(channel);
+  await waitForSubscriber(redis, channel);
+  return {
+    events,
+    cleanup: async () => {
+      await userSub.unsubscribe(channel);
+      await userSub.quit();
+    },
+  };
+}
+
+function createRollbackDatabase(base: Kysely<DB>): Kysely<DB> {
+  return new Proxy(base, {
+    get(target, property) {
+      if (property === "transaction") {
+        return () => {
+          const builder = target.transaction();
+          return {
+            execute: async <T>(callback: (trx: Transaction<DB>) => Promise<T>): Promise<T> =>
+              builder.execute(async (trx) => {
+                await callback(trx);
+                throw new Error("simulated fill rollback");
+              }),
+          };
+        };
+      }
+      const value = Reflect.get(target, property, target) as unknown;
+      return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+describe("matcher order_filled notification on bar fill (BR-70)", () => {
+  it("single fill inserts exactly 1 order_filled notification with exact payload and publishes live event", async () => {
+    const userId = await createVerifiedTestUser(db, `n1@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: NOTIF_SINGLE_QTY,
+      limitPrice: NOTIF_LIMIT_PRICE, placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const bar = makeBar("10:05", { low: NOTIF_LIMIT_PRICE, volume: DEFAULT_VOLUME });
+    const barTsIso = new Date(bar.startMs).toISOString();
+    const { events, cleanup } = await subscribeUserChannel(userId);
+    try {
+      expect(await applyBarFill(makeDirectDeps(), { orderId, bar })).toBe("filled");
+      const rows = await userNotifications(userId);
+      expect(rows).toHaveLength(NOTIF_ONE);
+      expect(rows[0]).toMatchObject({
+        type: "order_filled", dedupe_key: `fill:${orderId}:${barTsIso}`, created_at: PLACED_AT,
+        payload: {
+          orderId, symbol: SYMBOL, side: "buy",
+          filledQty: NOTIF_SINGLE_QTY, avgPrice: NOTIF_LIMIT_PRICE, status: "filled",
+        },
+      });
+      await waitUntil(
+        async () => events.some((event) => event["evt"] === "notification"),
+        "notification event on user channel",
+      );
+      expect(events).toContainEqual({ evt: "notification", id: rows[0]?.id, type: "order_filled" });
+    } finally {
+      await cleanup();
+    }
+  });
+});
+
+describe("matcher order_filled notification replay and rollback (BR-70)", () => {
+  it("replay of same bar does not create duplicate notification (dedupe_key = fill:{orderId}:{barTs})", async () => {
+    const userId = await createVerifiedTestUser(db, `n2@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: PARTIAL_ORDER_QTY,
+      limitPrice: NOTIF_LIMIT_PRICE, placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const bar = makeBar("10:05", { low: NOTIF_LIMIT_PRICE, volume: DEFAULT_VOLUME });
+    const deps = makeDirectDeps();
+    expect(await applyBarFill(deps, { orderId, bar })).toBe("filled");
+    expect(await applyBarFill(deps, { orderId, bar })).toBe("duplicate");
+    const rows = await userNotifications(userId);
+    expect(rows).toHaveLength(NOTIF_ONE);
+    expect(rows[0]).toMatchObject({
+      type: "order_filled", dedupe_key: `fill:${orderId}:${new Date(bar.startMs).toISOString()}`,
+      payload: {
+        orderId, symbol: SYMBOL, side: "buy",
+        filledQty: CAPPED_FILL_QTY, avgPrice: NOTIF_LIMIT_PRICE, status: "partially_filled",
+      },
+    });
+  });
+
+  it("rollback of fill transaction leaves no notification in DB", async () => {
+    const userId = await createVerifiedTestUser(db, `n3@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "LO", quantity: NOTIF_SINGLE_QTY,
+      limitPrice: NOTIF_LIMIT_PRICE, placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const bar = makeBar("10:05", { low: NOTIF_LIMIT_PRICE, volume: DEFAULT_VOLUME });
+    const rollbackDeps = makeDirectDeps({ db: createRollbackDatabase(db) });
+    await expect(applyBarFill(rollbackDeps, { orderId, bar })).rejects.toThrow("simulated fill rollback");
+    expect(await fills(orderId)).toEqual([]);
+    expect(await userNotifications(userId)).toEqual([]);
+  });
+});
+
+describe("matcher order_filled notification on MKT fill (BR-70)", () => {
+  it("MKT order fill inserts order_filled notification and publishes live event", async () => {
+    const userId = await createVerifiedTestUser(db, `n4@${DOMAIN}`);
+    const accountId = (await ensureBaseAccount(db, { userId, now: PLACED_AT })).id;
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const refTs = await seedMarketReference();
+    const orderId = await placeTestOrder(db, {
+      accountId, symbol: SYMBOL, side: "buy", type: "MKT", quantity: NOTIF_MKT_QTY,
+      limitPrice: null, placedAt: PLACED_AT, tradingDate: TRADE_DATE, rules,
+    });
+    const { events, cleanup } = await subscribeUserChannel(userId);
+    try {
+      expect(await fillMarketOrderNow(makeDirectDeps(), orderId)).toBe("filled");
+      const rows = await userNotifications(userId);
+      expect(rows).toHaveLength(NOTIF_ONE);
+      expect(rows[0]).toMatchObject({
+        type: "order_filled", dedupe_key: `fill:${orderId}:${refTs.toISOString()}`, created_at: PLACED_AT,
+        payload: {
+          orderId, symbol: SYMBOL, side: "buy",
+          filledQty: NOTIF_MKT_FILLED_QTY, avgPrice: NOTIF_MKT_PRICE, status: "partially_filled",
+        },
+      });
+      await waitUntil(
+        async () => events.some((event) => event["evt"] === "notification"),
+        "MKT notification event on user channel",
+      );
+      expect(events).toContainEqual({ evt: "notification", id: rows[0]?.id, type: "order_filled" });
+    } finally {
+      await cleanup();
+    }
   });
 });

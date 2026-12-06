@@ -51,6 +51,9 @@ class SsiFcDataClient:
             base_url=base_url.rstrip("/"), transport=transport, timeout=REQUEST_TIMEOUT_SEC
         )
 
+    def close(self) -> None:
+        self._http.close()
+
     def get(self, path: str, params: Mapping[str, str]) -> dict[str, object]:
         response = self._authorized_get(path, params)
         if response.status_code == HTTP_UNAUTHORIZED:

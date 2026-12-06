@@ -35,7 +35,7 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
-cp infra/.env.example infra/.env   # then fill in DNSE_API_KEY / DNSE_API_SECRET (or SSI_CONSUMER_ID / SSI_CONSUMER_SECRET for the SSI fallback)
+cp infra/.env.example infra/.env   # fill in DNSE_API_KEY / DNSE_API_SECRET, and set NOTIFY_LINK_SECRET (>= 32 chars, required by API and worker notifier)
 pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
 cd data && uv sync
 ```
@@ -75,7 +75,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `NOTIFY_LINK_SECRET` (required, ≥ 32 chars, HMAC key for notification unsubscribe links), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
 
 ### Accounts (dev)
 
@@ -112,6 +112,7 @@ uv run --env-file ../infra/.env gemtrade-data --source ssi ingest-daily --start 
 uv run --env-file ../infra/.env gemtrade-data refresh-daily [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,FPT]
 uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1GC000] [--date 2026-11-25]
+uv run --env-file ../infra/.env gemtrade-data sync-financials [--max-symbols 250] [--symbols FPT,VCB]
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -127,6 +128,8 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 `seed-reference [--symbols] [--date]` fills `reference_prices` (ref/ceil/floor per symbol and trading date, scaled like ticks) from DNSE REST `/price/{symbol}/secdef` for every listed stock, ETF, CW and future without a row for the date (default VN today), futures and CW first. The endpoint takes one symbol per request and is limited to 1,000/h and 10,000/day per key, so a full run (~2,020 symbols) is paced across three hourly windows (it sleeps until the next hour when 90% of the window is spent) and takes about two hours; rows are committed as they arrive, a re-run fetches only what is missing. The REST values published around 20:00 already hold the next session's limits. The Dagster job `preopen_reference` runs it at 06:00 Mon-Fri, and `ingest` runs it for its own symbols at start (cheap once the morning run is done). The processor prefers these limits and falls back to yesterday's `ohlcv_1d.close` with the flat band (HOSE 7%, HNX 10%, UPCOM 15%, CW/futures 7%); CW and futures have no daily bars, so without a row they show `ref = 0`.
 
 `compute-indicators` recomputes the default-parameter indicators for `indicators_daily` from `ohlcv_1d` (idempotent upsert, one commit per symbol, `job_runs` job `compute_indicators`, no source credentials needed). Full run on the dev DB: 1,540 symbols, 3,509,877 rows in about 3 min 47 s.
+
+`sync-financials [--max-symbols 250] [--symbols FPT,VCB]` fetches annual and quarterly financial statements and company profiles from Vietcap (ADR-25, ≥ 10 s between calls, no Vietcap credentials needed) into `financial_items`, `financial_statements`, `company_profiles`, and `financial_fetch_state`, archiving verbatim JSON responses to bronze Parquet (`bronze/vietcap/financials/`). It commits per symbol, prioritizes never-fetched → failed → oldest symbols with `FOR UPDATE SKIP LOCKED`, skips empty symbols for 7 days, stops early with `partial` after 5 consecutive failures, and optionally cross-checks `issue_shares` against SSI `ListedShare` when `SSI_CONSUMER_ID` is set.
 
 ## Realtime market data (dev)
 
@@ -251,7 +254,7 @@ Open http://localhost:5173/board?group=VN30 (or `HOSE`, `HNX`, `UPCOM`, `FUT`, `
 
 ## Dagster (nightly EOD)
 
-`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`. Group `preopen`: asset `reference_prices` (seed-reference for the run date), job `preopen_reference`, schedule `preopen_reference_schedule` cron `0 6 * * 1-5` (the secdef quota needs about two hours for the whole market).
+`data/src/gemtrade_data/orchestration` wraps the same job entrypoints as the CLI (each asset still records its CLI job name in `job_runs`). Group `eod`: `instruments` → `ohlcv_1d` (refresh-daily) → `trading_calendar` (rebuilt from 1 Jan of the current year to today, VN time) and `indicators_daily`. Job `nightly_eod` runs on schedule `nightly_eod_schedule`, cron `0 16 * * 1-5` in `Asia/Ho_Chi_Minh`. A `partial` refresh still materializes (metadata `symbols_failed`, `adjusted`, `raw_captured`) and indicators still run; a `failed` run or an exception fails the asset and skips downstream. Asset checks (severity ERROR, report only, never delete data): `ohlc_valid` on `ohlcv_1d`, `no_bars_on_non_trading_days` on `trading_calendar`, `rows_match_ohlcv` on `indicators_daily`. No daily partitions: refresh-daily reconciles the whole market at run time; backfills stay on `ingest-daily`. Group `preopen`: asset `reference_prices` (seed-reference for the run date), job `preopen_reference`, schedule `preopen_reference_schedule` cron `0 6 * * 1-5` (the secdef quota needs about two hours for the whole market). Group `fundamentals`: asset `financial_statements` (`sync_financials`, default 250 symbols/night), job `financials_sync`, schedule `financials_sync_schedule` cron `0 19 * * *` in `Asia/Ho_Chi_Minh`.
 
 ```bash
 cd data

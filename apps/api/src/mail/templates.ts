@@ -1,4 +1,4 @@
-import type { MailMessage } from "./mailer.js";
+import type { MailMessage } from "@gemtrade/mailer";
 
 type MailContent = Omit<MailMessage, "to">;
 

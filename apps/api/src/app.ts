@@ -17,7 +17,7 @@ import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
 import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
 import type { TrustProxySetting } from "./client-ip.js";
-import type { Mailer } from "./mail/mailer.js";
+import type { Mailer } from "@gemtrade/mailer";
 import { marketRoutes } from "./market/routes.js";
 import { notificationsRoutes } from "./notifications/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
@@ -31,6 +31,9 @@ export const API_PREFIX = "/api/v1";
 const SERVER_ERROR_STATUS = 500;
 // 200 channels × ~40 chars ≈ 9 KiB is the largest legitimate command; ws closes larger frames with 1009.
 const WS_MAX_PAYLOAD_BYTES = 16_384;
+// Safe test-only fallback when buildApp is invoked directly in non-notification test suites;
+// server.ts always supplies loadConfig().notifyLinkSecret (required >= 32 chars).
+const DEFAULT_TEST_NOTIFY_LINK_SECRET = "dev-test-only-notify-link-secret-32-bytes";
 
 export interface AppDeps {
   readonly db: Kysely<DB>;
@@ -42,6 +45,12 @@ export interface AppDeps {
   readonly marketClock?: () => Date;
   /** The web app's origin: CSRF guard reference and base of mailed links. */
   readonly appOrigin: string;
+  /** HMAC secret for signing/verifying notification unsubscribe links (>= 32 chars). */
+  readonly notifyLinkSecret?: string;
+  /** Optional Telegram bot username (without leading @); when omitted, Telegram linking is disabled. */
+  readonly telegramBotUsername?: string;
+  /** Optional VAPID public key for Web Push; when omitted, Web Push subscription is disabled. */
+  readonly vapidPublicKey?: string;
   readonly wsOptions?: GatewayOptions;
 }
 
@@ -73,6 +82,17 @@ function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: Realtim
       options: deps.wsOptions,
     });
   });
+}
+
+function buildNotificationsOptions(deps: AppDeps) {
+  return {
+    prefix: API_PREFIX,
+    db: deps.db,
+    clock: deps.clock,
+    notifyLinkSecret: deps.notifyLinkSecret ?? DEFAULT_TEST_NOTIFY_LINK_SECRET,
+    ...(deps.telegramBotUsername === undefined ? {} : { telegramBotUsername: deps.telegramBotUsername }),
+    ...(deps.vapidPublicKey === undefined ? {} : { vapidPublicKey: deps.vapidPublicKey }),
+  };
 }
 
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
@@ -109,7 +129,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(notificationsRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(notificationsRoutes, buildNotificationsOptions(deps));
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(tradingRoutes, {
     prefix: API_PREFIX,

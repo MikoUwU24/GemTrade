@@ -48,6 +48,14 @@
         "src/**/*.ts"
       ]
     },
+    "packages/mailer": {
+      "entry": [
+        "src/index.ts"
+      ],
+      "project": [
+        "src/**/*.ts"
+      ]
+    },
     "packages/indicators-ts": {
       "entry": [
         "src/index.ts"

@@ -30,6 +30,8 @@ export default defineConfig({
         SMTP_URL: process.env.SMTP_URL ?? DEFAULT_SMTP_URL,
         // Must equal the browser's Origin or every write is rejected with 403.
         APP_ORIGIN: WEB_ORIGIN,
+        NOTIFY_LINK_SECRET:
+          process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",
       },
       reuseExistingServer: false,
       timeout: SERVER_START_TIMEOUT_MS,

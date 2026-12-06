@@ -76,6 +76,16 @@ export interface CashBalances {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CompanyProfiles {
+  company_type: string;
+  industry: string | null;
+  issue_shares: number | null;
+  name_vi: string | null;
+  source: string;
+  symbol: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface ContinuousFutures {
   alias: string | null;
   symbol: string | null;
@@ -136,6 +146,37 @@ export interface Fills {
   price: number;
   qty: number;
   tax: number;
+}
+
+export interface FinancialFetchState {
+  attempts: Generated<number>;
+  error: string | null;
+  fetched_at: Timestamp | null;
+  latest_period: string | null;
+  status: string | null;
+  symbol: string;
+}
+
+export interface FinancialItems {
+  item_code: string;
+  level: number;
+  parent: string | null;
+  statement: string;
+  title_en: string;
+  title_vi: string;
+}
+
+export interface FinancialStatements {
+  fiscal_quarter: number;
+  fiscal_year: number;
+  ingested_at: Generated<Timestamp>;
+  item_code: string;
+  period_type: string;
+  public_date: string | null;
+  source_updated_at: Timestamp | null;
+  statement: string;
+  symbol: string;
+  value: Numeric;
 }
 
 export interface FutureDetails {
@@ -248,13 +289,42 @@ export interface MarketRuleSets {
   scope: string;
 }
 
+export interface NotificationDeliveries {
+  attempts: Generated<number>;
+  channel: string;
+  created_at: Generated<Timestamp>;
+  digest_id: string | null;
+  error: string | null;
+  id: Generated<string>;
+  notification_id: string;
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: string;
+}
+
+export interface NotificationPreferences {
+  category: string;
+  channel: string;
+  enabled: boolean;
+  user_id: string;
+}
+
 export interface Notifications {
   created_at: Timestamp;
   dedupe_key: string | null;
+  dispatched_at: Timestamp | null;
   id: Generated<string>;
   payload: Json;
   read_at: Timestamp | null;
   type: string;
+  user_id: string;
+}
+
+export interface NotificationSettings {
+  quiet_enabled: Generated<boolean>;
+  quiet_end: Generated<string>;
+  quiet_start: Generated<string>;
+  updated_at: Generated<Timestamp>;
   user_id: string;
 }
 
@@ -368,6 +438,15 @@ export interface Positions {
   updated_at: Generated<Timestamp>;
 }
 
+export interface PushSubscriptions {
+  auth: string;
+  created_at: Generated<Timestamp>;
+  endpoint: string;
+  id: Generated<string>;
+  p256dh: string;
+  user_id: string;
+}
+
 export interface ReferencePrices {
   ceil: number;
   floor: number;
@@ -389,6 +468,18 @@ export interface Sessions {
   last_seen_at: Generated<Timestamp>;
   token_hash: string;
   user_agent: string | null;
+  user_id: string;
+}
+
+export interface TelegramChats {
+  chat_id: number;
+  linked_at: Generated<Timestamp>;
+  user_id: string;
+}
+
+export interface TelegramLinks {
+  code: string;
+  expires_at: Timestamp;
   user_id: string;
 }
 
@@ -432,11 +523,15 @@ export interface DB {
   alerts: Alerts;
   auth_tokens: AuthTokens;
   cash_balances: CashBalances;
+  company_profiles: CompanyProfiles;
   continuous_futures: ContinuousFutures;
   corporate_action_observations: CorporateActionObservations;
   corporate_actions: CorporateActions;
   cw_details: CwDetails;
   fills: Fills;
+  financial_fetch_state: FinancialFetchState;
+  financial_items: FinancialItems;
+  financial_statements: FinancialStatements;
   future_details: FutureDetails;
   futures_balances: FuturesBalances;
   futures_positions: FuturesPositions;
@@ -448,6 +543,9 @@ export interface DB {
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
+  notification_deliveries: NotificationDeliveries;
+  notification_preferences: NotificationPreferences;
+  notification_settings: NotificationSettings;
   notifications: Notifications;
   ohlcv_15m: Ohlcv15m;
   ohlcv_1d: Ohlcv1d;
@@ -458,9 +556,12 @@ export interface DB {
   orders: Orders;
   paper_accounts: PaperAccounts;
   positions: Positions;
+  push_subscriptions: PushSubscriptions;
   reference_prices: ReferencePrices;
   schema_migrations: SchemaMigrations;
   sessions: Sessions;
+  telegram_chats: TelegramChats;
+  telegram_links: TelegramLinks;
   trading_calendar: TradingCalendar;
   users: Users;
   watchlist_items: WatchlistItems;
