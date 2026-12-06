@@ -19,6 +19,7 @@ quarterly_items as (
         qi.fiscal_year,
         qi.fiscal_quarter,
         qi.period_index,
+        qi.statement,
         qi.item_code,
         qi.value,
         p.company_type,
@@ -28,7 +29,7 @@ quarterly_items as (
         on p.symbol = qi.symbol
 ),
 
-symbol_quarters as (
+all_quarters as (
     select
         symbol,
         fiscal_year,
@@ -45,16 +46,40 @@ symbol_quarters as (
             fiscal_quarter,
             period_index
         from quarterly_items
-    ) distinct_quarters
+    ) distinct_all_quarters
 ),
 
 latest_quarter as (
     select
         symbol,
         fiscal_year as latest_fiscal_year,
-        fiscal_quarter as latest_fiscal_quarter,
-        period_index as latest_period_index
-    from symbol_quarters
+        fiscal_quarter as latest_fiscal_quarter
+    from all_quarters
+    where quarter_rank = 1
+),
+
+income_quarters as (
+    select
+        symbol,
+        period_index,
+        row_number() over (
+            partition by symbol
+            order by period_index desc
+        ) as quarter_rank
+    from (
+        select distinct
+            symbol,
+            period_index
+        from quarterly_items
+        where statement = 'income_statement'
+    ) distinct_income_quarters
+),
+
+latest_income_quarter as (
+    select
+        symbol,
+        period_index as latest_income_period_index
+    from income_quarters
     where quarter_rank = 1
 ),
 
@@ -63,7 +88,7 @@ ttm_window as (
         symbol,
         count(*) = 4
             and (max(period_index) - min(period_index)) = 3 as has_4_consecutive_quarters
-    from symbol_quarters
+    from income_quarters
     where quarter_rank <= 4
     group by symbol
 ),
@@ -79,24 +104,24 @@ ttm_sums as (
             end
         ) as gross_profit_ttm_raw
     from quarterly_items qi
-    inner join symbol_quarters sq
-        on sq.symbol = qi.symbol
-       and sq.period_index = qi.period_index
-    where sq.quarter_rank <= 4
+    inner join income_quarters iq
+        on iq.symbol = qi.symbol
+       and iq.period_index = qi.period_index
+    where qi.statement = 'income_statement'
+      and iq.quarter_rank <= 4
     group by qi.symbol
 ),
 
-latest_balance as (
+latest_income as (
     select
         qi.symbol,
-        max(case when qi.item_code = 'bsa78' then qi.value end) as equity,
-        max(case when qi.item_code = 'bsa53' then qi.value end) as total_assets,
         max(case when qi.item_code = 'isa22' then qi.value end) as latest_net_income,
         max(case when qi.item_code = qi.revenue_item_code then qi.value end) as latest_revenue
     from quarterly_items qi
-    inner join latest_quarter lq
-        on lq.symbol = qi.symbol
-       and lq.latest_period_index = qi.period_index
+    inner join latest_income_quarter liq
+        on liq.symbol = qi.symbol
+       and liq.latest_income_period_index = qi.period_index
+    where qi.statement = 'income_statement'
     group by qi.symbol
 ),
 
@@ -106,9 +131,41 @@ prior_year_quarter as (
         max(case when qi.item_code = 'isa22' then qi.value end) as prior_net_income,
         max(case when qi.item_code = qi.revenue_item_code then qi.value end) as prior_revenue
     from quarterly_items qi
-    inner join latest_quarter lq
-        on lq.symbol = qi.symbol
-       and qi.period_index = lq.latest_period_index - 4
+    inner join latest_income_quarter liq
+        on liq.symbol = qi.symbol
+       and qi.period_index = liq.latest_income_period_index - 4
+    where qi.statement = 'income_statement'
+    group by qi.symbol
+),
+
+balance_quarters as (
+    select
+        symbol,
+        period_index,
+        row_number() over (
+            partition by symbol
+            order by period_index desc
+        ) as quarter_rank
+    from (
+        select distinct
+            symbol,
+            period_index
+        from quarterly_items
+        where statement = 'balance_sheet'
+    ) distinct_balance_quarters
+),
+
+latest_balance as (
+    select
+        qi.symbol,
+        max(case when qi.item_code = 'bsa78' then qi.value end) as equity,
+        max(case when qi.item_code = 'bsa53' then qi.value end) as total_assets
+    from quarterly_items qi
+    inner join balance_quarters bq
+        on bq.symbol = qi.symbol
+       and bq.period_index = qi.period_index
+    where qi.statement = 'balance_sheet'
+      and bq.quarter_rank = 1
     group by qi.symbol
 )
 
@@ -134,14 +191,14 @@ select
     case
         when pyq.prior_revenue is not null
          and pyq.prior_revenue > 0
-         and lb.latest_revenue is not null
-            then (lb.latest_revenue - pyq.prior_revenue) / pyq.prior_revenue
+         and li.latest_revenue is not null
+            then (li.latest_revenue - pyq.prior_revenue) / pyq.prior_revenue
     end as revenue_growth_yoy,
     case
         when pyq.prior_net_income is not null
          and pyq.prior_net_income > 0
-         and lb.latest_net_income is not null
-            then (lb.latest_net_income - pyq.prior_net_income) / pyq.prior_net_income
+         and li.latest_net_income is not null
+            then (li.latest_net_income - pyq.prior_net_income) / pyq.prior_net_income
     end as profit_growth_yoy
 from profiles p
 left join latest_quarter lq
@@ -150,6 +207,8 @@ left join ttm_window tw
     on tw.symbol = p.symbol
 left join ttm_sums ts
     on ts.symbol = p.symbol
+left join latest_income li
+    on li.symbol = p.symbol
 left join latest_balance lb
     on lb.symbol = p.symbol
 left join prior_year_quarter pyq

@@ -2,5 +2,10 @@
 !data/pyproject.toml
 !data/uv.lock
 !data/src
+!data/dbt
+data/dbt/target
+data/dbt/logs
+data/dbt/dbt_packages
+data/dbt/.user.yml
 !infra/dagster
 **/__pycache__

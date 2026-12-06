@@ -26,6 +26,7 @@ TEST_SYMBOLS = (
     "TSTG5",
     "TSTG6",
     "TSTGN",
+    "TSTBS",
 )
 
 
@@ -119,6 +120,7 @@ def _seed_all(conn: psycopg.Connection) -> None:
         ("TSTG5", "HOSE", "Test GC 5d", "stock", 0, "listed"),
         ("TSTG6", "HOSE", "Test GC 6d", "stock", 0, "listed"),
         ("TSTGN", "HOSE", "Test GC Null", "stock", 0, "listed"),
+        ("TSTBS", "HOSE", "Test Mixed BS", "stock", 0, "listed"),
     ]
     with conn.cursor() as cur:
         cur.executemany(
@@ -137,6 +139,7 @@ def _seed_all(conn: psycopg.Connection) -> None:
         ("TSTN2", "normal", BILLION, "Test Neg Equity", "Retail", "test"),
         ("TSTN3", "normal", None, "Test Null Shares", "Retail", "test"),
         ("TSTS", "normal", BILLION, "Test Suspended", "Retail", "test"),
+        ("TSTBS", "normal", BILLION, "Test Mixed BS", "Retail", "test"),
     ]
     with conn.cursor() as cur:
         cur.executemany(
@@ -225,6 +228,14 @@ def _seed_all(conn: psycopg.Connection) -> None:
     for year, qtr in ((2025, 4), (2026, 1), (2026, 2), (2026, 3)):
         _insert_fs(conn, "TSTN3", year, qtr, "income_statement", "isa22", 100 * BILLION)
     _insert_fs(conn, "TSTN3", 2026, 3, "balance_sheet", "bsa78", 1_000 * BILLION)
+
+    # TSTBS: Q4/2026 has only balance sheet, Q1-Q3/2026 have income statement (only 3 income Qs)
+    _insert_bar(conn, "TSTBS", AS_OF, 10_000, 100_000)
+    for year, qtr in ((2026, 1), (2026, 2), (2026, 3)):
+        _insert_fs(conn, "TSTBS", year, qtr, "income_statement", "isa22", 100 * BILLION)
+        _insert_fs(conn, "TSTBS", year, qtr, "income_statement", "isa3", 500 * BILLION)
+    _insert_fs(conn, "TSTBS", 2026, 4, "balance_sheet", "bsa78", 2_000 * BILLION)
+    _insert_fs(conn, "TSTBS", 2026, 4, "balance_sheet", "bsa53", 4_000 * BILLION)
 
     # TSTS: last bar is 3 sessions before AS_OF
     _insert_bar(conn, "TSTS", AS_OF - datetime.timedelta(days=3), 15_000, 50_000)
@@ -348,6 +359,19 @@ def test_missing_quarter_breaks_ttm(snapshot_rows: dict[str, dict[str, Any]]) ->
     assert row["eps_ttm"] is None
     assert row["pe"] is None
     assert row["roe"] is None
+
+
+def test_mixed_balance_sheet_quarter_does_not_fake_ttm(
+    snapshot_rows: dict[str, dict[str, Any]],
+) -> None:
+    row = snapshot_rows["TSTBS"]
+    assert row["net_income_ttm"] is None
+    assert row["revenue_ttm"] is None
+    assert row["eps_ttm"] is None
+    assert row["pe"] is None
+    assert row["roe"] is None
+    assert float(row["equity"]) == pytest.approx(2_000 * BILLION, rel=1e-9)
+    assert float(row["pb"]) == pytest.approx(5.0, rel=1e-9)
 
 
 def test_non_positive_denominators(snapshot_rows: dict[str, dict[str, Any]]) -> None:

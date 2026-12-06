@@ -14,6 +14,7 @@ COPY data/pyproject.toml data/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY data/src ./src
+COPY data/dbt ./dbt
 RUN uv sync --frozen --no-dev
 
 RUN mkdir -p /opt/dagster/home
