@@ -373,5 +373,259 @@ class AlertChangeEvent(BaseModel):
     op: AlertChangeOp
 
 
+class ScreenerNumericField(StrEnum):
+    market_cap = "market_cap"
+    pe = "pe"
+    pb = "pb"
+    eps_ttm = "eps_ttm"
+    roe = "roe"
+    roa = "roa"
+    net_margin = "net_margin"
+    gross_margin = "gross_margin"
+    revenue_growth_yoy = "revenue_growth_yoy"
+    profit_growth_yoy = "profit_growth_yoy"
+    dividend_yield = "dividend_yield"
+    avg_traded_value_20d = "avg_traded_value_20d"
+    price = "price"
+    rsi14 = "rsi14"
+    price_vs_sma20 = "price_vs_sma20"
+    price_vs_sma50 = "price_vs_sma50"
+    price_vs_sma200 = "price_vs_sma200"
+    price_vs_bb_upper = "price_vs_bb_upper"
+    price_vs_bb_lower = "price_vs_bb_lower"
+    vol_ratio_20d = "vol_ratio_20d"
+    change_1w = "change_1w"
+    change_1m = "change_1m"
+    change_3m = "change_3m"
+    from_high_52w = "from_high_52w"
+    from_low_52w = "from_low_52w"
+    macd_cross_up_age = "macd_cross_up_age"
+    macd_cross_down_age = "macd_cross_down_age"
+
+
+class ScreenerEnumField(StrEnum):
+    exchange = "exchange"
+    industry = "industry"
+    company_type = "company_type"
+    kind = "kind"
+
+
+class ScreenerBooleanField(StrEnum):
+    golden_cross_5d = "golden_cross_5d"
+    macd_cross_up = "macd_cross_up"
+
+
+class ScreenerFieldId(StrEnum):
+    market_cap = "market_cap"
+    pe = "pe"
+    pb = "pb"
+    eps_ttm = "eps_ttm"
+    roe = "roe"
+    roa = "roa"
+    net_margin = "net_margin"
+    gross_margin = "gross_margin"
+    revenue_growth_yoy = "revenue_growth_yoy"
+    profit_growth_yoy = "profit_growth_yoy"
+    dividend_yield = "dividend_yield"
+    avg_traded_value_20d = "avg_traded_value_20d"
+    price = "price"
+    rsi14 = "rsi14"
+    price_vs_sma20 = "price_vs_sma20"
+    price_vs_sma50 = "price_vs_sma50"
+    price_vs_sma200 = "price_vs_sma200"
+    price_vs_bb_upper = "price_vs_bb_upper"
+    price_vs_bb_lower = "price_vs_bb_lower"
+    vol_ratio_20d = "vol_ratio_20d"
+    change_1w = "change_1w"
+    change_1m = "change_1m"
+    change_3m = "change_3m"
+    from_high_52w = "from_high_52w"
+    from_low_52w = "from_low_52w"
+    macd_cross_up_age = "macd_cross_up_age"
+    macd_cross_down_age = "macd_cross_down_age"
+    exchange = "exchange"
+    industry = "industry"
+    company_type = "company_type"
+    kind = "kind"
+    golden_cross_5d = "golden_cross_5d"
+    macd_cross_up = "macd_cross_up"
+
+
+class Op(StrEnum):
+    gt = "gt"
+    gte = "gte"
+    lt = "lt"
+    lte = "lte"
+
+
+class NumericComparisonCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: ScreenerNumericField
+    op: Op
+    value: StrictFloat
+
+
+class NumericBetweenCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: ScreenerNumericField
+    op: Literal["between"]
+    min: StrictFloat
+    max: StrictFloat
+
+
+class Value(RootModel[StrictStr]):
+    root: StrictStr = Field(..., max_length=100, min_length=1)
+
+
+class EnumInCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: ScreenerEnumField
+    op: Literal["in"]
+    values: list[Value] = Field(..., max_length=50, min_length=1)
+
+
+class BooleanIsCondition(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: ScreenerBooleanField
+    op: Literal["is"]
+    value: StrictBool
+
+
+class ScreenCondition(
+    RootModel[
+        NumericComparisonCondition | NumericBetweenCondition | EnumInCondition | BooleanIsCondition
+    ]
+):
+    root: (
+        NumericComparisonCondition | NumericBetweenCondition | EnumInCondition | BooleanIsCondition
+    ) = Field(..., title="ScreenCondition")
+
+
+class ScreenSortField(StrEnum):
+    market_cap = "market_cap"
+    pe = "pe"
+    pb = "pb"
+    eps_ttm = "eps_ttm"
+    roe = "roe"
+    roa = "roa"
+    net_margin = "net_margin"
+    gross_margin = "gross_margin"
+    revenue_growth_yoy = "revenue_growth_yoy"
+    profit_growth_yoy = "profit_growth_yoy"
+    dividend_yield = "dividend_yield"
+    avg_traded_value_20d = "avg_traded_value_20d"
+    price = "price"
+    rsi14 = "rsi14"
+    price_vs_sma20 = "price_vs_sma20"
+    price_vs_sma50 = "price_vs_sma50"
+    price_vs_sma200 = "price_vs_sma200"
+    price_vs_bb_upper = "price_vs_bb_upper"
+    price_vs_bb_lower = "price_vs_bb_lower"
+    vol_ratio_20d = "vol_ratio_20d"
+    change_1w = "change_1w"
+    change_1m = "change_1m"
+    change_3m = "change_3m"
+    from_high_52w = "from_high_52w"
+    from_low_52w = "from_low_52w"
+    macd_cross_up_age = "macd_cross_up_age"
+    macd_cross_down_age = "macd_cross_down_age"
+    exchange = "exchange"
+    industry = "industry"
+    company_type = "company_type"
+    kind = "kind"
+    golden_cross_5d = "golden_cross_5d"
+    macd_cross_up = "macd_cross_up"
+    symbol = "symbol"
+
+
+class ScreenSortDirection(StrEnum):
+    asc = "asc"
+    desc = "desc"
+
+
+class ScreenSort(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    field: ScreenSortField
+    direction: ScreenSortDirection
+
+
+class ScreenQuery(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    conditions: list[ScreenCondition] = Field(..., max_length=10)
+    sort: ScreenSort
+    columns: list[ScreenerFieldId] = Field(..., max_length=30)
+    limit: StrictInt = Field(..., ge=1, le=200)
+    offset: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class ScreenPriceSource(StrEnum):
+    live = "live"
+    eod = "eod"
+
+
+class ScreenRow(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr
+    exchange: StrictStr
+    kind: StrictStr
+    companyType: StrictStr | None
+    industry: StrictStr | None
+    priceSource: ScreenPriceSource
+    values: dict[ScreenerFieldId, StrictFloat | StrictStr | StrictBool | None]
+
+
+class ScreenResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    asOf: date
+    total: StrictInt = Field(..., ge=0, le=9007199254740991)
+    offset: StrictInt = Field(..., ge=0, le=9007199254740991)
+    limit: StrictInt = Field(..., ge=1, le=200)
+    rows: list[ScreenRow]
+
+
+class Moneyness(StrEnum):
+    itm = "itm"
+    otm = "otm"
+
+
+class CwScreenQuery(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["cw"]
+    underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
+    maturityFrom: date | None = None
+    maturityTo: date | None = None
+    moneyness: Moneyness | None = None
+
+
+class FutureScreenQuery(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["future"]
+    underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
+
+
+class DerivativeScreenQuery(RootModel[CwScreenQuery | FutureScreenQuery]):
+    root: CwScreenQuery | FutureScreenQuery = Field(..., title="DerivativeScreenQuery")
+
+
 class Model(RootModel[IndicatorParams]):
     root: IndicatorParams

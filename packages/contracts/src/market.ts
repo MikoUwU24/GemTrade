@@ -179,6 +179,8 @@ export const problemCodeSchema = z.enum([
   "ALERT_CONDITION_INVALID",
   "ALERT_EXPIRED",
   "ALERT_STATUS_CONFLICT",
+  "SCREEN_INVALID",
+  "SCREENER_SNAPSHOT_MISSING",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
