@@ -22,6 +22,7 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { HomePage } from "./pages/home/HomePage";
 import { IndexStrip } from "./market/IndexStrip";
+import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
 
@@ -144,11 +145,24 @@ const tradeRoute = createRoute({
   },
 });
 
+const notificationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/notifications",
+  component: function NotificationsRoute() {
+    return (
+      <RequireAuth>
+        <NotificationsPage />
+      </RequireAuth>
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   boardRoute,
   symbolRoute,
   tradeRoute,
+  notificationsRoute,
   loginRoute,
   registerRoute,
   verifyEmailRoute,

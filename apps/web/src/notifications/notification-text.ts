@@ -1,0 +1,170 @@
+import type { Notification, NotificationType } from "@gemtrade/contracts";
+
+export interface NotificationDisplay {
+  readonly title: string;
+  readonly body: string;
+  readonly href: string;
+}
+
+const MAX_BADGE_COUNT = 99;
+export const NEW_NOTIFICATION_TOAST = "Bạn có thông báo mới.";
+
+const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
+const FALLBACK_HREF = "/notifications";
+const TRADE_HREF = "/trade";
+
+const VN_DATE_TIME_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: VN_TIME_ZONE,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+type Payload = Readonly<Record<string, unknown>>;
+
+function readString(payload: Payload, key: string): string | null {
+  const value = payload[key];
+  if (typeof value === "string" && value.trim().length > 0) return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return null;
+}
+
+function symbolHref(symbol: string | null): string {
+  return symbol === null ? FALLBACK_HREF : `/symbol/${encodeURIComponent(symbol)}`;
+}
+
+function formatAlertFired(payload: Payload): NotificationDisplay {
+  const symbol = readString(payload, "symbol");
+  const condition = readString(payload, "condition") ?? readString(payload, "description");
+  const href = symbolHref(symbol);
+  if (symbol !== null && condition !== null) {
+    return {
+      title: `Cảnh báo ${symbol}: ${condition}`,
+      body: `Cảnh báo ${symbol} (${condition}) vừa được kích hoạt.`,
+      href,
+    };
+  }
+  if (symbol !== null) {
+    return {
+      title: `Cảnh báo ${symbol}`,
+      body: `Cảnh báo cho mã ${symbol} vừa được kích hoạt.`,
+      href,
+    };
+  }
+  return {
+    title: "Cảnh báo giá đã kích hoạt",
+    body: "Một cảnh báo giá của bạn vừa được kích hoạt.",
+    href,
+  };
+}
+
+function formatAlertExpired(payload: Payload): NotificationDisplay {
+  const symbol = readString(payload, "symbol");
+  const label = symbol === null ? "Cảnh báo giá" : `Cảnh báo ${symbol}`;
+  return {
+    title: `${label} đã hết hạn`,
+    body: `${label} đã hết hạn.`,
+    href: symbolHref(symbol),
+  };
+}
+
+function formatAlertDisabled(payload: Payload): NotificationDisplay {
+  const symbol = readString(payload, "symbol");
+  const label = symbol === null ? "Cảnh báo giá" : `Cảnh báo ${symbol}`;
+  return {
+    title: `${label} đã bị tắt`,
+    body: `${label} đã bị tắt.`,
+    href: symbolHref(symbol),
+  };
+}
+
+function formatOrderFilled(payload: Payload): NotificationDisplay {
+  const symbol = readString(payload, "symbol");
+  const side = readString(payload, "side");
+  const quantity = readString(payload, "filledQty") ?? readString(payload, "quantity");
+  const price = readString(payload, "avgPrice") ?? readString(payload, "price");
+  const parts = [side, quantity, price === null ? null : `giá ${price}`].filter(
+    (part): part is string => part !== null,
+  );
+  const detail = parts.length > 0 ? ` (${parts.join(", ")})` : "";
+  const target = symbol ?? "tài khoản";
+  return {
+    title: symbol === null ? "Lệnh đã khớp" : `Khớp lệnh ${symbol}`,
+    body: `Lệnh ${target}${detail} của bạn đã khớp.`,
+    href: TRADE_HREF,
+  };
+}
+
+function formatMarginWarning(): NotificationDisplay {
+  return {
+    title: "Cảnh báo ký quỹ",
+    body: "Tỷ lệ ký quỹ tài khoản của bạn đang ở mức cảnh báo. Hãy kiểm tra vị thế ngay.",
+    href: TRADE_HREF,
+  };
+}
+
+function formatMarginLiquidation(): NotificationDisplay {
+  return {
+    title: "Thanh lý bắt buộc ký quỹ",
+    body: "Hệ thống đã thực hiện thanh lý bắt buộc vị thế do thiếu ký quỹ duy trì.",
+    href: TRADE_HREF,
+  };
+}
+
+function formatFuturesSettled(payload: Payload): NotificationDisplay {
+  const symbol = readString(payload, "symbol");
+  const suffix = symbol === null ? "" : ` ${symbol}`;
+  return {
+    title: `Tất toán hợp đồng phái sinh${suffix}`,
+    body: `Hợp đồng phái sinh${suffix} của bạn đã được tất toán cuối ngày.`,
+    href: TRADE_HREF,
+  };
+}
+
+function formatEmailLimitReached(payload: Payload): NotificationDisplay {
+  const limit = readString(payload, "limit");
+  const limitNote = limit === null ? "" : ` (${limit} email/ngày)`;
+  return {
+    title: "Đã đạt giới hạn email trong ngày",
+    body: `Bạn đã đạt giới hạn gửi email trong ngày${limitNote}. Thông báo mới vẫn có trong ứng dụng.`,
+    href: FALLBACK_HREF,
+  };
+}
+
+const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
+  alert_fired: formatAlertFired,
+  alert_expired: formatAlertExpired,
+  alert_disabled: formatAlertDisabled,
+  order_filled: formatOrderFilled,
+  margin_warning: formatMarginWarning,
+  margin_liquidation: formatMarginLiquidation,
+  futures_settled: formatFuturesSettled,
+  email_limit_reached: formatEmailLimitReached,
+};
+
+export function formatNotification(notification: Pick<Notification, "type" | "payload">): NotificationDisplay {
+  return FORMATTERS[notification.type](notification.payload);
+}
+
+export function formatUnreadBadge(count: number): string | null {
+  if (count <= 0) return null;
+  if (count > MAX_BADGE_COUNT) return `${MAX_BADGE_COUNT}+`;
+  return String(count);
+}
+
+/** Formats an ISO-8601 datetime string in Vietnam time (Asia/Ho_Chi_Minh) as `dd/MM/yyyy HH:mm`. */
+export function formatVnDateTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  const parts = VN_DATE_TIME_FORMATTER.formatToParts(date);
+  const byType = new Map(parts.map((part) => [part.type, part.value]));
+  const day = byType.get("day") ?? "00";
+  const month = byType.get("month") ?? "00";
+  const year = byType.get("year") ?? "0000";
+  const hour = byType.get("hour") ?? "00";
+  const minute = byType.get("minute") ?? "00";
+  return `${day}/${month}/${year} ${hour}:${minute}`;
+}

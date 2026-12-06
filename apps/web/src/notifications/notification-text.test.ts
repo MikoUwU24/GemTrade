@@ -1,0 +1,84 @@
+import { NOTIFICATION_TYPES, type NotificationType } from "@gemtrade/contracts";
+import { describe, expect, it } from "vitest";
+import { formatNotification, formatUnreadBadge, formatVnDateTime } from "./notification-text";
+
+const COUNT_ZERO = 0;
+const COUNT_FIVE = 5;
+const COUNT_NINETY_NINE = 99;
+const COUNT_ONE_HUNDRED = 100;
+const FILLED_QTY = 1000;
+const AVG_PRICE = 44500;
+const EMAIL_LIMIT = 20;
+
+describe("formatUnreadBadge", () => {
+  it("hides badge at zero, shows exact count up to 99, and caps above 99 at 99+", () => {
+    expect(formatUnreadBadge(COUNT_ZERO)).toBeNull();
+    expect(formatUnreadBadge(COUNT_FIVE)).toBe("5");
+    expect(formatUnreadBadge(COUNT_NINETY_NINE)).toBe("99");
+    expect(formatUnreadBadge(COUNT_ONE_HUNDRED)).toBe("99+");
+  });
+});
+
+describe("formatVnDateTime", () => {
+  it("formats ISO timestamps in Asia/Ho_Chi_Minh (UTC+7) as dd/MM/yyyy HH:mm", () => {
+    expect(formatVnDateTime("2026-05-15T02:30:00.000Z")).toBe("15/05/2026 09:30");
+    expect(formatVnDateTime("2026-05-14T17:05:00.000Z")).toBe("15/05/2026 00:05");
+  });
+});
+
+describe("formatNotification", () => {
+  it("produces non-empty Vietnamese copy and valid href for every NotificationType", () => {
+    const samplePayloads: Record<NotificationType, Record<string, unknown>> = {
+      alert_fired: { symbol: "VNM", condition: "Giá >= 70.000" },
+      alert_expired: { symbol: "HPG" },
+      alert_disabled: { symbol: "FPT" },
+      order_filled: { symbol: "VCB", side: "MUA", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
+      margin_warning: {},
+      margin_liquidation: {},
+      futures_settled: { symbol: "VN30F2605" },
+      email_limit_reached: { limit: EMAIL_LIMIT },
+    };
+
+    for (const type of NOTIFICATION_TYPES) {
+      const display = formatNotification({ type, payload: samplePayloads[type] });
+      expect(display.title.length).toBeGreaterThan(0);
+      expect(display.body.length).toBeGreaterThan(0);
+      expect(display.href.startsWith("/")).toBe(true);
+    }
+  });
+
+  it("routes alert notifications to /symbol/{symbol} and falls back to /notifications without symbol", () => {
+    const fired = formatNotification({
+      type: "alert_fired",
+      payload: { symbol: "VNM", condition: "Giá >= 70.000" },
+    });
+    expect(fired.title).toContain("VNM");
+    expect(fired.body).toContain("Giá >= 70.000");
+    expect(fired.href).toBe("/symbol/VNM");
+
+    expect(formatNotification({ type: "alert_expired", payload: { symbol: "HPG" } }).href).toBe("/symbol/HPG");
+    expect(formatNotification({ type: "alert_disabled", payload: { symbol: "FPT" } }).href).toBe("/symbol/FPT");
+    expect(formatNotification({ type: "alert_fired", payload: {} }).href).toBe("/notifications");
+  });
+
+  it("routes trading and expiry notifications to /trade and system limit to /notifications", () => {
+    const filled = formatNotification({
+      type: "order_filled",
+      payload: { symbol: "VCB", side: "MUA", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
+    });
+    expect(filled.title).toContain("VCB");
+    expect(filled.body).toContain("VCB");
+    expect(filled.href).toBe("/trade");
+
+    expect(formatNotification({ type: "margin_warning", payload: {} }).href).toBe("/trade");
+    expect(formatNotification({ type: "margin_liquidation", payload: {} }).href).toBe("/trade");
+    expect(formatNotification({ type: "futures_settled", payload: { symbol: "VN30F2605" } }).href).toBe("/trade");
+
+    const emailLimit = formatNotification({
+      type: "email_limit_reached",
+      payload: { limit: EMAIL_LIMIT },
+    });
+    expect(emailLimit.body).toContain("20");
+    expect(emailLimit.href).toBe("/notifications");
+  });
+});

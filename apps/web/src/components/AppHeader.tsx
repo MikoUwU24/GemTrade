@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { NotificationBell } from "../notifications/NotificationBell";
 import { SymbolSearch } from "../search/SymbolSearch";
 import { ThemeToggle } from "../theme/ThemeToggle";
 import { UserMenu } from "./UserMenu";
@@ -24,6 +25,7 @@ export function AppHeader() {
       </nav>
       <SymbolSearch className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0" />
       <div className="ml-auto flex items-center gap-3 py-1.5">
+        <NotificationBell />
         <ThemeToggle />
         <UserMenu />
       </div>
