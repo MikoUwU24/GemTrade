@@ -673,6 +673,42 @@ def test_dividend_ttm(snapshot_rows: dict[str, dict[str, Any]]) -> None:
     assert snapshot_rows["TSTETF"]["dividend_ttm_per_share"] is None
 
 
+def test_dividend_ttm_null_without_full_year_of_history(
+    snapshot_rows: dict[str, dict[str, Any]],
+) -> None:
+    """corporate_actions only starts at the first sync: before a full year is covered,
+    "no dividend row" is unknown, not zero (BR-82)."""
+    assert "TSTDIV" in snapshot_rows
+    url = _test_db_url()
+    with psycopg.connect(url, autocommit=False) as conn:
+        conn.execute(
+            "DELETE FROM corporate_actions WHERE symbol = 'TSTDIV' AND ex_date = %s",
+            (AS_OF - datetime.timedelta(days=365),),
+        )
+        row = conn.execute(
+            "SELECT min(ex_date) FROM corporate_actions WHERE kind = 'cash_dividend'"
+        ).fetchone()
+        conn.commit()
+        assert row is not None
+        assert row[0] == AS_OF - datetime.timedelta(days=200), (
+            f"unexpected cash_dividend rows in the test DB (min ex_date {row[0]})"
+        )
+
+        result = run_dbt(["run", "--select", "screener_snapshot"], url)
+        assert result.success is True, f"dbt run failed: {result.failed_nodes}"
+
+        with conn.cursor(row_factory=dict_row) as cur:
+            cur.execute(
+                "SELECT symbol, dividend_ttm_per_share FROM gold.screener_snapshot"
+                " WHERE symbol = ANY(%s)",
+                (["TSTDIV", "TSTB"],),
+            )
+            rebuilt = {str(r["symbol"]): r["dividend_ttm_per_share"] for r in cur.fetchall()}
+        conn.commit()
+
+    assert rebuilt == {"TSTDIV": None, "TSTB": None}
+
+
 def test_api_fixture_matches_model(snapshot_rows: dict[str, dict[str, Any]]) -> None:
     assert "TSTA" in snapshot_rows
     ddl = API_FIXTURE_DDL.read_text(encoding="utf-8")

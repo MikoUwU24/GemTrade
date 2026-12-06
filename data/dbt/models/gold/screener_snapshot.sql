@@ -14,6 +14,14 @@ with dividends_ttm as (
     group by t.symbol
 ),
 
+-- corporate_actions starts at the first DNSE sync, not at listing. Until it spans a full
+-- year before price_date, a stock with no dividend row is unknown rather than zero (BR-82).
+dividend_coverage as (
+    select min(ex_date) as coverage_start
+    from {{ source('public', 'corporate_actions') }}
+    where kind = 'cash_dividend'
+),
+
 base as (
     select
         t.as_of,
@@ -66,7 +74,9 @@ base as (
         t.macd_cross_up_age,
         t.macd_cross_down_age,
         case
-            when t.kind = 'stock' and t.price_date is not null
+            when t.kind = 'stock'
+             and t.price_date is not null
+             and dc.coverage_start <= t.price_date - 365
                 then coalesce(d.dividend_ttm_per_share, 0::numeric)
         end as dividend_ttm_per_share
     from {{ ref('int_technicals') }} t
@@ -76,6 +86,7 @@ base as (
     left join dividends_ttm d
         on d.symbol = t.symbol
        and t.kind = 'stock'
+    cross join dividend_coverage dc
 )
 
 select
