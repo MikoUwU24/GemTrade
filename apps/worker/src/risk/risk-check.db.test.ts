@@ -258,8 +258,7 @@ describe("worker margin risk check — liquidation", () => {
     });
 
     const { items } = await listNotifications(db, { userId, limit: 10 });
-    expect(items).toHaveLength(1);
-    expect(items[0]?.type).toBe("margin_liquidation");
+    expect(items.map((item) => item.type).sort()).toEqual(["margin_liquidation", "order_filled"]);
 
     const rules = await loadRuleSet(db, TRADE_DATE);
     const state = await readFuturesAccountState(db, { accountId, marks: marks.marks() });
@@ -456,8 +455,7 @@ describe("worker margin risk check — insolvency", () => {
     expect(orders).toEqual([{ origin: "liquidation", side: "buy", qty: 2, filled_qty: 2, status: "filled" }]);
 
     const { items } = await listNotifications(db, { userId, limit: 10 });
-    expect(items).toHaveLength(1);
-    expect(items[0]?.type).toBe("margin_liquidation");
+    expect(items.map((item) => item.type).sort()).toEqual(["margin_liquidation", "order_filled"]);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

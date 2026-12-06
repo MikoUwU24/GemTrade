@@ -29,6 +29,8 @@ export default defineConfig({
         SMTP_URL,
         APP_ORIGIN: WEB_ORIGIN,
         MARKET_CLOCK: "replay",
+        NOTIFY_LINK_SECRET:
+          process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",
       },
       reuseExistingServer: false,
       timeout: SERVER_START_TIMEOUT_MS,
