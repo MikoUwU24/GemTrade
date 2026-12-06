@@ -2,7 +2,7 @@
 
 **Status:** Implemented on `feat/s8` (2026-12-06, S8 Plan N: `P5.4–P5.6`, `F-11` ✅, `F-12` ✅, `F-13` 🟡, `BR-70…74` ✅). Verify against `db/migrations/20270308000002_notification_delivery.sql`, `packages/contracts/src/notifications.ts`, `packages/notification-store/src/`, `packages/mailer/src/`, `apps/api/src/notifications/routes.ts`, `apps/worker/src/notifier/`, `apps/worker/src/matcher/fill-notification.ts`, and `apps/web/src/{notifications,pages/notifications,pages/alerts,pages/account/NotificationSettings.tsx}` before relying on it.
 
-**Source files merged:** `docs/superpowers/plans/2026-12-05-s8-notifications.md`, `docs/superpowers/plans/2026-12-05-s8-review.md` (R1, R2, R5, R6, R10).
+**Source files merged:** `docs/superpowers/plans/2026-12-05-s8-notifications.md`, `docs/superpowers/plans/2026-12-05-s8-review.md` (R1, R2, R5, R6, R10, R11–R14).
 
 ## Scope
 
@@ -53,3 +53,7 @@ Every in-app notification in `notifications` is fanned out to enabled external c
 - **Quiet-deferred detection:** `send.ts` compares `originalScheduledAt` against `nd.created_at` (`deliveryCreatedAt`) with `attempts === 0` (NOT `notifications.created_at`), preventing poll lag from turning normal emails into digests.
 - **Liquidation emits both notifications:** Forced futures liquidation emits both `margin_liquidation` and `order_filled` (`risk-check.db.test.ts` asserts both).
 - **Unsaved settings draft:** `NotificationSettings.tsx` derives `current = draft ?? serverSnapshot` (no refetch-clobbering `useEffect`) and clears `draft` on save or channel link/unlink.
+- **Telegram bot isolation & single poller (R11):** `startTelegramBot` runs inside `runTelegramBotSafely` so startup/polling failures (401 invalid token, 409 conflict, network error) log an error and never tear down `matcher`, `eod`, or `notifier`. Only one process should poll per `TELEGRAM_BOT_TOKEN` (a second poller triggers HTTP 409).
+- **Telegram `/start` private chat only (R13):** `handleTelegramStart` rejects non-private chats (`chat.type !== "private"`) without consuming the one-time link code, preventing personal alerts from leaking into group chats.
+- **Web Push logout cleanup (R12):** `authApi.logout` best-effort calls `DELETE /notification-channels/push` with the active browser subscription endpoint and `subscription.unsubscribe()` before `POST /auth/logout` so subsequent users on a shared browser do not receive the prior user's push alerts.
+- **VAPID all-or-nothing config (R14):** Both `api` (`loadConfig`) and `worker` (`loadWorkerConfig`) require `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` to be all set or all unset; partial configuration fails fast at startup.

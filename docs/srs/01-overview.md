@@ -86,7 +86,7 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `WORKER_ROLES` | worker | Danh sách vai trò phân cách dấu phẩy (`matcher`, `eod`, `notifier`), mặc định `matcher` |
 | `NOTIFIER_POLL_MS` | worker | Chu kỳ poll của role `notifier` (ms), mặc định `2000` |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` | worker, api | Tuỳ chọn; thiếu thì tắt kênh Telegram và ẩn nút kết nối trên web |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | api, worker | Tuỳ chọn; API dùng `VAPID_PUBLIC_KEY` cho `/notification-channels/push/key`, worker cần đủ cả 3 để bật Web Push |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | api, worker | Tuỳ chọn; phải đặt đủ cả 3 biến hoặc bỏ trống cả 3 — đặt thiếu (1–2 biến) sẽ fail-fast lúc khởi động cả `api` và `worker` |
 | `WORKER_CONSUMER` | worker | Tên consumer trong group `matcher` trên `md:bars:1m`, mặc định `matcher-1` |
 | `INTERNAL_JOBS_PORT` | worker | Cổng HTTP nội bộ cho role `eod`, mặc định `8091` |
 | `INTERNAL_JOBS_TOKEN` | worker, data | Bearer token (≥ 32 ký tự) xác thực `POST /internal/jobs/{name}` |
