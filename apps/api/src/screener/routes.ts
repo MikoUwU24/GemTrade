@@ -10,6 +10,7 @@ import {
   screenResultSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { listFieldInfo, selectedFields } from "@gemtrade/screener";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { Kysely } from "kysely";
@@ -17,10 +18,8 @@ import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
-import { selectedFields } from "./compile.js";
 import { screenRowsToCsv } from "./csv.js";
 import { runDerivativeScreen } from "./derivatives.js";
-import { listFieldInfo } from "./fields.js";
 import { getSnapshotAsOf, runScreen, SnapshotMissingError, streamScreen } from "./queries.js";
 
 export interface ScreenerRoutesOptions {

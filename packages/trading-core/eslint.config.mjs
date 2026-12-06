@@ -19,6 +19,7 @@ export default defineConfig([
             "@gemtrade/db",
             "@gemtrade/trading-store",
             "@gemtrade/notification-store",
+            "@gemtrade/screener",
           ],
           patterns: ["node:*"],
         },
