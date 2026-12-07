@@ -15,6 +15,7 @@ import { alertRoutes } from "./alerts/routes.js";
 import { registerOriginGuard } from "./auth/origin-guard.js";
 import { authRoutes } from "./auth/routes.js";
 import { registerSessionResolver } from "./auth/session.js";
+import { backtestRoutes } from "./backtest/routes.js";
 import { createClientIpResolver, type ClientIpResolver } from "./client-ip.js";
 import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "@gemtrade/mailer";
@@ -132,6 +133,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(dashboardRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
