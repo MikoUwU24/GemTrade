@@ -1,0 +1,127 @@
+{
+  "uid": "gemtrade-data-health",
+  "title": "Sức khỏe dữ liệu",
+  "tags": ["gemtrade", "data", "health"],
+  "timezone": "Asia/Ho_Chi_Minh",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "OHLCV 1D — max(date)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT MAX(date)::text AS latest_date FROM public.ohlcv_1d;"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Indicators Daily — max(date)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT MAX(date)::text AS latest_date FROM public.indicators_daily;"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Gold Screener Snapshot — max(as_of)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT MAX(as_of)::text AS latest_as_of FROM gold.screener_snapshot;"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Portfolio NAV Daily — max(date)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT MAX(date)::text AS latest_date FROM public.portfolio_nav_daily;"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "Độ tươi bảng dữ liệu (Freshness)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 0, "y": 4, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT 'public.ohlcv_1d' AS table_name, MAX(date)::text AS latest_date, (CURRENT_DATE - MAX(date)) AS lag_days FROM public.ohlcv_1d\nUNION ALL\nSELECT 'public.indicators_daily' AS table_name, MAX(date)::text AS latest_date, (CURRENT_DATE - MAX(date)) AS lag_days FROM public.indicators_daily\nUNION ALL\nSELECT 'gold.screener_snapshot' AS table_name, MAX(as_of)::text AS latest_date, (CURRENT_DATE - MAX(as_of)) AS lag_days FROM gold.screener_snapshot\nUNION ALL\nSELECT 'public.portfolio_nav_daily' AS table_name, MAX(date)::text AS latest_date, (CURRENT_DATE - MAX(date)) AS lag_days FROM public.portfolio_nav_daily\nORDER BY table_name;"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Job lỗi gần đây (public.job_runs)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 0, "y": 11, "w": 24, "h": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT id, job, partition, status, rows, error, started_at, finished_at\nFROM public.job_runs\nWHERE status = 'failed'\nORDER BY started_at DESC\nLIMIT 20;"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Tổng hợp trạng thái job 7 ngày qua",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 0, "y": 19, "w": 24, "h": 7 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT job, status, COUNT(*)::bigint AS runs, MAX(started_at) AS last_started_at\nFROM public.job_runs\nWHERE started_at >= NOW() - INTERVAL '7 days'\nGROUP BY job, status\nORDER BY last_started_at DESC, job;"
+        }
+      ]
+    }
+  ]
+}
