@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Literal, cast
 
 DEFAULT_BRONZE_URI = "file://./.bronze"
+DEFAULT_GOLD_URI = "file://./.gold"
 DEFAULT_SOURCE_DELAY_SEC = 1.0
 DEFAULT_SSI_BASE_URL = "https://fc-data.ssi.com.vn"
 DEFAULT_DNSE_BASE_URL = "https://openapi.dnse.com.vn"
@@ -59,6 +60,7 @@ class Settings:
     dnse_date_header: str
     dnse_api_version: str
     dnse_stream_url: str = DEFAULT_DNSE_STREAM_URL
+    gold_uri: str = DEFAULT_GOLD_URI
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -68,6 +70,7 @@ class Settings:
         return cls(
             database_url=database_url,
             bronze_uri=_optional(env, "BRONZE_URI") or DEFAULT_BRONZE_URI,
+            gold_uri=_optional(env, "GOLD_URI") or DEFAULT_GOLD_URI,
             s3_endpoint_url=_optional(env, "S3_ENDPOINT_URL"),
             s3_access_key_id=_optional(env, "S3_ACCESS_KEY_ID"),
             s3_secret_access_key=_optional(env, "S3_SECRET_ACCESS_KEY"),
@@ -84,8 +87,9 @@ class Settings:
             dnse_stream_url=_optional(env, "DNSE_STREAM_URL") or DEFAULT_DNSE_STREAM_URL,
         )
 
-    def storage_options(self) -> dict[str, object] | None:
-        if self.bronze_uri.startswith("file://"):
+    def storage_options(self, uri: str | None = None) -> dict[str, object] | None:
+        target = self.bronze_uri if uri is None else uri
+        if target.startswith("file://") or "://" not in target:
             return None
         options: dict[str, object] = {
             "key": self.s3_access_key_id,

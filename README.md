@@ -114,6 +114,7 @@ uv run --env-file ../infra/.env gemtrade-data compute-indicators [--symbols VNM,
 uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1GC000] [--date 2026-11-25]
 uv run --env-file ../infra/.env gemtrade-data sync-financials [--max-symbols 250] [--symbols FPT,VCB]
 uv run --env-file ../infra/.env gemtrade-data build-screener
+uv run --env-file ../infra/.env gemtrade-data export-gold
 ```
 
 `--source` is a global option and goes BEFORE the subcommand.
@@ -138,6 +139,8 @@ Nightly order: `refresh-daily` → `compute-indicators`. Running `compute-indica
 cd data
 uv run python -c "import os; from gemtrade_data.screener.dbt_runner import run_dbt; print(run_dbt(['docs', 'generate'], os.environ['DATABASE_URL']))"
 ```
+
+`export-gold` exports `ohlcv_1d` (partitioned by year under `{GOLD_URI}/ohlcv_1d/year=YYYY/part.parquet`, keeping raw scaled integer prices + `price_scale`) and `{GOLD_URI}/instruments.parquet` for DuckDB backtests. `GOLD_URI` defaults to `file://./.gold` and shares `S3_*` settings for S3/R2 targets. Dagster runs it as the `gold_parquet` asset after `indicators_daily` in `nightly_eod`.
 
 ## Realtime market data (dev)
 

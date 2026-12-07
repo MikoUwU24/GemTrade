@@ -55,6 +55,7 @@ from gemtrade_data.jobs.financials_sync import (
     open_ssi_shares_lookup,
     sync_financials,
 )
+from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
     IngestReport,
@@ -298,6 +299,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     commands.add_parser(
         "build-screener",
         help="build gold.screener_snapshot and daily history via dbt",
+    )
+
+    commands.add_parser(
+        "export-gold",
+        help="export ohlcv_1d (by year) and instruments to gold Parquet files",
     )
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
@@ -1009,6 +1015,17 @@ def _sync_financials(
     return outcome
 
 
+def _export_gold(conn: psycopg.Connection, settings: Settings) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        "gold_parquet",
+        vn_today().isoformat(),
+        lambda: export_gold_parquet(conn, settings),
+    )
+    print(f"export-gold: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -1046,6 +1063,9 @@ def _run(
         if args.command == "portfolio-nav":
             # Reads only the database, so no source credentials are required.
             return _portfolio_nav(conn, args)
+        if args.command == "export-gold":
+            # Reads only the database, so no source credentials are required.
+            return _export_gold(conn, settings)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
