@@ -88,7 +88,7 @@ function renderWithBell(routes: readonly FakeRoute[]) {
   const fake = createFakeClient(routes);
   const ws = createFakeWsClient();
   const store = createMarketStore();
-  const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ["/"] }) });
+  const router = createAppRouter({ history: createMemoryHistory({ initialEntries: ["/market"] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(

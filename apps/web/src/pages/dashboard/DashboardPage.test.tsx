@@ -1,0 +1,207 @@
+import {
+  DEFAULT_DASHBOARD_LAYOUT,
+  type AccountDetail,
+  type AccountSummary,
+  type DashboardLayout,
+  type PerformanceResult,
+} from "@gemtrade/contracts";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { problem, renderApp, route, SAMPLE_ME } from "../../auth/test-utils";
+import { WIDGET_META } from "./widget-meta";
+
+const DASHBOARD_PATH = "/dashboard";
+const ME_PATH = "/auth/me";
+const UNREAD_PATH = "/notifications/unread-count";
+const LAYOUT_PATH = "/dashboard/layout";
+const PERFORMANCE_PATH = "/performance?account=base&range=1m&benchmark=VNINDEX";
+const ACCOUNTS_PATH = "/accounts";
+const BASE_ACCOUNT_ID = "22222222-2222-4222-8222-222222222222";
+
+const SAMPLE_ACCOUNTS: readonly AccountSummary[] = [
+  {
+    id: BASE_ACCOUNT_ID,
+    kind: "base",
+    status: "active",
+    periodNo: 1,
+    initialCash: 1_000_000_000,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    closedAt: null,
+    resetAvailableAt: null,
+  },
+];
+
+const SAMPLE_BASE_DETAIL: AccountDetail = {
+  kind: "base",
+  id: BASE_ACCOUNT_ID,
+  status: "active",
+  periodNo: 1,
+  initialCash: 1_000_000_000,
+  cash: { available: 900_000_000, held: 0 },
+  positions: [
+    {
+      symbol: "FPT",
+      kind: "stock",
+      instrumentStatus: "listed",
+      available: 1000,
+      held: 0,
+      pending: 0,
+      pendingLots: [],
+      avgCost: 100_000,
+      lastClose: 105_000,
+      lastTradingDate: null,
+    },
+  ],
+};
+
+const NULL_METRICS_PERFORMANCE: PerformanceResult = {
+  currency: "VND",
+  range: "1m",
+  from: null,
+  to: null,
+  series: [],
+  metrics: {
+    twr: null,
+    maxDrawdown: null,
+    volatility: null,
+    sharpe: null,
+    beta: null,
+    alpha: null,
+  },
+};
+
+const STATIC_WIDGET_ROUTES = [
+  route("GET", UNREAD_PATH, () => ({ count: 0 })),
+  route("GET", ACCOUNTS_PATH, () => ({ accounts: SAMPLE_ACCOUNTS })),
+  route("GET", `/accounts/${BASE_ACCOUNT_ID}`, () => SAMPLE_BASE_DETAIL),
+  route("GET", "/watchlists", () => ({ watchlists: [] })),
+  route("GET", "/notifications?limit=10", () => ({ items: [], nextCursor: null })),
+  route("GET", "/screener/saved", () => ({ screens: [] })),
+  route("POST", "/screener/run", () => ({
+    asOf: "2026-12-07",
+    total: 1,
+    offset: 0,
+    limit: 200,
+    rows: [
+      {
+        symbol: "FPT",
+        exchange: "HOSE",
+        kind: "stock",
+        companyType: "normal",
+        industry: "Technology",
+        priceSource: "eod",
+        values: {},
+      },
+    ],
+  })),
+  route("GET", "/quotes?symbols=VNINDEX%2CVN30%2CHNXINDEX%2CUPCOMINDEX", () => ({ session: "closed", quotes: [] })),
+  route("GET", "/quotes?symbols=VNINDEX%2CVN30%2CHNXINDEX", () => ({ session: "closed", quotes: [] })),
+  route("GET", "/quotes?symbols=FPT", () => ({ session: "closed", quotes: [] })),
+  route("GET", "/quotes?group=HOSE", () => ({ session: "closed", quotes: [] })),
+];
+
+function dashboardRoutes(options: {
+  readonly authenticated?: boolean;
+  readonly layout?: DashboardLayout;
+  readonly performance?: PerformanceResult;
+  readonly onSaveLayout?: (body: unknown) => DashboardLayout;
+} = {}) {
+  const {
+    authenticated = true,
+    layout = DEFAULT_DASHBOARD_LAYOUT,
+    performance = NULL_METRICS_PERFORMANCE,
+    onSaveLayout,
+  } = options;
+
+  return [
+    route("GET", ME_PATH, () => (authenticated ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
+    route("GET", LAYOUT_PATH, () => layout),
+    route("PUT", LAYOUT_PATH, (requestOptions) =>
+      onSaveLayout ? onSaveLayout(requestOptions?.body) : (requestOptions?.body as DashboardLayout),
+    ),
+    route("GET", PERFORMANCE_PATH, () => performance),
+    ...STATIC_WIDGET_ROUTES,
+  ];
+}
+
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("DashboardPage — layout and editing", () => {
+  it("renders all 8 widgets in the default layout", async () => {
+    renderApp(DASHBOARD_PATH, dashboardRoutes());
+
+    const main = await screen.findByRole("main");
+    for (const widget of DEFAULT_DASHBOARD_LAYOUT.widgets) {
+      const { title } = WIDGET_META[widget.id];
+      expect(await within(main).findByRole("region", { name: title })).toBeTruthy();
+    }
+  });
+
+  it("removes a widget in edit mode and saves the updated layout via PUT /dashboard/layout", async () => {
+    let savedPayload: DashboardLayout | undefined;
+    const { send } = renderApp(
+      DASHBOARD_PATH,
+      dashboardRoutes({
+        onSaveLayout: (body) => {
+          savedPayload = body as DashboardLayout;
+          return savedPayload;
+        },
+      }),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Sửa bố cục" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Gỡ Bộ lọc theo dõi" }));
+    expect(screen.queryByRole("region", { name: "Bộ lọc theo dõi" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Lưu" }));
+
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith("PUT", LAYOUT_PATH, {
+        body: expect.objectContaining({ widgets: expect.any(Array) }),
+      });
+    });
+
+    expect(savedPayload?.widgets.map((w) => w.id)).not.toContain("screen_watch");
+    expect(savedPayload?.widgets).toHaveLength(DEFAULT_DASHBOARD_LAYOUT.widgets.length - 1);
+  });
+});
+
+describe("DashboardPage — performance & routing guards", () => {
+  it("displays '—' for all 6 BR-90 metrics when performance metrics are null", async () => {
+    renderApp(DASHBOARD_PATH, dashboardRoutes({ performance: NULL_METRICS_PERFORMANCE }));
+
+    const perfSection = await screen.findByRole("region", { name: "Hiệu suất đầu tư" });
+    await waitFor(() => {
+      const metricKeys = ["twr", "maxDrawdown", "volatility", "sharpe", "beta", "alpha"] as const;
+      for (const key of metricKeys) {
+        const container = perfSection.querySelector(`[data-metric="${key}"]`);
+        expect(container).not.toBeNull();
+        expect(within(container as HTMLElement).getByText("—")).toBeTruthy();
+      }
+    });
+  });
+
+  it("redirects unauthenticated users visiting /dashboard to /login", async () => {
+    const { router } = renderApp(DASHBOARD_PATH, dashboardRoutes({ authenticated: false }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/login");
+    });
+  });
+
+  it("redirects authenticated users visiting / to /dashboard", async () => {
+    const { router } = renderApp("/", dashboardRoutes({ authenticated: true }));
+
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe(DASHBOARD_PATH);
+    });
+  });
+});

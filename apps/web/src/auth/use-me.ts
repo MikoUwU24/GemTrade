@@ -13,6 +13,8 @@ const USER_DATA_QUERY_KEYS = [
   ["notification-settings"],
   ["alerts"],
   ["saved-screens"],
+  ["dashboard-layout"],
+  ["performance"],
 ] as const;
 const ME_STALE_MS = 60_000;
 
