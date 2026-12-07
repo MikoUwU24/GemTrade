@@ -9,6 +9,7 @@ import {
 } from "@tanstack/react-router";
 import { z } from "zod";
 import { timeframeSchema } from "@gemtrade/contracts";
+import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
@@ -39,6 +40,7 @@ import {
 import { SeasonDetailPage } from "./pages/seasons/SeasonDetailPage";
 import { SeasonsPage } from "./pages/seasons/SeasonsPage";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
+import { TermsPage } from "./pages/terms/TermsPage";
 import { TradePage } from "./trading/TradePage";
 import type { ScreenQuery } from "@gemtrade/contracts";
 
@@ -50,10 +52,15 @@ const LazyAdminSeasonsPage = lazy(async () => {
 function AppLayout() {
   return (
     <ToastProvider>
-      <AppHeader />
-      <IndexStrip />
-      <VerifyEmailBanner />
-      <Outlet />
+      <div className="flex min-h-screen flex-col">
+        <AppHeader />
+        <IndexStrip />
+        <VerifyEmailBanner />
+        <div className="flex-1">
+          <Outlet />
+        </div>
+        <AppFooter />
+      </div>
     </ToastProvider>
   );
 }
@@ -139,6 +146,8 @@ const resetPasswordRoute = createRoute({
 });
 
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/account", component: AccountPage });
+
+const termsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/terms", component: TermsPage });
 
 const BOARD_SEARCH_DEFAULTS = { group: "VN30" } as const;
 const boardSearchSchema = z.object({
@@ -313,6 +322,7 @@ const routeTree = rootRoute.addChildren([
   forgotPasswordRoute,
   resetPasswordRoute,
   accountRoute,
+  termsRoute,
 ]);
 
 export function createAppRouter(options: { history?: RouterHistory } = {}) {

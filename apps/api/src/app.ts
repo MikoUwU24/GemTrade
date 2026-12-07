@@ -38,6 +38,11 @@ import type { SubscriberConnection } from "./ws/market-subscriber.js";
 export const API_PREFIX = "/api/v1";
 
 const SERVER_ERROR_STATUS = 500;
+const SECURITY_HEADERS = [
+  ["X-Content-Type-Options", "nosniff"],
+  ["Referrer-Policy", "strict-origin-when-cross-origin"],
+  ["X-Frame-Options", "DENY"],
+] as const;
 // 200 channels × ~40 chars ≈ 9 KiB is the largest legitimate command; ws closes larger frames with 1009.
 const WS_MAX_PAYLOAD_BYTES = 16_384;
 // Safe test-only fallback when buildApp is invoked directly in non-notification test suites;
@@ -134,11 +139,21 @@ function registerHttpRoutes(
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
 }
 
+function registerSecurityHeaders(app: FastifyInstance): void {
+  app.addHook("onSend", async (_request, reply, payload) => {
+    for (const [name, value] of SECURITY_HEADERS) {
+      reply.header(name, value);
+    }
+    return payload;
+  });
+}
+
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
   const trustProxy = options.trustProxy ?? false;
   const app = Fastify({ logger: options.logger ?? false, trustProxy });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  registerSecurityHeaders(app);
 
   app.setErrorHandler(async (error, request, reply) => {
     const problem = toProblem(error);
