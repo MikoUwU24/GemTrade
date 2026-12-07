@@ -55,6 +55,7 @@ describe("screener constants and field catalogs", () => {
     expect(problemCodeSchema.parse("SCREENER_SNAPSHOT_MISSING")).toBe("SCREENER_SNAPSHOT_MISSING");
     expect(problemCodeSchema.parse("SCREEN_LIMIT_REACHED")).toBe("SCREEN_LIMIT_REACHED");
     expect(problemCodeSchema.parse("SCREEN_NAME_TAKEN")).toBe("SCREEN_NAME_TAKEN");
+    expect(problemCodeSchema.parse("SCREEN_QUERY_INVALID")).toBe("SCREEN_QUERY_INVALID");
   });
 });
 
@@ -98,14 +99,32 @@ describe("savedScreen schemas", () => {
       id: "0195f76e-1234-7000-8000-000000000001",
       name: "Value picks",
       query: { conditions: [] },
+      invalidReason: null,
       notifyOnChange: true,
       createdAt: "2030-04-02T03:00:00.000Z",
       updatedAt: "2030-04-02T03:00:00.000Z",
     });
     expect(screen.notifyOnChange).toBe(true);
+    expect(screen.invalidReason).toBeNull();
 
     const list = savedScreenListSchema.parse({ screens: [screen] });
     expect(list.screens).toHaveLength(1);
+  });
+});
+
+describe("savedScreenSchema invalid stored query", () => {
+  it("accepts query: null with a non-null invalidReason", () => {
+    const invalidScreen = savedScreenSchema.parse({
+      id: "0195f76e-1234-7000-8000-000000000002",
+      name: "Stale screen",
+      query: null,
+      invalidReason: "conditions.0.field: Invalid option",
+      notifyOnChange: false,
+      createdAt: "2030-04-02T03:00:00.000Z",
+      updatedAt: "2030-04-02T03:00:00.000Z",
+    });
+    expect(invalidScreen.query).toBeNull();
+    expect(invalidScreen.invalidReason).toBe("conditions.0.field: Invalid option");
   });
 });
 

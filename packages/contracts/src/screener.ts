@@ -250,7 +250,8 @@ export const savedScreenSchema = z
   .strictObject({
     id: z.uuid(),
     name: z.string().min(1).max(SAVED_SCREEN_NAME_MAX_LENGTH),
-    query: screenQuerySchema,
+    query: screenQuerySchema.nullable(),
+    invalidReason: z.string().nullable(),
     notifyOnChange: z.boolean(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),

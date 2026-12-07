@@ -18,6 +18,7 @@ const RUN_PATH = "/screener/run";
 const EXPORT_PATH = "/screener/export.csv";
 const SAVED_PATH = "/screener/saved";
 const SAVED_ID = "44444444-4444-4444-8444-444444444444";
+const INVALID_SAVED_ID = "55555555-5555-4555-8555-555555555555";
 
 const SAMPLE_FIELDS: readonly ScreenerFieldInfo[] = [
   { id: "price", kind: "numeric", unit: "price", group: "technical", appliesTo: null, priceDependent: true },
@@ -76,6 +77,7 @@ function makeSavedScreen(overrides: Partial<SavedScreen> = {}): SavedScreen {
     id: SAVED_ID,
     name: "Cổ phiếu giá trị",
     query: SCREENER_PRESETS[0]!.query,
+    invalidReason: null,
     notifyOnChange: false,
     createdAt: "2026-12-07T01:00:00.000Z",
     updatedAt: "2026-12-07T01:00:00.000Z",
@@ -272,5 +274,36 @@ describe("ScreenerPage — CSV export and saved screen management", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Xóa Giá trị mới" }));
     await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", `${SAVED_PATH}/${SAVED_ID}`));
+  });
+});
+
+describe("ScreenerPage — invalid saved screen (Ruling 3)", () => {
+  it("renders invalid saved screens as 'Bộ lọc không còn hợp lệ' without a run button and still allows deletion", async () => {
+    const broken: SavedScreen = makeSavedScreen({
+      id: INVALID_SAVED_ID,
+      name: "Bộ lọc cũ lỗi",
+      query: null,
+      invalidReason: "conditions.0.field: Invalid option",
+      notifyOnChange: true,
+    });
+    let screens: SavedScreen[] = [broken];
+
+    const { send } = renderApp("/screener", [
+      ...baseRoutes({ savedScreens: screens }).filter((item) => item.path !== SAVED_PATH),
+      route("GET", SAVED_PATH, () => ({ screens })),
+      route("DELETE", `${SAVED_PATH}/${INVALID_SAVED_ID}`, () => {
+        screens = [];
+        return undefined;
+      }),
+    ]);
+
+    expect(await screen.findByText("Bộ lọc không còn hợp lệ")).toBeTruthy();
+    expect(screen.getByText("Bộ lọc cũ lỗi")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Bộ lọc cũ lỗi" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Đổi tên Bộ lọc cũ lỗi" })).toBeNull();
+    expect(screen.queryByLabelText("Theo dõi thay đổi Bộ lọc cũ lỗi")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Xóa Bộ lọc cũ lỗi" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", `${SAVED_PATH}/${INVALID_SAVED_ID}`));
   });
 });
