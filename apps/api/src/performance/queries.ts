@@ -130,7 +130,7 @@ function subtractCalendarDays(isoDate: string, days: number): string {
   return formatUtcDate(new Date(Date.UTC(year, month - 1, day - days)));
 }
 
-export function cutoffDateForRange(latestDate: string, range: PerformanceRange): string | null {
+function cutoffDateForRange(latestDate: string, range: PerformanceRange): string | null {
   switch (range) {
     case "all":
       return null;
