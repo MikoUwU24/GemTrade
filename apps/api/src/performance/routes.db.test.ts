@@ -46,8 +46,10 @@ const EXPECTED = {
   threePoints: 3,
   norm105: 105,
   norm110: 110,
+  norm115: 115,
   norm120: 120,
   norm121: 121,
+  twr15Pct: 0.15,
   twr20Pct: 0.2,
   twr21Pct: 0.21,
   alpha11Pct: 0.11,
@@ -349,6 +351,82 @@ describe("GET /performance combined accounts", () => {
     expect(body.series[0]?.portfolio).toBe(BASE_NORMALIZED);
     expect(body.series[1]?.portfolio).toBeCloseTo(EXPECTED.norm120, PRECISION_DIGITS);
     expect(body.metrics.twr).toBeCloseTo(EXPECTED.twr20Pct, PRECISION_DIGITS);
+  });
+});
+
+describe("GET /performance combined carry-forward", () => {
+  it("carries forward the latest NAV with net_flow=0 when an active account is missing a date", async () => {
+    const user = await createUser("perf-carry", true);
+    const baseAccountId = await createAccount({ userId: user.id, kind: "base" });
+    const derivAccountId = await createAccount({ userId: user.id, kind: "derivatives" });
+
+    // Day 1: base 100M + deriv 100M = 200M
+    // Day 2: base 110M + deriv missing (carry forward 100M, netFlow 0) = 210M -> +5% (105)
+    // Day 3: base 110M + deriv 120M = 230M -> cumulative +15% (115)
+    await insertNavRows([
+      { accountId: baseAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: baseAccountId, date: DATE.jun04, nav: 110_000_000, netFlow: 0, twrIndex: 1.1 },
+      { accountId: baseAccountId, date: DATE.jun05, nav: 110_000_000, netFlow: 0, twrIndex: 1.1 },
+      { accountId: derivAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: derivAccountId, date: DATE.jun05, nav: 120_000_000, netFlow: 0, twrIndex: 1.2 },
+    ]);
+    await insertBenchmarkRows([
+      { symbol: "VN30", date: DATE.jun03, close: 1300 },
+      { symbol: "VN30", date: DATE.jun04, close: 1300 },
+      { symbol: "VN30", date: DATE.jun05, close: 1300 },
+    ]);
+
+    const response = await getPerformance("account=combined&range=all&benchmark=VN30", user.cookie);
+    expect(response.statusCode).toBe(HTTP.ok);
+    const body = response.json<PerformanceResult>();
+
+    expect(body.series).toHaveLength(EXPECTED.threePoints);
+    expect(body.series[0]?.portfolio).toBe(BASE_NORMALIZED);
+    expect(body.series[1]?.portfolio).toBeCloseTo(EXPECTED.norm105, PRECISION_DIGITS);
+    expect(body.series[2]?.portfolio).toBeCloseTo(EXPECTED.norm115, PRECISION_DIGITS);
+    expect(body.metrics.twr).toBeCloseTo(EXPECTED.twr15Pct, PRECISION_DIGITS);
+    expect(body.metrics.maxDrawdown).toBeCloseTo(0, PRECISION_DIGITS);
+  });
+});
+
+describe("GET /performance combined late-starting account", () => {
+  it("excludes an account from combined NAV on dates before its series begins", async () => {
+    const user = await createUser("perf-late-start", true);
+    const baseAccountId = await createAccount({ userId: user.id, kind: "base" });
+    const derivAccountId = await createAccount({ userId: user.id, kind: "derivatives" });
+
+    // Day 1: base 100M only (derivatives has not started yet)
+    // Day 2: base 110M + deriv 100M (netFlow 100M) = 210M -> (210 - 100)/100 - 1 = +10% (110)
+    // Day 3: base 110M + deriv 121M = 231M -> 231/210 - 1 = +10% -> cumulative +21% (121)
+    await insertNavRows([
+      { accountId: baseAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: baseAccountId, date: DATE.jun04, nav: 110_000_000, netFlow: 0, twrIndex: 1.1 },
+      { accountId: baseAccountId, date: DATE.jun05, nav: 110_000_000, netFlow: 0, twrIndex: 1.1 },
+      {
+        accountId: derivAccountId,
+        date: DATE.jun04,
+        nav: 100_000_000,
+        netFlow: 100_000_000,
+        twrIndex: 1,
+      },
+      { accountId: derivAccountId, date: DATE.jun05, nav: 121_000_000, netFlow: 0, twrIndex: 1.21 },
+    ]);
+    await insertBenchmarkRows([
+      { symbol: "VN30", date: DATE.jun03, close: 1300 },
+      { symbol: "VN30", date: DATE.jun04, close: 1300 },
+      { symbol: "VN30", date: DATE.jun05, close: 1300 },
+    ]);
+
+    const response = await getPerformance("account=combined&range=all&benchmark=VN30", user.cookie);
+    expect(response.statusCode).toBe(HTTP.ok);
+    const body = response.json<PerformanceResult>();
+
+    expect(body.series).toHaveLength(EXPECTED.threePoints);
+    expect(body.series[0]?.portfolio).toBe(BASE_NORMALIZED);
+    expect(body.series[1]?.portfolio).toBeCloseTo(EXPECTED.norm110, PRECISION_DIGITS);
+    expect(body.series[2]?.portfolio).toBeCloseTo(EXPECTED.norm121, PRECISION_DIGITS);
+    expect(body.metrics.twr).toBeCloseTo(EXPECTED.twr21Pct, PRECISION_DIGITS);
+    expect(body.metrics.maxDrawdown).toBeCloseTo(0, PRECISION_DIGITS);
   });
 });
 
