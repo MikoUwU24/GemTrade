@@ -42,6 +42,10 @@ def nav_env(db_conn: psycopg.Connection) -> Iterator[tuple[psycopg.Connection, s
     user_id = str(uuid.uuid4())
     email = f"nav-{user_id}@example.com"
     db_conn.execute(
+        "DELETE FROM portfolio_nav_daily WHERE date IN (%s, %s, %s)",
+        (DAY_1, DAY_2, DAY_3),
+    )
+    db_conn.execute(
         "INSERT INTO users"
         " (id, email, password_hash, nickname, terms_accepted_at, email_verified_at)"
         " VALUES (%s, %s, 'hash', %s, %s, %s)",
@@ -52,6 +56,10 @@ def nav_env(db_conn: psycopg.Connection) -> Iterator[tuple[psycopg.Connection, s
         yield db_conn, user_id
     finally:
         db_conn.rollback()
+        db_conn.execute(
+            "DELETE FROM portfolio_nav_daily WHERE date IN (%s, %s, %s)",
+            (DAY_1, DAY_2, DAY_3),
+        )
         db_conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         db_conn.execute("DELETE FROM future_details WHERE symbol = ANY(%s)", (list(ALL_SYMBOLS),))
         db_conn.execute("DELETE FROM ohlcv_1d WHERE symbol = ANY(%s)", (list(ALL_SYMBOLS),))
@@ -577,7 +585,10 @@ def test_cli_portfolio_nav_refuses_date_before_latest(
     compute_portfolio_nav(conn, DAY_2)
     conn.commit()
 
-    test_db_url = os.environ["TEST_DATABASE_URL"]
+    test_db_url = os.environ.get(
+        "TEST_DATABASE_URL",
+        "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable",
+    )
     monkeypatch.setenv("DATABASE_URL", test_db_url)
     try:
         exit_code = cli.main(["portfolio-nav", "--date", DAY_1.isoformat()])
