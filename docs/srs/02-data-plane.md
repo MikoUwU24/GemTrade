@@ -37,6 +37,7 @@ Thoát: 0 thành công, 1 lỗi (kể cả mọi mã đều lỗi), 2 một ph�
 | `corporate-actions sync\|postcheck [--date]` | Đồng bộ DNSE và đối chiếu (`jobs/corporate_actions.py`): `primarySource` đọc từ dòng `market_rule_sets` scope `CORPORATE` hiệu lực tại GDKHQ (thiếu → lỗi); sự kiện đã có journal `ca:` (kể cả khi áp dụng dở, `applied_at` còn NULL) không bị ghi đè, chỉ cảnh báo `changed_after_apply`. Post-check (`jobs/corporate_actions_postcheck.py`) xét mọi sự kiện `confirmed`/`manual`/`single_source` có GDKHQ trong 30 ngày, không chờ áp dụng, nên cổ tức tiền được kiểm tra trước ngày thanh toán (đối chiếu với `adjustment_events`) | `corporate_actions_sync`, `corporate_actions_postcheck` |
 | `sync-financials [--max-symbols 250] [--symbols FPT,VCB]` | Nạp BCTC năm/quý và hồ sơ DN từ Vietcap vào `financial_items`, `financial_statements`, `company_profiles`, `financial_fetch_state` (`jobs/financials_sync.py`) | `sync_financials`, `partition = ngày VN` |
 | `build-screener` | Chạy `dbt build --select +screener_snapshot+` dựng `gold.screener_snapshot` và `gold.screener_snapshot_history` (`jobs/screener_build.py`) | `screener_build`, `all` |
+| `export-gold` | Xuất `ohlcv_1d` (phân vùng theo năm) và `instruments` ra Parquet tầng gold (`jobs/gold_parquet.py`) | `gold_parquet`, `partition = ngày VN` |
 | `ingest`, `process`, `archive`, `md ...` | Realtime | xem [03](03-realtime.md) |
 
 Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệnh>`.
@@ -64,6 +65,11 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 - **NAV danh mục cuối ngày & chỉ số hiệu suất Python** (`jobs/portfolio_nav.py`, `backtest/metrics.py`, migration `db/migrations/20270412000001_portfolio_nav_daily.sql`, BR-90):
   - **`public.portfolio_nav_daily(account_id, date, currency, cash, market_value, nav, net_flow, twr_index)`**: khoá chính `(account_id, date)`, FK `paper_accounts(id) ON DELETE CASCADE`, index `portfolio_nav_daily_date_idx`. `compute_portfolio_nav(conn, trading_date)` chụp nhanh mọi tài khoản `base`/`derivatives` chưa đóng (`status <> 'closed'`, bỏ qua `system`): tài khoản cơ sở tính `cash = available + held`, `market_value = SUM((qty_available + qty_held + qty_pending) * close / 10^price_scale)`; tài khoản phái sinh tính `cash = futures_balances.cash`, `market_value = SUM((close - COALESCE(last_settle_price, avg_price)) * net_qty * (multiplier / 10^price_scale))` (khớp `marginSnapshot` vì `markFuturesToMarket` không reset `avg_price`). Ngày đầu tiên của tài khoản ghi `net_flow = initial_cash`, `twr_index = 1`; các ngày sau `net_flow = 0`, `twr_index = prev_twr * (nav - net_flow) / prev_nav`. Thiếu giá `ohlcv_1d` (`date <= trading_date`) hoặc `prev_nav <= 0` thì log cảnh báo, bỏ qua tài khoản đó và trả `status = "partial"` (kèm `detail.missingPrices`). Upsert theo `(account_id, date)` nên chạy lại idempotent.
   - **Chỉ số BR-90 phía Python (`data/src/gemtrade_data/backtest/metrics.py`)**: `NavPoint`, `BenchmarkPoint`, `PerformanceMetrics`, `daily_returns`, `compute_metrics` (`TRADING_DAYS_PER_YEAR = 250`, `MIN_BETA_SESSIONS = 20`), kiểm tra trùng khớp với `@gemtrade/trading-core` qua cùng bộ golden fixtures `packages/trading-core/fixtures/metrics/*.json` (sai số ≤ `1e-12`).
+- **Xuất Parquet tầng gold cho backtest** (`jobs/gold_parquet.py`, `config.py`, P7.1, Ruling 9):
+  - **Cấu hình**: `Settings.gold_uri` đọc từ `GOLD_URI` (mặc định `DEFAULT_GOLD_URI = "file://./.gold"`), dùng chung `S3_*` qua `Settings.storage_options(settings.gold_uri)`. Thư mục cục bộ `data/.gold/` được gitignore.
+  - **Bố cục & lược đồ**: `export_gold_parquet(conn, settings)` đọc từng năm (`_DISTINCT_YEARS_SQL`, `_YEAR_BARS_SQL`, nối `ohlcv_1d` với `instruments.price_scale`) để không nạp toàn bộ bảng vào RAM, ghi đè `{GOLD_URI}/ohlcv_1d/year=YYYY/part.parquet` theo `OHLCV_1D_SCHEMA` (`symbol` string, `date` date32, `open/high/low/close/volume` int64 giữ nguyên số nguyên đã scale, `price_scale` int16) và `{GOLD_URI}/instruments.parquet` theo `INSTRUMENTS_SCHEMA` (`symbol, exchange, kind, price_scale, status`). Trả `JobOutcome(rows=total_rows, status="success", detail={"years", "rows", "files"})`.
+  - **Ghi nguyên tử**: `_write_parquet` với `LocalFileSystem` (`file://`) ghi ra `<path>.tmp` rồi đổi tên nguyên tử bằng `os.replace` (xoá `.tmp` nếu lỗi); với S3/R2 ghi thẳng vì PUT mỗi object đã nguyên tử còn rename S3 không nguyên tử.
+  - **Thư viện truy vấn**: `duckdb>=2.0.1` (`duckdb==2.0.1`, MIT) trong `data/pyproject.toml` dùng để đọc trực tiếp Parquet phân vùng (`read_parquet`).
 
 ## 3. Dagster
 
@@ -78,6 +84,7 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `trading_calendar` | `eod` | `ohlcv_1d` | `build_calendar` từ 1/1 năm hiện tại |
 | `futures_daily_bars` | `eod` | `ohlcv_1d`, `trading_calendar` | `futures_daily_bars` |
 | `indicators_daily` | `eod` | `ohlcv_1d`, `futures_daily_bars` | `compute_indicators` |
+| `gold_parquet` | `eod` | `indicators_daily` | `export_gold_parquet` (`gold_parquet`, metadata `GOLD_PARQUET_METADATA_KEYS`) |
 | `alerts_1d` | `eod` | `indicators_daily`, `futures_daily_bars` | `evaluate_alerts_1d` (`alerts_1d`) |
 | `reference_prices` | `preopen` | | `seed_reference` |
 | `corporate_actions_sync` | `corporate` | | job `corporate_actions` (05:30 VN) |
