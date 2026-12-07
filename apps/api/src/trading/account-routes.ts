@@ -17,6 +17,7 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
+import { ProblemError } from "../problem.js";
 import { loadAccountDetail } from "./account-detail.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { resetPersonalAccount } from "./reset-account.js";
@@ -94,6 +95,13 @@ function registerAccountResetRoute(app: FastifyInstance, deps: AccountRoutesDeps
     },
     async (request, reply) => {
       const account = await requireOwnedAccount(deps.db, request.params.accountId, request.auth!.userId);
+      if (account.purpose === "competition") {
+        throw new ProblemError(
+          HTTP_CONFLICT,
+          "ACCOUNT_NOT_RESETTABLE",
+          `Competition account ${account.id} cannot be reset.`,
+        );
+      }
       const summary = await resetPersonalAccount(
         {
           db: deps.db,

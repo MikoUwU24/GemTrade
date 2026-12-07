@@ -441,6 +441,7 @@ export {
   type BacktestUniverse,
 } from "./backtest.js";
 export {
+  adminSeasonEntriesResponseSchema,
   adminSeasonEntrySchema,
   disqualifyRequestSchema,
   LEADERBOARD_RANGES,
@@ -449,6 +450,8 @@ export {
   leaderboardResponseSchema,
   leaderboardRowSchema,
   meSeasonEntrySchema,
+  meSeasonsResponseSchema,
+  meSeasonSummarySchema,
   SEASON_ACCOUNT_KINDS,
   SEASON_ENTRY_STATUSES,
   SEASON_MARKETS,
@@ -468,6 +471,7 @@ export {
   TOP_PUBLIC_RANKS,
   updateUserSettingsSchema,
   userSettingsSchema,
+  type AdminSeasonEntriesResponse,
   type AdminSeasonEntry,
   type DisqualifyRequest,
   type LeaderboardQuery,
@@ -475,6 +479,8 @@ export {
   type LeaderboardResponse,
   type LeaderboardRow,
   type MeSeasonEntry,
+  type MeSeasonsResponse,
+  type MeSeasonSummary,
   type Season,
   type SeasonAccountKind,
   type SeasonEntryStatus,

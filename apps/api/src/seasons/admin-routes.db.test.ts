@@ -1,0 +1,248 @@
+import { closeDb, createDb } from "@gemtrade/db";
+import {
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+} from "@gemtrade/trading-store";
+import type { FastifyInstance, InjectOptions } from "fastify";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { API_PREFIX, buildApp } from "../app.js";
+import { FakeMailer, inertSubscriber } from "../auth/test-support.js";
+import { hashToken } from "../auth/tokens.js";
+
+const TEST_DATABASE_URL =
+  process.env["TEST_DATABASE_URL"] ??
+  "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable";
+const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:6380/15";
+const TEST_VALKEY_DB = 15;
+const APP_ORIGIN = "http://app.test";
+const DOMAIN = "api-seasons-admin-c2.example";
+const PREFIX = "S10A2";
+const STOCK_SYM = `${PREFIX}S`;
+const SEASON_NAME_PREFIX = "C2AdminSeason-";
+const ADMIN_SEASONS_PATH = "/admin/seasons";
+const START_DATE = "2030-08-10";
+const MID_DATE = "2030-08-12";
+const END_DATE = "2030-08-15";
+const UPCOMING_MS = Date.parse("2030-08-05T03:05:30.000Z"); // 10:05:30 VN
+const RUNNING_MS = Date.parse("2030-08-12T03:05:30.000Z"); // 10:05:30 VN
+const INITIAL_CASH = 500_000_000;
+const UPDATED_CASH = 750_000_000;
+const HTTP = {
+  ok: 200,
+  created: 201,
+  unauthorized: 401,
+  forbidden: 403,
+  notFound: 404,
+  conflict: 409,
+} as const;
+
+const db = createDb(TEST_DATABASE_URL);
+const redis = new Redis(TEST_VALKEY_URL);
+let app: FastifyInstance;
+let nowMs = UPCOMING_MS;
+
+async function call(
+  method: InjectOptions["method"],
+  path: string,
+  options: { readonly body?: object; readonly cookie?: string } = {},
+) {
+  const headers: Record<string, string> = { origin: APP_ORIGIN };
+  if (options.cookie !== undefined) headers["cookie"] = options.cookie;
+  return app.inject({
+    method,
+    url: `${API_PREFIX}${path}`,
+    headers,
+    ...(options.body === undefined ? {} : { payload: options.body }),
+  });
+}
+
+async function createUserCookie(
+  name: string,
+  role: "user" | "admin" = "user",
+): Promise<{ userId: string; email: string; cookie: string }> {
+  const email = `${name}@${DOMAIN}`;
+  const userId = await createVerifiedTestUser(db, email);
+  if (role === "admin") {
+    await db.updateTable("users").set({ role: "admin" }).where("id", "=", userId).execute();
+  }
+  const token = `tok-${name}-${String(Date.now())}-${String(Math.random())}`;
+  await db
+    .insertInto("sessions")
+    .values({
+      user_id: userId,
+      token_hash: hashToken(token),
+      last_seen_at: new Date(nowMs),
+      created_at: new Date(nowMs),
+      ip: "10.0.0.1",
+    })
+    .execute();
+  return { userId, email, cookie: `gt_session=${token}` };
+}
+
+function seasonPayload(nameSuffix: string, overrides: Record<string, unknown> = {}) {
+  return {
+    name: `${SEASON_NAME_PREFIX}${nameSuffix}`,
+    startsOn: START_DATE,
+    endsOn: END_DATE,
+    accountKind: "base",
+    initialCash: INITIAL_CASH,
+    rules: {},
+    ...overrides,
+  };
+}
+
+async function cleanupTestData(): Promise<void> {
+  await deleteTestUsers(db, DOMAIN);
+  await db.deleteFrom("seasons").where("name", "like", `${SEASON_NAME_PREFIX}%`).execute();
+  await deleteTestInstruments(db, PREFIX);
+}
+
+beforeAll(async () => {
+  app = buildApp({
+    db,
+    redis,
+    subscriber: inertSubscriber(),
+    mailer: new FakeMailer(),
+    clock: () => new Date(nowMs),
+    marketClock: () => new Date(nowMs),
+    appOrigin: APP_ORIGIN,
+  });
+  await app.ready();
+  await cleanupTestData();
+  await createTestInstrument(db, { symbol: STOCK_SYM, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("reference_prices")
+    .values({ symbol: STOCK_SYM, trading_date: MID_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "test" })
+    .execute();
+});
+
+beforeEach(async () => {
+  nowMs = UPCOMING_MS;
+  await redis.select(TEST_VALKEY_DB);
+  await redis.flushdb();
+  await redis.hset("sys:state", "phase:HOSE", JSON.stringify({ phase: "CONT", ts: RUNNING_MS }));
+});
+
+afterAll(async () => {
+  await cleanupTestData();
+  await app.close();
+  await redis.quit();
+  await closeDb(db);
+});
+
+describe("Admin season authorization", () => {
+  it("enforces requireAdmin: guest gets 401 UNAUTHENTICATED, normal user gets 403 FORBIDDEN", async () => {
+    const { cookie: userCookie } = await createUserCookie("normal", "user");
+    const payload = seasonPayload("auth-check");
+
+    const guestResponse = await call("POST", ADMIN_SEASONS_PATH, { body: payload });
+    expect(guestResponse.statusCode).toBe(HTTP.unauthorized);
+    expect(guestResponse.json()).toMatchObject({ code: "UNAUTHENTICATED" });
+
+    const userResponse = await call("POST", ADMIN_SEASONS_PATH, { cookie: userCookie, body: payload });
+    expect(userResponse.statusCode).toBe(HTTP.forbidden);
+    expect(userResponse.json()).toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
+describe("Admin season CRUD & lifecycle", () => {
+  it("creates and updates an upcoming season, then rejects update & cancel with 409 SEASON_LOCKED when running", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin1", "admin");
+
+    const createResponse = await call("POST", ADMIN_SEASONS_PATH, {
+      cookie: adminCookie,
+      body: seasonPayload("crud", { rules: { minFills: 5 } }),
+    });
+    expect(createResponse.statusCode).toBe(HTTP.created);
+    const created = createResponse.json() as { id: string; status: string; initialCash: number };
+    expect(created).toMatchObject({ status: "upcoming", initialCash: INITIAL_CASH });
+
+    const updateResponse = await call("PUT", `${ADMIN_SEASONS_PATH}/${created.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("crud-updated", { initialCash: UPDATED_CASH, rules: { minFills: 5 } }),
+    });
+    expect(updateResponse.statusCode).toBe(HTTP.ok);
+    expect(updateResponse.json()).toMatchObject({
+      id: created.id,
+      name: `${SEASON_NAME_PREFIX}crud-updated`,
+      initialCash: UPDATED_CASH,
+      status: "upcoming",
+    });
+
+    nowMs = RUNNING_MS;
+    const lockedUpdate = await call("PUT", `${ADMIN_SEASONS_PATH}/${created.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("crud-locked", { initialCash: UPDATED_CASH }),
+    });
+    expect(lockedUpdate.statusCode).toBe(HTTP.conflict);
+    expect(lockedUpdate.json()).toMatchObject({ code: "SEASON_LOCKED" });
+
+    const lockedCancel = await call("POST", `${ADMIN_SEASONS_PATH}/${created.id}/cancel`, { cookie: adminCookie });
+    expect(lockedCancel.statusCode).toBe(HTTP.conflict);
+    expect(lockedCancel.json()).toMatchObject({ code: "SEASON_LOCKED" });
+  });
+
+  it("cancels an upcoming season and sets cancelledAt", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin-cancel", "admin");
+    const target = (
+      await call("POST", ADMIN_SEASONS_PATH, {
+        cookie: adminCookie,
+        body: seasonPayload("to-cancel", { accountKind: "derivatives" }),
+      })
+    ).json() as { id: string };
+
+    const cancelResponse = await call("POST", `${ADMIN_SEASONS_PATH}/${target.id}/cancel`, { cookie: adminCookie });
+    expect(cancelResponse.statusCode).toBe(HTTP.ok);
+    expect(cancelResponse.json()).toMatchObject({ id: target.id, status: "cancelled" });
+    expect((cancelResponse.json() as { cancelledAt: string | null }).cancelledAt).not.toBeNull();
+  });
+});
+
+describe("Admin season entries & disqualification", () => {
+  it("lists entries with email and disqualifies a participant (freezes paper account and blocks new orders)", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin2", "admin");
+    const participant = await createUserCookie("participant", "user");
+
+    const season = (
+      await call("POST", ADMIN_SEASONS_PATH, { cookie: adminCookie, body: seasonPayload("dq") })
+    ).json() as { id: string };
+    const entry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: participant.cookie })).json() as {
+      accountId: string;
+    };
+
+    const listBefore = await call("GET", `${ADMIN_SEASONS_PATH}/${season.id}/entries`, { cookie: adminCookie });
+    expect(listBefore.statusCode).toBe(HTTP.ok);
+    expect((listBefore.json() as { entries: Array<Record<string, unknown>> }).entries).toMatchObject([
+      { seasonId: season.id, userId: participant.userId, email: participant.email, accountId: entry.accountId, status: "active", disqualifiedReason: null },
+    ]);
+
+    const dqResponse = await call("POST", `${ADMIN_SEASONS_PATH}/${season.id}/disqualify`, {
+      cookie: adminCookie,
+      body: { userId: participant.userId, reason: "Vi phạm quy chế giao dịch" },
+    });
+    expect(dqResponse.statusCode).toBe(HTTP.ok);
+    expect(dqResponse.json()).toMatchObject({
+      seasonId: season.id, accountId: entry.accountId, status: "disqualified", disqualifiedReason: "Vi phạm quy chế giao dịch",
+    });
+
+    const accountRow = await db.selectFrom("paper_accounts").select("status").where("id", "=", entry.accountId).executeTakeFirstOrThrow();
+    expect(accountRow.status).toBe("frozen");
+
+    nowMs = RUNNING_MS;
+    const orderResponse = await call("POST", `/accounts/${entry.accountId}/orders`, {
+      cookie: participant.cookie,
+      body: { clientOrderId: "dq-order-1", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 },
+    });
+    expect(orderResponse.statusCode).toBe(HTTP.conflict);
+    expect(orderResponse.json()).toMatchObject({ code: "ACCOUNT_STATUS_INACTIVE" });
+
+    const listAfter = await call("GET", `${ADMIN_SEASONS_PATH}/${season.id}/entries`, { cookie: adminCookie });
+    expect((listAfter.json() as { entries: Array<Record<string, unknown>> }).entries[0]).toMatchObject({
+      userId: participant.userId, email: participant.email, status: "disqualified", disqualifiedReason: "Vi phạm quy chế giao dịch",
+    });
+  });
+});

@@ -2,6 +2,7 @@ export {
   AccountLockTimeout,
   AccountNotResettable,
   AccountResetTooSoon,
+  createCompetitionAccount,
   ensureBaseAccount,
   ensurePersonalAccounts,
   findOwnedAccount,

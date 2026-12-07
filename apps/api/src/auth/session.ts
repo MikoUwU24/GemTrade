@@ -20,6 +20,7 @@ export interface SessionAuth {
   readonly userId: string;
   readonly sessionId: string;
   readonly emailVerified: boolean;
+  readonly role: "user" | "admin";
 }
 
 declare module "fastify" {
@@ -63,7 +64,12 @@ export async function resolveSession(
   if (now.getTime() - session.lastSeenAt.getTime() >= LAST_SEEN_WRITE_INTERVAL_MS) {
     await touchSession(db, session.sessionId, now);
   }
-  return { userId: session.userId, sessionId: session.sessionId, emailVerified: session.emailVerified };
+  return {
+    userId: session.userId,
+    sessionId: session.sessionId,
+    emailVerified: session.emailVerified,
+    role: session.role,
+  };
 }
 
 export interface SessionCookieOptions {
@@ -120,5 +126,13 @@ export async function requireVerifiedUser(request: FastifyRequest): Promise<void
       "EMAIL_NOT_VERIFIED",
       "Verify the account email first (POST /api/v1/auth/verify-email); unverified accounts are guests.",
     );
+  }
+}
+
+/** preValidation/preHandler for admin-only routes (401 guest, 403 non-admin). */
+export async function requireAdmin(request: FastifyRequest): Promise<void> {
+  const auth = requireAuth(request);
+  if (auth.role !== "admin") {
+    throw new ProblemError(FORBIDDEN, "FORBIDDEN", "Admin role is required for this endpoint.");
   }
 }

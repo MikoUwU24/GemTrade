@@ -96,14 +96,31 @@ export const meSeasonEntrySchema = z.object({
   createdAt: z.iso.datetime(),
 });
 
+export const meSeasonSummarySchema = meSeasonEntrySchema.extend({
+  name: z.string(),
+  startsOn: z.iso.date(),
+  endsOn: z.iso.date(),
+  accountKind: seasonAccountKindSchema,
+  seasonStatus: seasonStatusSchema,
+});
+
+export const meSeasonsResponseSchema = z.object({
+  entries: z.array(meSeasonSummarySchema),
+});
+
 export const adminSeasonEntrySchema = z.object({
   seasonId: z.uuid(),
   userId: z.uuid(),
+  email: z.string(),
   nickname: z.string(),
   accountId: z.uuid(),
   status: seasonEntryStatusSchema,
   disqualifiedReason: z.string().nullable(),
   createdAt: z.iso.datetime(),
+});
+
+export const adminSeasonEntriesResponseSchema = z.object({
+  entries: z.array(adminSeasonEntrySchema),
 });
 
 export const disqualifyRequestSchema = z.object({
@@ -149,7 +166,10 @@ export type SeasonList = z.infer<typeof seasonListSchema>;
 export type StandingRow = z.infer<typeof standingRowSchema>;
 export type SeasonStandingsResponse = z.infer<typeof seasonStandingsResponseSchema>;
 export type MeSeasonEntry = z.infer<typeof meSeasonEntrySchema>;
+export type MeSeasonSummary = z.infer<typeof meSeasonSummarySchema>;
+export type MeSeasonsResponse = z.infer<typeof meSeasonsResponseSchema>;
 export type AdminSeasonEntry = z.infer<typeof adminSeasonEntrySchema>;
+export type AdminSeasonEntriesResponse = z.infer<typeof adminSeasonEntriesResponseSchema>;
 export type DisqualifyRequest = z.infer<typeof disqualifyRequestSchema>;
 export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
 export type LeaderboardRow = z.infer<typeof leaderboardRowSchema>;
