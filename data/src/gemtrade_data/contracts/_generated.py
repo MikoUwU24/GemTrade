@@ -660,5 +660,17 @@ class DerivativeScreenResult(BaseModel):
     rows: list[DerivativeScreenRow]
 
 
+class PerformanceMetrics(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    twr: StrictFloat | None
+    maxDrawdown: StrictFloat | None
+    volatility: StrictFloat | None
+    sharpe: StrictFloat | None
+    beta: StrictFloat | None
+    alpha: StrictFloat | None
+
+
 class Model(RootModel[IndicatorParams]):
     root: IndicatorParams

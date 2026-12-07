@@ -26,6 +26,7 @@ import {
   internalJobRequestSchema,
   internalJobResultSchema,
   operandSchema,
+  performanceMetricsSchema,
   quoteSchema,
   screenConditionSchema,
   screenerBooleanFieldSchema,
@@ -107,6 +108,7 @@ const SCHEMA_BUNDLE_MEMBERS = {
   DerivativeMoneyness: derivativeMoneynessSchema,
   DerivativeScreenRow: derivativeScreenRowSchema,
   DerivativeScreenResult: derivativeScreenResultSchema,
+  PerformanceMetrics: performanceMetricsSchema,
 };
 
 const BUNDLE_MEMBER_NAMES = new Set(Object.keys(SCHEMA_BUNDLE_MEMBERS));

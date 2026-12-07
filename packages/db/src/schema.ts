@@ -435,6 +435,17 @@ export interface PaperAccounts {
   user_id: string | null;
 }
 
+export interface PortfolioNavDaily {
+  account_id: string;
+  cash: Numeric;
+  currency: Generated<string>;
+  date: string;
+  market_value: Numeric;
+  nav: Numeric;
+  net_flow: Numeric;
+  twr_index: Numeric;
+}
+
 export interface Positions {
   account_id: string;
   avg_cost: Generated<number>;
@@ -573,6 +584,7 @@ export interface DB {
   ohlcv_5m: Ohlcv5m;
   orders: Orders;
   paper_accounts: PaperAccounts;
+  portfolio_nav_daily: PortfolioNavDaily;
   positions: Positions;
   push_subscriptions: PushSubscriptions;
   reference_prices: ReferencePrices;

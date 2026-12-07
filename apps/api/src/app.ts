@@ -20,6 +20,7 @@ import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "@gemtrade/mailer";
 import { marketRoutes } from "./market/routes.js";
 import { notificationsRoutes } from "./notifications/routes.js";
+import { performanceRoutes } from "./performance/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { tradingRoutes } from "./trading/routes.js";
@@ -130,6 +131,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
 
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(notificationsRoutes, buildNotificationsOptions(deps));
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });

@@ -369,3 +369,23 @@ export {
   type ScreenerPreset,
   type ScreenerPresetId,
 } from "./screener.js";
+export {
+  BENCHMARK_SYMBOLS,
+  benchmarkSymbolSchema,
+  PERFORMANCE_ACCOUNTS,
+  PERFORMANCE_RANGES,
+  performanceAccountSchema,
+  performanceMetricsSchema,
+  performanceQuerySchema,
+  performanceRangeSchema,
+  performanceResultSchema,
+  performanceSeriesPointSchema,
+  RISK_FREE_RATE_ANNUAL,
+  type BenchmarkSymbol,
+  type PerformanceAccount,
+  type PerformanceMetrics,
+  type PerformanceQuery,
+  type PerformanceRange,
+  type PerformanceResult,
+  type PerformanceSeriesPoint,
+} from "./performance.js";

@@ -40,6 +40,7 @@ from gemtrade_data.jobs.financials_sync import (
 from gemtrade_data.jobs.financials_sync import (
     JOB_NAME as FINANCIALS_JOB_NAME,
 )
+from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import seed_reference
@@ -58,6 +59,7 @@ REFRESH_METADATA_KEYS = ("symbols_failed", "adjusted", "raw_captured")
 FUTURES_DAILY_METADATA_KEYS = ("contracts", "without_bars")
 ALERTS_1D_METADATA_KEYS = ("alerts", "fired", "skipped_missing_bar")
 ALERTS_HOUSEKEEPING_METADATA_KEYS = ("expired", "inactive", "notifications")
+PORTFOLIO_NAV_METADATA_KEYS = ("accounts", "missingPrices")
 FINANCIALS_METADATA_KEYS = (
     "symbols_ok",
     "symbols_empty",
@@ -261,6 +263,19 @@ def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade)
     _run_trading_job(context, gemtrade, "reconcile-ledger")
 
 
+@asset(group_name=EOD_GROUP, deps=[trading_ledger_reconcile])
+def portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    trading_date = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "portfolio_nav",
+            trading_date.isoformat(),
+            lambda: compute_portfolio_nav(conn, trading_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, PORTFOLIO_NAV_METADATA_KEYS))
+
+
 EOD_ASSETS = [
     instruments,
     derivatives_catalog,
@@ -273,6 +288,7 @@ EOD_ASSETS = [
     corporate_actions_postcheck,
     trading_mark_to_market,
     trading_ledger_reconcile,
+    portfolio_nav,
 ]
 
 
