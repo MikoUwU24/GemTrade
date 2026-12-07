@@ -61,6 +61,7 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
@@ -194,6 +195,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="evaluate active 1D alerts against ohlcv_1d for a VN trading date",
     )
     eval_alerts.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    portfolio_nav = commands.add_parser(
+        "portfolio-nav",
+        help="snapshot daily portfolio NAV and TWR index for a VN trading date",
+    )
+    portfolio_nav.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
     )
 
@@ -927,6 +936,18 @@ def _evaluate_alerts(conn: psycopg.Connection, args: argparse.Namespace) -> JobO
     return outcome
 
 
+def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        "portfolio_nav",
+        trading_date.isoformat(),
+        lambda: compute_portfolio_nav(conn, trading_date),
+    )
+    print(f"portfolio-nav: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -1022,6 +1043,9 @@ def _run(
         if args.command == "evaluate-alerts":
             # Reads only the database, so no source credentials are required.
             return _evaluate_alerts(conn, args)
+        if args.command == "portfolio-nav":
+            # Reads only the database, so no source credentials are required.
+            return _portfolio_nav(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
