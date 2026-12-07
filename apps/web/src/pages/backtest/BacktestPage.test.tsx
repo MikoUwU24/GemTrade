@@ -237,3 +237,54 @@ describe("BacktestPage — submission and auth gating", () => {
     expect(notice.getAttribute("role")).toBe("status");
   });
 });
+
+describe("BacktestPage — async dropdown selection", () => {
+  it("submits the first loaded screen id when user switches to screen before GET /screener/saved resolves", async () => {
+    let resolveScreens!: (value: { readonly screens: readonly SavedScreen[] }) => void;
+    const screensPromise = new Promise<{ readonly screens: readonly SavedScreen[] }>((resolve) => {
+      resolveScreens = resolve;
+    });
+
+    const { send } = renderApp("/backtest", [
+      route("GET", ME_PATH, () => SAMPLE_ME),
+      route("GET", UNREAD_PATH, () => ({ count: 0 })),
+      route("GET", BACKTESTS_PATH, () => ({ items: [] })),
+      route("GET", WATCHLISTS_PATH, () => ({ watchlists: SAMPLE_WATCHLISTS })),
+      route("GET", SAVED_SCREENS_PATH, () => screensPromise),
+      route("POST", BACKTESTS_PATH, () => ({
+        id: RUN_DONE_ID,
+        status: "queued",
+        resolvedSymbolsCount: 1,
+        warnings: [],
+        createdAt: "2026-12-06T08:30:00.000Z",
+      })),
+    ]);
+
+    const universeSelect = await screen.findByLabelText("Phạm vi mã");
+    fireEvent.change(universeSelect, { target: { value: "screen" } });
+
+    resolveScreens({ screens: [SAMPLE_SCREENS[0]!] });
+
+    const screenSelect = await screen.findByLabelText("Bộ lọc đã lưu");
+    await waitFor(() => {
+      expect(screenSelect.textContent).toContain("Cổ phiếu tăng trưởng");
+    });
+
+    fireEvent.change(screen.getByLabelText("Từ ngày"), { target: { value: "2024-01-01" } });
+    fireEvent.change(screen.getByLabelText("Đến ngày"), { target: { value: "2025-01-01" } });
+    fireEvent.change(screen.getByLabelText("Giá trị vế phải mua 1"), { target: { value: "44.500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Chạy backtest" }));
+
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith(
+        "POST",
+        BACKTESTS_PATH,
+        expect.objectContaining({
+          body: expect.objectContaining({
+            universe: { kind: "screen", screenId: VALID_SCREEN_ID },
+          }),
+        }),
+      );
+    });
+  });
+});

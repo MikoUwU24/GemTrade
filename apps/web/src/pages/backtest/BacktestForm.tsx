@@ -5,7 +5,7 @@ import {
   type BenchmarkSymbol,
   type Watchlist,
 } from "@gemtrade/contracts";
-import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,17 +85,11 @@ function UniverseTargetField({ form, watchlists, validScreens, onChange }: Unive
 }
 
 function UniverseFields(properties: UniverseFieldsProperties) {
-  const { form, watchlists, validScreens, onChange } = properties;
+  const { form, onChange } = properties;
   const handleKindChange = useCallback(
-    (event: ChangeEvent<HTMLSelectElement>) => {
-      const nextKind = event.target.value as UniverseKind;
-      const nextWatchlistId =
-        nextKind === "watchlist" && form.watchlistId === "" ? (watchlists[0]?.id ?? "") : form.watchlistId;
-      const nextScreenId =
-        nextKind === "screen" && form.screenId === "" ? (validScreens[0]?.id ?? "") : form.screenId;
-      onChange({ universeKind: nextKind, watchlistId: nextWatchlistId, screenId: nextScreenId });
-    },
-    [form.screenId, form.watchlistId, onChange, validScreens, watchlists],
+    (event: ChangeEvent<HTMLSelectElement>) =>
+      onChange({ universeKind: event.target.value as UniverseKind }),
+    [onChange],
   );
 
   return (
@@ -319,13 +313,27 @@ function useClauseListHandlers({ field, maxClauses, setForm, clearErrors }: Clau
   return { add, update, remove };
 }
 
-function useBacktestFormController(
-  submitError: string | null,
-  onClearSubmitError: () => void,
-  onSubmit: (spec: BacktestSpec) => void,
-) {
+interface BacktestFormControllerOptions {
+  readonly watchlists: readonly Watchlist[];
+  readonly validScreens: readonly ValidSavedScreen[];
+  readonly submitError: string | null;
+  readonly onClearSubmitError: () => void;
+  readonly onSubmit: (spec: BacktestSpec) => void;
+}
+
+function useBacktestFormController(options: BacktestFormControllerOptions) {
+  const { watchlists, validScreens, submitError, onClearSubmitError, onSubmit } = options;
   const [form, setForm] = useState<BacktestFormValues>(() => createDefaultBacktestForm());
   const [validationErrors, setValidationErrors] = useState<readonly string[]>([]);
+
+  const effectiveForm = useMemo<BacktestFormValues>(
+    () => ({
+      ...form,
+      watchlistId: form.watchlistId || watchlists[0]?.id || "",
+      screenId: form.screenId || validScreens[0]?.id || "",
+    }),
+    [form, validScreens, watchlists],
+  );
 
   const clearErrors = useCallback(() => {
     setValidationErrors([]);
@@ -347,7 +355,7 @@ function useBacktestFormController(
     (event: FormEvent) => {
       event.preventDefault();
       try {
-        const spec = buildBacktestSpec(form);
+        const spec = buildBacktestSpec(effectiveForm);
         setValidationErrors([]);
         onSubmit(spec);
       } catch (error) {
@@ -358,13 +366,13 @@ function useBacktestFormController(
         throw error;
       }
     },
-    [form, onSubmit],
+    [effectiveForm, onSubmit],
   );
 
   const displayedErrors =
     validationErrors.length > 0 ? validationErrors : submitError === null ? [] : [submitError];
 
-  return { form, displayedErrors, patchForm, entryHandlers, exitHandlers, handleSubmit };
+  return { form: effectiveForm, displayedErrors, patchForm, entryHandlers, exitHandlers, handleSubmit };
 }
 
 interface BacktestFormProperties {
@@ -387,16 +395,10 @@ function FormErrorBanner({ errors }: { readonly errors: readonly string[] }) {
   );
 }
 
-export function BacktestForm({
-  watchlists,
-  validScreens,
-  isPending,
-  submitError,
-  onClearSubmitError,
-  onSubmit,
-}: BacktestFormProperties) {
+export function BacktestForm(properties: BacktestFormProperties) {
+  const { watchlists, validScreens, isPending } = properties;
   const { form, displayedErrors, patchForm, entryHandlers, exitHandlers, handleSubmit } =
-    useBacktestFormController(submitError, onClearSubmitError, onSubmit);
+    useBacktestFormController(properties);
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-4 rounded-md border bg-panel p-4">
