@@ -61,6 +61,12 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   PERFORMANCE_DATA_MISSING: "Dữ liệu hiệu suất chưa sẵn sàng, vui lòng thử lại sau.",
   BACKTEST_DAILY_LIMIT: `Bạn đã dùng hết ${String(BACKTEST_DAILY_RUNS)} lần backtest hôm nay`,
   BACKTEST_EMPTY_UNIVERSE: "Không có mã hợp lệ nào trong danh sách backtest đã chọn.",
+  FORBIDDEN: "Bạn không có quyền thực hiện thao tác này.",
+  ACCOUNT_NOT_RESETTABLE: "Tài khoản này không thể đặt lại.",
+  SEASON_ALREADY_JOINED: "Bạn đã tham gia mùa giải này rồi.",
+  SEASON_REGISTRATION_CLOSED: "Mùa giải đã đóng đăng ký.",
+  SEASON_NOT_RUNNING: "Mùa giải hiện không trong thời gian giao dịch.",
+  SEASON_LOCKED: "Không thể chỉnh sửa mùa giải đã bắt đầu hoặc đã kết thúc.",
 };
 
 export function messageForError(error: unknown): string {

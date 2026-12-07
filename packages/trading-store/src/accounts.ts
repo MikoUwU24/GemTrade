@@ -23,6 +23,7 @@ const ACCOUNT_COLUMNS = [
   "user_id",
   "kind",
   "purpose",
+  "season_id",
   "period_no",
   "status",
   "initial_cash",
@@ -37,6 +38,7 @@ export interface LockedAccount {
   readonly userId: string | null;
   readonly kind: "system" | "base" | "derivatives";
   readonly purpose: "system" | "personal" | "competition";
+  readonly seasonId: string | null;
   readonly periodNo: number;
   readonly status: "active" | "frozen" | "closed";
   readonly initialCash: number;
@@ -81,6 +83,7 @@ function toLockedAccount(row: {
   user_id: string | null;
   kind: string;
   purpose: string;
+  season_id: string | null;
   period_no: number;
   status: string;
   initial_cash: number;
@@ -92,6 +95,7 @@ function toLockedAccount(row: {
     userId: row.user_id,
     kind: row.kind as LockedAccount["kind"],
     purpose: row.purpose as LockedAccount["purpose"],
+    seasonId: row.season_id,
     periodNo: row.period_no,
     status: row.status as LockedAccount["status"],
     initialCash: row.initial_cash,

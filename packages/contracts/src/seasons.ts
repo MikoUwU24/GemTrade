@@ -1,0 +1,158 @@
+import { z } from "zod";
+
+export const SEASON_MARKETS = ["vn"] as const;
+export const SEASON_ACCOUNT_KINDS = ["base", "derivatives"] as const;
+export const SEASON_STATUSES = ["upcoming", "running", "finished", "cancelled"] as const;
+export const SEASON_ENTRY_STATUSES = ["active", "disqualified"] as const;
+export const SEASON_MIN_FILLS = 5;
+export const SEASON_MIN_SYMBOLS = 3;
+export const TOP_PUBLIC_RANKS = 10;
+export const LEADERBOARD_RANGES = ["1m", "3m"] as const;
+
+const SEASON_NAME_MIN_LENGTH = 1;
+const SEASON_NAME_MAX_LENGTH = 80;
+const DISQUALIFY_REASON_MIN_LENGTH = 1;
+const DISQUALIFY_REASON_MAX_LENGTH = 300;
+
+export const seasonMarketSchema = z.enum(SEASON_MARKETS);
+export const seasonAccountKindSchema = z.enum(SEASON_ACCOUNT_KINDS);
+export const seasonStatusSchema = z.enum(SEASON_STATUSES);
+export const seasonEntryStatusSchema = z.enum(SEASON_ENTRY_STATUSES);
+export const leaderboardRangeSchema = z.enum(LEADERBOARD_RANGES);
+
+export const seasonWriteSchema = z
+  .object({
+    name: z.string().trim().min(SEASON_NAME_MIN_LENGTH).max(SEASON_NAME_MAX_LENGTH),
+    startsOn: z.iso.date(),
+    endsOn: z.iso.date(),
+    accountKind: seasonAccountKindSchema,
+    initialCash: z.int().positive(),
+    rules: z.record(z.string(), z.unknown()).default({}),
+  })
+  .refine((value) => value.endsOn > value.startsOn, {
+    message: "endsOn must be after startsOn",
+    path: ["endsOn"],
+  });
+
+export const seasonSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  market: seasonMarketSchema,
+  startsOn: z.iso.date(),
+  endsOn: z.iso.date(),
+  accountKind: seasonAccountKindSchema,
+  initialCash: z.int().positive(),
+  rules: z.record(z.string(), z.unknown()),
+  status: seasonStatusSchema,
+  createdAt: z.iso.datetime(),
+  cancelledAt: z.iso.datetime().nullable(),
+});
+
+export const seasonListSchema = z.object({
+  seasons: z.array(seasonSchema),
+});
+
+export function seasonStatus(
+  season: {
+    readonly startsOn: string;
+    readonly endsOn: string;
+    readonly cancelledAt: string | null;
+  },
+  todayVn: string,
+): SeasonStatus {
+  if (season.cancelledAt !== null) {
+    return "cancelled";
+  }
+  if (todayVn < season.startsOn) {
+    return "upcoming";
+  }
+  if (todayVn > season.endsOn) {
+    return "finished";
+  }
+  return "running";
+}
+
+export const standingRowSchema = z.strictObject({
+  rank: z.int().positive().nullable(),
+  nickname: z.string(),
+  twr: z.number().finite(),
+  maxDrawdown: z.number().finite(),
+  fillCount: z.int().nonnegative(),
+  eligible: z.boolean(),
+});
+
+export const seasonStandingsResponseSchema = z.object({
+  seasonId: z.uuid(),
+  asOf: z.iso.date().nullable(),
+  standings: z.array(standingRowSchema),
+  me: standingRowSchema.nullable(),
+});
+
+export const meSeasonEntrySchema = z.object({
+  seasonId: z.uuid(),
+  accountId: z.uuid(),
+  status: seasonEntryStatusSchema,
+  disqualifiedReason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export const adminSeasonEntrySchema = z.object({
+  seasonId: z.uuid(),
+  userId: z.uuid(),
+  nickname: z.string(),
+  accountId: z.uuid(),
+  status: seasonEntryStatusSchema,
+  disqualifiedReason: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+});
+
+export const disqualifyRequestSchema = z.object({
+  userId: z.uuid(),
+  reason: z.string().trim().min(DISQUALIFY_REASON_MIN_LENGTH).max(DISQUALIFY_REASON_MAX_LENGTH),
+});
+
+export const leaderboardQuerySchema = z.object({
+  range: leaderboardRangeSchema.default("1m"),
+  kind: seasonAccountKindSchema.default("base"),
+});
+
+export const leaderboardRowSchema = z.strictObject({
+  rank: z.int().positive(),
+  nickname: z.string(),
+  twr: z.number().finite(),
+  maxDrawdown: z.number().finite(),
+});
+
+export const leaderboardResponseSchema = z.object({
+  range: leaderboardRangeSchema,
+  kind: seasonAccountKindSchema,
+  asOf: z.iso.date().nullable(),
+  rows: z.array(leaderboardRowSchema),
+});
+
+export const userSettingsSchema = z.object({
+  publicPerformance: z.boolean(),
+});
+
+export const updateUserSettingsSchema = z.object({
+  publicPerformance: z.boolean(),
+});
+
+export type SeasonMarket = z.infer<typeof seasonMarketSchema>;
+export type SeasonAccountKind = z.infer<typeof seasonAccountKindSchema>;
+export type SeasonStatus = z.infer<typeof seasonStatusSchema>;
+export type SeasonEntryStatus = z.infer<typeof seasonEntryStatusSchema>;
+export type LeaderboardRange = z.infer<typeof leaderboardRangeSchema>;
+export type SeasonWrite = z.infer<typeof seasonWriteSchema>;
+export type Season = z.infer<typeof seasonSchema>;
+export type SeasonList = z.infer<typeof seasonListSchema>;
+export type StandingRow = z.infer<typeof standingRowSchema>;
+export type SeasonStandingsResponse = z.infer<typeof seasonStandingsResponseSchema>;
+export type MeSeasonEntry = z.infer<typeof meSeasonEntrySchema>;
+export type AdminSeasonEntry = z.infer<typeof adminSeasonEntrySchema>;
+export type DisqualifyRequest = z.infer<typeof disqualifyRequestSchema>;
+export type LeaderboardQuery = z.infer<typeof leaderboardQuerySchema>;
+export type LeaderboardRow = z.infer<typeof leaderboardRowSchema>;
+export type LeaderboardResponse = z.infer<typeof leaderboardResponseSchema>;
+export type UserSettings = z.infer<typeof userSettingsSchema>;
+export type UpdateUserSettings = z.infer<typeof updateUserSettingsSchema>;

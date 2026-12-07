@@ -451,6 +451,7 @@ export interface PaperAccounts {
   kind: string;
   period_no: Generated<number>;
   purpose: Generated<string>;
+  season_id: string | null;
   status: Generated<string>;
   user_id: string | null;
 }
@@ -509,6 +510,42 @@ export interface SchemaMigrations {
   version: string;
 }
 
+export interface SeasonEntries {
+  account_id: string;
+  created_at: Generated<Timestamp>;
+  disqualified_reason: string | null;
+  season_id: string;
+  status: Generated<string>;
+  user_id: string;
+}
+
+export interface Seasons {
+  account_kind: string;
+  cancelled_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  ends_on: string;
+  id: Generated<string>;
+  initial_cash: number;
+  market: Generated<string>;
+  name: string;
+  rules: Generated<Json>;
+  starts_on: string;
+}
+
+export interface SeasonStandings {
+  account_id: string;
+  date: string;
+  eligible: boolean;
+  fill_count: number;
+  max_drawdown: Numeric;
+  rank: number | null;
+  season_id: string;
+  symbol_count: number;
+  twr: Numeric;
+  user_id: string;
+}
+
 export interface Sessions {
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -552,6 +589,7 @@ export interface Users {
 
 export interface UserSettings {
   dashboard_layout: Json;
+  public_performance: Generated<boolean>;
   updated_at: Generated<Timestamp>;
   user_id: string;
 }
@@ -618,6 +656,9 @@ export interface DB {
   reference_prices: ReferencePrices;
   saved_screens: SavedScreens;
   schema_migrations: SchemaMigrations;
+  season_entries: SeasonEntries;
+  season_standings: SeasonStandings;
+  seasons: Seasons;
   sessions: Sessions;
   telegram_chats: TelegramChats;
   telegram_links: TelegramLinks;

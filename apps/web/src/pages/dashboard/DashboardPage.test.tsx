@@ -22,6 +22,8 @@ const SAMPLE_ACCOUNTS: readonly AccountSummary[] = [
   {
     id: BASE_ACCOUNT_ID,
     kind: "base",
+    purpose: "personal",
+    seasonId: null,
     status: "active",
     periodNo: 1,
     initialCash: 1_000_000_000,
