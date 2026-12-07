@@ -277,6 +277,35 @@ def test_t_plus_2_prevents_early_sell_until_two_sessions_held() -> None:
     assert trade.exitReason == BacktestExitReason.signal
 
 
+def test_exit_blocked_by_t_plus_2_is_kept_until_it_can_execute() -> None:
+    dates = _trading_dates(6)
+    # Day 0: entry signal -> buys Day 1 open (10_000)
+    # Day 1: exit condition true ONLY today (close 9_400 < 9_500) -> Day 2 is T+1, cannot sell
+    # Day 2+: price recovers, exit condition false again; the pending exit must still sell on Day 3
+    rows = [
+        ("AAA", dates[0], 10_000.0, 10_200.0, 9_900.0, 10_100.0, 1000, 0, "HOSE", "stock"),
+        ("AAA", dates[1], 10_000.0, 10_000.0, 9_400.0, 9_400.0, 1000, 0, "HOSE", "stock"),
+        ("AAA", dates[2], 9_600.0, 9_900.0, 9_600.0, 9_900.0, 1000, 0, "HOSE", "stock"),
+        ("AAA", dates[3], 9_900.0, 10_000.0, 9_800.0, 10_000.0, 1000, 0, "HOSE", "stock"),
+        ("AAA", dates[4], 10_000.0, 10_000.0, 9_900.0, 10_000.0, 1000, 0, "HOSE", "stock"),
+    ]
+    spec = _spec(
+        from_date=dates[0],
+        to_date=dates[4],
+        entry=[{"left": {"kind": "price"}, "op": ">", "right": {"kind": "const", "value": 10_050}}],
+        exit_clauses=[
+            {"left": {"kind": "price"}, "op": "<", "right": {"kind": "const", "value": 9_500}}
+        ],
+    )
+    result = run_backtest(spec, _bars_df(rows), _default_costs(), [])
+    assert len(result.trades) == 1
+    trade = result.trades[0]
+    assert trade.entryDate == dates[1]
+    assert trade.exitDate == dates[3]
+    assert trade.exitPrice == 9_900.0
+    assert trade.exitReason == BacktestExitReason.signal
+
+
 def test_ceiling_blocks_buy_and_retries_next_session() -> None:
     dates = _trading_dates(6)
     # Day 0: close 10_000 -> HOSE 7% ceil = 10_700. Entry signal fires.

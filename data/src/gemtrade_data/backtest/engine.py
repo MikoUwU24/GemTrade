@@ -332,14 +332,16 @@ def run_backtest(
         )
 
         # 3. Generate orders for next trading session (no orders on the final day).
+        # An exit blocked by T+2, the floor or a missing bar stays pending: a one-day exit
+        # condition (e.g. crosses_below) must not be lost just because the sale could not fill.
         pending_buys = []
-        pending_sells = {}
+        pending_sells = {sym: reason for sym, reason in pending_sells.items() if sym in positions}
         if d_idx + 1 >= len(trading_dates):
             continue
 
         for sym in sorted(positions):
             pos_bar = day_bars.get(sym)
-            if pos_bar is None:
+            if pos_bar is None or sym in pending_sells:
                 continue
             reason = _check_exit_reason(positions[sym], pos_bar, d_idx, spec)
             if reason is not None:
