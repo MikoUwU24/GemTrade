@@ -184,10 +184,12 @@ async function seedOrder(input: {
     .execute();
 }
 
-async function seedTwoSnapshotSeason(): Promise<string> {
-  const seasonId = await insertSeason("public-standings");
-  const u1 = await createUser("alpha");
-  const u2 = await createUser("beta");
+async function seedTwoSnapshotSeason(
+  tag: string,
+): Promise<{ seasonId: string; alphaCookie: string }> {
+  const seasonId = await insertSeason(`public-standings-${tag}`);
+  const u1 = await createUser(`alpha-${tag}`);
+  const u2 = await createUser(`beta-${tag}`);
   const account1 = await seedEntryAndStanding({
     seasonId,
     userId: u1.userId,
@@ -225,7 +227,7 @@ async function seedTwoSnapshotSeason(): Promise<string> {
     symbolCount: 1,
     eligible: false,
   });
-  return seasonId;
+  return { seasonId, alphaCookie: u1.cookie };
 }
 
 async function seedRankedOrdersSeason(): Promise<string> {
@@ -302,11 +304,12 @@ describe("Public season standings API (BR-93)", () => {
     expect(res.statusCode).toBe(HTTP_NOT_FOUND);
   });
 
-  it("returns latest snapshot with Cache-Control and strictly only standingRowSchema keys", async () => {
-    const seasonId = await seedTwoSnapshotSeason();
+  it("returns latest snapshot with Cache-Control, Vary: Cookie, and strictly standingRowSchema keys", async () => {
+    const { seasonId } = await seedTwoSnapshotSeason("anon");
     const res = await call("GET", `/seasons/${seasonId}/standings`);
     expect(res.statusCode).toBe(HTTP_OK);
     expect(res.headers["cache-control"]).toBe("public, max-age=300");
+    expect(res.headers["vary"]).toBe("Cookie");
 
     const body = res.json<{
       seasonId: string;
@@ -329,6 +332,19 @@ describe("Public season standings API (BR-93)", () => {
       expect(row).not.toHaveProperty("symbols");
       expect(row).not.toHaveProperty("accountId");
     }
+  });
+
+  it("returns personalized me with private, no-store and Vary: Cookie when authenticated", async () => {
+    const { seasonId, alphaCookie } = await seedTwoSnapshotSeason("auth");
+    const res = await call("GET", `/seasons/${seasonId}/standings`, { cookie: alphaCookie });
+    expect(res.statusCode).toBe(HTTP_OK);
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect(res.headers["vary"]).toBe("Cookie");
+
+    const body = res.json<{ me: Record<string, unknown> | null }>();
+    expect(body.me).not.toBeNull();
+    expect(body.me?.["rank"]).toBe(1);
+    expect(Object.keys(body.me ?? {}).sort()).toEqual(EXPECTED_STANDING_KEYS);
   });
 });
 

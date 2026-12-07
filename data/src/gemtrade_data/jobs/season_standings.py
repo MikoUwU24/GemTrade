@@ -186,14 +186,20 @@ def _load_fill_stats(
     }
 
 
-def _compute_entry_metrics(nav_rows: list[_NavPointRow]) -> tuple[Decimal, Decimal]:
+def _compute_entry_metrics(
+    account_id: str, nav_rows: list[_NavPointRow]
+) -> tuple[Decimal, Decimal]:
     if not nav_rows:
         return ZERO, ZERO
     twr = nav_rows[-1].twr_index - ONE
     if len(nav_rows) < 2:
         return twr, ZERO
     if any(row.nav <= ZERO for row in nav_rows[:-1]):
-        logger.warning("season_standings: non-positive prior nav in series; setting max_drawdown=0")
+        logger.warning(
+            "season_standings: non-positive prior nav in series for account_id=%s; "
+            "setting max_drawdown=0",
+            account_id,
+        )
         return twr, ZERO
     points = [
         NavPoint(date=row.date.isoformat(), nav=float(row.nav), net_flow=float(row.net_flow))
@@ -276,7 +282,9 @@ def compute_season_standings(conn: psycopg.Connection, trading_date: datetime.da
 
         drafts: list[_StandingDraft] = []
         for entry in entries:
-            twr, max_dd = _compute_entry_metrics(nav_by_account.get(entry.account_id, []))
+            twr, max_dd = _compute_entry_metrics(
+                entry.account_id, nav_by_account.get(entry.account_id, [])
+            )
             fill_count, symbol_count = fills_by_account.get(entry.account_id, (0, 0))
             eligible = (
                 fill_count >= MIN_FILLS and symbol_count >= MIN_SYMBOLS and entry.status == "active"

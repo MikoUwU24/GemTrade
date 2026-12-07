@@ -19,6 +19,7 @@ import type { SeasonRoutesOptions } from "./routes.js";
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const STANDINGS_CACHE_CONTROL = "public, max-age=300";
+const STANDINGS_PRIVATE_CACHE_CONTROL = "private, no-store";
 
 const seasonParamsSchema = z.object({ id: z.uuid() });
 const standingOrdersParamsSchema = z.object({
@@ -234,7 +235,8 @@ export function registerPublicStandingsRoutes(
       if (result === undefined) {
         throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Season ${request.params.id} not found.`);
       }
-      reply.header("Cache-Control", STANDINGS_CACHE_CONTROL);
+      reply.header("Vary", "Cookie");
+      reply.header("Cache-Control", request.auth === null ? STANDINGS_CACHE_CONTROL : STANDINGS_PRIVATE_CACHE_CONTROL);
       return result;
     },
   );
@@ -254,11 +256,7 @@ export function registerPublicStandingsRoutes(
         now: options.clock(),
       });
       if (result === undefined) {
-        throw new ProblemError(
-          HTTP_NOT_FOUND,
-          "NOT_FOUND",
-          `Orders for season ${request.params.id} rank ${String(request.params.rank)} are not available.`,
-        );
+        throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Orders for season ${request.params.id} rank ${String(request.params.rank)} are not available.`);
       }
       return result;
     },
