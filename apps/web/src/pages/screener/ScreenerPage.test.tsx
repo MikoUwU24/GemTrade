@@ -106,6 +106,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ScreenerPage — condition builder rules", () => {
@@ -135,8 +136,35 @@ describe("ScreenerPage — condition builder rules", () => {
     const encoded = encodeURIComponent(JSON.stringify(tenConditions));
     renderApp(`/screener?c=${encoded}`, baseRoutes());
 
-    const addButton = (await screen.findByRole("button", { name: "Thêm điều kiện" })) as HTMLButtonElement;
-    await waitFor(() => expect(addButton.disabled).toBe(true));
+    await screen.findByLabelText("Trường điều kiện 10");
+    const addButton = screen.getByRole("button", { name: "Thêm điều kiện" }) as HTMLButtonElement;
+    expect(addButton.disabled).toBe(true);
+  });
+
+  it("syncs numeric input when preset changes externally and keeps between min intact while typing multi-digit max", async () => {
+    const initial: ScreenCondition[] = [{ field: "pe", op: "between", min: 10, max: 20 }];
+    const encoded = encodeURIComponent(JSON.stringify(initial));
+    const { send } = renderApp(`/screener?c=${encoded}`, baseRoutes());
+
+    const minInput = (await screen.findByLabelText("Giá trị tối thiểu 1")) as HTMLInputElement;
+    const maxInput = screen.getByLabelText("Giá trị tối đa 1") as HTMLInputElement;
+    expect(minInput.value).toBe("10");
+    expect(maxInput.value).toBe("20");
+
+    // Typing "1" on the way to "15" must NOT clamp min down to 1.
+    fireEvent.change(maxInput, { target: { value: "1" } });
+    expect(minInput.value).toBe("10");
+    fireEvent.change(maxInput, { target: { value: "15" } });
+    await waitFor(() => {
+      const runCalls = send.mock.calls.filter(([method, path]) => method === "POST" && path === RUN_PATH);
+      const lastBody = runCalls.at(-1)?.[2]?.body as ScreenQuery | undefined;
+      expect(lastBody?.conditions).toEqual([{ field: "pe", op: "between", min: 10, max: 15 }]);
+    });
+
+    // Loading a preset with the same field at index 0 updates the input value in DOM.
+    fireEvent.click(screen.getByRole("button", { name: "Giá trị" }));
+    const syncedValueInput = (await screen.findByLabelText("Giá trị điều kiện 1")) as HTMLInputElement;
+    await waitFor(() => expect(syncedValueInput.value).toBe("12"));
   });
 });
 
@@ -196,8 +224,12 @@ describe("ScreenerPage — saved screens and auth gating", () => {
 });
 
 describe("ScreenerPage — CSV export and saved screen management", () => {
-  it("exports CSV for verified users via POST /screener/export.csv", async () => {
-    vi.stubGlobal("URL", { ...URL, createObjectURL: vi.fn(() => "blob:csv"), revokeObjectURL: vi.fn() });
+  it("exports CSV for verified users via POST /screener/export.csv without breaking URL constructor", async () => {
+    class StubUrl extends URL {
+      static override createObjectURL = vi.fn(() => "blob:csv");
+      static override revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal("URL", StubUrl);
     const { sendBlob } = renderApp("/screener", [
       ...baseRoutes(),
       route("POST", EXPORT_PATH, () => "symbol,pe\nFPT,18.5\n"),
@@ -205,6 +237,7 @@ describe("ScreenerPage — CSV export and saved screen management", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Xuất CSV" }));
     await waitFor(() => expect(sendBlob).toHaveBeenCalledWith("POST", EXPORT_PATH, expect.anything()));
+    expect(new URL("https://example.com/screener").pathname).toBe("/screener");
   });
 
   it("toggles notifyOnChange, renames, and deletes a saved screen", async () => {

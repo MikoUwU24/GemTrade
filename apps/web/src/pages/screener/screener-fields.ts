@@ -146,7 +146,7 @@ export function formatScreenerCell(
   return formatNumber(value);
 }
 
-const SIGNED_GROUPED = /^-?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/;
+const SIGNED_GROUPED = /^-?[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/;
 const SIGNED_COMMA_DECIMAL = /^-?\d+,\d+$/;
 
 /** Parses vi-VN numbers ("1.000,5" -> 1000.5, "15,5" -> 15.5) as well as standard JS decimals ("15.5"). */

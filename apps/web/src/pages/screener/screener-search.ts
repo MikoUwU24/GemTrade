@@ -20,7 +20,14 @@ export const SCREENER_SEARCH_DEFAULTS = {
 };
 
 export const screenerSearchSchema = z.object({
-  c: z.string().catch(SCREENER_SEARCH_DEFAULTS.c).default(SCREENER_SEARCH_DEFAULTS.c),
+  // TanStack Router's default search parser auto-parses JSON arrays, so accept either a raw string or parsed array.
+  c: z
+    .preprocess(
+      (value) => (typeof value === "string" ? value : Array.isArray(value) ? JSON.stringify(value) : ""),
+      z.string(),
+    )
+    .catch(SCREENER_SEARCH_DEFAULTS.c)
+    .default(SCREENER_SEARCH_DEFAULTS.c),
   sort: screenSortFieldSchema.catch(SCREENER_SEARCH_DEFAULTS.sort).default(SCREENER_SEARCH_DEFAULTS.sort),
   dir: screenSortDirectionSchema.catch(SCREENER_SEARCH_DEFAULTS.dir).default(SCREENER_SEARCH_DEFAULTS.dir),
   limit: z.coerce
