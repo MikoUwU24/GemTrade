@@ -19,7 +19,7 @@ import {
 
 const EXPECTED_CATEGORY_COUNT = 5;
 const EXPECTED_CHANNEL_COUNT = 3;
-const EXPECTED_TYPE_COUNT = 9;
+const EXPECTED_TYPE_COUNT = 10;
 const ZERO_UNREAD = 0;
 const POSITIVE_UNREAD = 12;
 const NEGATIVE_UNREAD = -1;
@@ -52,11 +52,12 @@ const VALID_CHANNELS = {
 };
 
 describe("notification types and CATEGORY_OF", () => {
-  it("includes order_filled, email_limit_reached, and screen_changed in NOTIFICATION_TYPES", () => {
+  it("includes order_filled, email_limit_reached, screen_changed, and backtest_done in NOTIFICATION_TYPES", () => {
     expect(NOTIFICATION_TYPES).toHaveLength(EXPECTED_TYPE_COUNT);
     expect(notificationTypeSchema.safeParse("order_filled").success).toBe(true);
     expect(notificationTypeSchema.safeParse("email_limit_reached").success).toBe(true);
     expect(notificationTypeSchema.safeParse("screen_changed").success).toBe(true);
+    expect(notificationTypeSchema.safeParse("backtest_done").success).toBe(true);
   });
 
   it("maps every NOTIFICATION_TYPES member to a valid NotificationCategory per Ruling 1", () => {
@@ -78,6 +79,7 @@ describe("notification types and CATEGORY_OF", () => {
       futures_settled: "expiry",
       email_limit_reached: "system",
       screen_changed: "alerts",
+      backtest_done: "system",
     });
   });
 

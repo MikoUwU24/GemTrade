@@ -58,6 +58,8 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SCREEN_LIMIT_REACHED: "Đã đạt giới hạn 20 bộ lọc đã lưu.",
   SCREEN_NAME_TAKEN: "Tên bộ lọc này đã được sử dụng.",
   PERFORMANCE_DATA_MISSING: "Dữ liệu hiệu suất chưa sẵn sàng, vui lòng thử lại sau.",
+  BACKTEST_DAILY_LIMIT: "Bạn đã đạt giới hạn 10 lần chạy backtest trong ngày.",
+  BACKTEST_EMPTY_UNIVERSE: "Không có mã hợp lệ nào trong danh sách backtest đã chọn.",
 };
 
 export function messageForError(error: unknown): string {
