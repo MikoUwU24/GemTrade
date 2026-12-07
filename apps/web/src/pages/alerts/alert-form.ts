@@ -294,12 +294,16 @@ function parseOperand(state: OperandFormState, label: string, errors: string[]):
   return parseIndicatorOperand(state, label, errors);
 }
 
-function parseClauses(clauses: readonly ClauseFormState[], errors: string[]): Clause[] {
+export function parseClauses(
+  clauses: readonly ClauseFormState[],
+  errors: string[],
+  prefix = "Điều kiện",
+): Clause[] {
   const parsed: Clause[] = [];
   for (const [index, clause] of clauses.entries()) {
     const clauseNumber = String(index + 1);
-    const left = parseOperand(clause.left, `Điều kiện ${clauseNumber} (vế trái)`, errors);
-    const right = parseOperand(clause.right, `Điều kiện ${clauseNumber} (vế phải)`, errors);
+    const left = parseOperand(clause.left, `${prefix} ${clauseNumber} (vế trái)`, errors);
+    const right = parseOperand(clause.right, `${prefix} ${clauseNumber} (vế phải)`, errors);
     if (left !== null && right !== null) {
       parsed.push({ left, op: clause.op, right });
     }

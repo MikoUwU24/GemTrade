@@ -59,7 +59,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SCREEN_NAME_TAKEN: "Tên bộ lọc này đã được sử dụng.",
   SCREEN_QUERY_INVALID: "Bộ lọc không còn hợp lệ.",
   PERFORMANCE_DATA_MISSING: "Dữ liệu hiệu suất chưa sẵn sàng, vui lòng thử lại sau.",
-  BACKTEST_DAILY_LIMIT: "Bạn đã đạt giới hạn 10 lần chạy backtest trong ngày.",
+  BACKTEST_DAILY_LIMIT: "Bạn đã dùng hết 10 lần backtest hôm nay",
   BACKTEST_EMPTY_UNIVERSE: "Không có mã hợp lệ nào trong danh sách backtest đã chọn.",
 };
 
