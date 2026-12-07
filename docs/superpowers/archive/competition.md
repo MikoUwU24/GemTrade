@@ -1,6 +1,6 @@
 # Competition & Leaderboard (merged spec + plan)
 
-**Status:** `P7.4` backend (seasons schema & contracts, season registration & competition accounts, admin season management, nightly `season_standings` job/asset/CLI, public standings & top-10 post-season orders API, and opt-in personal leaderboard with Valkey cache — `BR-91…96` ✅ backend, `F-18` 🟡 & `F-19` 🟡 waiting for P7.5 web UI) implemented on `feat/p7-4-seasons` (2026-12-07). Verify against the files in the Architecture / File Map below before relying on this doc.
+**Status:** `P7.4` backend (seasons schema & contracts, season registration & competition accounts, admin season management, nightly `season_standings` job/asset/CLI, public standings & top-10 post-season orders API, and opt-in personal leaderboard with Valkey cache — `BR-91…96` ✅) implemented on `feat/p7-4-seasons` (2026-12-07), and `P7.5` web UI & admin seasons (`F-18` ✅, `F-19` 🟡 seasons slice shipped) implemented on `feat/p7-5-seasons-web-admin` (2026-12-08). Verify against the files in the Architecture / File Map below before relying on this doc.
 
 **Drift since first write (S10 review fixes, 2026-12-08):**
 - **Leaderboard cache race (BR-96):** `PUT /me/settings`, `PATCH /me` and `DELETE /account` call `bumpLeaderboardGeneration` (`INCR lb:gen` + delete the 4 `lb:{kind}:{range}` keys). `GET /leaderboard` reads `lb:gen` before `computeLeaderboard`, and `writeLeaderboardCacheIfCurrent` (Lua) writes only if the generation is unchanged, so a read in flight cannot re-cache an opted-out user. The response is `Cache-Control: no-cache`. A corrupt cache payload logs a warning and is recomputed.
@@ -10,7 +10,7 @@
 - **Indexes:** `season_entries(user_id)`, `season_standings(user_id)` and `season_standings(account_id)` were added and the redundant `season_standings_season_date_idx` was dropped. They were edited into `20270503000001_seasons.sql` in place, because that migration has not shipped: a DB that already applied the old version must re-run it.
 
 **Source files merged:**
-- `docs/superpowers/plans/2026-12-07-s10-overnight.md` Part C (`P7.4`, Rulings 6–11)
+- `docs/superpowers/plans/2026-12-07-s10-overnight.md` Part C (`P7.4`, Rulings 6–11) & Part D (`P7.5`, Ruling 12)
 
 ## Scope & Goal
 
@@ -18,6 +18,7 @@
 2. **Nightly Season Standings & Public API (`F-18`, `BR-93`, `BR-94`):** Python job `compute_season_standings`, CLI `season-standings [--date]`, Dagster asset `season_standings` (depends on `portfolio_nav`), eligibility (`fill_count >= 5`, `symbol_count >= 3`, `entry.status == 'active'`), deterministic TWR / drawdown / `user_id` tie-breaking, public standings endpoint (never leaking positions, symbols, `user_id`, or email), and post-season top-10 order disclosure (`GET /seasons/:id/standings/:rank/orders`).
 3. **Admin Season Management (`F-19` competition slice, `BR-91`, `BR-95`):** `requireAdmin` guard (`401`/`403 FORBIDDEN`) and `/admin/seasons*` CRUD, cancel, disqualify, and entry-listing endpoints.
 4. **Opt-In Personal Leaderboard (`BR-96`):** `GET`/`PUT /me/settings` (`publicPerformance`, preserving `dashboard_layout`) and public `GET /leaderboard?range=1m|3m&kind=base|derivatives` cached in Valkey (`lb:{kind}:{range}`, 5 min TTL).
+5. **Web Seasons, Leaderboard & Admin UI (`P7.5`, `F-18` ✅, `F-19` 🟡):** Public `/seasons`, `/seasons/$id`, and `/leaderboard` pages, `/account` `"Công khai hiệu suất"` toggle, competition account selectors in `/trade` (`PeriodSelect`) and `/dashboard` (`DashboardToolbar` / `AccountOverviewWidget` / `AllocationWidget`), lazy-loaded `/admin/seasons` CRUD + cancel + participant disqualification UI, and Playwright E2E `e2e/seasons.spec.ts`.
 
 ## Decisions locked
 
@@ -31,6 +32,12 @@
 | Ruling 9 | **Public & member season API:** Public `GET /seasons`, `GET /seasons/:id`, `GET /seasons/:id/standings` (`StandingRow` has only `rank`, `nickname`, `twr`, `maxDrawdown`, `fillCount`, `eligible`; `Vary: Cookie`, `Cache-Control: public, max-age=300` for guests, `private, no-store` for authenticated viewers so `me` is never cached in shared caches), and `GET /seasons/:id/standings/:rank/orders` (only when `finished` and `1 <= rank <= TOP_PUBLIC_RANKS = 10`, else `404`). Authenticated `GET /me/seasons` returns entries with `accountId`. | Implemented (`apps/api/src/seasons/{routes,standings,queries}.ts`) |
 | Ruling 10 | **Admin season management (`F-19` slice):** `requireAdmin` in `apps/api/src/auth/session.ts` (`401` guest, `403 FORBIDDEN` non-admin). Routes: `POST /admin/seasons`, `PUT /admin/seasons/:id` (`409 SEASON_LOCKED` if not `upcoming`), `POST /admin/seasons/:id/cancel` (`409 SEASON_LOCKED` if not `upcoming`), `POST /admin/seasons/:id/disqualify { userId, reason (1..300) }` (marks entry `disqualified` and freezes competition account), `GET /admin/seasons/:id/entries` (includes `email`). Default 1-month duration is a web form default (P7.5); API enforces `ends_on > starts_on`. | Implemented (`apps/api/src/auth/{queries,session}.ts`, `apps/api/src/seasons/{admin-routes,queries}.ts`) |
 | Ruling 11 | **Opt-in personal leaderboard (`BR-96`):** `GET`/`PUT /me/settings { publicPerformance }` (`requireAuth` / `requireVerifiedUser`, preserving `dashboard_layout` on upsert and invalidating `ALL_LEADERBOARD_CACHE_KEYS`). Public `GET /leaderboard?range=1m|3m&kind=base|derivatives` ranks active `personal` accounts of non-deleted users with `public_performance = true`, requiring an anchor NAV row `<= startDate` (30/90 calendar days before `asOf`) and at least one row in `(startDate, asOf]`. Computes `endTwrIndex / startTwrIndex - 1` and `maxDrawdown`, caps at 100 rows, sets `Cache-Control: public, max-age=300`, and caches in Valkey for 300 s under `lb:{kind}:{range}`. | Implemented (`apps/api/src/settings/routes.ts`, `apps/api/src/leaderboard/{queries,routes}.ts`) |
+
+### P7.5 (Web Seasons, Leaderboard & Admin Seasons — S10)
+
+| # | Ruling | Status |
+|---|---|---|
+| Ruling 12 | **Web UI for seasons, leaderboard & admin seasons (`F-18` ✅, `F-19` 🟡):** Public `/seasons` (`SeasonsPage`: status filters + vi-VN formatting) and `/seasons/$id` (`SeasonDetailPage`: `"Đăng ký"` shown only for verified users when `upcoming` & not joined, `"Chưa đủ điều kiện"` note for `rank === null`, top-`TOP_PUBLIC_RANKS` `"Xem lệnh"` drawer when `finished`), public `/leaderboard` (`LeaderboardPage`: `1m`/`3m` × `base`/`derivatives`), `/account` `PublicPerformanceToggle` (`role="switch"` `"Công khai hiệu suất"` via `GET`/`PUT /me/settings`), `/trade` & `/dashboard` competition account selectors (`"Thi đấu: <seasonName>"` via `useMySeasons`, reset hidden on competition accounts), and lazy-loaded `LazyAdminSeasonsPage` at `/admin/seasons` (`RequireAuth`, header link & UI gated on `me?.role === "admin"`, `addOneCalendarMonth` 1-month `endsOn` default, `parseViNumber` cash input, non-upcoming rows `"Đã khóa"`, 2-step cancel, `SeasonEntriesPanel` + `DisqualifyForm` 1..300 char reason). Non-season admin areas (user/job/rule/realtime/banner management) remain out of scope (`F-19` 🟡). | Implemented (`apps/web/src/pages/{seasons,leaderboard,account,admin/seasons,dashboard}/`, `apps/web/src/trading/{TradePage,PeriodSelect}.tsx`, `apps/web/src/components/AppHeader.tsx`, `apps/web/src/router.tsx`, `apps/web/e2e/seasons.spec.ts`) |
 
 ## Architecture / File Map
 
@@ -58,6 +65,16 @@
   - `data/src/gemtrade_data/jobs/season_standings.py` (`compute_season_standings`, `MIN_FILLS = 5`, `MIN_SYMBOLS = 3`, `_rank_key`)
   - `data/src/gemtrade_data/orchestration/assets.py` (`season_standings` asset in `EOD_GROUP`, `deps=[portfolio_nav]`, `SEASON_STANDINGS_METADATA_KEYS`)
   - `data/src/gemtrade_data/cli.py` (`season-standings [--date]`)
+- **Web UI (P7.5)**:
+  - `apps/web/src/router.tsx` (`/seasons`, `/seasons/$id`, `/leaderboard`, lazy `LazyAdminSeasonsPage` at `/admin/seasons` in `RequireAuth` + `Suspense`)
+  - `apps/web/src/components/AppHeader.tsx` (`"Thi đấu"` → `/seasons`, `"Xếp hạng"` → `/leaderboard`, admin-only `"Quản trị mùa giải"` → `/admin/seasons`)
+  - `apps/web/src/pages/seasons/{use-seasons.ts,SeasonsPage.tsx,SeasonDetailPage.tsx}` (`useSeasons`, `useSeason`, `useSeasonStandings`, `useTopStandingOrders`, `useMySeasons`, `useJoinSeason`, `SEASON_STATUS_LABELS`, `SEASON_KIND_LABELS`, `formatIsoDateVn`, `formatSignedPercentVn`, `formatPercentVn`)
+  - `apps/web/src/pages/leaderboard/{use-leaderboard.ts,LeaderboardPage.tsx}` (`useLeaderboard`, `1m`/`3m` & `base`/`derivatives` toggles)
+  - `apps/web/src/pages/account/{AccountPage.tsx,PublicPerformanceToggle.tsx}` (`role="switch"` `"Công khai hiệu suất"`, `GET`/`PUT /me/settings`)
+  - `apps/web/src/trading/{TradePage.tsx,PeriodSelect.tsx}` (`AccountToolbar`, `useAccountSelection`, `"Thi đấu: <seasonName>"` option labels, reset hidden for `purpose === "competition"`)
+  - `apps/web/src/pages/dashboard/{DashboardPage.tsx,DashboardToolbar.tsx,widgets/AccountOverviewWidget.tsx,widgets/AllocationWidget.tsx}` (`buildDashboardAccountOptions`, `DashboardAccountSelect`, competition-aware overview & allocation widgets)
+  - `apps/web/src/pages/admin/seasons/{AdminSeasonsPage.tsx,AdminSeasonsTable.tsx,SeasonFormPanel.tsx,SeasonEntriesPanel.tsx,season-form.ts,use-admin-seasons.ts}` (`useCreateSeason`, `useUpdateSeason`, `useCancelSeason`, `useAdminSeasonEntries`, `useDisqualifyParticipant`, `createDefaultSeasonForm`, `addOneCalendarMonth`, `parseSeasonFormPayload`, `validateDisqualifyReason`)
+  - `apps/web/e2e/support/seed.ts` (`seedUpcomingSeason`, `E2E_UPCOMING_SEASON_ID`, `E2E_UPCOMING_SEASON_NAME`)
 - **Tests**:
   - `packages/contracts/src/seasons.test.ts` (15 tests: `seasonStatus` boundaries, `endsOn <= startsOn`, strict `standingRowSchema`/`leaderboardRowSchema` stripping/rejecting extra fields)
   - `packages/trading-store/src/reset.db.test.ts`, `apps/api/src/trading/accounts.db.test.ts`
@@ -67,6 +84,12 @@
   - `apps/api/src/leaderboard/routes.db.test.ts` (opt-in default false, `PUT /me/settings` preserving `dashboard_layout` & invalidating Valkey cache, 1m/3m TWR & drawdown ranking, insufficient history excluded, competition accounts excluded, Valkey `lb:{kind}:{range}` TTL & hit)
   - `data/tests/test_season_standings.py` (eligibility thresholds, disqualified excluded, TWR & drawdown tie-break, final snapshot after `ends_on`, idempotent re-run, `portfolio_nav` covering competition accounts)
   - `data/tests/test_orchestration.py` (asset registration & `load_all_definitions()` check)
+  - `apps/web/src/pages/seasons/SeasonsPage.test.tsx` (status filters, upcoming-only join & `"Đã tham gia"`, guest/unverified guards, `"Chưa đủ điều kiện"` BR-93 note, finished top-10 orders panel)
+  - `apps/web/src/pages/leaderboard/LeaderboardPage.test.tsx` (`1m`/`3m` & `base`/`derivatives` switching and vi-VN % formatting)
+  - `apps/web/src/pages/account/PublicPerformanceToggle.test.tsx` (`"Công khai hiệu suất"` toggle calling `PUT /me/settings`)
+  - `apps/web/src/trading/TradePage.test.tsx` & `apps/web/src/pages/dashboard/DashboardPage.test.tsx` (competition account options labeled with season name)
+  - `apps/web/src/pages/admin/seasons/AdminSeasonsPage.test.tsx` (8 tests: non-admin `"Không có quyền"` with zero admin/season API calls, admin header link, guest redirect, 1-month `endsOn` clamping + `parseViNumber` create, locked non-upcoming controls, edit/cancel upcoming, entries list + 1..300 char disqualify reason validation)
+  - `apps/web/e2e/seasons.spec.ts` (Playwright E2E: register, verify via Mailpit, login, open `/seasons/${E2E_UPCOMING_SEASON_ID}`, join season, verify `"Đã tham gia"` persists on reload)
 
 ## Key Gotchas
 
@@ -75,3 +98,6 @@
 - **Final-day standings capture (`season_standings.py`):** `_ACTIVE_SEASONS_SQL` selects running seasons (`starts_on <= trading_date <= ends_on`) **and** finished seasons that do not yet have any `season_standings` row with `date >= ends_on` (ignoring the current `trading_date` so same-day re-runs remain idempotent). All NAV and fill queries clamp to `cutoff_date = min(trading_date, ends_on)` so post-season dates never alter final rankings.
 - **Settings upsert preserves `dashboard_layout`:** `saveUserSettings` inserts `DEFAULT_DASHBOARD_LAYOUT` only on new rows and updates only `public_performance` and `updated_at` on conflict, then calls `bumpLeaderboardGeneration` so opt-in/opt-out takes effect immediately (see Drift).
 - **Competition accounts in `portfolio_nav_daily`:** `compute_portfolio_nav` snapshots all non-closed `base`/`derivatives` accounts regardless of `purpose`, so competition accounts automatically receive daily `twr_index` rows consumed by `season_standings` while `GET /leaderboard` explicitly filters `paper_accounts.purpose = 'personal'`.
+- **Competition account labels & selectors on `/trade` and `/dashboard` (P7.5):** `/accounts` returns `purpose` and `seasonId` without duplicating season names; both `TradePage` and `DashboardPage` call `useMySeasons(hasCompetition)` to map `seasonId` → `"Thi đấu: <name>"`. On `/trade`, `AccountToolbar` shows `PeriodSelect` for derivatives too whenever `hasCompetition` is true and suppresses `ResetAccountDialog` for `purpose === "competition"`. On `/dashboard`, `AccountOverviewWidget` omits personal derivatives NAV (`activeDerivatives = undefined`) when a competition account is selected so personal and competition metrics are never mixed.
+- **Lazy `/admin/seasons` guard & zero premature fetches (P7.5):** `AdminSeasonsPage` checks `me?.role !== "admin"` before mounting `AdminSeasonsContent` (which owns `useSeasons()`), ensuring non-admin sessions render `"Không có quyền"` with zero `/admin/*` or `/seasons*` requests while `RequireAuth` redirects guests to `/login` and `React.lazy` keeps admin code out of the main bundle.
+- **1-calendar-month `endsOn` clamping & vi-VN cash input (`season-form.ts`, P7.5):** `addOneCalendarMonth` clamps month-end dates (`2030-01-31` → `2030-02-28`) and stops auto-updating once the admin edits `endsOn` (`endsOnEdited`), while `initialCash` switches between `1.000.000.000` (base) and `500.000.000` (derivatives) until `initialCashEdited` is set and parses via `parseViNumber`.
