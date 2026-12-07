@@ -389,3 +389,15 @@ export {
   type PerformanceResult,
   type PerformanceSeriesPoint,
 } from "./performance.js";
+export {
+  DASHBOARD_GRID_COLS,
+  DASHBOARD_MAX_WIDGET_HEIGHT,
+  DASHBOARD_WIDGET_IDS,
+  dashboardLayoutSchema,
+  dashboardWidgetIdSchema,
+  dashboardWidgetLayoutSchema,
+  DEFAULT_DASHBOARD_LAYOUT,
+  type DashboardLayout,
+  type DashboardWidgetId,
+  type DashboardWidgetLayout,
+} from "./dashboard.js";

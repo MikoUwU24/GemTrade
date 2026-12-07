@@ -530,6 +530,12 @@ export interface Users {
   terms_accepted_at: Timestamp;
 }
 
+export interface UserSettings {
+  dashboard_layout: Json;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface WatchlistItems {
   position: number;
   symbol: string;
@@ -594,6 +600,7 @@ export interface DB {
   telegram_chats: TelegramChats;
   telegram_links: TelegramLinks;
   trading_calendar: TradingCalendar;
+  user_settings: UserSettings;
   users: Users;
   watchlist_items: WatchlistItems;
   watchlists: Watchlists;
