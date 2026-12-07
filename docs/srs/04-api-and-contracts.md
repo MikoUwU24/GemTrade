@@ -127,6 +127,13 @@ Chi tiết screener: giới hạn `SCREEN_MAX_CONDITIONS = 10` và `SAVED_SCREEN
 
 Chi tiết hiệu suất (`apps/api/src/performance/queries.ts`, `getUserPerformance`): đọc `public.portfolio_nav_daily` của tài khoản `status = 'active'` và `purpose = 'personal'` thuộc người dùng (`combined` cộng `nav` và `net_flow` theo ngày), cắt cửa sổ theo `range` tính từ ngày NAV mới nhất, ghép `gold.benchmark_daily` theo `benchmark`, chuẩn hoá đường danh mục (TWR) và đường benchmark về gốc `100` tại ngày đầu cửa sổ, và gọi `computeMetrics` (`@gemtrade/trading-core`) với `RISK_FREE_RATE_ANNUAL = 0.05` (⚠ cấu hình được sau). Chưa có dòng NAV trả `200` với `series: []` và mọi trường `metrics` bằng `null` (vẫn kiểm sự tồn tại của `gold.benchmark_daily`, thiếu bảng Postgres `42P01` ném `PerformanceDataMissingError` → `503 PERFORMANCE_DATA_MISSING`).
 
+### Bảng điều khiển — Dashboard (`apps/api/src/dashboard/routes.ts`, hook `requireVerifiedUser`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /dashboard/layout` | V | | 200 `DashboardLayout` (đọc `user_settings.dashboard_layout`, chưa có dòng trả `DEFAULT_DASHBOARD_LAYOUT`) | 401, 403 |
+| `PUT /dashboard/layout` | V | `DashboardLayout` (`dashboardLayoutSchema`: danh sách `widgets[]` gồm `id`, `x`, `y`, `w`, `h`, không trùng `id`, `x + w <= 12`) | 200 `DashboardLayout` (upsert `public.user_settings` với `updated_at = clock()`) | 400 `VALIDATION_FAILED`, 401, 403 |
+
 ## 3. Mã lỗi problem+json
 
 Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phát từ `apps/api/src/problem.ts` (`toProblem`) và route. Mã đã lộ ra client là hợp đồng: không đổi tên, chỉ thêm.
@@ -245,6 +252,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
 | `screener.ts` | `SCREEN_MAX_CONDITIONS = 10`, `SCREEN_PAGE_MAX = 200`, `SCREEN_PAGE_DEFAULT = 50`, `SCREEN_EXPORT_MAX_ROWS = 2000`, `SAVED_SCREENS_MAX = 20`, `SCREENER_NUMERIC_FIELDS`, `SCREENER_ENUM_FIELDS`, `SCREENER_BOOLEAN_FIELDS`, `SCREENER_FIELD_IDS`, `screenConditionSchema`, `screenQuerySchema`, `screenRowSchema`, `screenResultSchema`, `screenerFieldInfoSchema` (TS-only), `SCREENER_PRESETS`, `derivativeScreenQuerySchema`, `derivativeScreenRowSchema`, `derivativeScreenResultSchema`, `savedScreenWriteSchema`, `savedScreenSchema`, `savedScreenListSchema` |
 | `performance.ts` | `RISK_FREE_RATE_ANNUAL = 0.05` (⚠ cấu hình được sau), `PERFORMANCE_RANGES`, `BENCHMARK_SYMBOLS`, `PERFORMANCE_ACCOUNTS`, `performanceRangeSchema`, `benchmarkSymbolSchema`, `performanceAccountSchema`, `performanceQuerySchema`, `performanceMetricsSchema`, `performanceSeriesPointSchema`, `performanceResultSchema` |
+| `dashboard.ts` | `DASHBOARD_GRID_COLS = 12`, `DASHBOARD_MAX_WIDGET_HEIGHT = 12`, `DASHBOARD_WIDGET_IDS` (`account_overview`, `performance`, `allocation`, `watchlist_mini`, `recent_alerts`, `market_indices`, `top_movers`, `screen_watch`), `dashboardWidgetIdSchema`, `dashboardWidgetLayoutSchema`, `dashboardLayoutSchema`, `DEFAULT_DASHBOARD_LAYOUT` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -268,6 +276,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data plane, batch | `portfolio_nav_daily` (`PK (account_id, date)`, `ON DELETE CASCADE` theo `paper_accounts`, index `portfolio_nav_daily_date_idx`) | `20270412000001_portfolio_nav_daily.sql` |
 | API / Worker, notifications | `notifications` (`dispatched_at`, `UNIQUE (user_id, dedupe_key)`, partial index `WHERE dispatched_at IS NULL`, `notifications_type_check` gồm `screen_changed`), `notification_preferences`, `notification_settings`, `notification_deliveries`, `telegram_links`, `telegram_chats`, `push_subscriptions` | `20270222000001_notifications.sql`, `20270308000002_notification_delivery.sql`, `20270405000002_notification_screen_changed.sql` |
 | API, screener | `saved_screens` (`UNIQUE (user_id, name)`, `CHECK (char_length(name) BETWEEN 1 AND 80)`, `saved_screens_user_updated_idx`) | `20270405000001_saved_screens.sql` |
+| API, dashboard | `user_settings` (`user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE`, `dashboard_layout jsonb`, `updated_at`) | `20270419000001_user_settings.sql` |
 | API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

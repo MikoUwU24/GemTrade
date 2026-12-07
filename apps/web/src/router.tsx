@@ -1,10 +1,11 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   createRootRoute,
   createRoute,
   createRouter,
   Outlet,
   stripSearchParams,
+  useNavigate,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
@@ -13,6 +14,7 @@ import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { RequireAuth } from "./auth/RequireAuth";
+import { useMe } from "./auth/use-me";
 import { AccountPage } from "./pages/account/AccountPage";
 import { AlertsPage } from "./pages/alerts/AlertsPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
@@ -21,11 +23,20 @@ import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
+import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { HomePage } from "./pages/home/HomePage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
+import { ScreenerPage } from "./pages/screener/ScreenerPage";
+import {
+  SCREENER_SEARCH_DEFAULTS,
+  screenerSearchSchema,
+  screenQueryToSearch,
+  searchToScreenQuery,
+} from "./pages/screener/screener-search";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
+import type { ScreenQuery } from "@gemtrade/contracts";
 
 function AppLayout() {
   return (
@@ -40,10 +51,43 @@ function AppLayout() {
 
 const rootRoute = createRootRoute({ component: AppLayout });
 
+function IndexRoute() {
+  const { me, isLoading } = useMe();
+  const navigate = useNavigate();
+  const hasRedirected = useRef(false);
+
+  useEffect(() => {
+    if (isLoading || me === null || hasRedirected.current) return;
+    hasRedirected.current = true;
+    void navigate({ to: "/dashboard", replace: true });
+  }, [isLoading, me, navigate]);
+
+  if (me !== null) return null;
+  return <HomePage />;
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
+  component: IndexRoute,
+});
+
+const marketRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market",
   component: HomePage,
+});
+
+const dashboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/dashboard",
+  component: function DashboardRoute() {
+    return (
+      <RequireAuth>
+        <DashboardPage />
+      </RequireAuth>
+    );
+  },
 });
 
 const SYMBOL_SEARCH_DEFAULTS = { tf: "1D", ind: "" } as const;
@@ -176,9 +220,29 @@ const alertsRoute = createRoute({
   },
 });
 
+const screenerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/screener",
+  validateSearch: screenerSearchSchema,
+  search: { middlewares: [stripSearchParams(SCREENER_SEARCH_DEFAULTS)] },
+  component: function ScreenerRoute() {
+    const search = screenerRoute.useSearch();
+    const navigate = screenerRoute.useNavigate();
+    const query = searchToScreenQuery(search);
+    const handleQueryChange = useCallback(
+      (next: ScreenQuery) => void navigate({ search: screenQueryToSearch(next) }),
+      [navigate],
+    );
+    return <ScreenerPage query={query} onQueryChange={handleQueryChange} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  marketRoute,
+  dashboardRoute,
   boardRoute,
+  screenerRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,
