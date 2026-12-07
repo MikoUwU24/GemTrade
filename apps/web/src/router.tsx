@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { lazy, Suspense, useCallback } from "react";
 import {
   createRootRoute,
   createRoute,
@@ -41,6 +41,11 @@ import { SeasonsPage } from "./pages/seasons/SeasonsPage";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
 import type { ScreenQuery } from "@gemtrade/contracts";
+
+const LazyAdminSeasonsPage = lazy(async () => {
+  const adminModule = await import("./pages/admin/seasons/AdminSeasonsPage");
+  return { default: adminModule.AdminSeasonsPage };
+});
 
 function AppLayout() {
   return (
@@ -272,6 +277,20 @@ const leaderboardRoute = createRoute({
   component: LeaderboardPage,
 });
 
+const adminSeasonsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/seasons",
+  component: function AdminSeasonsRoute() {
+    return (
+      <RequireAuth>
+        <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Đang tải...</p>}>
+          <LazyAdminSeasonsPage />
+        </Suspense>
+      </RequireAuth>
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   marketRoute,
@@ -283,6 +302,7 @@ const routeTree = rootRoute.addChildren([
   seasonsRoute,
   seasonDetailRoute,
   leaderboardRoute,
+  adminSeasonsRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,
