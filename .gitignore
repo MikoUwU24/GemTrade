@@ -49,6 +49,7 @@ docs/superpowers/plans/*
 infra/.env
 data/.venv/
 data/.bronze/
+data/.gold/
 data/dbt/target/
 data/dbt/logs/
 data/dbt/dbt_packages/

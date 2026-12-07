@@ -40,6 +40,7 @@ from gemtrade_data.jobs.financials_sync import (
 from gemtrade_data.jobs.financials_sync import (
     JOB_NAME as FINANCIALS_JOB_NAME,
 )
+from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
@@ -60,6 +61,7 @@ FUTURES_DAILY_METADATA_KEYS = ("contracts", "without_bars")
 ALERTS_1D_METADATA_KEYS = ("alerts", "fired", "skipped_missing_bar")
 ALERTS_HOUSEKEEPING_METADATA_KEYS = ("expired", "inactive", "notifications")
 PORTFOLIO_NAV_METADATA_KEYS = ("accounts", "missingPrices")
+GOLD_PARQUET_METADATA_KEYS = ("years", "files")
 FINANCIALS_METADATA_KEYS = (
     "symbols_ok",
     "symbols_empty",
@@ -204,6 +206,20 @@ def indicators_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome))
 
 
+@asset(group_name=EOD_GROUP, deps=[indicators_daily])
+def gold_parquet(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    settings = gemtrade.settings()
+    trading_date = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "gold_parquet",
+            trading_date.isoformat(),
+            lambda: export_gold_parquet(conn, settings),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, GOLD_PARQUET_METADATA_KEYS))
+
+
 @asset(group_name=EOD_GROUP, deps=[indicators_daily, futures_daily_bars])
 def alerts_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     now = gemtrade.now()
@@ -284,6 +300,7 @@ EOD_ASSETS = [
     trading_calendar,
     futures_daily_bars,
     indicators_daily,
+    gold_parquet,
     alerts_1d,
     corporate_actions_postcheck,
     trading_mark_to_market,
