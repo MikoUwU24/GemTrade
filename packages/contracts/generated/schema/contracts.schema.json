@@ -1439,6 +1439,404 @@
       ],
       "additionalProperties": false,
       "title": "PerformanceMetrics"
+    },
+    "BenchmarkSymbol": {
+      "type": "string",
+      "enum": [
+        "VNINDEX",
+        "VN30",
+        "HNXINDEX"
+      ],
+      "title": "BenchmarkSymbol"
+    },
+    "NotificationType": {
+      "type": "string",
+      "enum": [
+        "alert_fired",
+        "alert_expired",
+        "alert_disabled",
+        "order_filled",
+        "margin_warning",
+        "margin_liquidation",
+        "futures_settled",
+        "email_limit_reached",
+        "screen_changed",
+        "backtest_done"
+      ],
+      "title": "NotificationType"
+    },
+    "BacktestStatus": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "done",
+        "failed"
+      ],
+      "title": "BacktestStatus"
+    },
+    "BacktestExitReason": {
+      "type": "string",
+      "enum": [
+        "signal",
+        "take_profit",
+        "stop_loss",
+        "max_hold",
+        "end_of_period"
+      ],
+      "title": "BacktestExitReason"
+    },
+    "BacktestUniverse": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "symbol"
+            },
+            "symbol": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            }
+          },
+          "required": [
+            "kind",
+            "symbol"
+          ],
+          "additionalProperties": false,
+          "title": "BacktestSymbolUniverse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "watchlist"
+            },
+            "watchlistId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": [
+            "kind",
+            "watchlistId"
+          ],
+          "additionalProperties": false,
+          "title": "BacktestWatchlistUniverse"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "screen"
+            },
+            "screenId": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "required": [
+            "kind",
+            "screenId"
+          ],
+          "additionalProperties": false,
+          "title": "BacktestScreenUniverse"
+        }
+      ],
+      "title": "BacktestUniverse"
+    },
+    "BacktestSpec": {
+      "type": "object",
+      "properties": {
+        "universe": {
+          "$ref": "#/$defs/BacktestUniverse"
+        },
+        "from": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "to": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "timeframe": {
+          "default": "1D",
+          "type": "string",
+          "const": "1D"
+        },
+        "entry": {
+          "minItems": 1,
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clause"
+          }
+        },
+        "exit": {
+          "default": [],
+          "maxItems": 3,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Clause"
+          }
+        },
+        "takeProfitPct": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10
+        },
+        "stopLossPct": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "maxHoldDays": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 2500
+        },
+        "positionPctNav": {
+          "default": 0.1,
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "maxPositions": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "initialCash": {
+          "default": 1000000000,
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "benchmark": {
+          "$ref": "#/$defs/BenchmarkSymbol"
+        }
+      },
+      "required": [
+        "universe",
+        "from",
+        "to",
+        "timeframe",
+        "entry",
+        "exit",
+        "positionPctNav",
+        "maxPositions",
+        "initialCash",
+        "benchmark"
+      ],
+      "additionalProperties": false,
+      "title": "BacktestSpec"
+    },
+    "BacktestEquityPoint": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "equity": {
+          "type": "number"
+        },
+        "benchmark": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "date",
+        "equity",
+        "benchmark"
+      ],
+      "additionalProperties": false,
+      "title": "BacktestEquityPoint"
+    },
+    "BacktestTrade": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1
+        },
+        "entryDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "exitDate": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "entryPrice": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "exitPrice": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "quantity": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "pnl": {
+          "type": "number"
+        },
+        "pnlPct": {
+          "type": "number"
+        },
+        "fee": {
+          "type": "number",
+          "minimum": 0
+        },
+        "tax": {
+          "type": "number",
+          "minimum": 0
+        },
+        "exitReason": {
+          "$ref": "#/$defs/BacktestExitReason"
+        }
+      },
+      "required": [
+        "symbol",
+        "entryDate",
+        "exitDate",
+        "entryPrice",
+        "exitPrice",
+        "quantity",
+        "pnl",
+        "pnlPct",
+        "fee",
+        "tax",
+        "exitReason"
+      ],
+      "additionalProperties": false,
+      "title": "BacktestTrade"
+    },
+    "BacktestMetrics": {
+      "type": "object",
+      "properties": {
+        "twr": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxDrawdown": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volatility": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sharpe": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "beta": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "alpha": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "winRate": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "avgTradePnl": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tradeCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "twr",
+        "maxDrawdown",
+        "volatility",
+        "sharpe",
+        "beta",
+        "alpha",
+        "winRate",
+        "avgTradePnl",
+        "tradeCount"
+      ],
+      "additionalProperties": false,
+      "title": "BacktestMetrics"
+    },
+    "BacktestResult": {
+      "type": "object",
+      "properties": {
+        "equity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BacktestEquityPoint"
+          }
+        },
+        "trades": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BacktestTrade"
+          }
+        },
+        "metrics": {
+          "$ref": "#/$defs/BacktestMetrics"
+        },
+        "disclaimer": {
+          "default": "Kết quả quá khứ không đảm bảo kết quả tương lai; mô phỏng không tính trượt giá thực tế và thanh khoản. Dữ liệu sử dụng giá điều chỉnh (đã phản ánh cổ tức/chia tách), không cộng thêm cổ tức tiền mặt riêng.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "equity",
+        "trades",
+        "metrics",
+        "disclaimer"
+      ],
+      "additionalProperties": false,
+      "title": "BacktestResult"
     }
   }
 }

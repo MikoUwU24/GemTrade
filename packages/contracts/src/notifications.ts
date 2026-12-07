@@ -13,6 +13,7 @@ export const NOTIFICATION_TYPES = [
   "futures_settled",
   "email_limit_reached",
   "screen_changed",
+  "backtest_done",
 ] as const;
 
 export const NOTIFICATION_CATEGORIES = [
@@ -25,7 +26,9 @@ export const NOTIFICATION_CATEGORIES = [
 
 export const NOTIFICATION_CHANNELS = ["email", "telegram", "push"] as const;
 
-export const notificationTypeSchema = z.enum(NOTIFICATION_TYPES);
+export const notificationTypeSchema = z
+  .enum(NOTIFICATION_TYPES)
+  .meta({ title: "NotificationType" });
 export const notificationCategorySchema = z.enum(NOTIFICATION_CATEGORIES);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
 
@@ -43,6 +46,7 @@ export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory
   futures_settled: "expiry",
   email_limit_reached: "system",
   screen_changed: "alerts",
+  backtest_done: "system",
 };
 
 const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

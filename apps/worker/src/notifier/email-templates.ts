@@ -148,6 +148,22 @@ function formatScreenChanged(payload: Readonly<Record<string, unknown>>): Notifi
   };
 }
 
+function formatBacktestDone(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const status = readString(payload, "status");
+  if (status === "failed") {
+    return {
+      subject: "Backtest thất bại trên GemTrade",
+      summary: "Lần chạy backtest của bạn đã gặp lỗi. Mở GemTrade để xem chi tiết.",
+    };
+  }
+  const tradeCount = readNonNegativeInt(payload, "tradeCount");
+  const detail = tradeCount > 0 ? ` với ${String(tradeCount)} lệnh giao dịch` : "";
+  return {
+    subject: "Backtest đã hoàn thành trên GemTrade",
+    summary: `Lần chạy backtest của bạn đã hoàn thành${detail}. Mở GemTrade để xem kết quả chi tiết.`,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -158,6 +174,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<st
   futures_settled: formatFuturesSettled,
   email_limit_reached: formatEmailLimitReached,
   screen_changed: formatScreenChanged,
+  backtest_done: formatBacktestDone,
 };
 
 function describeNotification(notification: Notification): NotificationCopy {

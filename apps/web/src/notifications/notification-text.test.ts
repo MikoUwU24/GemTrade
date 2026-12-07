@@ -47,6 +47,11 @@ describe("formatNotification", () => {
         enteredCount: 2,
         exitedCount: 1,
       },
+      backtest_done: {
+        runId: "22222222-2222-4222-8222-222222222222",
+        status: "done",
+        tradeCount: 12,
+      },
     };
 
     for (const type of NOTIFICATION_TYPES) {
@@ -124,5 +129,31 @@ describe("formatNotification trading and system types", () => {
     expect(screenChanged.body).toContain("2");
     expect(screenChanged.body).toContain("1");
     expect(screenChanged.href).toBe("/screener");
+  });
+});
+
+describe("formatNotification backtest_done", () => {
+  it("formats completed and failed backtest_done notifications and routes to /backtest", () => {
+    const backtestDone = formatNotification({
+      type: "backtest_done",
+      payload: {
+        runId: "22222222-2222-4222-8222-222222222222",
+        status: "done",
+        tradeCount: 12,
+      },
+    });
+    expect(backtestDone.title).toContain("Backtest");
+    expect(backtestDone.body).toContain("12");
+    expect(backtestDone.href).toBe("/backtest");
+
+    const backtestFailed = formatNotification({
+      type: "backtest_done",
+      payload: {
+        runId: "22222222-2222-4222-8222-222222222222",
+        status: "failed",
+      },
+    });
+    expect(backtestFailed.title).toContain("thất bại");
+    expect(backtestFailed.href).toBe("/backtest");
   });
 });

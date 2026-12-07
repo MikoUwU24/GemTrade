@@ -13,6 +13,7 @@ const VN_TIME_ZONE = "Asia/Ho_Chi_Minh";
 const FALLBACK_HREF = "/notifications";
 const TRADE_HREF = "/trade";
 const SCREENER_HREF = "/screener";
+const BACKTEST_HREF = "/backtest";
 
 const VI_NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN");
 const ORDER_SIDE_LABELS: Readonly<Record<string, string>> = {
@@ -176,6 +177,24 @@ function formatScreenChanged(payload: Payload): NotificationDisplay {
   };
 }
 
+function formatBacktestDone(payload: Payload): NotificationDisplay {
+  const status = readString(payload, "status");
+  if (status === "failed") {
+    return {
+      title: "Backtest thất bại",
+      body: "Lần chạy backtest của bạn gặp lỗi. Bấm để xem chi tiết.",
+      href: BACKTEST_HREF,
+    };
+  }
+  const tradeCount = readCount(payload, "tradeCount");
+  const detail = tradeCount > 0 ? ` (${String(tradeCount)} lệnh)` : "";
+  return {
+    title: "Backtest đã hoàn thành",
+    body: `Kết quả backtest của bạn đã sẵn sàng${detail}.`,
+    href: BACKTEST_HREF,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -186,6 +205,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => Notifi
   futures_settled: formatFuturesSettled,
   email_limit_reached: formatEmailLimitReached,
   screen_changed: formatScreenChanged,
+  backtest_done: formatBacktestDone,
 };
 
 export function formatNotification(notification: Pick<Notification, "type" | "payload">): NotificationDisplay {

@@ -445,6 +445,8 @@ function resolveNotificationUrl(notification: Notification, appOrigin: string): 
       return `${appOrigin}/notifications`;
     case "screen_changed":
       return `${appOrigin}/screener`;
+    case "backtest_done":
+      return `${appOrigin}/backtest`;
   }
 }
 

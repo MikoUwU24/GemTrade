@@ -157,7 +157,27 @@ services:
     stop_grace_period: 30s
     restart: unless-stopped
 
+  backtest-worker:
+    build: *data-build
+    image: gemtrade-data:local
+    profiles: ["batch"]
+    init: true
+    command: gemtrade-data backtest-worker
+    environment:
+      DATABASE_URL: postgres://gemtrade:gemtrade@postgres:5432/gemtrade?sslmode=disable
+      VALKEY_URL: redis://valkey:6379/0
+      GOLD_URI: file:///gold
+    volumes:
+      - gold:/gold:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+    restart: unless-stopped
+
 volumes:
   pgdata:
   bronze:
+  gold:
   dagster_home:

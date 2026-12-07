@@ -7,7 +7,7 @@ export const PERFORMANCE_RANGES = ["1w", "1m", "3m", "6m", "ytd", "1y", "all"] a
 export const performanceRangeSchema = z.enum(PERFORMANCE_RANGES);
 
 export const BENCHMARK_SYMBOLS = ["VNINDEX", "VN30", "HNXINDEX"] as const;
-export const benchmarkSymbolSchema = z.enum(BENCHMARK_SYMBOLS);
+export const benchmarkSymbolSchema = z.enum(BENCHMARK_SYMBOLS).meta({ title: "BenchmarkSymbol" });
 
 export const PERFORMANCE_ACCOUNTS = ["base", "derivatives", "combined"] as const;
 export const performanceAccountSchema = z.enum(PERFORMANCE_ACCOUNTS);

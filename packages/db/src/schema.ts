@@ -69,6 +69,26 @@ export interface AuthTokens {
   user_id: string;
 }
 
+export interface BacktestResults {
+  equity: Json;
+  metrics: Json;
+  run_id: string;
+  trades: Json;
+}
+
+export interface BacktestRuns {
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  resolved_symbols: string[];
+  spec: Json;
+  started_at: Timestamp | null;
+  status: Generated<string>;
+  user_id: string;
+  warnings: Generated<string[]>;
+}
+
 export interface CashBalances {
   account_id: string;
   available: Generated<number>;
@@ -556,6 +576,8 @@ export interface DB {
   alert_events: AlertEvents;
   alerts: Alerts;
   auth_tokens: AuthTokens;
+  backtest_results: BacktestResults;
+  backtest_runs: BacktestRuns;
   cash_balances: CashBalances;
   company_profiles: CompanyProfiles;
   continuous_futures: ContinuousFutures;
