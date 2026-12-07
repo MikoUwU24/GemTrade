@@ -52,6 +52,8 @@
 
 ## Key Gotchas
 
+- **Pending exits persist (review fix 2026-12-07):** once an exit reason fires (signal, TP, SL, max hold) it stays pending until the sale fills. A sale blocked by T+2, the floor or a missing bar is retried at the next open, so a one-day exit condition such as `crosses_below` is not lost. Buys are not carried over: a blocked buy is retried only if the entry signal is still true. Test `test_exit_blocked_by_t_plus_2_is_kept_until_it_can_execute`.
+
 - **S3/R2 non-atomic rename**: `_write_parquet` uses `.tmp` + `os.replace` for `LocalFileSystem`, and direct write for S3/R2.
 - **DuckDB 2.0.1 API**: `fetchone()` was removed on `DuckDBPyRelation` and `.pl()` is not on `DuckDBPyConnection`; `load_bars` uses `con.execute(...).fetchall()` → `pl.DataFrame(..., orient="row")`.
 - **Retention preserves `backtest_runs`**: Pruning beyond 20 deletes rows from `backtest_results` only, keeping `backtest_runs` intact so `POST /backtests` daily rate-limit counts (BR-105) remain accurate.
