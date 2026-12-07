@@ -22,6 +22,7 @@ import {
   SeasonNotFoundError,
   SeasonRegistrationClosedError,
 } from "./queries.js";
+import { registerPublicStandingsRoutes } from "./standings.js";
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -132,5 +133,6 @@ export const seasonRoutes: FastifyPluginAsync<SeasonRoutesOptions> = async (
   options,
 ) => {
   registerPublicSeasonRoutes(app, options);
+  registerPublicStandingsRoutes(app, options);
   registerUserSeasonRoutes(app, options);
 };

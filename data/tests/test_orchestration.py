@@ -47,6 +47,7 @@ EOD_ASSETS = {
     "trading_mark_to_market",
     "trading_ledger_reconcile",
     "portfolio_nav",
+    "season_standings",
     *CATALOG_ASSETS,
 }
 
@@ -213,6 +214,13 @@ def test_portfolio_nav_depends_on_trading_ledger_reconcile() -> None:
     assert AssetKey("trading_ledger_reconcile") in nav.dependency_keys
     eod_job = defs.resolve_job_def("nightly_eod")
     assert AssetKey("portfolio_nav") in eod_job.asset_layer.executable_asset_keys
+
+
+def test_season_standings_depends_on_portfolio_nav() -> None:
+    standings = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("season_standings"))
+    assert AssetKey("portfolio_nav") in standings.dependency_keys
+    eod_job = defs.resolve_job_def("nightly_eod")
+    assert AssetKey("season_standings") in eod_job.asset_layer.executable_asset_keys
 
 
 def test_alerts_1d_depends_on_indicators_daily_and_futures_daily_bars() -> None:
@@ -519,6 +527,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     assert jobs.index("futures_daily_bars") < jobs.index("trading_mark_to_market")
     assert jobs.index("trading_mark_to_market") < jobs.index("trading_reconcile_ledger")
     assert jobs.index("trading_reconcile_ledger") < jobs.index("portfolio_nav")
+    assert jobs.index("portfolio_nav") < jobs.index("season_standings")
     assert set(jobs) == {
         "seed_instruments",
         "seed_derivatives",
@@ -533,6 +542,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "trading_mark_to_market",
         "trading_reconcile_ledger",
         "portfolio_nav",
+        "season_standings",
     }
     assert all(
         _check_passed(result, name)
