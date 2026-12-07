@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { problemCodeSchema } from "./market.js";
 import {
+  SAVED_SCREENS_MAX,
   SCREEN_EXPORT_MAX_ROWS,
   SCREEN_MAX_CONDITIONS,
   SCREEN_PAGE_DEFAULT,
@@ -11,6 +12,9 @@ import {
   SCREENER_NUMERIC_FIELDS,
   SCREENER_PRESETS,
   derivativeScreenQuerySchema,
+  savedScreenListSchema,
+  savedScreenSchema,
+  savedScreenWriteSchema,
   screenConditionSchema,
   screenQuerySchema,
   screenResultSchema,
@@ -20,6 +24,9 @@ import {
 } from "./screener.js";
 
 const EXPECTED_MAX_CONDITIONS = 10;
+const EXPECTED_SAVED_SCREENS_MAX = 20;
+const EXPECTED_SAVED_SCREEN_NAME_MAX = 80;
+const OVER_MAX_SAVED_SCREEN_NAME = EXPECTED_SAVED_SCREEN_NAME_MAX + 1;
 const EXPECTED_PAGE_MAX = 200;
 const EXPECTED_PAGE_DEFAULT = 50;
 const EXPECTED_EXPORT_MAX_ROWS = 2000;
@@ -46,6 +53,59 @@ describe("screener constants and field catalogs", () => {
 
   it("includes screener problem codes in problemCodeSchema", () => {
     expect(problemCodeSchema.parse("SCREENER_SNAPSHOT_MISSING")).toBe("SCREENER_SNAPSHOT_MISSING");
+    expect(problemCodeSchema.parse("SCREEN_LIMIT_REACHED")).toBe("SCREEN_LIMIT_REACHED");
+    expect(problemCodeSchema.parse("SCREEN_NAME_TAKEN")).toBe("SCREEN_NAME_TAKEN");
+  });
+});
+
+describe("savedScreen schemas", () => {
+  it("exposes SAVED_SCREENS_MAX = 20 and validates savedScreenWriteSchema", () => {
+    expect(SAVED_SCREENS_MAX).toBe(EXPECTED_SAVED_SCREENS_MAX);
+
+    const parsed = savedScreenWriteSchema.parse({
+      name: "  Giá trị VN30  ",
+      query: { conditions: [{ field: "pe", op: "lt", value: 12 }] },
+    });
+    expect(parsed.name).toBe("Giá trị VN30");
+    expect(parsed.notifyOnChange).toBe(false);
+    expect(parsed.query.limit).toBe(SCREEN_PAGE_DEFAULT);
+
+    expect(
+      savedScreenWriteSchema.safeParse({ name: "   ", query: { conditions: [] } }).success,
+    ).toBe(false);
+    expect(
+      savedScreenWriteSchema.safeParse({
+        name: "a".repeat(OVER_MAX_SAVED_SCREEN_NAME),
+        query: { conditions: [] },
+      }).success,
+    ).toBe(false);
+    expect(
+      savedScreenWriteSchema.safeParse({
+        name: "Too many",
+        query: {
+          conditions: Array.from({ length: OVER_MAX_CONDITIONS }, () => ({
+            field: "pe",
+            op: "lt",
+            value: 12,
+          })),
+        },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates savedScreenSchema and savedScreenListSchema", () => {
+    const screen = savedScreenSchema.parse({
+      id: "0195f76e-1234-7000-8000-000000000001",
+      name: "Value picks",
+      query: { conditions: [] },
+      notifyOnChange: true,
+      createdAt: "2030-04-02T03:00:00.000Z",
+      updatedAt: "2030-04-02T03:00:00.000Z",
+    });
+    expect(screen.notifyOnChange).toBe(true);
+
+    const list = savedScreenListSchema.parse({ screens: [screen] });
+    expect(list.screens).toHaveLength(1);
   });
 });
 

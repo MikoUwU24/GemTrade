@@ -443,6 +443,8 @@ function resolveNotificationUrl(notification: Notification, appOrigin: string): 
       return `${appOrigin}/trade`;
     case "email_limit_reached":
       return `${appOrigin}/notifications`;
+    case "screen_changed":
+      return `${appOrigin}/screener`;
   }
 }
 

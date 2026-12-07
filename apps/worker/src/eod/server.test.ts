@@ -36,6 +36,7 @@ function makeRegistry(overrides: Partial<EodJobRegistry> = {}): EodJobRegistry {
     ["expire-instruments"]: ok("expire-instruments"),
     ["mark-to-market"]: ok("mark-to-market"),
     ["reconcile-ledger"]: ok("reconcile-ledger"),
+    ["screen-diff"]: ok("screen-diff"),
     ...overrides,
   };
 }

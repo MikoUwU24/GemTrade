@@ -1,6 +1,7 @@
 -- Test fixture DDL for apps/api screener tests.
 -- Must stay in sync (column names, types, and ordinal order) with
--- data/dbt/models/gold/screener_snapshot.sql; verified by
+-- data/dbt/models/gold/screener_snapshot.sql and
+-- data/dbt/models/gold/screener_snapshot_history.sql; verified by
 -- data/tests/test_screener_snapshot.py::test_api_fixture_matches_model.
 CREATE TABLE gold.screener_snapshot (
     as_of date,
@@ -49,4 +50,8 @@ CREATE TABLE gold.screener_snapshot (
     macd_cross_down_age smallint,
     dividend_ttm_per_share numeric,
     built_at timestamptz
+);
+
+CREATE TABLE gold.screener_snapshot_history (
+    LIKE gold.screener_snapshot
 );

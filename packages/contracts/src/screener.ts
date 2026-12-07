@@ -4,7 +4,9 @@ export const SCREEN_MAX_CONDITIONS = 10;
 export const SCREEN_PAGE_MAX = 200;
 export const SCREEN_PAGE_DEFAULT = 50;
 export const SCREEN_EXPORT_MAX_ROWS = 2000;
+export const SAVED_SCREENS_MAX = 20;
 
+const SAVED_SCREEN_NAME_MAX_LENGTH = 80;
 const SCREEN_COLUMNS_MAX = 30;
 const SCREEN_IN_VALUES_MIN = 1;
 const SCREEN_IN_VALUES_MAX = 50;
@@ -236,6 +238,31 @@ export const derivativeScreenResultSchema = z
   })
   .meta({ title: "DerivativeScreenResult" });
 
+export const savedScreenWriteSchema = z
+  .strictObject({
+    name: z.string().trim().min(1).max(SAVED_SCREEN_NAME_MAX_LENGTH),
+    query: screenQuerySchema,
+    notifyOnChange: z.boolean().default(false),
+  })
+  .meta({ title: "SavedScreenWrite" });
+
+export const savedScreenSchema = z
+  .strictObject({
+    id: z.uuid(),
+    name: z.string().min(1).max(SAVED_SCREEN_NAME_MAX_LENGTH),
+    query: screenQuerySchema,
+    notifyOnChange: z.boolean(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ title: "SavedScreen" });
+
+export const savedScreenListSchema = z
+  .strictObject({
+    screens: z.array(savedScreenSchema),
+  })
+  .meta({ title: "SavedScreenList" });
+
 export type ScreenerNumericField = z.infer<typeof screenerNumericFieldSchema>;
 export type ScreenerEnumField = z.infer<typeof screenerEnumFieldSchema>;
 export type ScreenerBooleanField = z.infer<typeof screenerBooleanFieldSchema>;
@@ -250,6 +277,9 @@ export type DerivativeScreenQuery = z.infer<typeof derivativeScreenQuerySchema>;
 export type DerivativeMoneyness = z.infer<typeof derivativeMoneynessSchema>;
 export type DerivativeScreenRow = z.infer<typeof derivativeScreenRowSchema>;
 export type DerivativeScreenResult = z.infer<typeof derivativeScreenResultSchema>;
+export type SavedScreenWrite = z.infer<typeof savedScreenWriteSchema>;
+export type SavedScreen = z.infer<typeof savedScreenSchema>;
+export type SavedScreenList = z.infer<typeof savedScreenListSchema>;
 
 export type ScreenerPresetId = "value" | "growth" | "momentum";
 

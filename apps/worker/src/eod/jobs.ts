@@ -11,6 +11,7 @@ import {
 
 import type { MatcherDeps } from "../matcher/matcher-deps.js";
 import { expireInactiveInstrumentOrders } from "./expire-instruments.js";
+import { runScreenDiff } from "./screen-diff.js";
 
 export type EodJob = (tradingDate: string) => Promise<InternalJobResult>;
 export type EodJobRegistry = Readonly<Record<InternalJobName, EodJob>>;
@@ -113,5 +114,6 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["expire-instruments"]: (tradingDate) => runExpireInstruments(deps, tradingDate),
     ["mark-to-market"]: (tradingDate) => runMarkToMarket(deps, tradingDate),
     ["reconcile-ledger"]: (tradingDate) => runReconcileLedger(deps, tradingDate),
+    ["screen-diff"]: (tradingDate) => runScreenDiff(deps, tradingDate),
   };
 }

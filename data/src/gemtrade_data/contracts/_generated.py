@@ -251,6 +251,7 @@ class Job(StrEnum):
     expire_instruments = "expire-instruments"
     mark_to_market = "mark-to-market"
     reconcile_ledger = "reconcile-ledger"
+    screen_diff = "screen-diff"
 
 
 class Status(StrEnum):

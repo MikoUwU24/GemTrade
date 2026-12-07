@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = [
   "margin_liquidation",
   "futures_settled",
   "email_limit_reached",
+  "screen_changed",
 ] as const;
 
 export const NOTIFICATION_CATEGORIES = [
@@ -41,6 +42,7 @@ export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory
   margin_liquidation: "margin",
   futures_settled: "expiry",
   email_limit_reached: "system",
+  screen_changed: "alerts",
 };
 
 const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

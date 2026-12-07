@@ -402,4 +402,34 @@ def screener_snapshot(context: AssetExecutionContext, gemtrade: Gemtrade) -> Non
     context.add_output_metadata(outcome_metadata(outcome, SCREENER_METADATA_KEYS))
 
 
-SCREENER_ASSETS = [screener_snapshot]
+def _latest_screener_as_of(conn: psycopg.Connection, fallback: date) -> date:
+    try:
+        row = conn.execute("SELECT max(as_of) FROM gold.screener_snapshot_history").fetchone()
+    except psycopg.errors.UndefinedTable:
+        conn.rollback()
+        return fallback
+    if row is not None and isinstance(row[0], date):
+        return row[0]
+    return fallback
+
+
+@asset(group_name=SCREENER_GROUP, deps=[screener_snapshot])
+def screen_diff(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Compare latest two screener snapshots and emit screen_changed notifications."""
+    fallback_date = gemtrade.now().date()
+    try:
+        jobs = gemtrade.trading_jobs()
+        with gemtrade.connect() as conn:
+            as_of = _latest_screener_as_of(conn, fallback_date)
+            outcome = run_recorded(
+                conn,
+                "screen_diff",
+                as_of.isoformat(),
+                lambda: job_outcome(jobs.run("screen-diff", as_of)),
+            )
+    except TradingJobsError as exc:
+        raise Failure(description=str(exc)) from exc
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+SCREENER_ASSETS = [screener_snapshot, screen_diff]

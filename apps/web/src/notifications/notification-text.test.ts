@@ -38,6 +38,15 @@ describe("formatNotification", () => {
       margin_liquidation: {},
       futures_settled: { symbol: "VN30F2605" },
       email_limit_reached: { limit: EMAIL_LIMIT },
+      screen_changed: {
+        screenId: "11111111-1111-4111-8111-111111111111",
+        screenName: "Cổ phiếu giá trị",
+        asOf: "2030-04-02",
+        entered: ["FPT", "VNM"],
+        exited: ["HPG"],
+        enteredCount: 2,
+        exitedCount: 1,
+      },
     };
 
     for (const type of NOTIFICATION_TYPES) {
@@ -98,5 +107,22 @@ describe("formatNotification trading and system types", () => {
     });
     expect(emailLimit.body).toContain("20");
     expect(emailLimit.href).toBe("/notifications");
+
+    const screenChanged = formatNotification({
+      type: "screen_changed",
+      payload: {
+        screenId: "11111111-1111-4111-8111-111111111111",
+        screenName: "Cổ phiếu giá trị",
+        asOf: "2030-04-02",
+        entered: ["FPT", "VNM"],
+        exited: ["HPG"],
+        enteredCount: 2,
+        exitedCount: 1,
+      },
+    });
+    expect(screenChanged.title).toContain("Cổ phiếu giá trị");
+    expect(screenChanged.body).toContain("2");
+    expect(screenChanged.body).toContain("1");
+    expect(screenChanged.href).toBe("/screener");
   });
 });

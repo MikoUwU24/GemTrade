@@ -83,6 +83,7 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `trading_ledger_reconcile` | `eod` | `trading_mark_to_market` | `POST /internal/jobs/reconcile-ledger` |
 | `financial_statements` | `fundamentals` | | `sync_financials` (`DEFAULT_MAX_SYMBOLS = 250`) |
 | `screener_snapshot` | `screener` | | `build_screener` (`dbt build --select +screener_snapshot+`) |
+| `screen_diff` | `screener` | `screener_snapshot` | `POST /internal/jobs/screen-diff` (`as_of` mới nhất trong `gold.screener_snapshot_history`, fallback `gemtrade.now().date()`) |
 
 Asset check (`orchestration/checks.py`): `ohlc_valid` (trên `ohlcv_1d`), `no_bars_on_non_trading_days` (trên `trading_calendar`), `rows_match_ohlcv` (trên `indicators_daily`). `run_recorded` ghi `job_runs` như CLI; `partial` coi là thành công, `failed` thành `Failure` (`financial_statements` gọi thẳng `sync_financials` vì hàm này tự gọi `run_job`, vẫn dùng chung `_raise_if_failed`).
 
