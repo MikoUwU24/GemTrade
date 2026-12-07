@@ -1,7 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { waitForVerificationLink } from "./mailpit";
+import { specClientHeaders } from "./support/client-ip";
 
+const SPEC_CLIENT_ID = 5;
 const PASSWORD = "E2e-Passw0rd!-long-enough";
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
 test("login, run Value preset on /screener, and view account_overview on /dashboard", async ({ page }) => {
   const email = `e2e+dashboard+${Date.now()}@example.test`;

@@ -1,8 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { waitForVerificationLink } from "./mailpit";
+import { specClientHeaders } from "./support/client-ip";
 import { E2E_UPCOMING_SEASON_ID, E2E_UPCOMING_SEASON_NAME } from "./support/seed";
 
+const SPEC_CLIENT_ID = 7;
 const PASSWORD = "E2e-Passw0rd!-long-enough";
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
 test("register, verify via Mailpit, open /seasons/$id and join upcoming season", async ({ page }) => {
   const email = `e2e-seasons+${Date.now()}@example.test`;

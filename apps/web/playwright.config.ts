@@ -10,6 +10,12 @@ const API_ORIGIN = `http://127.0.0.1:${API_PORT}`;
 const DEFAULT_VALKEY_URL = "redis://localhost:6380/0";
 const DEFAULT_SMTP_URL = "smtp://127.0.0.1:1025";
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
+const E2E_RUN_OCTET_MOD = 200;
+const E2E_RUN_OCTET_OFFSET = 10;
+const MS_PER_SECOND = 1000;
+process.env.E2E_RUN_OCTET ??= String(
+  (Math.floor(Date.now() / MS_PER_SECOND) % E2E_RUN_OCTET_MOD) + E2E_RUN_OCTET_OFFSET,
+);
 
 export default defineConfig({
   globalSetup: "./e2e/support/seed.ts",
@@ -30,6 +36,8 @@ export default defineConfig({
         SMTP_URL: process.env.SMTP_URL ?? DEFAULT_SMTP_URL,
         // Must equal the browser's Origin or every write is rejected with 403.
         APP_ORIGIN: WEB_ORIGIN,
+        // Trust Vite proxy loopback hops so each spec can send its own synthetic CF-Connecting-IP.
+        TRUST_PROXY: "127.0.0.0/8,::1",
         NOTIFY_LINK_SECRET:
           process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",
       },

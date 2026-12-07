@@ -1,9 +1,13 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import pg from "pg";
+import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { valkeyCommands } from "./support/valkey";
 
+const SPEC_CLIENT_ID = 6;
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 const SYMBOL = "FPT";
 const SYNC_TIMEOUT_MS = 3000;
 const WATCHLIST_SYNC_TIMEOUT_MS = 2000;
@@ -164,7 +168,7 @@ test("5m candle folds the live 1m bar into its forming bucket (BR-23)", async ({
 });
 
 test("watchlist changes sync across two signed-in tabs within 2s (BR-11)", async ({ browser }) => {
-  const { email } = await createVerifiedUser();
+  const { email } = await createVerifiedUser({ clientIp: specClientIp(SPEC_CLIENT_ID) });
   const context = await browser.newContext();
   const tabA = await context.newPage();
   const tabB = await context.newPage();
