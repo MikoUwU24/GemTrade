@@ -14,7 +14,11 @@ import { type Kysely, sql } from "kysely";
 import { z } from "zod";
 
 import { ProblemError } from "../problem.js";
-import type { SeasonRoutesOptions } from "./routes.js";
+
+interface StandingsRouteDeps {
+  readonly db: Kysely<DB>;
+  readonly clock: () => Date;
+}
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
@@ -27,7 +31,7 @@ const standingOrdersParamsSchema = z.object({
   rank: z.coerce.number().int(),
 });
 
-export const publicSeasonOrderSchema = z.strictObject({
+const publicSeasonOrderSchema = z.strictObject({
   id: z.uuid(),
   symbol: z.string(),
   side: z.string(),
@@ -39,14 +43,14 @@ export const publicSeasonOrderSchema = z.strictObject({
   createdAt: z.iso.datetime(),
 });
 
-export const publicSeasonOrdersResponseSchema = z.object({
+const publicSeasonOrdersResponseSchema = z.object({
   seasonId: z.uuid(),
   rank: z.int().positive(),
   orders: z.array(publicSeasonOrderSchema),
 });
 
-export type PublicSeasonOrder = z.infer<typeof publicSeasonOrderSchema>;
-export type PublicSeasonOrdersResponse = z.infer<typeof publicSeasonOrdersResponseSchema>;
+type PublicSeasonOrder = z.infer<typeof publicSeasonOrderSchema>;
+type PublicSeasonOrdersResponse = z.infer<typeof publicSeasonOrdersResponseSchema>;
 
 async function loadLatestStandingsDate(
   db: Kysely<DB>,
@@ -78,7 +82,7 @@ function toStandingRow(row: {
   };
 }
 
-export async function getSeasonStandings(
+async function getSeasonStandings(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly viewerUserId: string | null },
 ): Promise<SeasonStandingsResponse | undefined> {
@@ -164,7 +168,7 @@ async function loadOrdersForAccount(
   }));
 }
 
-export async function getPublicStandingOrders(
+async function getPublicStandingOrders(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly rank: number; readonly now: Date },
 ): Promise<PublicSeasonOrdersResponse | undefined> {
@@ -215,7 +219,7 @@ export async function getPublicStandingOrders(
 
 export function registerPublicStandingsRoutes(
   app: FastifyInstance,
-  options: SeasonRoutesOptions,
+  options: StandingsRouteDeps,
 ): void {
   const typed = app.withTypeProvider<ZodTypeProvider>();
 
