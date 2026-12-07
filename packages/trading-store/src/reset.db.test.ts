@@ -221,13 +221,20 @@ describe("resetAccount edge cases", () => {
     const { account: period2 } = await resetAccount(db, { accountId: derivatives.id, now: NOW, wallNow: T0 });
     expect(period2).toMatchObject({ kind: "derivatives", periodNo: PERIOD_2, initialCash: 500_000_000 });
 
-    const comp = await db
-      .insertInto("paper_accounts")
-      .values({ user_id: userId, kind: "base", purpose: "competition", status: "active", period_no: 1, initial_cash: BASE_INITIAL_CASH, created_at: NOW })
+    const season = await db
+      .insertInto("seasons")
+      .values({ name: "Reset Guard Test", starts_on: "2030-02-01", ends_on: "2030-03-01", account_kind: "base", initial_cash: BASE_INITIAL_CASH })
       .returning("id")
       .executeTakeFirstOrThrow();
-    await expect(resetAccount(db, { accountId: comp.id, now: NOW, wallNow: T0 })).rejects.toBeInstanceOf(
-      AccountNotResettable,
-    );
+    try {
+      const comp = await db
+        .insertInto("paper_accounts")
+        .values({ user_id: userId, kind: "base", purpose: "competition", season_id: season.id, status: "active", period_no: 1, initial_cash: BASE_INITIAL_CASH, created_at: NOW })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await expect(resetAccount(db, { accountId: comp.id, now: NOW, wallNow: T0 })).rejects.toBeInstanceOf(AccountNotResettable);
+    } finally {
+      await db.deleteFrom("seasons").where("id", "=", season.id).execute();
+    }
   });
 });
