@@ -113,7 +113,7 @@ export function AllocationWidget() {
     return <p className="text-xs text-muted-foreground">Đang tải phân bổ danh mục…</p>;
   }
   if (accountsQuery.isError || detailQuery.isError) {
-    return <p role="status" className="text-xs text-destructive">Không tải được phân bổ danh mục.</p>;
+    return <p role="alert" className="text-xs text-destructive">Không tải được phân bổ danh mục.</p>;
   }
   if (slices.length === 0) {
     return <p className="text-xs text-muted-foreground">Chưa có cổ phiếu trong danh mục.</p>;

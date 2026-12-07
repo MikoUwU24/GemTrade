@@ -19,7 +19,7 @@ export function RecentAlertsWidget() {
     return <p className="text-xs text-muted-foreground">Đang tải cảnh báo…</p>;
   }
   if (notificationsQuery.isError) {
-    return <p role="status" className="text-xs text-destructive">Không tải được thông báo cảnh báo.</p>;
+    return <p role="alert" className="text-xs text-destructive">Không tải được thông báo cảnh báo.</p>;
   }
 
   return (
@@ -32,10 +32,10 @@ export function RecentAlertsWidget() {
             const display = formatNotification(item);
             return (
               <li key={item.id} className="py-1.5 first:pt-0 last:pb-0">
-                <a href={display.href} className="block hover:text-primary">
+                <Link to={display.href} className="block hover:text-primary">
                   <p className="font-medium">{display.title}</p>
                   <p className="text-[11px] text-muted-foreground">{formatVnDateTime(item.createdAt)}</p>
-                </a>
+                </Link>
               </li>
             );
           })}

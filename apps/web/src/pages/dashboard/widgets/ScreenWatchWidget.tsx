@@ -48,7 +48,7 @@ export function ScreenWatchWidget() {
     return <p className="text-xs text-muted-foreground">Đang tải bộ lọc theo dõi…</p>;
   }
   if (savedQuery.isError) {
-    return <p role="status" className="text-xs text-destructive">Không tải được bộ lọc theo dõi.</p>;
+    return <p role="alert" className="text-xs text-destructive">Không tải được bộ lọc theo dõi.</p>;
   }
 
   return (

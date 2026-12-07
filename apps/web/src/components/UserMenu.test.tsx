@@ -21,7 +21,7 @@ afterEach(() => {
 describe("UserMenu", () => {
   it("logs out, shows the sign-in link and clears the cached identity", async () => {
     let isSignedIn = true;
-    const { send, queryClient } = renderApp("/", [
+    const { send, queryClient } = renderApp("/market", [
       route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
       route("POST", LOGOUT_PATH, () => {
         isSignedIn = false;
@@ -36,7 +36,7 @@ describe("UserMenu", () => {
   });
 
   it("shows an error when logout fails", async () => {
-    renderApp("/", [
+    renderApp("/market", [
       route("GET", ME_PATH, () => SAMPLE_ME),
       route("POST", LOGOUT_PATH, () => new ApiError({ status: HTTP_SERVER_ERROR, code: "INTERNAL" })),
     ]);
@@ -82,7 +82,7 @@ describe("UserMenu Web Push cleanup on logout (R12)", () => {
     const callOrder: string[] = [];
     const { unsubscribe, restore } = installMockPushSubscription(SAMPLE_PUSH_ENDPOINT);
     try {
-      const { send } = renderApp("/", [
+      const { send } = renderApp("/market", [
         route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
         route("DELETE", PUSH_CHANNEL_PATH, () => {
           callOrder.push("delete-push");
@@ -110,7 +110,7 @@ describe("UserMenu Web Push cleanup on logout (R12)", () => {
     let isSignedIn = true;
     const { unsubscribe, restore } = installMockPushSubscription(SAMPLE_PUSH_ENDPOINT);
     try {
-      renderApp("/", [
+      renderApp("/market", [
         route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
         route("DELETE", PUSH_CHANNEL_PATH, () => new ApiError({ status: HTTP_SERVER_ERROR, code: "INTERNAL" })),
         route("POST", LOGOUT_PATH, () => {

@@ -1,18 +1,18 @@
+import type { Watchlist } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState, type ChangeEvent } from "react";
 import { quoteTexts } from "../../../market/format-quote";
-import { useSeedQuotes } from "../../../market/use-seed-quotes";
+import { useGroupQuotes } from "../../../market/use-group-quotes";
 import { useQuote } from "../../../realtime/use-quote";
 import { useWatchlists } from "../../../watchlist/use-watchlists";
 import { priceColor, priceColorClass } from "../../board/price-color";
 
 const MAX_SHOWN_SYMBOLS = 12;
-const STOCK_PRICE_SCALE = 0;
 
-function WatchlistSymbolRow({ symbol }: { readonly symbol: string }) {
+function WatchlistSymbolRow({ symbol, priceScale }: { readonly symbol: string; readonly priceScale: number }) {
   const quote = useQuote(symbol);
   const linkParams = useMemo(() => ({ symbol }), [symbol]);
-  const texts = quote ? quoteTexts(quote, STOCK_PRICE_SCALE) : null;
+  const texts = quote ? quoteTexts(quote, priceScale) : null;
   const colorClass = quote ? priceColorClass(priceColor(quote.px, quote)) : "text-muted-foreground";
 
   return (
@@ -28,6 +28,25 @@ function WatchlistSymbolRow({ symbol }: { readonly symbol: string }) {
   );
 }
 
+function WatchlistSymbolList({ watchlist }: { readonly watchlist: Watchlist }) {
+  const { priceScaleOf } = useGroupQuotes(`watchlist:${watchlist.id}`);
+  const shownSymbols = useMemo(
+    () => watchlist.items.slice(0, MAX_SHOWN_SYMBOLS).map((item) => item.symbol),
+    [watchlist.items],
+  );
+
+  if (shownSymbols.length === 0) {
+    return <p className="text-muted-foreground">Danh sách &quot;{watchlist.name}&quot; chưa có mã nào.</p>;
+  }
+  return (
+    <ul>
+      {shownSymbols.map((symbol) => (
+        <WatchlistSymbolRow key={symbol} symbol={symbol} priceScale={priceScaleOf(symbol)} />
+      ))}
+    </ul>
+  );
+}
+
 export function WatchlistMiniWidget() {
   const watchlistsQuery = useWatchlists();
   const [selectedId, setSelectedId] = useState<string>("");
@@ -36,11 +55,6 @@ export function WatchlistMiniWidget() {
     () => watchlists.find((list) => list.id === selectedId) ?? watchlists[0],
     [watchlists, selectedId],
   );
-  const shownSymbols = useMemo(
-    () => (active?.items ?? []).slice(0, MAX_SHOWN_SYMBOLS).map((item) => item.symbol),
-    [active],
-  );
-  useSeedQuotes(shownSymbols.join(","));
 
   const handleSelectChange = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => setSelectedId(event.target.value),
@@ -48,7 +62,7 @@ export function WatchlistMiniWidget() {
   );
 
   if (watchlistsQuery.isLoading) return <p className="text-xs text-muted-foreground">Đang tải danh sách theo dõi…</p>;
-  if (watchlistsQuery.isError) return <p role="status" className="text-xs text-destructive">Không tải được danh sách theo dõi.</p>;
+  if (watchlistsQuery.isError) return <p role="alert" className="text-xs text-destructive">Không tải được danh sách theo dõi.</p>;
   if (!active) return <p className="text-xs text-muted-foreground">Chưa có danh sách theo dõi.</p>;
 
   return (
@@ -60,13 +74,7 @@ export function WatchlistMiniWidget() {
           ))}
         </select>
       )}
-      {shownSymbols.length === 0 ? (
-        <p className="text-muted-foreground">Danh sách &quot;{active.name}&quot; chưa có mã nào.</p>
-      ) : (
-        <ul>
-          {shownSymbols.map((symbol) => <WatchlistSymbolRow key={symbol} symbol={symbol} />)}
-        </ul>
-      )}
+      <WatchlistSymbolList watchlist={active} />
     </div>
   );
 }

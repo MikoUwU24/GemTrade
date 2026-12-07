@@ -174,6 +174,63 @@ describe("DashboardPage — layout and editing", () => {
   });
 });
 
+const WATCHLIST_ID = "33333333-3333-4333-8333-333333333333";
+const SAMPLE_DERIVATIVE_QUOTE = {
+  v: 1,
+  sym: "VN30F1M",
+  ts: 1_765_070_000_000,
+  px: 13_005,
+  ref: 13_000,
+  ceil: 13_910,
+  floor: 12_090,
+  open: 13_000,
+  high: 13_010,
+  low: 12_990,
+  chg: 5,
+  chgPct: 0.04,
+  vol: 12_000,
+  bid: [],
+  ask: [],
+  session: "CONT",
+} as const;
+
+describe("DashboardPage — widget details", () => {
+  it("formats watchlist derivative prices using priceScale from useGroupQuotes", async () => {
+    renderApp(DASHBOARD_PATH, [
+      route("GET", "/watchlists", () => ({
+        watchlists: [
+          {
+            id: WATCHLIST_ID,
+            name: "Phái sinh",
+            version: 1,
+            items: [{ symbol: "VN30F1M", position: 0, tradable: true }],
+          },
+        ],
+      })),
+      route("GET", `/quotes?group=watchlist%3A${WATCHLIST_ID}`, () => ({
+        session: "CONT",
+        priceScales: { VN30F1M: 1 },
+        quotes: [SAMPLE_DERIVATIVE_QUOTE],
+      })),
+      route("GET", "/session", () => ({ phase: "CONT", delayMs: 0 })),
+      ...dashboardRoutes(),
+    ]);
+
+    const watchlistSection = await screen.findByRole("region", { name: "Danh sách theo dõi" });
+    expect(await within(watchlistSection).findByText("1.300,5")).toBeTruthy();
+  });
+
+  it("renders widget API errors inside role='alert'", async () => {
+    renderApp(DASHBOARD_PATH, [
+      route("GET", ACCOUNTS_PATH, () => problem("NOT_FOUND")),
+      ...dashboardRoutes(),
+    ]);
+
+    const accountSection = await screen.findByRole("region", { name: "Tổng quan tài khoản" });
+    expect(await within(accountSection).findByRole("alert")).toBeTruthy();
+  });
+});
+
 describe("DashboardPage — performance & routing guards", () => {
   it("displays '—' for all 6 BR-90 metrics when performance metrics are null", async () => {
     renderApp(DASHBOARD_PATH, dashboardRoutes({ performance: NULL_METRICS_PERFORMANCE }));

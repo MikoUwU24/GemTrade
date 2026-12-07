@@ -25,7 +25,7 @@ export function TopMoversWidget() {
       {isLoading ? (
         <p className="py-4 text-center text-muted-foreground">Đang tải dữ liệu…</p>
       ) : error ? (
-        <p role="status" className="py-4 text-center text-destructive">
+        <p role="alert" className="py-4 text-center text-destructive">
           Không tải được dữ liệu thị trường.
         </p>
       ) : movers.length === 0 ? (

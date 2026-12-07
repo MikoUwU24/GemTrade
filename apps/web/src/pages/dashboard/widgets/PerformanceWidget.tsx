@@ -260,7 +260,7 @@ export function PerformanceWidget() {
       {query.isLoading ? (
         <p className="py-8 text-center text-muted-foreground">Đang tải hiệu suất…</p>
       ) : query.isError ? (
-        <p role="status" className="py-4 text-center text-destructive">
+        <p role="alert" className="py-4 text-center text-destructive">
           Không tải được dữ liệu hiệu suất.
         </p>
       ) : (

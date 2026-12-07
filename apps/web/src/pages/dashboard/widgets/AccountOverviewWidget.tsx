@@ -153,7 +153,7 @@ export function AccountOverviewWidget() {
     return <p className="text-xs text-muted-foreground">Đang tải thông tin tài khoản…</p>;
   }
   if (accountsQuery.isError || baseDetailQuery.isError) {
-    return <p role="status" className="text-xs text-destructive">Không tải được thông tin tài khoản.</p>;
+    return <p role="alert" className="text-xs text-destructive">Không tải được thông tin tài khoản.</p>;
   }
   if (!overview) {
     return <p className="text-xs text-muted-foreground">Chưa có tài khoản giao dịch.</p>;
