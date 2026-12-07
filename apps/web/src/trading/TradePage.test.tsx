@@ -203,6 +203,42 @@ describe("TradePage", () => {
   });
 });
 
+describe("TradePage competition accounts", () => {
+  it("displays competition accounts labeled with the season name", async () => {
+    const compAccountId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const seasonId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+    const compSummary: AccountSummary = {
+      ...BASE_SUMMARY,
+      id: compAccountId,
+      purpose: "competition",
+      seasonId,
+      periodNo: 1,
+    };
+    renderTradePage([BASE_SUMMARY, compSummary], [
+      route("GET", "/me/seasons", () => ({
+        entries: [
+          {
+            seasonId,
+            accountId: compAccountId,
+            status: "active",
+            disqualifiedReason: null,
+            createdAt: "2030-01-01T00:00:00.000Z",
+            name: "Giải Mùa Xuân",
+            startsOn: "2030-01-01",
+            endsOn: "2030-01-31",
+            accountKind: "base",
+            seasonStatus: "running",
+          },
+        ],
+      })),
+      route("GET", `/accounts/${compAccountId}`, () => ({ ...BASE_DETAIL, id: compAccountId })),
+      route("GET", `/accounts/${compAccountId}/orders`, () => ({ orders: [] })),
+    ]);
+
+    expect(await screen.findByRole("option", { name: "Thi đấu: Giải Mùa Xuân" })).toBeTruthy();
+  });
+});
+
 describe("TradePage derivatives (Ruling 16)", () => {
   it("Phái sinh loads the derivatives order book, defaults to VN30F1M and shows the quick pick, not the portfolio, reset or periods", async () => {
     let derivativesOrderCalls = 0;

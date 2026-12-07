@@ -1,8 +1,13 @@
 import { DASHBOARD_WIDGET_IDS, type DashboardWidgetId } from "@gemtrade/contracts";
 import { Plus, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useState, type ChangeEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { WIDGET_META } from "./widget-meta";
+
+export interface DashboardAccountOption {
+  readonly id: string;
+  readonly label: string;
+}
 
 interface WidgetToggleItemProperties {
   readonly id: DashboardWidgetId;
@@ -60,6 +65,9 @@ interface DashboardToolbarProperties {
   readonly isEditing: boolean;
   readonly isSaving: boolean;
   readonly activeWidgetIds: ReadonlySet<DashboardWidgetId>;
+  readonly accountOptions?: readonly DashboardAccountOption[];
+  readonly selectedAccountId?: string;
+  readonly onSelectAccount?: (accountId: string) => void;
   readonly onStartEdit: () => void;
   readonly onCancelEdit: () => void;
   readonly onSaveEdit: () => void;
@@ -117,10 +125,57 @@ function EditingActions({
   );
 }
 
+function DashboardAccountSelect({
+  options,
+  selectedId,
+  onSelect,
+}: {
+  readonly options: readonly DashboardAccountOption[];
+  readonly selectedId: string;
+  readonly onSelect: (accountId: string) => void;
+}) {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => onSelect(event.target.value),
+    [onSelect],
+  );
+  return (
+    <label className="flex items-center gap-2 text-xs">
+      <span className="text-muted-foreground">Tài khoản</span>
+      <select
+        aria-label="Tài khoản"
+        value={selectedId}
+        onChange={handleChange}
+        className="rounded-md border bg-background px-2.5 py-1 text-xs"
+      >
+        {options.map((option) => (
+          <option key={option.id} value={option.id}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 export function DashboardToolbar(properties: DashboardToolbarProperties) {
+  const showAccountSelect =
+    properties.accountOptions !== undefined &&
+    properties.accountOptions.length > 1 &&
+    properties.selectedAccountId !== undefined &&
+    properties.onSelectAccount !== undefined;
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h1 className="text-base font-semibold">Dashboard</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-base font-semibold">Dashboard</h1>
+        {showAccountSelect && (
+          <DashboardAccountSelect
+            options={properties.accountOptions!}
+            selectedId={properties.selectedAccountId!}
+            onSelect={properties.onSelectAccount!}
+          />
+        )}
+      </div>
       <div className="relative flex flex-wrap items-center gap-2">
         {!properties.isEditing ? (
           <Button variant="outline" size="sm" onClick={properties.onStartEdit}>

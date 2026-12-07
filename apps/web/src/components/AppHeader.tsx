@@ -33,6 +33,12 @@ export function AppHeader() {
         <Link to="/backtest" className={NAV_CLASS}>
           Backtest
         </Link>
+        <Link to="/seasons" className={NAV_CLASS}>
+          Thi đấu
+        </Link>
+        <Link to="/leaderboard" className={NAV_CLASS}>
+          Xếp hạng
+        </Link>
       </nav>
       <SymbolSearch className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0" />
       <div className="ml-auto flex items-center gap-3 py-1.5">

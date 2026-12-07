@@ -1,0 +1,254 @@
+import type { MeSeasonSummary, Season, SeasonStandingsResponse } from "@gemtrade/contracts";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { problem, renderApp, route, SAMPLE_ME } from "../../auth/test-utils";
+
+const SEASON_UPCOMING_ID = "10000000-0000-4000-8000-000000000001";
+const SEASON_RUNNING_ID = "10000000-0000-4000-8000-000000000002";
+const SEASON_FINISHED_ID = "10000000-0000-4000-8000-000000000003";
+const ACCOUNT_COMP_ID = "20000000-0000-4000-8000-000000000001";
+const ORDER_ID = "30000000-0000-4000-8000-000000000001";
+const UPCOMING_NAME = "Mùa Giải Tháng 6";
+const TOTAL_SAMPLE_SEASONS = 3;
+
+const UPCOMING_SEASON: Season = {
+  id: SEASON_UPCOMING_ID,
+  name: UPCOMING_NAME,
+  market: "vn",
+  startsOn: "2030-06-01",
+  endsOn: "2030-06-30",
+  accountKind: "base",
+  initialCash: 1_000_000_000,
+  rules: {},
+  status: "upcoming",
+  createdAt: "2030-05-01T00:00:00.000Z",
+  cancelledAt: null,
+};
+
+const RUNNING_SEASON: Season = {
+  ...UPCOMING_SEASON,
+  id: SEASON_RUNNING_ID,
+  name: "Mùa Giải Đang Chạy",
+  startsOn: "2030-05-01",
+  endsOn: "2030-05-31",
+  status: "running",
+};
+
+const FINISHED_SEASON: Season = {
+  ...UPCOMING_SEASON,
+  id: SEASON_FINISHED_ID,
+  name: "Mùa Giải Đã Xong",
+  startsOn: "2030-04-01",
+  endsOn: "2030-04-30",
+  status: "finished",
+};
+
+const SAMPLE_STANDINGS: SeasonStandingsResponse = {
+  seasonId: SEASON_FINISHED_ID,
+  asOf: "2030-04-30",
+  standings: [
+    {
+      rank: 1,
+      nickname: "top_trader",
+      twr: 0.1525,
+      maxDrawdown: 0.041,
+      fillCount: 12,
+      eligible: true,
+    },
+    {
+      rank: null,
+      nickname: "new_trader",
+      twr: 0.03,
+      maxDrawdown: 0.01,
+      fillCount: 2,
+      eligible: false,
+    },
+  ],
+  me: null,
+};
+
+const SAMPLE_TOP_ORDERS = {
+  seasonId: SEASON_FINISHED_ID,
+  rank: 1,
+  orders: [
+    {
+      id: ORDER_ID,
+      symbol: "FPT",
+      side: "buy",
+      orderType: "LO",
+      quantity: 1000,
+      filledQuantity: 1000,
+      limitPrice: 120_000,
+      status: "filled",
+      createdAt: "2030-04-10T02:30:00.000Z",
+    },
+  ],
+};
+
+function baseRoutes(extra: ReturnType<typeof route>[] = []) {
+  return [
+    ...extra,
+    route("GET", "/notifications/unread-count", () => ({ count: 0 })),
+    route("GET", "/quotes?symbols=VNINDEX%2CVN30%2CHNXINDEX%2CUPCOMINDEX", () => ({ session: "closed", quotes: [] })),
+    route("GET", "/auth/me", () => SAMPLE_ME),
+    route("GET", "/seasons", () => ({ seasons: [UPCOMING_SEASON, RUNNING_SEASON, FINISHED_SEASON] })),
+    route("GET", "/me/seasons", () => ({ entries: [] as MeSeasonSummary[] })),
+  ];
+}
+
+function emptyStandingsRoute(seasonId: string) {
+  return route("GET", `/seasons/${seasonId}/standings`, () => ({
+    seasonId,
+    asOf: null,
+    standings: [],
+    me: null,
+  }));
+}
+
+beforeEach(() => {
+  vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("SeasonsPage (/seasons)", () => {
+  it("lists seasons with Vietnamese labels and filters by status", async () => {
+    renderApp("/seasons", baseRoutes());
+
+    expect(await screen.findByText(UPCOMING_NAME)).toBeTruthy();
+    expect(screen.getByText("Mùa Giải Đang Chạy")).toBeTruthy();
+    expect(screen.getByText("Mùa Giải Đã Xong")).toBeTruthy();
+    expect(screen.getAllByText("1.000.000.000 đ")).toHaveLength(TOTAL_SAMPLE_SEASONS);
+
+    fireEvent.click(screen.getByRole("button", { name: "Sắp diễn ra" }));
+    expect(screen.getByText(UPCOMING_NAME)).toBeTruthy();
+    expect(screen.queryByText("Mùa Giải Đang Chạy")).toBeNull();
+    expect(screen.queryByText("Mùa Giải Đã Xong")).toBeNull();
+  });
+});
+
+const JOINED_ENTRY: MeSeasonSummary = {
+  seasonId: SEASON_UPCOMING_ID,
+  accountId: ACCOUNT_COMP_ID,
+  status: "active",
+  disqualifiedReason: null,
+  createdAt: "2030-05-15T00:00:00.000Z",
+  name: UPCOMING_NAME,
+  startsOn: UPCOMING_SEASON.startsOn,
+  endsOn: UPCOMING_SEASON.endsOn,
+  accountKind: UPCOMING_SEASON.accountKind,
+  seasonStatus: UPCOMING_SEASON.status,
+};
+
+describe("SeasonDetailPage — registration", () => {
+  it("shows 'Đăng ký' ONLY when upcoming and not joined, and switches to 'Đã tham gia' after joining", async () => {
+    let joined = false;
+    const { send } = renderApp(
+      `/seasons/${SEASON_UPCOMING_ID}`,
+      baseRoutes([
+        route("GET", `/seasons/${SEASON_UPCOMING_ID}`, () => UPCOMING_SEASON),
+        emptyStandingsRoute(SEASON_UPCOMING_ID),
+        route("GET", "/me/seasons", () => ({ entries: joined ? [JOINED_ENTRY] : [] })),
+        route("POST", `/seasons/${SEASON_UPCOMING_ID}/entries`, () => {
+          joined = true;
+          return {
+            seasonId: SEASON_UPCOMING_ID,
+            accountId: ACCOUNT_COMP_ID,
+            status: "active",
+            disqualifiedReason: null,
+            createdAt: JOINED_ENTRY.createdAt,
+          };
+        }),
+      ]),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Đăng ký" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("POST", `/seasons/${SEASON_UPCOMING_ID}/entries`));
+    expect(await screen.findByText("Đã tham gia")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đăng ký" })).toBeNull();
+  });
+
+  it("hides 'Đăng ký' when season is running", async () => {
+    renderApp(
+      `/seasons/${SEASON_RUNNING_ID}`,
+      baseRoutes([
+        route("GET", `/seasons/${SEASON_RUNNING_ID}`, () => RUNNING_SEASON),
+        emptyStandingsRoute(SEASON_RUNNING_ID),
+      ]),
+    );
+
+    expect(await screen.findByText("Mùa Giải Đang Chạy")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đăng ký" })).toBeNull();
+  });
+});
+
+describe("SeasonDetailPage — guest and unverified access", () => {
+  it("hides 'Đăng ký' and shows login link for guests on upcoming season", async () => {
+    renderApp(
+      `/seasons/${SEASON_UPCOMING_ID}`,
+      baseRoutes([
+        route("GET", "/auth/me", () => problem("UNAUTHENTICATED")),
+        route("GET", `/seasons/${SEASON_UPCOMING_ID}`, () => UPCOMING_SEASON),
+        emptyStandingsRoute(SEASON_UPCOMING_ID),
+      ]),
+    );
+
+    expect(await screen.findByText(UPCOMING_NAME)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đăng ký" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Đăng nhập để đăng ký" })).toBeTruthy();
+  });
+
+  it("hides 'Đăng ký' and shows verification notice for unverified users on upcoming season", async () => {
+    renderApp(
+      `/seasons/${SEASON_UPCOMING_ID}`,
+      baseRoutes([
+        route("GET", "/auth/me", () => ({ ...SAMPLE_ME, emailVerified: false })),
+        route("GET", `/seasons/${SEASON_UPCOMING_ID}`, () => UPCOMING_SEASON),
+        emptyStandingsRoute(SEASON_UPCOMING_ID),
+      ]),
+    );
+
+    expect(await screen.findByText(UPCOMING_NAME)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đăng ký" })).toBeNull();
+    expect(screen.getByText("Hãy xác thực email để đăng ký mùa giải.")).toBeTruthy();
+  });
+});
+
+describe("SeasonDetailPage — standings and top-10 orders", () => {
+  it("renders 'Chưa đủ điều kiện' with BR-93 note for rank === null rows", async () => {
+    renderApp(
+      `/seasons/${SEASON_FINISHED_ID}`,
+      baseRoutes([
+        route("GET", `/seasons/${SEASON_FINISHED_ID}`, () => FINISHED_SEASON),
+        route("GET", `/seasons/${SEASON_FINISHED_ID}/standings`, () => SAMPLE_STANDINGS),
+      ]),
+    );
+
+    expect(await screen.findByText("new_trader")).toBeTruthy();
+    expect(screen.getByText("Chưa đủ điều kiện")).toBeTruthy();
+    expect(screen.getByText(/Cần ít nhất 5 lệnh khớp và 3 mã khác nhau/)).toBeTruthy();
+  });
+
+  it("finished season shows button to view top-10 orders and loads GET /seasons/:id/standings/:rank/orders", async () => {
+    const { send } = renderApp(
+      `/seasons/${SEASON_FINISHED_ID}`,
+      baseRoutes([
+        route("GET", `/seasons/${SEASON_FINISHED_ID}`, () => FINISHED_SEASON),
+        route("GET", `/seasons/${SEASON_FINISHED_ID}/standings`, () => SAMPLE_STANDINGS),
+        route("GET", `/seasons/${SEASON_FINISHED_ID}/standings/1/orders`, () => SAMPLE_TOP_ORDERS),
+      ]),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Xem lệnh/ }));
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith("GET", `/seasons/${SEASON_FINISHED_ID}/standings/1/orders`);
+    });
+
+    const ordersPanel = await screen.findByRole("region", { name: /Lệnh giao dịch hạng 1/ });
+    expect(within(ordersPanel).getByText("FPT")).toBeTruthy();
+    expect(within(ordersPanel).getByText("120.000")).toBeTruthy();
+  });
+});

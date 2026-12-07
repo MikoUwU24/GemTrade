@@ -1,6 +1,7 @@
 import {
   DASHBOARD_GRID_COLS,
   DEFAULT_DASHBOARD_LAYOUT,
+  type AccountSummary,
   type DashboardLayout,
   type DashboardWidgetId,
 } from "@gemtrade/contracts";
@@ -8,7 +9,9 @@ import { useCallback, useMemo, useState, type ReactElement } from "react";
 import { GridLayout, useContainerWidth, type Layout } from "react-grid-layout";
 import "react-grid-layout/css/styles.css";
 import { messageForError } from "../../auth/error-messages";
-import { DashboardToolbar } from "./DashboardToolbar";
+import { useAccounts } from "../../trading/use-trading";
+import { useMySeasons } from "../seasons/use-seasons";
+import { DashboardToolbar, type DashboardAccountOption } from "./DashboardToolbar";
 import { useDashboardLayout, useSaveDashboardLayout } from "./use-dashboard";
 import {
   addWidgetToLayout,
@@ -32,14 +35,14 @@ const GRID_GAP_PX = 12;
 const GRID_MARGIN: readonly [number, number] = [GRID_GAP_PX, GRID_GAP_PX];
 const GRID_PADDING: readonly [number, number] = [0, 0];
 
-function renderWidgetContent(id: DashboardWidgetId): ReactElement {
+function renderWidgetContent(id: DashboardWidgetId, selectedAccountId?: string): ReactElement {
   switch (id) {
     case "account_overview":
-      return <AccountOverviewWidget />;
+      return <AccountOverviewWidget accountId={selectedAccountId} />;
     case "performance":
       return <PerformanceWidget />;
     case "allocation":
-      return <AllocationWidget />;
+      return <AllocationWidget accountId={selectedAccountId} />;
     case "watchlist_mini":
       return <WatchlistMiniWidget />;
     case "recent_alerts":
@@ -100,11 +103,13 @@ function useDashboardEditor(savedLayout: DashboardLayout) {
 function DashboardGrid({
   layout,
   isEditing,
+  selectedAccountId,
   onLayoutChange,
   onRemoveWidget,
 }: {
   readonly layout: DashboardLayout;
   readonly isEditing: boolean;
+  readonly selectedAccountId?: string;
   readonly onLayoutChange: (next: Layout) => void;
   readonly onRemoveWidget: (id: DashboardWidgetId) => void;
 }) {
@@ -131,7 +136,7 @@ function DashboardGrid({
         {layout.widgets.map((widget) => (
           <div key={widget.id}>
             <WidgetCard widgetId={widget.id} isEditing={isEditing} onRemove={onRemoveWidget}>
-              {renderWidgetContent(widget.id)}
+              {renderWidgetContent(widget.id, selectedAccountId)}
             </WidgetCard>
           </div>
         ))}
@@ -140,9 +145,54 @@ function DashboardGrid({
   );
 }
 
+function buildDashboardAccountOptions(
+  accounts: readonly AccountSummary[],
+  seasonNamesById: ReadonlyMap<string, string>,
+): readonly DashboardAccountOption[] {
+  const options: DashboardAccountOption[] = [];
+  const personalBase = accounts.find((account) => account.purpose === "personal" && account.kind === "base" && account.status === "active");
+  if (personalBase) {
+    options.push({ id: personalBase.id, label: "Cá nhân (Cơ sở)" });
+  }
+  for (const account of accounts) {
+    if (account.purpose === "competition" && account.status === "active") {
+      const seasonName = account.seasonId ? seasonNamesById.get(account.seasonId) : undefined;
+      options.push({ id: account.id, label: seasonName ? `Thi đấu: ${seasonName}` : "Thi đấu" });
+    }
+  }
+  return options;
+}
+
+function useDashboardAccountSelection() {
+  const accountsQuery = useAccounts();
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const hasCompetition = useMemo(
+    () => (accountsQuery.data ?? []).some((account) => account.purpose === "competition"),
+    [accountsQuery.data],
+  );
+  const mySeasonsQuery = useMySeasons(hasCompetition);
+  const seasonNamesById = useMemo(
+    () => new Map((mySeasonsQuery.data ?? []).map((entry) => [entry.seasonId, entry.name])),
+    [mySeasonsQuery.data],
+  );
+  const accountOptions = useMemo(
+    () => buildDashboardAccountOptions(accountsQuery.data ?? [], seasonNamesById),
+    [accountsQuery.data, seasonNamesById],
+  );
+  const effectiveAccountId = useMemo(() => {
+    if (selectedId && accountOptions.some((option) => option.id === selectedId)) {
+      return selectedId;
+    }
+    return accountOptions[0]?.id;
+  }, [accountOptions, selectedId]);
+
+  return { accountOptions, selectedAccountId: effectiveAccountId, onSelectAccount: setSelectedId };
+}
+
 export function DashboardPage() {
   const layoutQuery = useDashboardLayout(true);
   const editor = useDashboardEditor(layoutQuery.data ?? DEFAULT_DASHBOARD_LAYOUT);
+  const accountSelection = useDashboardAccountSelection();
   const activeWidgetIds = useMemo(
     () => new Set(editor.activeLayout.widgets.map((widget) => widget.id)),
     [editor.activeLayout],
@@ -154,6 +204,9 @@ export function DashboardPage() {
         isEditing={editor.isEditing}
         isSaving={editor.isSaving}
         activeWidgetIds={activeWidgetIds}
+        accountOptions={accountSelection.accountOptions}
+        selectedAccountId={accountSelection.selectedAccountId}
+        onSelectAccount={accountSelection.onSelectAccount}
         onStartEdit={editor.startEdit}
         onCancelEdit={editor.cancelEdit}
         onSaveEdit={editor.saveEdit}
@@ -169,6 +222,7 @@ export function DashboardPage() {
       <DashboardGrid
         layout={editor.activeLayout}
         isEditing={editor.isEditing}
+        selectedAccountId={accountSelection.selectedAccountId}
         onLayoutChange={editor.changeLayout}
         onRemoveWidget={editor.removeWidget}
       />

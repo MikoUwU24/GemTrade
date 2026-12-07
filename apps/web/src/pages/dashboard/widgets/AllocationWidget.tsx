@@ -82,13 +82,17 @@ function AllocationBarList({ slices }: { readonly slices: readonly AllocationSli
   );
 }
 
-export function AllocationWidget() {
+export function AllocationWidget({ accountId }: { readonly accountId?: string }) {
   const accountsQuery = useAccounts();
-  const activeBase = useMemo(
-    () => accountsQuery.data?.find((account) => account.kind === "base" && account.status === "active"),
-    [accountsQuery.data],
+  const targetAccount = useMemo(
+    () =>
+      (accountId ? accountsQuery.data?.find((account) => account.id === accountId) : undefined) ??
+      accountsQuery.data?.find(
+        (account) => account.purpose === "personal" && account.kind === "base" && account.status === "active",
+      ),
+    [accountId, accountsQuery.data],
   );
-  const detailQuery = useAccountDetail(activeBase?.id);
+  const detailQuery = useAccountDetail(targetAccount?.kind === "base" ? targetAccount.id : undefined);
   const positions = useMemo(
     () => (detailQuery.data?.kind === "base" ? detailQuery.data.positions : []),
     [detailQuery.data],
@@ -109,11 +113,14 @@ export function AllocationWidget() {
     [positions, industryQuery.data, quotes],
   );
 
-  if (accountsQuery.isLoading || (activeBase && detailQuery.isLoading)) {
+  if (accountsQuery.isLoading || (targetAccount?.kind === "base" && detailQuery.isLoading)) {
     return <p className="text-xs text-muted-foreground">Đang tải phân bổ danh mục…</p>;
   }
   if (accountsQuery.isError || detailQuery.isError) {
     return <p role="alert" className="text-xs text-destructive">Không tải được phân bổ danh mục.</p>;
+  }
+  if (targetAccount?.kind === "derivatives") {
+    return <p className="text-xs text-muted-foreground">Phân bổ cổ phiếu chỉ áp dụng cho tài khoản cơ sở.</p>;
   }
   if (slices.length === 0) {
     return <p className="text-xs text-muted-foreground">Chưa có cổ phiếu trong danh mục.</p>;

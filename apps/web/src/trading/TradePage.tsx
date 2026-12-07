@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { useMySeasons } from "../pages/seasons/use-seasons";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
@@ -72,6 +73,7 @@ function AccountToolbar({
   onKindChange,
   kindAccounts,
   selectedAccount,
+  seasonNamesById,
   onSelectPeriod,
   onResetSuccess,
 }: {
@@ -79,21 +81,30 @@ function AccountToolbar({
   readonly onKindChange: (nextKind: AccountKind) => void;
   readonly kindAccounts: readonly AccountSummary[];
   readonly selectedAccount: AccountSummary;
+  readonly seasonNamesById: ReadonlyMap<string, string>;
   readonly onSelectPeriod: (accountId: string) => void;
   readonly onResetSuccess: (newAccountId: string) => void;
 }) {
-  // Ruling 16: periods and reset belong to the base account; derivatives reset waits for S7
-  // (it would abandon open futures positions without MTM or closing).
+  // Ruling 16: periods and reset belong to personal base accounts; competition accounts
+  // can appear for either kind and cannot be reset.
   const isBase = kind === "base";
+  const hasCompetition = kindAccounts.some((account) => account.purpose === "competition");
+  const showAccountSelect = isBase || hasCompetition;
+  const showReset = isBase && selectedAccount.purpose === "personal";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <KindToggle kind={kind} onChange={onKindChange} />
-        {isBase && (
-          <PeriodSelect accounts={kindAccounts} selectedId={selectedAccount.id} onSelect={onSelectPeriod} />
+        {showAccountSelect && (
+          <PeriodSelect
+            accounts={kindAccounts}
+            selectedId={selectedAccount.id}
+            seasonNamesById={seasonNamesById}
+            onSelect={onSelectPeriod}
+          />
         )}
       </div>
-      {isBase && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
+      {showReset && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
     </div>
   );
 }
@@ -239,15 +250,25 @@ function useAccountSelection(kind: AccountKind) {
   const selectedAccount = useMemo(
     () =>
       kindAccounts.find((account) => account.id === selectedPeriodIds[kind]) ??
+      kindAccounts.find((account) => account.purpose === "personal" && account.status === "active") ??
       kindAccounts.find((account) => account.status === "active") ??
       kindAccounts[0],
     [kindAccounts, selectedPeriodIds, kind],
+  );
+  const hasCompetition = useMemo(
+    () => (accountsQuery.data ?? []).some((account) => account.purpose === "competition"),
+    [accountsQuery.data],
+  );
+  const mySeasonsQuery = useMySeasons(hasCompetition);
+  const seasonNamesById = useMemo(
+    () => new Map((mySeasonsQuery.data ?? []).map((entry) => [entry.seasonId, entry.name])),
+    [mySeasonsQuery.data],
   );
   const selectPeriod = useCallback(
     (accountId: string) => setSelectedPeriodIds((previous) => ({ ...previous, [kind]: accountId })),
     [kind],
   );
-  return { accountsQuery, kindAccounts, selectedAccount, selectPeriod };
+  return { accountsQuery, kindAccounts, selectedAccount, seasonNamesById, selectPeriod };
 }
 
 /** One ticket symbol per account kind; the base one follows (and writes back) `?symbol=`. */
@@ -278,7 +299,7 @@ export function TradePage(properties: TradePageProperties) {
   useOrderEvents(me?.id);
   const [kind, setKind] = useState<AccountKind>("base");
   const [symbol, setSymbol] = useTicketSymbol(kind, properties);
-  const { accountsQuery, kindAccounts, selectedAccount, selectPeriod } = useAccountSelection(kind);
+  const { accountsQuery, kindAccounts, selectedAccount, seasonNamesById, selectPeriod } = useAccountSelection(kind);
   const detailQuery = useAccountDetail(selectedAccount?.id);
   const infoQuery = useTradingInfo(symbol);
 
@@ -297,6 +318,7 @@ export function TradePage(properties: TradePageProperties) {
         onKindChange={setKind}
         kindAccounts={kindAccounts}
         selectedAccount={selectedAccount}
+        seasonNamesById={seasonNamesById}
         onSelectPeriod={selectPeriod}
         onResetSuccess={selectPeriod}
       />

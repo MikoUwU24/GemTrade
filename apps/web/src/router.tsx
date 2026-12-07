@@ -26,6 +26,7 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { HomePage } from "./pages/home/HomePage";
+import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { ScreenerPage } from "./pages/screener/ScreenerPage";
@@ -35,6 +36,8 @@ import {
   screenQueryToSearch,
   searchToScreenQuery,
 } from "./pages/screener/screener-search";
+import { SeasonDetailPage } from "./pages/seasons/SeasonDetailPage";
+import { SeasonsPage } from "./pages/seasons/SeasonsPage";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
 import type { ScreenQuery } from "@gemtrade/contracts";
@@ -248,6 +251,27 @@ const backtestResultRoute = createRoute({
   },
 });
 
+const seasonsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/seasons",
+  component: SeasonsPage,
+});
+
+const seasonDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/seasons/$id",
+  component: function SeasonDetailRoute() {
+    const { id } = seasonDetailRoute.useParams();
+    return <SeasonDetailPage id={id} />;
+  },
+});
+
+const leaderboardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/leaderboard",
+  component: LeaderboardPage,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   marketRoute,
@@ -256,6 +280,9 @@ const routeTree = rootRoute.addChildren([
   screenerRoute,
   backtestRoute,
   backtestResultRoute,
+  seasonsRoute,
+  seasonDetailRoute,
+  leaderboardRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,

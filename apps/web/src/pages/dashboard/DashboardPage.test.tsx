@@ -264,3 +264,45 @@ describe("DashboardPage — performance & routing guards", () => {
     });
   });
 });
+
+describe("DashboardPage — competition account selector", () => {
+  it("includes competition accounts labeled with the season name in the dashboard account selector", async () => {
+    const compAccountId = "44444444-4444-4444-8444-444444444444";
+    const seasonId = "55555555-5555-4555-8555-555555555555";
+    const compAccount: AccountSummary = {
+      ...SAMPLE_ACCOUNTS[0]!,
+      id: compAccountId,
+      purpose: "competition",
+      seasonId,
+    };
+
+    renderApp(DASHBOARD_PATH, [
+      route("GET", ACCOUNTS_PATH, () => ({ accounts: [SAMPLE_ACCOUNTS[0]!, compAccount] })),
+      route("GET", "/me/seasons", () => ({
+        entries: [
+          {
+            seasonId,
+            accountId: compAccountId,
+            status: "active",
+            disqualifiedReason: null,
+            createdAt: "2026-12-01T00:00:00.000Z",
+            name: "Giải Mùa Đông",
+            startsOn: "2026-12-01",
+            endsOn: "2026-12-31",
+            accountKind: "base",
+            seasonStatus: "running",
+          },
+        ],
+      })),
+      route("GET", `/accounts/${compAccountId}`, () => ({
+        ...SAMPLE_BASE_DETAIL,
+        id: compAccountId,
+        cash: { available: 500_000_000, held: 0 },
+        positions: [],
+      })),
+      ...dashboardRoutes(),
+    ]);
+
+    expect(await screen.findByRole("option", { name: "Thi đấu: Giải Mùa Đông" })).toBeTruthy();
+  });
+});

@@ -50,6 +50,11 @@ const PARITY_DIVISOR = 2;
 const INDEX_PRICE_SCALE = 2;
 const STOCK_PRICE_SCALE = 0;
 const OHLC_SOURCE = "dnse_lightspeed";
+const E2E_UPCOMING_SEASON_CASH = 1_000_000_000;
+export const E2E_UPCOMING_SEASON_ID = "e2e00000-0000-4000-8000-000000000001";
+export const E2E_UPCOMING_SEASON_NAME = "Mùa Giải E2E Sắp Diễn Ra";
+const E2E_UPCOMING_SEASON_STARTS_ON = "2035-01-01";
+const E2E_UPCOMING_SEASON_ENDS_ON = "2035-01-31";
 // FPT snapshot values chosen to pass every condition of the "Giá trị" preset.
 const VALUE_PRESET_MATCH = {
   pe: 10,
@@ -242,6 +247,22 @@ async function computeFptIndicators(databaseUrl: string): Promise<void> {
   }
 }
 
+async function seedUpcomingSeason(client: pg.Client): Promise<void> {
+  await client.query(
+    `INSERT INTO public.seasons
+       (id, name, market, starts_on, ends_on, account_kind, initial_cash, rules)
+     VALUES ($1, $2, 'vn', $3::date, $4::date, 'base', $5, '{}'::jsonb)
+     ON CONFLICT (id) DO NOTHING`,
+    [
+      E2E_UPCOMING_SEASON_ID,
+      E2E_UPCOMING_SEASON_NAME,
+      E2E_UPCOMING_SEASON_STARTS_ON,
+      E2E_UPCOMING_SEASON_ENDS_ON,
+      E2E_UPCOMING_SEASON_CASH,
+    ],
+  );
+}
+
 /**
  * Idempotent Playwright globalSetup: ensures FPT, VNINDEX, daily OHLCV bars
  * (with enough warmup history for RSI 14 and Bollinger Bands 20), and
@@ -260,6 +281,7 @@ export default async function globalSetup(): Promise<void> {
     await seedInstruments(client, fptName);
     await seedFptOhlcv(client, bars);
     await seedFptScreenerSnapshot(client, bars.at(-1)!);
+    await seedUpcomingSeason(client);
   } finally {
     await client.end();
   }

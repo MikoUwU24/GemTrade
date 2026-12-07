@@ -124,24 +124,59 @@ function AccountOverviewBody({ overview, positionCount, derivativesDetail }: Acc
   );
 }
 
-export function AccountOverviewWidget() {
+function DerivativesOverviewBody({ detail }: { readonly detail: DerivativesAccountDetail }) {
+  return (
+    <div className="flex flex-col gap-2 text-xs">
+      <div className="flex items-baseline justify-between">
+        <span className="text-muted-foreground">NAV (Phái sinh)</span>
+        <span className="figures text-base font-semibold">{formatNumber(detail.margin.netAsset)} đ</span>
+      </div>
+      <div className="flex items-center justify-between border-t pt-2">
+        <span className="text-muted-foreground">Ký quỹ khả dụng</span>
+        <span className="figures font-medium">{formatNumber(detail.margin.marginAvailable)} đ</span>
+      </div>
+      <div className="mt-auto border-t pt-2 text-right">
+        <Link to="/trade" className="text-primary hover:underline">
+          Mở giao dịch →
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function useOverviewData(accountId?: string) {
   const accountsQuery = useAccounts();
-  const activeBase = useMemo(
-    () => accountsQuery.data?.find((account) => account.kind === "base" && account.status === "active"),
-    [accountsQuery.data],
+  const selectedAccount = useMemo(
+    () =>
+      (accountId ? accountsQuery.data?.find((account) => account.id === accountId) : undefined) ??
+      accountsQuery.data?.find(
+        (account) => account.purpose === "personal" && account.kind === "base" && account.status === "active",
+      ),
+    [accountId, accountsQuery.data],
   );
   const activeDerivatives = useMemo(
-    () => accountsQuery.data?.find((account) => account.kind === "derivatives" && account.status === "active"),
-    [accountsQuery.data],
+    () =>
+      selectedAccount?.purpose === "competition"
+        ? undefined
+        : accountsQuery.data?.find(
+            (account) => account.purpose === "personal" && account.kind === "derivatives" && account.status === "active",
+          ),
+    [accountsQuery.data, selectedAccount],
   );
-
-  const baseDetailQuery = useAccountDetail(activeBase?.id);
+  const selectedDetailQuery = useAccountDetail(selectedAccount?.id);
   const derivativesDetailQuery = useAccountDetail(activeDerivatives?.id);
 
-  const baseDetail = baseDetailQuery.data?.kind === "base" ? baseDetailQuery.data : undefined;
-  const derivativesDetail =
-    derivativesDetailQuery.data?.kind === "derivatives" ? derivativesDetailQuery.data : undefined;
+  return {
+    isLoading: accountsQuery.isLoading || (Boolean(selectedAccount) && selectedDetailQuery.isLoading),
+    isError: accountsQuery.isError || selectedDetailQuery.isError,
+    baseDetail: selectedDetailQuery.data?.kind === "base" ? selectedDetailQuery.data : undefined,
+    selectedDerivatives: selectedDetailQuery.data?.kind === "derivatives" ? selectedDetailQuery.data : undefined,
+    personalDerivatives: derivativesDetailQuery.data?.kind === "derivatives" ? derivativesDetailQuery.data : undefined,
+  };
+}
 
+export function AccountOverviewWidget({ accountId }: { readonly accountId?: string }) {
+  const { isLoading, isError, baseDetail, selectedDerivatives, personalDerivatives } = useOverviewData(accountId);
   const symbols = useMemo(() => baseDetail?.positions.map((pos) => pos.symbol) ?? [], [baseDetail]);
   const quotesBySymbol = useSubscribedPositionQuotes(symbols);
   const overview = useMemo(
@@ -149,21 +184,16 @@ export function AccountOverviewWidget() {
     [baseDetail, quotesBySymbol],
   );
 
-  if (accountsQuery.isLoading || (activeBase && baseDetailQuery.isLoading)) {
-    return <p className="text-xs text-muted-foreground">Đang tải thông tin tài khoản…</p>;
-  }
-  if (accountsQuery.isError || baseDetailQuery.isError) {
-    return <p role="alert" className="text-xs text-destructive">Không tải được thông tin tài khoản.</p>;
-  }
-  if (!overview) {
-    return <p className="text-xs text-muted-foreground">Chưa có tài khoản giao dịch.</p>;
-  }
+  if (isLoading) return <p className="text-xs text-muted-foreground">Đang tải thông tin tài khoản…</p>;
+  if (isError) return <p role="alert" className="text-xs text-destructive">Không tải được thông tin tài khoản.</p>;
+  if (selectedDerivatives) return <DerivativesOverviewBody detail={selectedDerivatives} />;
+  if (!overview) return <p className="text-xs text-muted-foreground">Chưa có tài khoản giao dịch.</p>;
 
   return (
     <AccountOverviewBody
       overview={overview}
       positionCount={baseDetail?.positions.length ?? 0}
-      derivativesDetail={derivativesDetail}
+      derivativesDetail={personalDerivatives}
     />
   );
 }
