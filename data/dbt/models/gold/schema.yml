@@ -34,3 +34,18 @@ models:
       - name: symbol
         data_tests:
           - not_null
+  - name: benchmark_daily
+    description: Daily scaled closing levels for seeded benchmark indices (VNINDEX, VN30, HNXINDEX).
+    columns:
+      - name: symbol
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["VNINDEX", "VN30", "HNXINDEX"]
+      - name: date
+        data_tests:
+          - not_null
+      - name: close
+        data_tests:
+          - not_null

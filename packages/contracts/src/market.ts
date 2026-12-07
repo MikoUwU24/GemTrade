@@ -182,6 +182,7 @@ export const problemCodeSchema = z.enum([
   "SCREENER_SNAPSHOT_MISSING",
   "SCREEN_LIMIT_REACHED",
   "SCREEN_NAME_TAKEN",
+  "PERFORMANCE_DATA_MISSING",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

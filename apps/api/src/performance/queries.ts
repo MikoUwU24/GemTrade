@@ -1,0 +1,298 @@
+import {
+  RISK_FREE_RATE_ANNUAL,
+  type BenchmarkSymbol,
+  type PerformanceAccount,
+  type PerformanceMetrics,
+  type PerformanceQuery,
+  type PerformanceRange,
+  type PerformanceResult,
+  type PerformanceSeriesPoint,
+} from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import {
+  computeMetrics,
+  dailyReturns,
+  type BenchmarkPoint,
+  type NavPoint,
+} from "@gemtrade/trading-core";
+import { type Kysely, sql } from "kysely";
+
+const PG_UNDEFINED_TABLE_CODE = "42P01";
+const DEFAULT_CURRENCY = "VND";
+const NORMALIZED_BASE = 100;
+const DAYS_IN_WEEK = 7;
+const MONTHS_1M = 1;
+const MONTHS_3M = 3;
+const MONTHS_6M = 6;
+const MONTHS_1Y = 12;
+const DATE_PAD = 2;
+const YEAR_PAD = 4;
+
+const EMPTY_METRICS: PerformanceMetrics = {
+  twr: null,
+  maxDrawdown: null,
+  volatility: null,
+  sharpe: null,
+  beta: null,
+  alpha: null,
+};
+
+export class PerformanceDataMissingError extends Error {
+  constructor(
+    message = "Benchmark table gold.benchmark_daily does not exist. Run the dbt benchmark_daily job.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "PerformanceDataMissingError";
+  }
+}
+
+interface RawNavRow {
+  readonly date: string;
+  readonly currency: string;
+  readonly nav: number;
+  readonly net_flow: number;
+}
+
+interface RawBenchmarkRow {
+  readonly date: string;
+  readonly close: number;
+}
+
+function isUndefinedTableError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { readonly code?: unknown }).code === PG_UNDEFINED_TABLE_CODE
+  );
+}
+
+async function withBenchmarkTableCheck<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error: unknown) {
+    if (isUndefinedTableError(error)) {
+      throw new PerformanceDataMissingError(
+        "Benchmark table gold.benchmark_daily does not exist. Run the dbt benchmark_daily job.",
+        { cause: error },
+      );
+    }
+    throw error;
+  }
+}
+
+function accountKindsFor(account: PerformanceAccount): readonly ("base" | "derivatives")[] {
+  switch (account) {
+    case "base":
+      return ["base"];
+    case "derivatives":
+      return ["derivatives"];
+    case "combined":
+      return ["base", "derivatives"];
+  }
+}
+
+function parseIsoDate(isoDate: string): {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+} {
+  const [yearPart, monthPart, dayPart] = isoDate.split("-");
+  return {
+    year: Number(yearPart),
+    month: Number(monthPart),
+    day: Number(dayPart),
+  };
+}
+
+function formatUtcDate(date: Date): string {
+  const year = String(date.getUTCFullYear()).padStart(YEAR_PAD, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(DATE_PAD, "0");
+  const day = String(date.getUTCDate()).padStart(DATE_PAD, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function subtractCalendarMonths(isoDate: string, months: number): string {
+  const { year, month, day } = parseIsoDate(isoDate);
+  const targetFirst = new Date(Date.UTC(year, month - 1 - months, 1));
+  const lastDayOfTargetMonth = new Date(
+    Date.UTC(targetFirst.getUTCFullYear(), targetFirst.getUTCMonth() + 1, 0),
+  ).getUTCDate();
+  const clampedDay = Math.min(day, lastDayOfTargetMonth);
+  return formatUtcDate(
+    new Date(Date.UTC(targetFirst.getUTCFullYear(), targetFirst.getUTCMonth(), clampedDay)),
+  );
+}
+
+function subtractCalendarDays(isoDate: string, days: number): string {
+  const { year, month, day } = parseIsoDate(isoDate);
+  return formatUtcDate(new Date(Date.UTC(year, month - 1, day - days)));
+}
+
+export function cutoffDateForRange(latestDate: string, range: PerformanceRange): string | null {
+  switch (range) {
+    case "all":
+      return null;
+    case "1w":
+      return subtractCalendarDays(latestDate, DAYS_IN_WEEK);
+    case "1m":
+      return subtractCalendarMonths(latestDate, MONTHS_1M);
+    case "3m":
+      return subtractCalendarMonths(latestDate, MONTHS_3M);
+    case "6m":
+      return subtractCalendarMonths(latestDate, MONTHS_6M);
+    case "1y":
+      return subtractCalendarMonths(latestDate, MONTHS_1Y);
+    case "ytd": {
+      const { year } = parseIsoDate(latestDate);
+      return `${String(year).padStart(YEAR_PAD, "0")}-01-01`;
+    }
+  }
+}
+
+async function fetchUserNavSeries(
+  db: Kysely<DB>,
+  userId: string,
+  account: PerformanceAccount,
+): Promise<{ readonly currency: string; readonly points: readonly NavPoint[] }> {
+  const kinds = accountKindsFor(account);
+  const result = await sql<RawNavRow>`
+    SELECT
+      to_char(n.date, 'YYYY-MM-DD') AS date,
+      min(n.currency) AS currency,
+      sum(n.nav)::double precision AS nav,
+      sum(n.net_flow)::double precision AS net_flow
+    FROM public.portfolio_nav_daily n
+    INNER JOIN public.paper_accounts a ON a.id = n.account_id
+    WHERE a.user_id = ${userId}::uuid
+      AND a.status = 'active'
+      AND a.purpose = 'personal'
+      AND a.kind IN (${sql.join(kinds.map((kind) => sql`${kind}`))})
+    GROUP BY n.date
+    ORDER BY n.date ASC
+  `.execute(db);
+
+  const currency = result.rows[0]?.currency ?? DEFAULT_CURRENCY;
+  const points: NavPoint[] = result.rows.map((row) => ({
+    date: row.date,
+    nav: Number(row.nav),
+    netFlow: Number(row.net_flow),
+  }));
+  return { currency, points };
+}
+
+async function ensureBenchmarkTableExists(db: Kysely<DB>): Promise<void> {
+  await withBenchmarkTableCheck(async () =>
+    sql`SELECT 1 FROM gold.benchmark_daily LIMIT 1`.execute(db),
+  );
+}
+
+async function fetchBenchmarkSeries(
+  db: Kysely<DB>,
+  input: { readonly symbol: BenchmarkSymbol; readonly from: string; readonly to: string },
+): Promise<readonly BenchmarkPoint[]> {
+  const result = await withBenchmarkTableCheck(async () =>
+    sql<RawBenchmarkRow>`
+      SELECT
+        to_char(date, 'YYYY-MM-DD') AS date,
+        close::double precision AS close
+      FROM gold.benchmark_daily
+      WHERE symbol = ${input.symbol}
+        AND date >= ${input.from}::date
+        AND date <= ${input.to}::date
+      ORDER BY date ASC
+    `.execute(db),
+  );
+
+  return result.rows.map((row) => ({
+    date: row.date,
+    close: Number(row.close),
+  }));
+}
+
+function buildNormalizedSeries(
+  points: readonly NavPoint[],
+  benchmark: readonly BenchmarkPoint[],
+): PerformanceSeriesPoint[] {
+  const returns = dailyReturns(points);
+  const closeByDate = new Map(benchmark.map((point) => [point.date, point.close]));
+
+  let benchmarkBaseClose: number | null = null;
+  for (const point of points) {
+    const close = closeByDate.get(point.date);
+    if (close !== undefined && close > 0) {
+      benchmarkBaseClose = close;
+      break;
+    }
+  }
+
+  let normalizedPortfolio = NORMALIZED_BASE;
+  const series: PerformanceSeriesPoint[] = [];
+  for (let index = 0; index < points.length; index += 1) {
+    const point = points[index] as NavPoint;
+    if (index > 0) {
+      const periodReturn = returns[index - 1] as number;
+      normalizedPortfolio *= 1 + periodReturn;
+    }
+    const benchmarkClose = closeByDate.get(point.date);
+    const normalizedBenchmark =
+      benchmarkClose === undefined || benchmarkBaseClose === null
+        ? null
+        : (benchmarkClose / benchmarkBaseClose) * NORMALIZED_BASE;
+
+    series.push({
+      date: point.date,
+      portfolio: normalizedPortfolio,
+      benchmark: normalizedBenchmark,
+    });
+  }
+  return series;
+}
+
+export async function getUserPerformance(
+  db: Kysely<DB>,
+  userId: string,
+  query: PerformanceQuery,
+): Promise<PerformanceResult> {
+  const { currency, points } = await fetchUserNavSeries(db, userId, query.account);
+  if (points.length === 0) {
+    await ensureBenchmarkTableExists(db);
+    return {
+      currency,
+      range: query.range,
+      from: null,
+      to: null,
+      series: [],
+      metrics: EMPTY_METRICS,
+    };
+  }
+
+  const latestPoint = points[points.length - 1] as NavPoint;
+  const cutoff = cutoffDateForRange(latestPoint.date, query.range);
+  const windowPoints = cutoff === null ? points : points.filter((point) => point.date >= cutoff);
+
+  const from = (windowPoints[0] as NavPoint).date;
+  const to = (windowPoints[windowPoints.length - 1] as NavPoint).date;
+  const benchmark = await fetchBenchmarkSeries(db, {
+    symbol: query.benchmark,
+    from,
+    to,
+  });
+
+  const series = buildNormalizedSeries(windowPoints, benchmark);
+  const metrics = computeMetrics({
+    points: windowPoints,
+    benchmark,
+    riskFreeAnnual: RISK_FREE_RATE_ANNUAL,
+  });
+
+  return {
+    currency,
+    range: query.range,
+    from,
+    to,
+    series,
+    metrics,
+  };
+}

@@ -57,6 +57,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SCREENER_SNAPSHOT_MISSING: "Dữ liệu bộ lọc chưa sẵn sàng, vui lòng thử lại sau.",
   SCREEN_LIMIT_REACHED: "Đã đạt giới hạn 20 bộ lọc đã lưu.",
   SCREEN_NAME_TAKEN: "Tên bộ lọc này đã được sử dụng.",
+  PERFORMANCE_DATA_MISSING: "Dữ liệu hiệu suất chưa sẵn sàng, vui lòng thử lại sau.",
 };
 
 export function messageForError(error: unknown): string {
