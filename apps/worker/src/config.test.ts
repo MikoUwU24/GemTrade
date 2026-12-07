@@ -18,7 +18,16 @@ describe("loadWorkerConfig", () => {
       consumer: "matcher-1",
       jobs: null,
       notifier: null,
+      metricsPort: 9465,
     });
+
+    const customMetricsPort = 19465;
+    expect(
+      loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, METRICS_PORT: String(customMetricsPort) }).metricsPort,
+    ).toBe(customMetricsPort);
+    expect(() => loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, METRICS_PORT: "0" })).toThrow(
+      /Invalid worker environment/,
+    );
 
     expect(() =>
       loadWorkerConfig({

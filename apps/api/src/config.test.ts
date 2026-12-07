@@ -51,3 +51,18 @@ describe("loadConfig", () => {
     expect(full.vapidPublicKey).toBe("pub-key");
   });
 });
+
+describe("loadConfig METRICS_PORT", () => {
+  it("defaults METRICS_PORT to 9464 and validates port bounds", () => {
+    const base = {
+      DATABASE_URL: "postgres://u:p@localhost:5433/db",
+      NOTIFY_LINK_SECRET: VALID_NOTIFY_LINK_SECRET,
+    };
+    const expectedDefaultPort = 9464;
+    const customPort = 19464;
+    expect(loadConfig(base).metricsPort).toBe(expectedDefaultPort);
+    expect(loadConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
+    expect(() => loadConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid API environment/);
+    expect(() => loadConfig({ ...base, METRICS_PORT: "70000" })).toThrow(/Invalid API environment/);
+  });
+});

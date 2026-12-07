@@ -9,6 +9,8 @@ import { loadWorkerConfig } from "./config.js";
 import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
 import { runMatcher } from "./matcher/matcher.js";
+import { createWorkerMetrics, pollStreamConsumerLag } from "./metrics/registry.js";
+import { type MetricsServerHandle, startMetricsServer } from "./metrics/server.js";
 import { startNotifierLoop } from "./notifier/dispatch.js";
 import { createPushChannelSender, createWebPushSender } from "./notifier/push.js";
 import { type ChannelSender, createEmailChannelSender } from "./notifier/send.js";
@@ -52,13 +54,28 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
+const LAG_POLL_INTERVAL_MS = 15_000;
+
 const loops: Promise<void>[] = [];
 let jobsServer: FastifyInstance | null = null;
+let metricsServer: MetricsServerHandle | null = null;
+let lagTimer: ReturnType<typeof setInterval> | null = null;
+
+const metrics = createWorkerMetrics();
 
 try {
+  metricsServer = await startMetricsServer({ port: config.metricsPort, registry: metrics.registry });
+  log.info({ host: "127.0.0.1", port: metricsServer.port }, "worker metrics server listening");
   if (config.jobs !== null) {
     const jobs = createEodJobs({ db, redis, rules: getRules, now, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL } });
-    jobsServer = buildJobsServer({ jobs, token: config.jobs.token, log });
+    jobsServer = buildJobsServer({
+      jobs,
+      token: config.jobs.token,
+      log,
+      onJobDuration: (job, durationSeconds) => {
+        metrics.eodJobDurationSeconds.observe({ job }, durationSeconds);
+      },
+    });
     await jobsServer.listen({ host: config.jobs.host, port: config.jobs.port });
     log.info({ host: config.jobs.host, port: config.jobs.port }, "eod jobs server listening");
   }
@@ -105,6 +122,9 @@ try {
             senders,
             appOrigin: config.notifier.appOrigin,
             notifyLinkSecret: config.notifier.notifyLinkSecret,
+            onDeliveryResult: ({ channel, result }) => {
+              metrics.notificationsSentTotal.inc({ channel, result });
+            },
           },
         },
         { pollMs: config.notifier.pollMs, signal: controller.signal },
@@ -112,6 +132,12 @@ try {
     );
   }
   if (marks !== null) {
+    lagTimer = setInterval(() => {
+      pollStreamConsumerLag(redis, metrics, log).catch((error: unknown) => {
+        log.warn({ err: error }, "stream consumer lag poll failed");
+      });
+    }, LAG_POLL_INTERVAL_MS);
+    lagTimer.unref();
     loops.push(
       runMatcher(
         { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
@@ -126,8 +152,10 @@ try {
   }
 } finally {
   controller.abort();
+  if (lagTimer !== null) clearInterval(lagTimer);
   await Promise.allSettled(loops);
   if (jobsServer !== null) await jobsServer.close();
+  if (metricsServer !== null) await metricsServer.close();
   subscriber.disconnect();
   await redis.quit();
   await closeDb(db);

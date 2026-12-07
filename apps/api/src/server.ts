@@ -5,6 +5,8 @@ import { Redis } from "ioredis";
 import { buildApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { createSmtpMailer } from "@gemtrade/mailer";
+import { createApiMetrics } from "./metrics/registry.js";
+import { startMetricsServer } from "./metrics/server.js";
 import { attachReplayClock } from "./replay-clock.js";
 
 const config = loadConfig();
@@ -14,6 +16,7 @@ const subscriber = new Redis(config.valkeyUrl);
 const replaySubscriber = config.marketClock === "replay" ? new Redis(config.valkeyUrl) : null;
 const replayClock = config.marketClock === "replay" ? new ReplayMarketClock() : null;
 const mailer = createSmtpMailer({ smtpUrl: config.smtpUrl, from: config.mailFrom });
+const metrics = createApiMetrics();
 const app = buildApp(
   {
     db,
@@ -36,8 +39,11 @@ const app = buildApp(
     secureCookies: config.production,
     trustProxy: config.trustProxy,
     wsAllowMissingOrigin: config.wsAllowMissingOrigin,
+    metrics,
   },
 );
+const metricsServer = await startMetricsServer({ port: config.metricsPort, registry: metrics.registry });
+app.log.info({ host: "127.0.0.1", port: metricsServer.port }, "api metrics server listening");
 if (replaySubscriber !== null && replayClock !== null) {
   replaySubscriber.on("error", (error: unknown) =>
     app.log.error({ err: error }, "valkey replay clock subscriber error"),
@@ -47,6 +53,7 @@ if (replaySubscriber !== null && replayClock !== null) {
 redis.on("error", (error: unknown) => app.log.error({ err: error }, "valkey connection error"));
 subscriber.on("error", (error: unknown) => app.log.error({ err: error }, "valkey subscriber error"));
 app.addHook("onClose", async () => {
+  await metricsServer.close();
   replaySubscriber?.disconnect();
   subscriber.disconnect();
   await redis.quit();
@@ -63,4 +70,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-await app.listen({ port: config.port, host: "0.0.0.0" });
+try {
+  await app.listen({ port: config.port, host: "0.0.0.0" });
+} catch (error) {
+  await app.close();
+  throw error;
+}

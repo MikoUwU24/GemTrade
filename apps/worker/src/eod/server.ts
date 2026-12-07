@@ -25,6 +25,7 @@ const HTTP_UNAUTHENTICATED = 401;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_INTERNAL = 500;
+const NS_PER_SECOND = 1_000_000_000;
 
 function sendProblem(
   reply: FastifyReply,
@@ -51,12 +52,14 @@ async function runGuardedJob(
     readonly tradingDate: string;
     readonly inFlight: Set<InternalJobName>;
     readonly log: WorkerLogger;
+    readonly onJobDuration?: (job: InternalJobName, durationSeconds: number) => void;
   },
   reply: FastifyReply,
 ) {
-  const { name, job, tradingDate, inFlight, log } = input;
+  const { name, job, tradingDate, inFlight, log, onJobDuration } = input;
   inFlight.add(name);
   const startedAt = Date.now();
+  const startedNs = process.hrtime.bigint();
   try {
     const result = await job(tradingDate);
     log.info(
@@ -73,6 +76,7 @@ async function runGuardedJob(
     });
   } finally {
     inFlight.delete(name);
+    onJobDuration?.(name, Number(process.hrtime.bigint() - startedNs) / NS_PER_SECOND);
   }
 }
 
@@ -93,18 +97,15 @@ function registerErrorHandler(app: FastifyInstance): void {
   });
 }
 
-export function buildJobsServer(input: {
-  readonly jobs: EodJobRegistry;
-  readonly token: string;
-  readonly log: WorkerLogger;
-}): FastifyInstance {
-  const app = Fastify({ logger: false });
-  app.setValidatorCompiler(validatorCompiler);
-  app.setSerializerCompiler(serializerCompiler);
-  registerErrorHandler(app);
-
-  app.get(JOBS_HEALTH_PATH, async () => ({ ok: true }));
-
+function registerJobPostRoute(
+  app: FastifyInstance,
+  input: {
+    readonly jobs: EodJobRegistry;
+    readonly token: string;
+    readonly log: WorkerLogger;
+    readonly onJobDuration?: (job: InternalJobName, durationSeconds: number) => void;
+  },
+): void {
   const inFlight = new Set<InternalJobName>();
   const typed = app.withTypeProvider<ZodTypeProvider>();
   typed.post(
@@ -131,8 +132,25 @@ export function buildJobsServer(input: {
       if (inFlight.has(name)) {
         return sendProblem(reply, { status: HTTP_CONFLICT, code: "JOB_ALREADY_RUNNING", detail: `Job ${name} is already running.` });
       }
-      return runGuardedJob({ name, job: input.jobs[name], tradingDate: request.body.tradingDate, inFlight, log: input.log }, reply);
+      return runGuardedJob(
+        { name, job: input.jobs[name], tradingDate: request.body.tradingDate, inFlight, log: input.log, onJobDuration: input.onJobDuration },
+        reply,
+      );
     },
   );
+}
+
+export function buildJobsServer(input: {
+  readonly jobs: EodJobRegistry;
+  readonly token: string;
+  readonly log: WorkerLogger;
+  readonly onJobDuration?: (job: InternalJobName, durationSeconds: number) => void;
+}): FastifyInstance {
+  const app = Fastify({ logger: false });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  registerErrorHandler(app);
+  app.get(JOBS_HEALTH_PATH, async () => ({ ok: true }));
+  registerJobPostRoute(app, input);
   return app;
 }

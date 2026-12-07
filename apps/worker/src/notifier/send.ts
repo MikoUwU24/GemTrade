@@ -40,6 +40,10 @@ export interface SenderDeps {
   readonly senders: ReadonlyMap<NotificationChannel, ChannelSender>;
   readonly appOrigin: string;
   readonly notifyLinkSecret: string;
+  readonly onDeliveryResult?: (outcome: {
+    readonly channel: NotificationChannel;
+    readonly result: "sent" | "failed";
+  }) => void;
 }
 
 interface RawClaimedRow {
@@ -450,6 +454,33 @@ function resolveNotificationUrl(notification: Notification, appOrigin: string): 
   }
 }
 
+function buildSendMessage(
+  deps: SenderDeps,
+  unit: SendUnit,
+  first: ClaimedDelivery,
+): { readonly target: DeliveryTarget; readonly message: RenderedMessage } {
+  const category = CATEGORY_OF[first.notification.type];
+  const token = signUnsubscribe(deps.notifyLinkSecret, { userId: first.userId, category });
+  const links = {
+    appOrigin: deps.appOrigin,
+    unsubscribeUrl: `${deps.appOrigin}/api/v1/notifications/unsubscribe?token=${token}`,
+  };
+  const notifications = unit.rows.map((row) => row.notification);
+  const message = unit.isDigest
+    ? renderDigest(notifications, links)
+    : renderNotification(first.notification, links);
+  return {
+    target: {
+      userId: first.userId,
+      email: first.email,
+      category,
+      telegramChatId: first.telegramChatId,
+      url: resolveNotificationUrl(first.notification, deps.appOrigin),
+    },
+    message,
+  };
+}
+
 async function deliverUnit(
   deps: SenderDeps,
   unit: SendUnit,
@@ -464,28 +495,8 @@ async function deliverUnit(
     return;
   }
 
-  const category = CATEGORY_OF[first.notification.type];
-  const token = signUnsubscribe(deps.notifyLinkSecret, { userId: first.userId, category });
-  const links = {
-    appOrigin: deps.appOrigin,
-    unsubscribeUrl: `${deps.appOrigin}/api/v1/notifications/unsubscribe?token=${token}`,
-  };
-  const notifications = unit.rows.map((row) => row.notification);
-  const message = unit.isDigest
-    ? renderDigest(notifications, links)
-    : renderNotification(first.notification, links);
-
-  const result = await invokeSender(
-    sender,
-    {
-      userId: first.userId,
-      email: first.email,
-      category,
-      telegramChatId: first.telegramChatId,
-      url: resolveNotificationUrl(first.notification, deps.appOrigin),
-    },
-    message,
-  );
+  const { target, message } = buildSendMessage(deps, unit, first);
+  const result = await invokeSender(sender, target, message);
 
   if (result.ok) {
     const digestId = unit.isDigest ? randomUUID() : null;
@@ -494,6 +505,7 @@ async function deliverUnit(
       .set({ status: "sent", sent_at: now, digest_id: digestId, error: null })
       .where("id", "in", unit.rows.map((row) => row.deliveryId))
       .execute();
+    deps.onDeliveryResult?.({ channel: first.channel, result: "sent" });
     return;
   }
 
@@ -502,6 +514,7 @@ async function deliverUnit(
     error: result.error,
     now,
   });
+  deps.onDeliveryResult?.({ channel: first.channel, result: "failed" });
 }
 
 /** Recovers stale sending deliveries, claims due pending deliveries, groups digests, and sends them. */

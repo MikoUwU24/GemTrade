@@ -22,6 +22,7 @@ import type { Mailer } from "@gemtrade/mailer";
 import { dashboardRoutes } from "./dashboard/routes.js";
 import { leaderboardRoutes } from "./leaderboard/routes.js";
 import { marketRoutes } from "./market/routes.js";
+import { createApiMetrics, type ApiMetrics, type WsMetricsHooks } from "./metrics/registry.js";
 import { notificationsRoutes } from "./notifications/routes.js";
 import { performanceRoutes } from "./performance/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
@@ -38,6 +39,7 @@ import type { SubscriberConnection } from "./ws/market-subscriber.js";
 export const API_PREFIX = "/api/v1";
 
 const SERVER_ERROR_STATUS = 500;
+const NS_PER_SECOND = 1_000_000_000;
 const SECURITY_HEADERS = [
   ["X-Content-Type-Options", "nosniff"],
   ["Referrer-Policy", "strict-origin-when-cross-origin"],
@@ -78,11 +80,14 @@ export interface AppOptions {
   readonly wsAllowMissingOrigin?: boolean;
   /** Enables HTTP Valkey rate limiting; defaults to true. */
   readonly rateLimit?: { readonly enabled?: boolean };
+  /** Isolated Prometheus metrics registry/collectors; defaults to a fresh registry per app. */
+  readonly metrics?: ApiMetrics;
 }
 
 interface RealtimeSettings {
   readonly clientIp: ClientIpResolver;
   readonly allowMissingOrigin: boolean;
+  readonly wsMetrics: WsMetricsHooks;
 }
 
 function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: RealtimeSettings): void {
@@ -96,6 +101,7 @@ function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: Realtim
       clientIp: settings.clientIp,
       allowMissingOrigin: settings.allowMissingOrigin,
       options: deps.wsOptions,
+      metrics: settings.wsMetrics,
     });
   });
 }
@@ -148,11 +154,30 @@ function registerSecurityHeaders(app: FastifyInstance): void {
   });
 }
 
+function registerHttpMetrics(app: FastifyInstance, metrics: ApiMetrics): void {
+  const startTimes = new WeakMap<object, bigint>();
+  app.addHook("onRequest", async (request) => {
+    startTimes.set(request, process.hrtime.bigint());
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    const startNs = startTimes.get(request);
+    if (startNs === undefined) return;
+    const durationSeconds = Number(process.hrtime.bigint() - startNs) / NS_PER_SECOND;
+    const route = request.routeOptions.url ?? "unmatched";
+    metrics.httpRequestDurationSeconds.observe(
+      { method: request.method, route, status: String(reply.statusCode) },
+      durationSeconds,
+    );
+  });
+}
+
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
   const trustProxy = options.trustProxy ?? false;
+  const metrics = options.metrics ?? createApiMetrics();
   const app = Fastify({ logger: options.logger ?? false, trustProxy });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
+  registerHttpMetrics(app, metrics);
   registerSecurityHeaders(app);
 
   app.setErrorHandler(async (error, request, reply) => {
@@ -178,7 +203,11 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     clientIp,
     ...(options.rateLimit?.enabled === undefined ? {} : { enabled: options.rateLimit.enabled }),
   });
-  registerRealtime(app, deps, { clientIp, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
+  registerRealtime(app, deps, {
+    clientIp,
+    allowMissingOrigin: options.wsAllowMissingOrigin ?? false,
+    wsMetrics: metrics.ws,
+  });
 
   app.register(fastifySwagger, {
     openapi: {
