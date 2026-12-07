@@ -4,17 +4,22 @@ from __future__ import annotations
 
 import datetime
 import logging
+import os
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from decimal import Decimal
 
 import psycopg
 import pytest
+from dagster import Failure, build_asset_context
 
+from gemtrade_data import cli
 from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
-from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
+from gemtrade_data.jobs.portfolio_nav import PortfolioNavDateError, compute_portfolio_nav
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
+from gemtrade_data.orchestration.assets import portfolio_nav as portfolio_nav_asset
 
 DAY_1 = datetime.date(2030, 5, 6)
 DAY_2 = datetime.date(2030, 5, 7)
@@ -513,3 +518,138 @@ def test_cli_portfolio_nav_parses_date() -> None:
     args_default = _parse_args(["portfolio-nav"])
     assert args_default.command == "portfolio-nav"
     assert args_default.date is None
+
+
+@pytest.mark.db
+def test_refuses_date_before_latest_stored_and_allows_same_or_later(
+    nav_env: tuple[psycopg.Connection, str],
+) -> None:
+    """Ruling 2: when NAV exists up to day D, D (re-run) and D+1 are allowed;
+    D-1 raises PortfolioNavDateError (subclass of ValueError) and writes no row.
+    """
+    conn, user_id = nav_env
+    _seed_stock(conn, SYM_EQ)
+    _seed_bar(conn, SYM_EQ, DAY_1, 48_000)
+    _seed_bar(conn, SYM_EQ, DAY_2, 50_000)
+    _seed_bar(conn, SYM_EQ, DAY_3, 55_000)
+
+    account_id = _create_account(conn, user_id, initial_cash=100_000_000)
+    _set_base_cash(conn, account_id, available=0)
+    _set_base_position(conn, account_id, SYM_EQ, available=2_000, avg_cost=50_000)
+
+    # Seed NAV for D = DAY_2.
+    out_d = compute_portfolio_nav(conn, DAY_2)
+    assert out_d.status == "success"
+
+    # Re-running D = DAY_2 is allowed.
+    out_d_rerun = compute_portfolio_nav(conn, DAY_2)
+    assert out_d_rerun.status == "success"
+
+    # Running D-1 = DAY_1 must fail without writing any row.
+    with pytest.raises(PortfolioNavDateError) as exc_info:
+        compute_portfolio_nav(conn, DAY_1)
+    assert isinstance(exc_info.value, ValueError)
+    assert "không giữ lịch sử vị thế" in str(exc_info.value)
+    assert [row[0] for row in _fetch_nav_rows(conn, account_id)] == [DAY_2]
+
+    # Running D+1 = DAY_3 is allowed.
+    out_next = compute_portfolio_nav(conn, DAY_3)
+    assert out_next.status == "success"
+    assert [row[0] for row in _fetch_nav_rows(conn, account_id)] == [DAY_2, DAY_3]
+
+
+@pytest.mark.db
+def test_cli_portfolio_nav_refuses_date_before_latest(
+    nav_env: tuple[psycopg.Connection, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """CLI exits non-zero with a clear message when --date < max(date) in portfolio_nav_daily."""
+    conn, user_id = nav_env
+    _seed_stock(conn, SYM_EQ)
+    _seed_bar(conn, SYM_EQ, DAY_1, 48_000)
+    _seed_bar(conn, SYM_EQ, DAY_2, 50_000)
+
+    account_id = _create_account(conn, user_id, initial_cash=100_000_000)
+    _set_base_cash(conn, account_id, available=0)
+    _set_base_position(conn, account_id, SYM_EQ, available=2_000, avg_cost=50_000)
+
+    compute_portfolio_nav(conn, DAY_2)
+    conn.commit()
+
+    test_db_url = os.environ["TEST_DATABASE_URL"]
+    monkeypatch.setenv("DATABASE_URL", test_db_url)
+    try:
+        exit_code = cli.main(["portfolio-nav", "--date", DAY_1.isoformat()])
+        captured = capsys.readouterr()
+
+        assert exit_code != 0
+        assert "không giữ lịch sử vị thế" in captured.err
+        assert [row[0] for row in _fetch_nav_rows(conn, account_id)] == [DAY_2]
+
+        job_row = conn.execute(
+            "SELECT status, error FROM job_runs"
+            " WHERE job = 'portfolio_nav' AND partition = %s"
+            " ORDER BY id DESC LIMIT 1",
+            (DAY_1.isoformat(),),
+        ).fetchone()
+        assert job_row is not None
+        assert job_row[0] == "failed"
+        assert "không giữ lịch sử vị thế" in str(job_row[1])
+    finally:
+        conn.rollback()
+        conn.execute(
+            "DELETE FROM job_runs WHERE job = 'portfolio_nav' AND partition = %s",
+            (DAY_1.isoformat(),),
+        )
+        conn.commit()
+
+
+@pytest.mark.db
+def test_dagster_portfolio_nav_asset_reports_failed_for_older_date(
+    nav_env: tuple[psycopg.Connection, str],
+) -> None:
+    """Dagster portfolio_nav asset raises Failure and records failed in job_runs for date < max."""
+    conn, user_id = nav_env
+    _seed_stock(conn, SYM_EQ)
+    _seed_bar(conn, SYM_EQ, DAY_1, 48_000)
+    _seed_bar(conn, SYM_EQ, DAY_2, 50_000)
+
+    account_id = _create_account(conn, user_id, initial_cash=100_000_000)
+    _set_base_cash(conn, account_id, available=0)
+    _set_base_position(conn, account_id, SYM_EQ, available=2_000, avg_cost=50_000)
+
+    compute_portfolio_nav(conn, DAY_2)
+    conn.commit()
+
+    class _StubGemtrade:
+        def now(self) -> datetime.datetime:
+            return datetime.datetime(2030, 5, 6, 16, 0, tzinfo=VIETNAM_TZ)
+
+        @contextmanager
+        def connect(self) -> Iterator[psycopg.Connection]:
+            yield conn
+
+    try:
+        with pytest.raises(Failure) as exc_info:
+            portfolio_nav_asset(build_asset_context(), _StubGemtrade())  # type: ignore[arg-type]
+        assert exc_info.value.description is not None
+        assert "không giữ lịch sử vị thế" in exc_info.value.description
+        assert [row[0] for row in _fetch_nav_rows(conn, account_id)] == [DAY_2]
+
+        job_row = conn.execute(
+            "SELECT status, error FROM job_runs"
+            " WHERE job = 'portfolio_nav' AND partition = %s"
+            " ORDER BY id DESC LIMIT 1",
+            (DAY_1.isoformat(),),
+        ).fetchone()
+        assert job_row is not None
+        assert job_row[0] == "failed"
+        assert "không giữ lịch sử vị thế" in str(job_row[1])
+    finally:
+        conn.rollback()
+        conn.execute(
+            "DELETE FROM job_runs WHERE job = 'portfolio_nav' AND partition = %s",
+            (DAY_1.isoformat(),),
+        )
+        conn.commit()

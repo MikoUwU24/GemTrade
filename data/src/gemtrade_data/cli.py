@@ -63,7 +63,7 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
-from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
+from gemtrade_data.jobs.portfolio_nav import PortfolioNavDateError, compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
@@ -1152,6 +1152,9 @@ def main(
         outcome = _run(
             args, settings, build, uuid.uuid4().hex, catalog_factory or build_dnse_catalog
         )
+    except PortfolioNavDateError as exc:
+        print(f"{args.command} failed: {exc}", file=sys.stderr)
+        return EXIT_FAILED
     except Exception as exc:
         print(f"{args.command} failed: {exc!r}", file=sys.stderr)
         return EXIT_FAILED

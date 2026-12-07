@@ -21,10 +21,17 @@ from gemtrade_data.db.job_runs import JobOutcome, JobStatus
 
 logger = logging.getLogger(__name__)
 
+
+class PortfolioNavDateError(ValueError):
+    """Raised when trading_date is earlier than the latest stored portfolio_nav_daily date."""
+
+
 CURRENCY_VND = "VND"
 ZERO = Decimal("0")
 ONE = Decimal("1")
 TEN = Decimal("10")
+
+_LATEST_NAV_DATE_SQL = "SELECT max(date) FROM public.portfolio_nav_daily"
 
 _ACCOUNTS_SQL = """
 SELECT pa.id::text,
@@ -290,8 +297,20 @@ def _upsert_rows(conn: psycopg.Connection, rows: list[_NavRow]) -> None:
         )
 
 
+def _ensure_not_before_latest_date(conn: psycopg.Connection, trading_date: datetime.date) -> None:
+    row = conn.execute(_LATEST_NAV_DATE_SQL).fetchone()
+    latest_date = row[0] if row is not None else None
+    if isinstance(latest_date, datetime.date) and trading_date < latest_date:
+        raise PortfolioNavDateError(
+            f"Cannot compute portfolio NAV for {trading_date.isoformat()}: "
+            f"latest stored date is {latest_date.isoformat()} "
+            "(không giữ lịch sử vị thế; chỉ tính được cho ngày >= ngày lớn nhất đã có)."
+        )
+
+
 def compute_portfolio_nav(conn: psycopg.Connection, trading_date: datetime.date) -> JobOutcome:
     """Snapshot daily cash, market value, NAV, net_flow and TWR index for active accounts."""
+    _ensure_not_before_latest_date(conn, trading_date)
     accounts = _load_accounts(conn)
     if not accounts:
         return JobOutcome(rows=0, status="success", detail={"accounts": 0, "missingPrices": []})
