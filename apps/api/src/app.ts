@@ -25,6 +25,7 @@ import { marketRoutes } from "./market/routes.js";
 import { notificationsRoutes } from "./notifications/routes.js";
 import { performanceRoutes } from "./performance/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { registerRateLimit } from "./rate-limit/plugin.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { seasonRoutes } from "./seasons/routes.js";
@@ -70,6 +71,8 @@ export interface AppOptions {
   readonly trustProxy?: TrustProxySetting;
   /** WS_ALLOW_MISSING_ORIGIN; default false (every upgrade must send APP_ORIGIN). */
   readonly wsAllowMissingOrigin?: boolean;
+  /** Enables HTTP Valkey rate limiting; defaults to true. */
+  readonly rateLimit?: { readonly enabled?: boolean };
 }
 
 interface RealtimeSettings {
@@ -103,6 +106,34 @@ function buildNotificationsOptions(deps: AppDeps) {
   };
 }
 
+function registerHttpRoutes(
+  app: FastifyInstance,
+  deps: AppDeps,
+  authSettings: { readonly secure: boolean; readonly clientIp: ClientIpResolver },
+): void {
+  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(dashboardRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(settingsRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(leaderboardRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(notificationsRoutes, buildNotificationsOptions(deps));
+  app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(seasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(tradingRoutes, {
+    prefix: API_PREFIX,
+    db: deps.db,
+    redis: deps.redis,
+    marketClock: deps.marketClock ?? deps.clock,
+    clock: deps.clock,
+  });
+  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, ...authSettings });
+  app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
+}
+
 export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
   const trustProxy = options.trustProxy ?? false;
   const app = Fastify({ logger: options.logger ?? false, trustProxy });
@@ -126,6 +157,12 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   registerOriginGuard(app, deps.appOrigin);
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
   const clientIp = createClientIpResolver(trustProxy);
+  registerRateLimit(app, {
+    redis: deps.redis,
+    clock: deps.clock,
+    clientIp,
+    ...(options.rateLimit?.enabled === undefined ? {} : { enabled: options.rateLimit.enabled }),
+  });
   registerRealtime(app, deps, { clientIp, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
 
   app.register(fastifySwagger, {
@@ -135,28 +172,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     transform: jsonSchemaTransform,
   });
 
-  app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
-  app.register(dashboardRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(settingsRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(leaderboardRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(alertRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(notificationsRoutes, buildNotificationsOptions(deps));
-  app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
-  app.register(seasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(tradingRoutes, {
-    prefix: API_PREFIX,
-    db: deps.db,
-    redis: deps.redis,
-    marketClock: deps.marketClock ?? deps.clock,
-    clock: deps.clock,
-  });
-  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
-
-  app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
+  registerHttpRoutes(app, deps, { secure, clientIp });
 
   return app;
 }

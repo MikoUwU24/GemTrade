@@ -67,6 +67,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SEASON_REGISTRATION_CLOSED: "Mùa giải đã đóng đăng ký.",
   SEASON_NOT_RUNNING: "Mùa giải hiện không trong thời gian giao dịch.",
   SEASON_LOCKED: "Không thể chỉnh sửa mùa giải đã bắt đầu hoặc đã kết thúc.",
+  RATE_LIMITED: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
 };
 
 export function messageForError(error: unknown): string {
