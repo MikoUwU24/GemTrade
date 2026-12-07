@@ -19,6 +19,9 @@ export function AppHeader() {
         <Link to="/board" className={NAV_CLASS}>
           Bảng giá
         </Link>
+        <Link to="/screener" className={NAV_CLASS}>
+          Bộ lọc
+        </Link>
         <Link to="/trade" className={NAV_CLASS}>
           Giao dịch
         </Link>

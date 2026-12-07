@@ -24,8 +24,16 @@ import { BoardPage } from "./pages/board/BoardPage";
 import { HomePage } from "./pages/home/HomePage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
+import { ScreenerPage } from "./pages/screener/ScreenerPage";
+import {
+  SCREENER_SEARCH_DEFAULTS,
+  screenerSearchSchema,
+  screenQueryToSearch,
+  searchToScreenQuery,
+} from "./pages/screener/screener-search";
 import { SymbolPage } from "./pages/symbol/SymbolPage";
 import { TradePage } from "./trading/TradePage";
+import type { ScreenQuery } from "@gemtrade/contracts";
 
 function AppLayout() {
   return (
@@ -176,9 +184,27 @@ const alertsRoute = createRoute({
   },
 });
 
+const screenerRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/screener",
+  validateSearch: screenerSearchSchema,
+  search: { middlewares: [stripSearchParams(SCREENER_SEARCH_DEFAULTS)] },
+  component: function ScreenerRoute() {
+    const search = screenerRoute.useSearch();
+    const navigate = screenerRoute.useNavigate();
+    const query = searchToScreenQuery(search);
+    const handleQueryChange = useCallback(
+      (next: ScreenQuery) => void navigate({ search: screenQueryToSearch(next) }),
+      [navigate],
+    );
+    return <ScreenerPage query={query} onQueryChange={handleQueryChange} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   boardRoute,
+  screenerRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,
