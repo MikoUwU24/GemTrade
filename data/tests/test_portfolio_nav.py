@@ -60,6 +60,7 @@ def nav_env(db_conn: psycopg.Connection) -> Iterator[tuple[psycopg.Connection, s
             "DELETE FROM portfolio_nav_daily WHERE date IN (%s, %s, %s)",
             (DAY_1, DAY_2, DAY_3),
         )
+        db_conn.execute("DELETE FROM seasons WHERE created_by = %s", (user_id,))
         db_conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         db_conn.execute("DELETE FROM future_details WHERE symbol = ANY(%s)", (list(ALL_SYMBOLS),))
         db_conn.execute("DELETE FROM ohlcv_1d WHERE symbol = ANY(%s)", (list(ALL_SYMBOLS),))
@@ -119,13 +120,24 @@ def _create_account(
 ) -> str:
     account_id = str(uuid.uuid4())
     closed_at = CREATED_AT if status == "closed" else None
+    season_id: str | None = None
+    if purpose == "competition":
+        season_id = str(uuid.uuid4())
+        conn.execute(
+            """
+            INSERT INTO seasons
+                (id, name, starts_on, ends_on, account_kind, initial_cash, created_by)
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+            """,
+            (season_id, f"NAV Test {season_id[:8]}", DAY_1, DAY_3, kind, initial_cash, user_id),
+        )
     conn.execute(
         """
         INSERT INTO paper_accounts
-            (id, user_id, kind, purpose, period_no, initial_cash, status, closed_at)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            (id, user_id, kind, purpose, season_id, period_no, initial_cash, status, closed_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
         """,
-        (account_id, user_id, kind, purpose, period_no, initial_cash, status, closed_at),
+        (account_id, user_id, kind, purpose, season_id, period_no, initial_cash, status, closed_at),
     )
     conn.commit()
     return account_id
