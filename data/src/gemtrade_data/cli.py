@@ -24,6 +24,7 @@ from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.store import PgAlertStore
+from gemtrade_data.backtest.worker import run_worker
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
@@ -304,6 +305,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     commands.add_parser(
         "export-gold",
         help="export ohlcv_1d (by year) and instruments to gold Parquet files",
+    )
+
+    bt_worker = commands.add_parser(
+        "backtest-worker",
+        help="poll backtest_runs queue and execute pending backtests",
+    )
+    bt_worker.add_argument(
+        "--once",
+        action="store_true",
+        help="claim and process at most one queued run, then exit",
     )
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
@@ -717,6 +728,21 @@ def _run_archive(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def _run_backtest_worker(args: argparse.Namespace) -> int:
+    configure_logging()
+    settings = Settings.from_env()
+    stop = threading.Event()
+    previous = signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    try:
+        processed = run_worker(settings, once=bool(args.once), stop_event=stop)
+        print(f"backtest-worker: processed {processed} run(s)")
+        return EXIT_SUCCESS
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _run_universe(args: argparse.Namespace) -> int:
     exchanges = validate_exchanges(args.exchanges)
     settings = Settings.from_env()
@@ -1113,6 +1139,12 @@ def main(
             return _run_universe(args)
         except Exception as exc:
             print(f"universe failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "backtest-worker":
+        try:
+            return _run_backtest_worker(args)
+        except Exception as exc:
+            print(f"backtest-worker failed: {exc!r}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)
