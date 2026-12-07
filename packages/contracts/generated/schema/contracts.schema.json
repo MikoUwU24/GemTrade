@@ -1388,6 +1388,57 @@
       ],
       "additionalProperties": false,
       "title": "DerivativeScreenResult"
+    },
+    "PerformanceMetrics": {
+      "type": "object",
+      "properties": {
+        "twr": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxDrawdown": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "volatility": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sharpe": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "beta": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "alpha": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "twr",
+        "maxDrawdown",
+        "volatility",
+        "sharpe",
+        "beta",
+        "alpha"
+      ],
+      "additionalProperties": false,
+      "title": "PerformanceMetrics"
     }
   }
 }

@@ -369,3 +369,8 @@ export {
   type ScreenerPreset,
   type ScreenerPresetId,
 } from "./screener.js";
+export {
+  performanceMetricsSchema,
+  RISK_FREE_RATE_ANNUAL,
+  type PerformanceMetrics,
+} from "./performance.js";
