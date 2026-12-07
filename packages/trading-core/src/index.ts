@@ -73,6 +73,15 @@ export {
   type MarketClock,
 } from "./market-clock.js";
 export {
+  computeMetrics,
+  dailyReturns,
+  MIN_BETA_SESSIONS,
+  TRADING_DAYS_PER_YEAR,
+  type BenchmarkPoint,
+  type ComputeMetricsInput,
+  type NavPoint,
+} from "./metrics.js";
+export {
   assertSafeInt,
   BPS_DENOMINATOR,
   ceilBps,

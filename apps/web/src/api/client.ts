@@ -49,9 +49,16 @@ export interface SendOptions {
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+export interface DownloadResult {
+  readonly blob: Blob;
+  readonly filename: string | null;
+}
+
 export interface ApiClient {
   /** Same-origin JSON request under /api/v1. Resolves to the parsed body, or undefined for 204. */
   send(method: HttpMethod, path: string, options?: SendOptions): Promise<unknown>;
+  /** Same-origin binary/text download under /api/v1 (e.g. CSV export). */
+  sendBlob?(method: HttpMethod, path: string, options?: SendOptions): Promise<DownloadResult>;
   getBars(query: BarsQuery): Promise<BarsResponse>;
   searchInstruments(query: InstrumentsQuery): Promise<InstrumentsResponse>;
 }
@@ -77,6 +84,14 @@ const readApiError = async (response: Response): Promise<ApiError> => {
   });
 };
 
+const FILENAME_PATTERN = /filename="([^"]+)"/i;
+
+const readDispositionFilename = (response: Response): string | null => {
+  const disposition = response.headers.get("content-disposition");
+  if (!disposition) return null;
+  return FILENAME_PATTERN.exec(disposition)?.[1] ?? null;
+};
+
 export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClient {
   async function request<T>(
     path: string,
@@ -88,7 +103,7 @@ export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClien
     return schema.parse(await response.json());
   }
 
-  async function send(method: HttpMethod, path: string, options: SendOptions = {}): Promise<unknown> {
+  async function sendRaw(method: HttpMethod, path: string, options: SendOptions = {}): Promise<Response> {
     const hasBody = options.body !== undefined;
     const response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
       ...SAME_ORIGIN,
@@ -97,11 +112,22 @@ export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClien
       body: hasBody ? JSON.stringify(options.body) : undefined,
     });
     if (!response.ok) throw await readApiError(response);
+    return response;
+  }
+
+  async function send(method: HttpMethod, path: string, options: SendOptions = {}): Promise<unknown> {
+    const response = await sendRaw(method, path, options);
     return response.status === HTTP_NO_CONTENT ? undefined : response.json();
+  }
+
+  async function sendBlob(method: HttpMethod, path: string, options: SendOptions = {}): Promise<DownloadResult> {
+    const response = await sendRaw(method, path, options);
+    return { blob: await response.blob(), filename: readDispositionFilename(response) };
   }
 
   return {
     send,
+    sendBlob,
     getBars: ({ symbol, tf, from, to, limit }) =>
       request("/bars", { symbol, tf, from, to, limit }, barsResponseSchema),
     searchInstruments: ({ q, limit }) =>

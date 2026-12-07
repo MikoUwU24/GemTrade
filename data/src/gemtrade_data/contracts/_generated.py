@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date as date_aliased
 from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
@@ -242,7 +242,7 @@ class InternalJobRequest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    tradingDate: date
+    tradingDate: date_aliased
 
 
 class Job(StrEnum):
@@ -265,7 +265,7 @@ class InternalJobResult(BaseModel):
         extra="forbid",
     )
     job: Job
-    tradingDate: date
+    tradingDate: date_aliased
     status: Status
     rows: StrictInt = Field(..., ge=0, le=9007199254740991)
     detail: dict[StrictStr, Any]
@@ -593,7 +593,7 @@ class ScreenResult(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    asOf: date
+    asOf: date_aliased
     total: StrictInt = Field(..., ge=0, le=9007199254740991)
     offset: StrictInt = Field(..., ge=0, le=9007199254740991)
     limit: StrictInt = Field(..., ge=1, le=200)
@@ -611,8 +611,8 @@ class CwScreenQuery(BaseModel):
     )
     kind: Literal["cw"]
     underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
-    maturityFrom: date | None = None
-    maturityTo: date | None = None
+    maturityFrom: date_aliased | None = None
+    maturityTo: date_aliased | None = None
     moneyness: Moneyness | None = None
 
 
@@ -622,8 +622,8 @@ class FutureScreenQuery(BaseModel):
     )
     kind: Literal["future"]
     underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
-    maturityFrom: date | None = None
-    maturityTo: date | None = None
+    maturityFrom: date_aliased | None = None
+    maturityTo: date_aliased | None = None
 
 
 class DerivativeScreenQuery(RootModel[CwScreenQuery | FutureScreenQuery]):
@@ -636,8 +636,8 @@ class DerivativeMoneyness(StrEnum):
     atm = "atm"
 
 
-class MaturityDate(RootModel[date]):
-    root: date
+class MaturityDate(RootModel[date_aliased]):
+    root: date_aliased
 
 
 class DerivativeScreenRow(BaseModel):
@@ -658,6 +658,158 @@ class DerivativeScreenResult(BaseModel):
         extra="forbid",
     )
     rows: list[DerivativeScreenRow]
+
+
+class PerformanceMetrics(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    twr: StrictFloat | None
+    maxDrawdown: StrictFloat | None
+    volatility: StrictFloat | None
+    sharpe: StrictFloat | None
+    beta: StrictFloat | None
+    alpha: StrictFloat | None
+
+
+class BenchmarkSymbol(StrEnum):
+    VNINDEX = "VNINDEX"
+    VN30 = "VN30"
+    HNXINDEX = "HNXINDEX"
+
+
+class NotificationType(StrEnum):
+    alert_fired = "alert_fired"
+    alert_expired = "alert_expired"
+    alert_disabled = "alert_disabled"
+    order_filled = "order_filled"
+    margin_warning = "margin_warning"
+    margin_liquidation = "margin_liquidation"
+    futures_settled = "futures_settled"
+    email_limit_reached = "email_limit_reached"
+    screen_changed = "screen_changed"
+    backtest_done = "backtest_done"
+
+
+class BacktestStatus(StrEnum):
+    queued = "queued"
+    running = "running"
+    done = "done"
+    failed = "failed"
+
+
+class BacktestExitReason(StrEnum):
+    signal = "signal"
+    take_profit = "take_profit"
+    stop_loss = "stop_loss"
+    max_hold = "max_hold"
+    end_of_period = "end_of_period"
+
+
+class BacktestSymbolUniverse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["symbol"]
+    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+
+
+class BacktestWatchlistUniverse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["watchlist"]
+    watchlistId: UUID
+
+
+class BacktestScreenUniverse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["screen"]
+    screenId: UUID
+
+
+class BacktestUniverse(
+    RootModel[BacktestSymbolUniverse | BacktestWatchlistUniverse | BacktestScreenUniverse]
+):
+    root: BacktestSymbolUniverse | BacktestWatchlistUniverse | BacktestScreenUniverse = Field(
+        ..., title="BacktestUniverse"
+    )
+
+
+class BacktestSpec(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    universe: BacktestUniverse
+    from_: date_aliased = Field(..., alias="from")
+    to: date_aliased
+    timeframe: Literal["1D"]
+    entry: list[Clause] = Field(..., max_length=3, min_length=1)
+    exit: list[Clause] = Field(..., max_length=3)
+    takeProfitPct: StrictFloat | None = Field(None, gt=0.0, le=10.0)
+    stopLossPct: StrictFloat | None = Field(None, gt=0.0, le=1.0)
+    maxHoldDays: StrictInt | None = Field(None, gt=0, le=2500)
+    positionPctNav: StrictFloat = Field(..., gt=0.0, le=1.0)
+    maxPositions: StrictInt = Field(..., ge=1, le=100)
+    initialCash: StrictFloat = Field(..., gt=0.0)
+    benchmark: BenchmarkSymbol
+
+
+class BacktestEquityPoint(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    date: date_aliased
+    equity: StrictFloat
+    benchmark: StrictFloat | None
+
+
+class BacktestTrade(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr = Field(..., min_length=1)
+    entryDate: date_aliased
+    exitDate: date_aliased
+    entryPrice: StrictFloat = Field(..., gt=0.0)
+    exitPrice: StrictFloat = Field(..., gt=0.0)
+    quantity: StrictInt = Field(..., gt=0, le=9007199254740991)
+    pnl: StrictFloat
+    pnlPct: StrictFloat
+    fee: StrictFloat = Field(..., ge=0.0)
+    tax: StrictFloat = Field(..., ge=0.0)
+    exitReason: BacktestExitReason
+
+
+class WinRate(RootModel[StrictFloat]):
+    root: StrictFloat = Field(..., ge=0.0, le=1.0)
+
+
+class BacktestMetrics(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    twr: StrictFloat | None
+    maxDrawdown: StrictFloat | None
+    volatility: StrictFloat | None
+    sharpe: StrictFloat | None
+    beta: StrictFloat | None
+    alpha: StrictFloat | None
+    winRate: WinRate | None
+    avgTradePnl: StrictFloat | None
+    tradeCount: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class BacktestResult(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    equity: list[BacktestEquityPoint]
+    trades: list[BacktestTrade]
+    metrics: BacktestMetrics
+    disclaimer: StrictStr
 
 
 class Model(RootModel[IndicatorParams]):

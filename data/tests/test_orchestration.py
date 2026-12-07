@@ -41,10 +41,12 @@ EOD_ASSETS = {
     "trading_calendar",
     "futures_daily_bars",
     "indicators_daily",
+    "gold_parquet",
     "alerts_1d",
     "corporate_actions_postcheck",
     "trading_mark_to_market",
     "trading_ledger_reconcile",
+    "portfolio_nav",
     *CATALOG_ASSETS,
 }
 
@@ -89,6 +91,7 @@ class FakeGemtrade:
             {
                 "DATABASE_URL": os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL),
                 "BRONZE_URI": str(bronze_dir),
+                "GOLD_URI": f"file://{bronze_dir / 'gold'}",
                 "SOURCE_DELAY_SEC": "0",
             }
         )
@@ -205,10 +208,24 @@ def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
     assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
 
 
+def test_portfolio_nav_depends_on_trading_ledger_reconcile() -> None:
+    nav = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("portfolio_nav"))
+    assert AssetKey("trading_ledger_reconcile") in nav.dependency_keys
+    eod_job = defs.resolve_job_def("nightly_eod")
+    assert AssetKey("portfolio_nav") in eod_job.asset_layer.executable_asset_keys
+
+
 def test_alerts_1d_depends_on_indicators_daily_and_futures_daily_bars() -> None:
     alerts = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("alerts_1d"))
     assert AssetKey("indicators_daily") in alerts.dependency_keys
     assert AssetKey("futures_daily_bars") in alerts.dependency_keys
+
+
+def test_gold_parquet_depends_on_indicators_daily() -> None:
+    gold = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("gold_parquet"))
+    assert AssetKey("indicators_daily") in gold.dependency_keys
+    eod_job = defs.resolve_job_def("nightly_eod")
+    assert AssetKey("gold_parquet") in eod_job.asset_layer.executable_asset_keys
 
 
 def test_alerts_housekeeping_is_in_preopen_job() -> None:
@@ -498,8 +515,10 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     assert jobs.index("refresh_daily") < jobs.index("futures_daily_bars")
     assert jobs.index("build_calendar") < jobs.index("futures_daily_bars")
     assert jobs.index("futures_daily_bars") < jobs.index("compute_indicators")
+    assert jobs.index("compute_indicators") < jobs.index("gold_parquet")
     assert jobs.index("futures_daily_bars") < jobs.index("trading_mark_to_market")
     assert jobs.index("trading_mark_to_market") < jobs.index("trading_reconcile_ledger")
+    assert jobs.index("trading_reconcile_ledger") < jobs.index("portfolio_nav")
     assert set(jobs) == {
         "seed_instruments",
         "seed_derivatives",
@@ -508,10 +527,12 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "build_calendar",
         "futures_daily_bars",
         "compute_indicators",
+        "gold_parquet",
         "alerts_1d",
         "corporate_actions_postcheck",
         "trading_mark_to_market",
         "trading_reconcile_ledger",
+        "portfolio_nav",
     }
     assert all(
         _check_passed(result, name)

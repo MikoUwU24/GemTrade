@@ -19,6 +19,7 @@ dependencies = [
   "msgpack>=1.2.4",
   "dbt-core>=1.12.8",
   "dbt-postgres>=1.11.0",
+  "duckdb>=2.0.1",
 ]
 
 [project.scripts]

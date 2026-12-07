@@ -6,11 +6,13 @@ from gemtrade_data.config import Settings
 def test_from_env_defaults() -> None:
     s = Settings.from_env({"DATABASE_URL": "postgres://x"})
     assert s.bronze_uri == "file://./.bronze"
+    assert s.gold_uri == "file://./.gold"
     assert s.source_delay_sec == 1.0
     assert s.ssi_base_url == "https://fc-data.ssi.com.vn"
     assert s.ssi_consumer_id is None
     assert s.ssi_consumer_secret is None
     assert s.storage_options() is None
+    assert s.storage_options(s.gold_uri) is None
 
 
 def test_from_env_requires_database_url() -> None:
@@ -55,6 +57,28 @@ def test_storage_options_for_s3() -> None:
 def test_empty_bronze_uri_falls_back_to_default() -> None:
     s = Settings.from_env({"DATABASE_URL": "postgres://x", "BRONZE_URI": ""})
     assert s.bronze_uri == "file://./.bronze"
+
+
+def test_gold_uri_override_and_empty_fallback() -> None:
+    s = Settings.from_env({"DATABASE_URL": "postgres://x", "GOLD_URI": ""})
+    assert s.gold_uri == "file://./.gold"
+
+    s_s3 = Settings.from_env(
+        {
+            "DATABASE_URL": "postgres://x",
+            "GOLD_URI": "s3://gemtrade-gold",
+            "S3_ENDPOINT_URL": "https://r2",
+            "S3_ACCESS_KEY_ID": "k",
+            "S3_SECRET_ACCESS_KEY": "s",
+        }
+    )
+    assert s_s3.gold_uri == "s3://gemtrade-gold"
+    assert s_s3.storage_options() is None
+    assert s_s3.storage_options(s_s3.gold_uri) == {
+        "key": "k",
+        "secret": "s",
+        "client_kwargs": {"endpoint_url": "https://r2"},
+    }
 
 
 def test_dnse_defaults() -> None:

@@ -20,6 +20,12 @@ const INSTRUMENTS_FIXTURE = path.join(
   "dnse_instruments_sto_st.json",
 );
 const FPT_OHLC_FIXTURE = path.join(FIXTURES_DIRECTORY, "dnse_ohlc_fpt.json");
+// CI never runs dbt, so the gold tables come from the DDL the API DB tests use
+// (kept in sync with the dbt models by data/tests/test_screener_snapshot.py).
+const GOLD_SNAPSHOT_DDL = path.join(
+  REPO_ROOT,
+  "apps/api/test-fixtures/gold-screener-snapshot.sql",
+);
 
 const FPT_SYMBOL = "FPT";
 const VNINDEX_SYMBOL = "VNINDEX";
@@ -44,6 +50,13 @@ const PARITY_DIVISOR = 2;
 const INDEX_PRICE_SCALE = 2;
 const STOCK_PRICE_SCALE = 0;
 const OHLC_SOURCE = "dnse_lightspeed";
+// FPT snapshot values chosen to pass every condition of the "Giá trị" preset.
+const VALUE_PRESET_MATCH = {
+  pe: 10,
+  pb: 1.2,
+  roe: 0.2,
+  avgTradedValue20d: 120_000_000_000,
+} as const;
 
 interface DnseInstrumentRecord {
   readonly symbol: string;
@@ -175,6 +188,42 @@ async function seedFptOhlcv(
   }
 }
 
+async function ensureGoldSnapshotTables(client: pg.Client): Promise<void> {
+  const ddl = await readFile(GOLD_SNAPSHOT_DDL, "utf8");
+  await client.query("CREATE SCHEMA IF NOT EXISTS gold");
+  await client.query(
+    ddl.replaceAll("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS "),
+  );
+}
+
+/**
+ * Adds one FPT row only when the snapshot is empty: a dev DB already built by
+ * dbt keeps its real data untouched.
+ */
+async function seedFptScreenerSnapshot(
+  client: pg.Client,
+  lastBar: DailyBar,
+): Promise<void> {
+  await ensureGoldSnapshotTables(client);
+  await client.query(
+    `INSERT INTO gold.screener_snapshot
+       (as_of, symbol, exchange, kind, price_date, price, volume,
+        pe, pb, roe, avg_traded_value_20d, built_at)
+     SELECT $1::date, $2, 'HOSE', 'stock', $1::date, $3, $4, $5, $6, $7, $8, now()
+     WHERE NOT EXISTS (SELECT 1 FROM gold.screener_snapshot)`,
+    [
+      lastBar.date,
+      FPT_SYMBOL,
+      lastBar.close,
+      lastBar.volume,
+      VALUE_PRESET_MATCH.pe,
+      VALUE_PRESET_MATCH.pb,
+      VALUE_PRESET_MATCH.roe,
+      VALUE_PRESET_MATCH.avgTradedValue20d,
+    ],
+  );
+}
+
 async function computeFptIndicators(databaseUrl: string): Promise<void> {
   try {
     await execFileAsync(
@@ -196,7 +245,7 @@ async function computeFptIndicators(databaseUrl: string): Promise<void> {
 /**
  * Idempotent Playwright globalSetup: ensures FPT, VNINDEX, daily OHLCV bars
  * (with enough warmup history for RSI 14 and Bollinger Bands 20), and
- * `indicators_daily` exist in `DATABASE_URL`.
+ * `indicators_daily` and a `gold.screener_snapshot` row exist in `DATABASE_URL`.
  */
 export default async function globalSetup(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL;
@@ -210,6 +259,7 @@ export default async function globalSetup(): Promise<void> {
   try {
     await seedInstruments(client, fptName);
     await seedFptOhlcv(client, bars);
+    await seedFptScreenerSnapshot(client, bars.at(-1)!);
   } finally {
     await client.end();
   }

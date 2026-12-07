@@ -1,6 +1,6 @@
 # 06. Web (`apps/web`)
 
-React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src/components/ui/`, vendored), Lightweight Charts 5, Zod 4. SPA cùng origin với API qua proxy Vite (`vite.config.ts`: `/api`, `/ws`). Giao diện tiếng Việt, định danh tiếng Anh.
+React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src/components/ui/`, vendored), Lightweight Charts 5, `react-grid-layout` (MIT), Zod 4. SPA cùng origin với API qua proxy Vite (`vite.config.ts`: `/api`, `/ws`). Giao diện tiếng Việt, định danh tiếng Anh.
 
 ## 1. Khởi tạo và provider (`src/main.tsx`)
 
@@ -10,8 +10,11 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 | Đường dẫn | Trang | Tham số tìm kiếm |
 |---|---|---|
-| `/` | `HomePage` (bản đồ nhiệt, độ rộng thị trường, xếp hạng) | |
+| `/` | `IndexRoute`: khách xem `HomePage` (bản đồ nhiệt, độ rộng thị trường, xếp hạng); người đã đăng nhập chuyển hướng sang `/dashboard` (`replace: true`, Ruling 8) | |
+| `/market` | `HomePage` (tổng quan thị trường cho mọi người dùng, kể cả khi đã đăng nhập) | |
+| `/dashboard` | `DashboardPage` (trong `RequireAuth`) | |
 | `/board` | `BoardPage` | `group` (mặc định `VN30`, bị bỏ khỏi URL khi bằng mặc định) |
+| `/screener` | `ScreenerPage` | `c` (chuỗi JSON điều kiện, mặc định rỗng), `sort` (mặc định `market_cap`), `dir` (mặc định `desc`), `limit` (mặc định `50`), `offset` (mặc định `0`); bỏ khỏi URL khi bằng `SCREENER_SEARCH_DEFAULTS` |
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
 | `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn; đổi mã cơ sở trong phiếu lệnh ghi lại `?symbol=` bằng `replace`) |
 | `/login` | `LoginPage` | `next` |
@@ -23,7 +26,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/notifications` | `NotificationsPage` (trong `RequireAuth`) | |
 | `/alerts` | `AlertsPage` (trong `RequireAuth`) | `symbol` (tuỳ chọn, điền sẵn khi bấm "Tạo cảnh báo" từ trang mã) |
 
-`AppLayout`: `AppHeader` (Toàn cảnh, Bảng giá, Giao dịch, Cảnh báo, ô tìm mã ở mọi trang, `NotificationBell` cho người đã xác thực, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+`AppLayout`: `AppHeader` (`Dashboard` → `/dashboard`, `Toàn cảnh` → `/market`, `Bảng giá` → `/board`, `Bộ lọc` → `/screener`, `Giao dịch` → `/trade`, `Cảnh báo` → `/alerts`, `SymbolSearch` ở mọi trang, `NotificationBell` cho người đã xác thực, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
 
 ### 2a. Giao diện sáng/tối (`src/theme/`, `src/styles.css`)
 
@@ -39,9 +42,9 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 3. Lấy dữ liệu
 
-- `ApiClient` (`src/api/client.ts`): tiền tố `/api/v1`, `credentials: "same-origin"`, thân JSON; `send(method, path, {body, headers})` trả `undefined` cho 204; `getBars`, `searchInstruments` parse bằng schema contracts. Phản hồi lỗi parse bằng `problemSchema` thành `ApiError {status, code, detail}`, không phải problem thì `INTERNAL`.
+- `ApiClient` (`src/api/client.ts`): tiền tố `/api/v1`, `credentials: "same-origin"`, thân JSON; `send(method, path, {body, headers})` trả `undefined` cho 204; `sendBlob(method, path, {body, headers})` trả `DownloadResult` (`{blob, filename}` đọc từ `content-disposition`, dùng cho xuất CSV); `getBars`, `searchInstruments` parse bằng schema contracts. Phản hồi lỗi parse bằng `problemSchema` thành `ApiError {status, code, detail}`, không phải problem thì `INTERNAL`.
 - Chính sách retry (`retry-policy.ts`): lỗi 4xx là cuối cùng; lỗi mạng/5xx thử thêm tối đa `MAX_RETRIES = 2`.
-- Khoá truy vấn: `["me"]` (60 s), `["watchlists"]`, `["sessions"]`, `["quotes", group]`, `["session"]`, `["bars", symbol, tf, limit]`, `["instrument-detail", symbol]`, `["instrument", symbol]`, `["instruments", query]`.
+- Khoá truy vấn: `["me"]` (60 s), `["watchlists"]`, `["sessions"]`, `["quotes", group]`, `["session"]`, `["bars", symbol, tf, limit]`, `["instrument-detail", symbol]`, `["instrument", symbol]`, `["instruments", query]`, `["screener", "fields"]`, `["screener", "presets"]`, `["screener", "run", query]`, `["saved-screens"]`, `["dashboard-layout"]`, `["performance", account, range, benchmark]`. `USER_DATA_QUERY_KEYS` (`src/auth/use-me.ts`) gồm `["watchlists"]`, `["sessions"]`, `["trading"]`, `["notifications"]`, `["notification-settings"]`, `["alerts"]`, `["saved-screens"]`, `["dashboard-layout"]`, `["performance"]` — toàn bộ bị xoá khi `refreshIdentity` chạy (đăng nhập/đăng xuất/xoá tài khoản).
 - `useBars`: khi chỉ `limit` đổi (cùng mã và `tf`) giữ dữ liệu cũ (`keepPreviousData`), đổi mã hoặc `tf` thì không.
 - `SymbolSearch` (`src/search/`): debounce 200 ms (`useDebounced`), giới hạn 10 kết quả, phím điều hướng, phím `/` để vào ô tìm (`useSlashFocus`); chọn thì sang `/symbol/{mã}`.
 
@@ -85,16 +88,36 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 ## 6b. Thông báo và cảnh báo (`src/notifications/`, `src/pages/notifications/`, `src/pages/alerts/`, `src/pages/account/NotificationSettings.tsx`)
 
-- **Chuông & trang thông báo (`F-12`):** `NotificationBell` trên `AppHeader` hiện badge số chưa đọc (ẩn khi 0, `"99+"` khi > 99), mở danh sách 10 mục gần nhất (`NotificationList`), bấm mục đánh dấu đọc (`POST /notifications/:id/read`) rồi điều hướng (`alert_*` → `/symbol/{symbol}`, `order_filled`/`margin_*`/`futures_settled` → `/trade`, `screen_changed` → `/screener`), nút "Đánh dấu đã đọc tất cả" và "Xem tất cả" → `/notifications` (phân trang cursor `nextCursor`). `useNotificationEvents` nghe `evt: notification` trên kênh `user:{id}` (an toàn với StrictMode), làm mới khoá `["notifications"]` và hiện toast tiếng Việt. Văn bản mọi `NotificationType` (gồm `formatScreenChanged`: tiêu đề `Bộ lọc "<screenName>" có thay đổi`, nội dung `Có <enteredCount> mã mới vào và <exitedCount> mã rời khỏi danh sách.`) + định dạng giờ VN `dd/MM/yyyy HH:mm` nằm ở `notification-text.ts`; ánh xạ mã lỗi screener (`SCREENER_SNAPSHOT_MISSING`, `SCREEN_LIMIT_REACHED`, `SCREEN_NAME_TAKEN`) nằm ở `apps/web/src/auth/error-messages.ts`.
+- **Chuông & trang thông báo (`F-12`):** `NotificationBell` trên `AppHeader` hiện badge số chưa đọc (ẩn khi 0, `"99+"` khi > 99), mở danh sách 10 mục gần nhất (`NotificationList`), bấm mục đánh dấu đọc (`POST /notifications/:id/read`) rồi điều hướng (`alert_*` → `/symbol/{symbol}`, `order_filled`/`margin_*`/`futures_settled` → `/trade`, `screen_changed` → `/screener`), nút "Đánh dấu đã đọc tất cả" và "Xem tất cả" → `/notifications` (phân trang cursor `nextCursor`). `useNotificationEvents` nghe `evt: notification` trên kênh `user:{id}` (an toàn với StrictMode), làm mới khoá `["notifications"]` và hiện toast tiếng Việt. Văn bản mọi `NotificationType` (gồm `formatScreenChanged`: tiêu đề `Bộ lọc "<screenName>" có thay đổi`, nội dung `Có <enteredCount> mã mới vào và <exitedCount> mã rời khỏi danh sách.`) + định dạng giờ VN `dd/MM/yyyy HH:mm` nằm ở `notification-text.ts`; ánh xạ mã lỗi screener và hiệu suất (`SCREENER_SNAPSHOT_MISSING`, `SCREEN_LIMIT_REACHED`, `SCREEN_NAME_TAKEN`, `PERFORMANCE_DATA_MISSING`) nằm ở `apps/web/src/auth/error-messages.ts`.
 - **Cài đặt kênh (`BR-70`, `BR-71`, `F-13`):** `NotificationSettings` trên `/account` hiển thị bảng nhóm × kênh, khoá/mờ cột chưa kết nối (Telegram, Web Push kèm nút "Kết nối" khi server bật env) hoặc email chưa xác thực ("Xác thực email để nhận"), giờ yên lặng VN, lưu qua `PUT /notification-settings`; bản nháp chưa lưu không bị ghi đè khi refetch nền. Web Push đăng ký qua `use-push.ts` (`PushError`) và `public/sw.js` (mở/focus đúng `url` tuyệt đối khi bấm thông báo).
 - **Quản lý cảnh báo (`/alerts`, `F-11`):** `AlertsPage` liệt kê cảnh báo (mã, mô tả điều kiện tiếng Việt, khung, chế độ, trạng thái, hết hạn giờ VN), tạm dừng/tiếp tục (`PATCH`), xoá có xác nhận (`DELETE`). `AlertForm` + `alert-form.ts` bám đúng `createAlertRequestSchema` (≤ 3 mệnh đề `all`, nhập số vi-VN, cooldown 300–86.400 s, ghi chú ≤ 200 ký tự), ánh xạ mọi `ALERT_ISSUE_CODES` (gồm `CROSS_NEEDS_SERIES`) và lỗi `422 ALERT_LIMIT` / `409` sang tiếng Việt trong `role="alert"`. Nút "Tạo cảnh báo" trên `SymbolPage` điều hướng tới `/alerts?symbol={symbol}`.
+
+## 6c. Bộ lọc cổ phiếu `/screener` (`src/pages/screener/`, `F-14`, `F-15`)
+
+- **Dữ liệu & URL (`screener-api.ts`, `use-screener.ts`, `screener-search.ts`, `screener-fields.ts`):** `useScreenerFields`, `useScreenerPresets`, `useScreenerRun` (`keepPreviousData`), `useSavedScreens`, `useSavedScreenMutations`. Toàn bộ `ScreenQuery` được đồng bộ hai chiều với search params của TanStack Router (`screenerSearchSchema`, `searchToScreenQuery`, `screenQueryToSearch`) để chia sẻ link trực tiếp. `parseViNumber` chuẩn hoá số nhập theo định dạng vi-VN (`44.500`, `1.300,0`, `0.125`).
+- **Trình dựng điều kiện & bộ lọc mẫu (`ConditionBuilder.tsx`, `ConditionRow.tsx`, `PresetChips.tsx`):** `PresetChips` nạp 3 bộ lọc mẫu (`Giá trị`, `Tăng trưởng`, `Động lượng`) và nút đặt lại. `ConditionRow` giới hạn toán tử theo `kind` của trường (số: `gt`/`gte`/`lt`/`lte`/`between`, enum: `in`, boolean: `is`) với input được đồng bộ state; `ConditionBuilder` khoá nút "Thêm điều kiện" khi đạt `SCREEN_MAX_CONDITIONS` (10).
+- **Bảng kết quả & xuất CSV (`ScreenerPage.tsx`, `ScreenerTable.tsx`):** dùng TanStack Table (`@tanstack/react-table`), sắp xếp phía server và phân trang theo `offset`/`limit`. Giá trị `null` hiển thị `"—"` (BR-82), các trường tỷ lệ hiển thị `%`, và mã có `priceSource === "live"` hiện chấm xanh (`title="Giá trực tiếp"`). Nút "Xuất CSV" gọi `POST /screener/export.csv` qua `ApiClient.sendBlob`, chỉ hiện khi người dùng đã xác thực email.
+- **Bộ lọc đã lưu (`SavedScreensPanel.tsx`):** chỉ hiện với người dùng đã xác thực email; hỗ trợ lưu bộ lọc hiện tại, nạp lại, đổi tên, xoá, và bật/tắt `notifyOnChange` ("Theo dõi thay đổi"). Lỗi API (`409 SCREEN_LIMIT_REACHED`, `409 SCREEN_NAME_TAKEN`) hiện tiếng Việt trong `role="alert"`.
+
+## 6d. Bảng điều khiển cá nhân `/dashboard` (`src/pages/dashboard/`, `F-16`)
+
+- **Lưới & chế độ chỉnh sửa (`DashboardPage.tsx`, `DashboardToolbar.tsx`, `WidgetCard.tsx`, `widget-meta.ts`, `use-dashboard.ts`):** dùng `react-grid-layout` (`GridLayout`, `useContainerWidth`, lưới 12 cột `DASHBOARD_GRID_COLS`) đọc/lưu bố cục qua `GET`/`PUT /dashboard/layout` (`useDashboardLayout`, `useSaveDashboardLayout`), mặc định `DEFAULT_DASHBOARD_LAYOUT`. `DashboardToolbar` bật/tắt chế độ "Sửa bố cục" (chỉ cho phép kéo `.widget-drag-handle` và đổi kích thước khi đang sửa), thêm/bớt từng widget trong `DASHBOARD_WIDGET_IDS`, đặt về "Mặc định", "Hủy", hoặc "Lưu". Lỗi lưu bố cục và lỗi gọi API trong các widget đều hiển thị trong `role="alert"`.
+- **8 widget (`src/pages/dashboard/widgets/`):**
+  - `account_overview` (`AccountOverviewWidget`): đọc `/accounts` + `/accounts/:id` kết hợp giá trực tiếp (`useSeedQuotes`, `useQuotesSnapshot`, `valuePosition`) hiển thị NAV cơ sở, lãi/lỗ trong ngày, tổng lãi/lỗ, tiền mặt, số vị thế mở và NAV phái sinh.
+  - `performance` (`PerformanceWidget`): gọi `GET /performance` (`usePerformance`) với bộ chọn `PERFORMANCE_RANGES`, `BENCHMARK_SYMBOLS`, `PERFORMANCE_ACCOUNTS`; vẽ 2 đường chuẩn hoá gốc 100 bằng Lightweight Charts v5 (`createChart`, `LineSeries`) và hiển thị 6 chỉ số BR-90 (`twr`, `maxDrawdown`, `volatility`, `sharpe`, `beta`, `alpha`, `null` → `"—"`).
+  - `allocation` (`AllocationWidget`): ghép vị thế cơ sở với `industry` từ `POST /screener/run` (`columns: ["industry"]`), hiển thị thanh ngang CSS thuần.
+  - `watchlist_mini` (`WatchlistMiniWidget`): chọn watchlist (`/watchlists`), định dạng giá trực tiếp theo `useGroupQuotes("watchlist:{id}")` và `priceScaleOf`, liên kết sang `/symbol/$symbol`.
+  - `recent_alerts` (`RecentAlertsWidget`): lọc `alert_fired` từ `/notifications`, định dạng bằng `formatNotification` + `formatVnDateTime`, điều hướng SPA qua `<Link>`.
+  - `market_indices` (`MarketIndicesWidget`): đọc `/quotes` cho `VNINDEX`, `VN30`, `HNXINDEX`.
+  - `top_movers` (`TopMoversWidget`): dùng lại `useGroupQuotes("HOSE")`, `topMovers`, `MoverList`.
+  - `screen_watch` (`ScreenWatchWidget`): liệt kê bộ lọc đã lưu có `notifyOnChange = true` (`/screener/saved`) cùng thông báo `screen_changed` gần nhất.
 
 ## 7. Kiểm thử
 
 | Loại | Nơi | Ghi chú |
 |---|---|---|
 | Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả |
-| E2E | `apps/web/e2e/{chart,account,realtime,alerts}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005, kèm `NOTIFY_LINK_SECRET`) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; bỏ qua `trading.spec.ts`; không chạy trong CI |
+| E2E | `apps/web/e2e/{chart,account,realtime,alerts,dashboard}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005, kèm `NOTIFY_LINK_SECRET`) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; bỏ qua `trading.spec.ts`; không chạy trong CI |
 | E2E giao dịch | `apps/web/e2e/trading.spec.ts` (`playwright.trading.config.ts`) | `pnpm --filter @gemtrade/web test:e2e:trading`; khởi động API (3006), Worker `matcher,eod` (8096), Vite (5176), Valkey db 13, replay `2030-01-07`; cần `pnpm --filter @gemtrade/api --filter @gemtrade/worker build`, DB dev đã migrate, Valkey và Mailpit đang chạy, và không còn api/worker/processor nào khác subscribe trên Valkey 6380 (pub/sub dùng chung mọi db: `beforeAll` đọc `CLIENT LIST` và báo lỗi, kèm địa chỉ, khi có subscriber ngoài db 13); không chạy trong CI. Nội dung: nhập giá kiểu vi-VN, khớp lệnh live, lãi/lỗ tạm tính và màu, chặn T+2, phong tỏa `4.406.600 đ` rồi giải tỏa khi hủy, đặt lại giai đoạn kèm toast |
 | Probe đo tay (không chạy CI) | `apps/web/e2e/board-load-probe.mjs` (RAM/FPS, N tab khách), `apps/web/e2e/latency-probe.mjs` (độ trễ `md:ticks` → trình duyệt theo từng tick, đọc `XRANGE md:ticks` sau khi chạy) | Cần API với `TRUST_PROXY=127.0.0.1`, `vite preview` và một replay đang chạy; cách chạy và kết quả ở `docs/superpowers/notes/p2-ram-remeasure.md`, `p2-latency.md` |
-| Nội dung e2e | `chart`: RSI 14 trên legend bằng `indicators_daily.rsi14`; `account`: đăng ký, xác thực qua Mailpit, đăng nhập, watchlist, đăng xuất; `realtime`: hai tab `/board?group=VN30` hội tụ giá trong 3 s kèm nến 1m cập nhật trực tiếp, nến 5m gộp khung 1m live trong 3 s (BR-23), và watchlist đồng bộ hai tab trong 2 s (BR-11) |
+| Nội dung e2e | `chart`: RSI 14 trên legend bằng `indicators_daily.rsi14`; `account`: đăng ký, xác thực qua Mailpit, đăng nhập, watchlist, đăng xuất; `realtime`: hai tab `/board?group=VN30` hội tụ giá trong 3 s kèm nến 1m cập nhật trực tiếp, nến 5m gộp khung 1m live trong 3 s (BR-23), và watchlist đồng bộ hai tab trong 2 s (BR-11); `dashboard`: đăng ký, xác thực qua Mailpit, đăng nhập, chạy bộ lọc mẫu "Giá trị" trên `/screener` thấy bảng kết quả, mở `/dashboard` thấy widget `account_overview` ("Tổng quan tài khoản") |

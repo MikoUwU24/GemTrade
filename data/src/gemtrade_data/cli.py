@@ -24,6 +24,7 @@ from gemtrade_data.adapters.registry import build_source
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.alerts.engine import AlertEngine
 from gemtrade_data.alerts.store import PgAlertStore
+from gemtrade_data.backtest.worker import run_worker
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Settings
 from gemtrade_data.db.connection import connect
@@ -55,12 +56,14 @@ from gemtrade_data.jobs.financials_sync import (
     open_ssi_shares_lookup,
     sync_financials,
 )
+from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
     IngestReport,
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
@@ -197,6 +200,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
     )
 
+    portfolio_nav = commands.add_parser(
+        "portfolio-nav",
+        help="snapshot daily portfolio NAV and TWR index for a VN trading date",
+    )
+    portfolio_nav.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
     ingest_live = commands.add_parser(
         "ingest", help="realtime ingestor with active-standby failover"
     )
@@ -289,6 +300,21 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     commands.add_parser(
         "build-screener",
         help="build gold.screener_snapshot and daily history via dbt",
+    )
+
+    commands.add_parser(
+        "export-gold",
+        help="export ohlcv_1d (by year) and instruments to gold Parquet files",
+    )
+
+    bt_worker = commands.add_parser(
+        "backtest-worker",
+        help="poll backtest_runs queue and execute pending backtests",
+    )
+    bt_worker.add_argument(
+        "--once",
+        action="store_true",
+        help="claim and process at most one queued run, then exit",
     )
 
     market = commands.add_parser("md").add_subparsers(dest="md_command", required=True)
@@ -702,6 +728,21 @@ def _run_archive(args: argparse.Namespace) -> int:
     return EXIT_SUCCESS
 
 
+def _run_backtest_worker(args: argparse.Namespace) -> int:
+    configure_logging()
+    settings = Settings.from_env()
+    stop = threading.Event()
+    previous = signal.signal(signal.SIGTERM, lambda _signum, _frame: stop.set())
+    try:
+        processed = run_worker(settings, once=bool(args.once), stop_event=stop)
+        print(f"backtest-worker: processed {processed} run(s)")
+        return EXIT_SUCCESS
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
 def _run_universe(args: argparse.Namespace) -> int:
     exchanges = validate_exchanges(args.exchanges)
     settings = Settings.from_env()
@@ -927,6 +968,18 @@ def _evaluate_alerts(conn: psycopg.Connection, args: argparse.Namespace) -> JobO
     return outcome
 
 
+def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        "portfolio_nav",
+        trading_date.isoformat(),
+        lambda: compute_portfolio_nav(conn, trading_date),
+    )
+    print(f"portfolio-nav: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -988,6 +1041,17 @@ def _sync_financials(
     return outcome
 
 
+def _export_gold(conn: psycopg.Connection, settings: Settings) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        "gold_parquet",
+        vn_today().isoformat(),
+        lambda: export_gold_parquet(conn, settings),
+    )
+    print(f"export-gold: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -1022,6 +1086,12 @@ def _run(
         if args.command == "evaluate-alerts":
             # Reads only the database, so no source credentials are required.
             return _evaluate_alerts(conn, args)
+        if args.command == "portfolio-nav":
+            # Reads only the database, so no source credentials are required.
+            return _portfolio_nav(conn, args)
+        if args.command == "export-gold":
+            # Reads only the database, so no source credentials are required.
+            return _export_gold(conn, settings)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
@@ -1069,6 +1139,12 @@ def main(
             return _run_universe(args)
         except Exception as exc:
             print(f"universe failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "backtest-worker":
+        try:
+            return _run_backtest_worker(args)
+        except Exception as exc:
+            print(f"backtest-worker failed: {exc!r}", file=sys.stderr)
             return EXIT_FAILED
     try:
         settings = _apply_source_override(Settings.from_env(), args.source)

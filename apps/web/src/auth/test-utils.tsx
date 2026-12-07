@@ -30,6 +30,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const HTTP_GONE = 410;
 const HTTP_PRECONDITION_FAILED = 412;
 const HTTP_UNPROCESSABLE = 422;
@@ -44,6 +45,8 @@ const STATUS_BY_CODE: Partial<Record<ApiError["code"], number>> = {
   INVALID_PASSWORD: HTTP_FORBIDDEN,
   NOT_FOUND: HTTP_NOT_FOUND,
   WATCHLIST_VERSION_CONFLICT: HTTP_PRECONDITION_FAILED,
+  SCREEN_LIMIT_REACHED: HTTP_CONFLICT,
+  SCREEN_NAME_TAKEN: HTTP_CONFLICT,
 };
 
 export const problem = (code: ApiError["code"]) =>
@@ -57,8 +60,15 @@ export function createFakeClient(routes: readonly FakeRoute[]) {
     if (result instanceof Error) throw result;
     return result;
   });
-  const client: ApiClient = { send, getBars: vi.fn(), searchInstruments: vi.fn() };
-  return { client, send };
+  const sendBlob = vi.fn(async (method: HttpMethod, path: string, options?: SendOptions) => {
+    const result = await send(method, path, options);
+    if (typeof result === "string") {
+      return { blob: new Blob([result], { type: "text/csv;charset=utf-8" }), filename: "screener.csv" };
+    }
+    return result as { readonly blob: Blob; readonly filename: string | null };
+  });
+  const client: ApiClient = { send, sendBlob, getBars: vi.fn(), searchInstruments: vi.fn() };
+  return { client, send, sendBlob };
 }
 
 // Radix Checkbox measures its hidden input with ResizeObserver, which jsdom lacks.

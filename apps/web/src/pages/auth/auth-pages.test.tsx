@@ -114,7 +114,7 @@ describe("LoginPage identity handling", () => {
     expect(queryClient.getQueryData(["watchlists"])).toBeUndefined();
   });
 
-  it("ignores a hostile next and lands on the home page", async () => {
+  it("ignores a hostile next and lands on the dashboard", async () => {
     let isSignedIn = false;
     const { router } = renderApp("/login?next=https%3A%2F%2Fevil.test", [
       route("GET", ME_PATH, () => (isSignedIn ? SAMPLE_ME : problem("UNAUTHENTICATED"))),
@@ -126,8 +126,8 @@ describe("LoginPage identity handling", () => {
     await typeInto(PASSWORD_LABEL, "whatever");
     fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/"));
-    expect(router.state.location.href).toBe("/");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(router.state.location.href).toBe("/dashboard");
   });
 });
 

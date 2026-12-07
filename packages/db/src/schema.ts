@@ -69,6 +69,26 @@ export interface AuthTokens {
   user_id: string;
 }
 
+export interface BacktestResults {
+  equity: Json;
+  metrics: Json;
+  run_id: string;
+  trades: Json;
+}
+
+export interface BacktestRuns {
+  created_at: Generated<Timestamp>;
+  error: string | null;
+  finished_at: Timestamp | null;
+  id: Generated<string>;
+  resolved_symbols: string[];
+  spec: Json;
+  started_at: Timestamp | null;
+  status: Generated<string>;
+  user_id: string;
+  warnings: Generated<string[]>;
+}
+
 export interface CashBalances {
   account_id: string;
   available: Generated<number>;
@@ -435,6 +455,17 @@ export interface PaperAccounts {
   user_id: string | null;
 }
 
+export interface PortfolioNavDaily {
+  account_id: string;
+  cash: Numeric;
+  currency: Generated<string>;
+  date: string;
+  market_value: Numeric;
+  nav: Numeric;
+  net_flow: Numeric;
+  twr_index: Numeric;
+}
+
 export interface Positions {
   account_id: string;
   avg_cost: Generated<number>;
@@ -519,6 +550,12 @@ export interface Users {
   terms_accepted_at: Timestamp;
 }
 
+export interface UserSettings {
+  dashboard_layout: Json;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+}
+
 export interface WatchlistItems {
   position: number;
   symbol: string;
@@ -539,6 +576,8 @@ export interface DB {
   alert_events: AlertEvents;
   alerts: Alerts;
   auth_tokens: AuthTokens;
+  backtest_results: BacktestResults;
+  backtest_runs: BacktestRuns;
   cash_balances: CashBalances;
   company_profiles: CompanyProfiles;
   continuous_futures: ContinuousFutures;
@@ -573,6 +612,7 @@ export interface DB {
   ohlcv_5m: Ohlcv5m;
   orders: Orders;
   paper_accounts: PaperAccounts;
+  portfolio_nav_daily: PortfolioNavDaily;
   positions: Positions;
   push_subscriptions: PushSubscriptions;
   reference_prices: ReferencePrices;
@@ -582,6 +622,7 @@ export interface DB {
   telegram_chats: TelegramChats;
   telegram_links: TelegramLinks;
   trading_calendar: TradingCalendar;
+  user_settings: UserSettings;
   users: Users;
   watchlist_items: WatchlistItems;
   watchlists: Watchlists;
