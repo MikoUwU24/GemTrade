@@ -194,17 +194,19 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   });
 
   const secure = options.secureCookies ?? false;
-  app.register(fastifyCookie);
-  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
-  registerOriginGuard(app, deps.appOrigin);
-  registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
   const clientIp = createClientIpResolver(trustProxy);
-  registerRateLimit(app, {
+  const rateLimitBase = {
     redis: deps.rateLimitRedis ?? deps.redis,
     clock: deps.clock,
     clientIp,
     ...(options.rateLimit?.enabled === undefined ? {} : { enabled: options.rateLimit.enabled }),
-  });
+  };
+  app.register(fastifyCookie);
+  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
+  registerOriginGuard(app, deps.appOrigin);
+  registerRateLimit(app, { ...rateLimitBase, phase: "ip" });
+  registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
+  registerRateLimit(app, { ...rateLimitBase, phase: "userOrIp" });
   registerRealtime(app, deps, {
     clientIp,
     allowMissingOrigin: options.wsAllowMissingOrigin ?? false,

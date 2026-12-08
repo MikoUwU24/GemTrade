@@ -289,3 +289,102 @@ describe("registerRateLimit proxy IP, fail-open, and disable flag", () => {
     expect(keys).toHaveLength(0);
   });
 });
+
+describe("registerRateLimit IP validation and IPv6 /64 grouping (E5, E6)", () => {
+  it("ignores invalid CF-Connecting-IP values and falls back to socket/XFF IP (E6)", async () => {
+    const { redis, keys } = createInMemoryEvalRedis();
+    const { app } = createPluginTestApp({ redis, trustProxy: TRUSTED_PROXY_IP });
+    appsToClose.push(app);
+
+    await app.inject({
+      method: "POST",
+      url: `${APP_PREFIX}/auth/register`,
+      remoteAddress: TRUSTED_PROXY_IP,
+      headers: { "cf-connecting-ip": "not-an-ip, 198.51.100.1" },
+    });
+
+    expect(keys[0]).toBe(`rl:auth:ip:${TRUSTED_PROXY_IP}`);
+  });
+
+  it("groups IPv6 clients by /64 prefix and unwraps IPv4-mapped IPv6 addresses (E5)", async () => {
+    const { redis, keys } = createInMemoryEvalRedis();
+    const { app } = createPluginTestApp({ redis, trustProxy: TRUSTED_PROXY_IP });
+    appsToClose.push(app);
+
+    for (const host of ["1", "2", "3", "4", "5"]) {
+      const ok = await app.inject({
+        method: "POST",
+        url: `${APP_PREFIX}/auth/register`,
+        remoteAddress: TRUSTED_PROXY_IP,
+        headers: { "cf-connecting-ip": `2001:db8:abcd:0012::${host}` },
+      });
+      expect(ok.statusCode).toBe(HTTP_OK);
+    }
+    const blocked = await app.inject({
+      method: "POST",
+      url: `${APP_PREFIX}/auth/register`,
+      remoteAddress: TRUSTED_PROXY_IP,
+      headers: { "cf-connecting-ip": "2001:db8:abcd:12:ffff::99" },
+    });
+    expect(blocked.statusCode).toBe(HTTP_TOO_MANY);
+    expect(keys[0]).toBe("rl:auth:ip:2001:db8:abcd:12::/64");
+
+    const otherSubnet = await app.inject({
+      method: "POST",
+      url: `${APP_PREFIX}/auth/register`,
+      remoteAddress: TRUSTED_PROXY_IP,
+      headers: { "cf-connecting-ip": "2001:db8:abcd:13::1" },
+    });
+    expect(otherSubnet.statusCode).toBe(HTTP_OK);
+
+    await app.inject({
+      method: "POST",
+      url: `${APP_PREFIX}/auth/register`,
+      remoteAddress: TRUSTED_PROXY_IP,
+      headers: { "cf-connecting-ip": `::ffff:${CLIENT_IP_A}` },
+    });
+    expect(keys.at(-1)).toBe(`rl:auth:ip:${CLIENT_IP_A}`);
+  });
+});
+
+describe("registerRateLimit two-phase ordering before session lookup (E7)", () => {
+  it("runs IP tiers before session lookup while userOrIp tiers run after", async () => {
+    const { redis } = createInMemoryEvalRedis();
+    const app = Fastify({ logger: false });
+    appsToClose.push(app);
+    const sessionLookupSpy = vi.fn();
+    app.decorateRequest("auth", null);
+    registerRateLimit(app, {
+      redis,
+      clock: () => new Date(BASE_TIME_MS),
+      clientIp: createClientIpResolver(false),
+      phase: "ip",
+    });
+    app.addHook("onRequest", async () => {
+      sessionLookupSpy();
+    });
+    registerRateLimit(app, {
+      redis,
+      clock: () => new Date(BASE_TIME_MS),
+      clientIp: createClientIpResolver(false),
+      phase: "userOrIp",
+    });
+    app.post(`${APP_PREFIX}/auth/register`, async () => ({ ok: true }));
+
+    for (let index = 0; index < AUTH_CAPACITY; index += 1) {
+      expect(
+        (await app.inject({ method: "POST", url: `${APP_PREFIX}/auth/register`, remoteAddress: CLIENT_IP_A }))
+          .statusCode,
+      ).toBe(HTTP_OK);
+    }
+    expect(sessionLookupSpy).toHaveBeenCalledTimes(AUTH_CAPACITY);
+
+    const rejected = await app.inject({
+      method: "POST",
+      url: `${APP_PREFIX}/auth/register`,
+      remoteAddress: CLIENT_IP_A,
+    });
+    expect(rejected.statusCode).toBe(HTTP_TOO_MANY);
+    expect(sessionLookupSpy).toHaveBeenCalledTimes(AUTH_CAPACITY);
+  });
+});

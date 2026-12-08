@@ -197,7 +197,16 @@ services:
     profiles: ["monitoring"]
     ports:
       - "127.0.0.1:3300:3000"
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - >-
+        test -n "$$GF_SECURITY_ADMIN_PASSWORD" || { echo "error: set GRAFANA_ADMIN_PASSWORD in infra/.env" >&2; exit 1; };
+        test -n "$$GRAFANA_PG_PASSWORD" || { echo "error: set GRAFANA_PG_PASSWORD in infra/.env" >&2; exit 1; };
+        exec /run.sh
     environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
       GRAFANA_PG_USER: ${GRAFANA_PG_USER:-gemtrade_ro}
       GRAFANA_PG_PASSWORD: ${GRAFANA_PG_PASSWORD:-}
       GF_USERS_ALLOW_SIGN_UP: "false"

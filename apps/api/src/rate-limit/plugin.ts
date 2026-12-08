@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Redis } from "ioredis";
 
@@ -67,11 +69,45 @@ const ROUTE_TIERS: ReadonlyMap<string, RateLimitTier> = new Map([
   [`POST ${API_PREFIX}/auth/resend-verification`, AUTH_TIER],
 ]);
 
+type RateLimitPhase = "ip" | "userOrIp" | "all";
+
 export interface RateLimitPluginDeps {
   readonly redis: Redis;
   readonly clock: () => Date;
   readonly clientIp: ClientIpResolver;
   readonly enabled?: boolean;
+  /** Which tiers this hook enforces; split `"ip"` before session lookup and `"userOrIp"` after (E7). */
+  readonly phase?: RateLimitPhase;
+}
+
+const IPV4_MAPPED_PREFIX = "::ffff:";
+const IPV6_HEXTETS = 8;
+const IPV6_PREFIX_GROUPS = 4;
+const IPV6_FAMILY = 6;
+const IPV4_FAMILY = 4;
+const HEX_RADIX = 16;
+
+function expandIpv6Hextets(address: string): string[] | null {
+  const [leftPart = "", rightPart] = address.split("::");
+  const left = leftPart === "" ? [] : leftPart.split(":");
+  const right = rightPart === undefined || rightPart === "" ? [] : rightPart.split(":");
+  const missing = IPV6_HEXTETS - (left.length + right.length);
+  if (missing < 0 || (rightPart === undefined && missing !== 0)) return null;
+  const full = [...left, ...Array.from({ length: missing }, () => "0"), ...right];
+  return full.map((group) => Number.parseInt(group, HEX_RADIX).toString(HEX_RADIX));
+}
+
+/** Normalizes client IPs for bucket keys: unwraps IPv4-mapped IPv6 and groups IPv6 by /64 subnet (E5). */
+function normalizeRateLimitIp(rawIp: string): string {
+  const stripped = rawIp.trim().split("%")[0]?.toLowerCase() ?? "";
+  if (stripped.startsWith(IPV4_MAPPED_PREFIX)) {
+    const mappedV4 = stripped.slice(IPV4_MAPPED_PREFIX.length);
+    if (isIP(mappedV4) === IPV4_FAMILY) return mappedV4;
+  }
+  if (isIP(stripped) !== IPV6_FAMILY) return stripped;
+  const hextets = expandIpv6Hextets(stripped);
+  if (hextets === null) return stripped;
+  return `${hextets.slice(0, IPV6_PREFIX_GROUPS).join(":")}::/64`;
 }
 
 function resolveRateLimitTier(method: string, routeUrl: string | undefined): RateLimitTier {
@@ -87,18 +123,21 @@ function buildRateLimitKey(input: {
   const subject =
     input.tier.keyBy === "userOrIp" && input.request.auth !== null
       ? `user:${input.request.auth.userId}`
-      : `ip:${input.clientIp(input.request)}`;
+      : `ip:${normalizeRateLimitIp(input.clientIp(input.request))}`;
   return `rl:${input.tier.name}:${subject}`;
 }
 
 /**
- * Enforces tiered Valkey token-bucket limits on every HTTP request.
- * Must be registered after `registerSessionResolver` so `request.auth` is populated.
+ * Enforces tiered Valkey token-bucket limits on HTTP requests.
+ * Use `phase: "ip"` before `registerSessionResolver` and `phase: "userOrIp"` after so
+ * IP-only floods are rejected before hitting Postgres for session lookups (E7).
  */
 export function registerRateLimit(app: FastifyInstance, deps: RateLimitPluginDeps): void {
   if (deps.enabled === false) return;
+  const phase = deps.phase ?? "all";
   app.addHook("onRequest", async (request, reply) => {
     const tier = resolveRateLimitTier(request.method, request.routeOptions.url);
+    if (phase !== "all" && tier.keyBy !== phase) return;
     const key = buildRateLimitKey({ tier, request, clientIp: deps.clientIp });
     const result = await takeToken(deps.redis, {
       key,

@@ -1,3 +1,5 @@
+import { isIP } from "node:net";
+
 import { compile } from "@fastify/proxy-addr";
 
 /** `false`, or a comma-separated list of trusted proxy IPs/CIDRs (Fastify `trustProxy`). */
@@ -24,6 +26,7 @@ function readCfConnectingIp(headers: ClientIpSource["headers"]): string | undefi
   const header = headers[CF_CONNECTING_IP_HEADER];
   const candidate = (Array.isArray(header) ? header[0] : header)?.trim();
   if (candidate === undefined || candidate === "" || candidate.length > MAX_IP_LENGTH) return undefined;
+  if (isIP(candidate) === 0) return undefined;
   return candidate;
 }
 
