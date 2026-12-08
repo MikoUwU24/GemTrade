@@ -22,6 +22,7 @@ import { z } from "zod";
 import type { ClientIpResolver } from "../client-ip.js";
 import type { Mailer, MailMessage } from "@gemtrade/mailer";
 import { passwordResetMail, verificationMail } from "../mail/templates.js";
+import { bumpLeaderboardGeneration } from "../leaderboard/queries.js";
 import { ProblemError } from "../problem.js";
 import { accountDeleteFailureKey, clearAttempts, loginFailureKey, reserveAttempt } from "./login-limiter.js";
 import { checkOneTimeToken, consumeOneTimeToken, issueOneTimeToken } from "./one-time-tokens.js";
@@ -256,6 +257,7 @@ function registerProfileRoutes(app: AuthApp, options: AuthRoutesOptions): void {
         );
       }
       await updateNickname(db, { userId, nickname: request.body.nickname, now });
+      await bumpLeaderboardGeneration(options.redis);
       return findMe(db, userId);
     },
   );
@@ -374,6 +376,7 @@ function registerAccountRoutes(app: AuthApp, options: AuthRoutesOptions): void {
         await markUserDeleted(trx, userId, clock());
         await deleteAllSessions(trx, userId);
       });
+      await bumpLeaderboardGeneration(options.redis);
       clearSessionCookie(reply, options);
       return reply.code(HTTP.noContent).send(undefined);
     },

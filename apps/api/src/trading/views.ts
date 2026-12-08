@@ -14,6 +14,8 @@ export function toAccountSummary(account: LockedAccount): AccountSummary {
   return {
     id: account.id,
     kind: account.kind as AccountSummary["kind"],
+    purpose: account.purpose as AccountSummary["purpose"],
+    seasonId: account.seasonId,
     status: account.status,
     periodNo: account.periodNo,
     initialCash: account.initialCash,

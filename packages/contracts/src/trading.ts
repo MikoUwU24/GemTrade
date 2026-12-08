@@ -14,6 +14,7 @@ export const ORDER_STATUSES = [
 ] as const;
 export const ACCOUNT_STATUSES = ["active", "frozen", "closed"] as const;
 export const ACCOUNT_KINDS = ["base", "derivatives"] as const;
+export const ACCOUNT_PURPOSES = ["personal", "competition"] as const;
 export const INSTRUMENT_KINDS = ["stock", "etf", "cw", "future", "index"] as const;
 export const INSTRUMENT_STATUSES = ["listed", "suspended", "delisted", "expired"] as const;
 
@@ -22,6 +23,7 @@ export const orderTypeSchema = z.enum(ORDER_TYPES);
 export const orderStatusSchema = z.enum(ORDER_STATUSES);
 export const accountStatusSchema = z.enum(ACCOUNT_STATUSES);
 export const accountKindSchema = z.enum(ACCOUNT_KINDS);
+export const accountPurposeSchema = z.enum(ACCOUNT_PURPOSES);
 export const instrumentKindSchema = z.enum(INSTRUMENT_KINDS);
 export const instrumentStatusSchema = z.enum(INSTRUMENT_STATUSES);
 
@@ -100,6 +102,8 @@ export const ordersResponseSchema = z.object({
 export const accountSummarySchema = z.object({
   id: z.uuid(),
   kind: accountKindSchema,
+  purpose: accountPurposeSchema,
+  seasonId: z.uuid().nullable(),
   status: accountStatusSchema,
   periodNo: z.int().min(1),
   initialCash: z.int().nonnegative(),
@@ -227,6 +231,7 @@ export type OrderType = z.infer<typeof orderTypeSchema>;
 export type OrderStatus = z.infer<typeof orderStatusSchema>;
 export type AccountStatus = z.infer<typeof accountStatusSchema>;
 export type AccountKind = z.infer<typeof accountKindSchema>;
+export type AccountPurpose = z.infer<typeof accountPurposeSchema>;
 export type InstrumentKind = z.infer<typeof instrumentKindSchema>;
 export type InstrumentStatus = z.infer<typeof instrumentStatusSchema>;
 export type OrderPlaceBody = z.infer<typeof orderPlaceBodySchema>;

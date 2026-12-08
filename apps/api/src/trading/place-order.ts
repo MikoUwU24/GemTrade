@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { AccountKind, Order, OrderPlaceBody } from "@gemtrade/contracts";
+import { type AccountKind, type Order, type OrderPlaceBody, seasonStatus } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   basePolicy,
@@ -224,6 +224,39 @@ async function prefetchAccountMarks(
   return readFuturesMarks(deps, { symbols, tradingDate: input.tradingDate });
 }
 
+async function assertSeasonRunningForOrder(
+  trx: Transaction<DB>,
+  seasonId: string | null,
+  tradingDate: string,
+): Promise<void> {
+  if (seasonId === null) {
+    throw new ProblemError(HTTP_CONFLICT, "SEASON_NOT_RUNNING", "Competition account is not linked to a season.");
+  }
+  const season = await trx
+    .selectFrom("seasons")
+    .select(["starts_on", "ends_on", "cancelled_at"])
+    .where("id", "=", seasonId)
+    .executeTakeFirst();
+  const status =
+    season === undefined
+      ? "unknown"
+      : seasonStatus(
+          {
+            startsOn: season.starts_on,
+            endsOn: season.ends_on,
+            cancelledAt: season.cancelled_at === null ? null : season.cancelled_at.toISOString(),
+          },
+          tradingDate,
+        );
+  if (status !== "running") {
+    throw new ProblemError(
+      HTTP_CONFLICT,
+      "SEASON_NOT_RUNNING",
+      `Season ${seasonId} is not running (status: ${status}); orders are allowed only during a running season.`,
+    );
+  }
+}
+
 async function executePlaceOrderTx(
   db: Kysely<DB>,
   context: {
@@ -242,6 +275,9 @@ async function executePlaceOrderTx(
     const account = await lockAccountOrThrow(trx, accountId);
     if (account.status !== "active") {
       throw new ProblemError(HTTP_CONFLICT, "ACCOUNT_STATUS_INACTIVE", `Account ${accountId} is ${account.status}.`);
+    }
+    if (account.purpose === "competition") {
+      await assertSeasonRunningForOrder(trx, account.seasonId, tradingDate);
     }
     const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
     if (existing !== undefined) {

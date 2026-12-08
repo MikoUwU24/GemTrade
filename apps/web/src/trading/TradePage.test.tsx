@@ -18,6 +18,8 @@ const CLOSED_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const BASE_SUMMARY: AccountSummary = {
   id: ACCOUNT_ID,
   kind: "base",
+  purpose: "personal",
+  seasonId: null,
   status: "active",
   periodNo: 2,
   initialCash: 1_000_000_000,

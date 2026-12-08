@@ -13,6 +13,7 @@ import {
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
+  listOpenOrderIds,
   loadRuleSet,
   lockAccount,
   postJournal,
@@ -22,6 +23,8 @@ import {
 } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { applyBarFill } from "../matcher/apply-bar-fill.js";
 
 import {
   placeTestFuturesOrder,
@@ -456,6 +459,64 @@ describe("worker margin risk check — insolvency", () => {
 
     const { items } = await listNotifications(db, { userId, limit: 10 });
     expect(items.map((item) => item.type).sort()).toEqual(["margin_liquidation", "order_filled"]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+const NEXT_LIQ_BAR = {
+  symbol: SYM,
+  startMs: BAR_1001.getTime(),
+  open: LIQ_MARK,
+  high: LIQ_MARK,
+  low: LIQ_MARK,
+  close: LIQ_MARK,
+  volume: FULL_FILL_VOLUME,
+};
+
+describe("worker margin risk check — frozen insolvent liquidation fill (N1)", () => {
+  it("matcher still fills a pending liquidation order on a frozen insolvent account on the next bar", async () => {
+    const { accountId } = await seedShortPosition({
+      email: `insolvent-nextbar@${DOMAIN}`,
+      cash: INSOLVENT_CASH,
+      netQty: -2,
+      avgPrice: ENTRY_PRICE,
+    });
+    // Zero-volume initial bar leaves the liquidation MKT order open after freezing the account.
+    await seedMarketBarAndQuote({ ts: BAR_1000, price: LIQ_MARK, volume: 0 });
+    const marks = new FuturesMarkBook();
+    marks.update(SYM, LIQ_MARK);
+
+    const outcome = await runRiskCheck(makeDeps(marks, () => BAR_1000), { symbol: SYM, barTs: BAR_1000, phase: "CONT" });
+    expect(outcome).toEqual({ checked: 1, warned: 0, liquidationOrders: 1, frozen: 1 });
+
+    const pendingOrder = await db
+      .selectFrom("orders")
+      .select(["id", "status", "filled_qty"])
+      .where("account_id", "=", accountId)
+      .executeTakeFirstOrThrow();
+    expect(pendingOrder.status).toBe("open");
+
+    const openIds = await listOpenOrderIds(db, { symbol: SYM, tradingDate: TRADE_DATE });
+    expect(openIds).toContain(pendingOrder.id);
+
+    for (const orderId of openIds) {
+      await applyBarFill(makeDeps(marks, () => BAR_1001), { orderId, bar: NEXT_LIQ_BAR });
+    }
+
+    const filledOrder = await db
+      .selectFrom("orders")
+      .select(["status", "filled_qty"])
+      .where("id", "=", pendingOrder.id)
+      .executeTakeFirstOrThrow();
+    expect(filledOrder).toEqual({ status: "filled", filled_qty: 2 });
+
+    const position = await db
+      .selectFrom("futures_positions")
+      .select("net_qty")
+      .where("account_id", "=", accountId)
+      .where("symbol", "=", SYM)
+      .executeTakeFirst();
+    expect(position?.net_qty ?? 0).toBe(0);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

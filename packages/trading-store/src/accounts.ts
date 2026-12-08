@@ -23,6 +23,7 @@ const ACCOUNT_COLUMNS = [
   "user_id",
   "kind",
   "purpose",
+  "season_id",
   "period_no",
   "status",
   "initial_cash",
@@ -37,6 +38,7 @@ export interface LockedAccount {
   readonly userId: string | null;
   readonly kind: "system" | "base" | "derivatives";
   readonly purpose: "system" | "personal" | "competition";
+  readonly seasonId: string | null;
   readonly periodNo: number;
   readonly status: "active" | "frozen" | "closed";
   readonly initialCash: number;
@@ -81,6 +83,7 @@ function toLockedAccount(row: {
   user_id: string | null;
   kind: string;
   purpose: string;
+  season_id: string | null;
   period_no: number;
   status: string;
   initial_cash: number;
@@ -92,6 +95,7 @@ function toLockedAccount(row: {
     userId: row.user_id,
     kind: row.kind as LockedAccount["kind"],
     purpose: row.purpose as LockedAccount["purpose"],
+    seasonId: row.season_id,
     periodNo: row.period_no,
     status: row.status as LockedAccount["status"],
     initialCash: row.initial_cash,
@@ -133,6 +137,27 @@ function openingPostingsForKind(
     : derivativesPolicy.openingPostings({ accountId, initialCash });
 }
 
+async function postAccountOpeningJournal(
+  trx: Transaction<DB>,
+  input: {
+    readonly accountId: string;
+    readonly kind: "base" | "derivatives";
+    readonly initialCash: number;
+    readonly now: Date;
+  },
+): Promise<void> {
+  await postJournal(trx, {
+    accountId: input.accountId,
+    kind: "account_open",
+    refType: "account",
+    refId: input.accountId,
+    tradingDate: tradingDateOf(input.now),
+    occurredAt: input.now,
+    idempotencyKey: `open:${input.accountId}`,
+    postings: openingPostingsForKind(input.accountId, input.kind, input.initialCash),
+  });
+}
+
 async function ensurePersonalAccountKind(
   trx: Transaction<DB>,
   input: { readonly userId: string; readonly kind: "base" | "derivatives"; readonly now: Date },
@@ -159,15 +184,11 @@ async function ensurePersonalAccountKind(
     .executeTakeFirst();
 
   if (inserted !== undefined) {
-    await postJournal(trx, {
+    await postAccountOpeningJournal(trx, {
       accountId: inserted.id,
-      kind: "account_open",
-      refType: "account",
-      refId: inserted.id,
-      tradingDate: tradingDateOf(input.now),
-      occurredAt: input.now,
-      idempotencyKey: `open:${inserted.id}`,
-      postings: openingPostingsForKind(inserted.id, input.kind, initialCash),
+      kind: input.kind,
+      initialCash,
+      now: input.now,
     });
     return toLockedAccount(inserted);
   }
@@ -181,6 +202,42 @@ async function ensurePersonalAccountKind(
     .where("purpose", "=", "personal")
     .executeTakeFirstOrThrow();
   return toLockedAccount(existing);
+}
+
+/** Creates a competition account inside the caller's transaction using the exact same opening-cash ledger path as personal accounts. */
+export async function createCompetitionAccount(
+  trx: Transaction<DB>,
+  input: {
+    readonly userId: string;
+    readonly seasonId: string;
+    readonly kind: "base" | "derivatives";
+    readonly initialCash: number;
+    readonly now: Date;
+  },
+): Promise<LockedAccount> {
+  const inserted = await trx
+    .insertInto("paper_accounts")
+    .values({
+      user_id: input.userId,
+      kind: input.kind,
+      purpose: "competition",
+      season_id: input.seasonId,
+      period_no: 1,
+      initial_cash: input.initialCash,
+      status: "active",
+      created_at: input.now,
+    })
+    .returning(ACCOUNT_COLUMNS)
+    .executeTakeFirstOrThrow();
+
+  await postAccountOpeningJournal(trx, {
+    accountId: inserted.id,
+    kind: input.kind,
+    initialCash: input.initialCash,
+    now: input.now,
+  });
+
+  return toLockedAccount(inserted);
 }
 
 export async function ensurePersonalAccounts(
@@ -301,15 +358,11 @@ export async function resetAccount(
       .returning(ACCOUNT_COLUMNS)
       .executeTakeFirstOrThrow();
 
-    await postJournal(trx, {
+    await postAccountOpeningJournal(trx, {
       accountId: nextPeriod.id,
-      kind: "account_open",
-      refType: "account",
-      refId: nextPeriod.id,
-      tradingDate: tradingDateOf(input.now),
-      occurredAt: input.now,
-      idempotencyKey: `open:${nextPeriod.id}`,
-      postings: openingPostingsForKind(nextPeriod.id, current.kind, initialCash),
+      kind: current.kind,
+      initialCash,
+      now: input.now,
     });
 
     return { account: toLockedAccount(nextPeriod), cancelledOrderIds };

@@ -38,6 +38,7 @@ export interface StoredSession {
   readonly lastSeenAt: Date;
   readonly emailVerified: boolean;
   readonly userDeleted: boolean;
+  readonly role: "user" | "admin";
 }
 
 export interface UserOwned {
@@ -220,6 +221,7 @@ export async function findSessionByTokenHash(
       "sessions.last_seen_at as lastSeenAt",
       "users.email_verified_at as emailVerifiedAt",
       "users.deleted_at as deletedAt",
+      "users.role as role",
     ])
     .where("sessions.token_hash", "=", tokenHash)
     .executeTakeFirst();
@@ -230,6 +232,7 @@ export async function findSessionByTokenHash(
     lastSeenAt: row.lastSeenAt,
     emailVerified: row.emailVerifiedAt !== null,
     userDeleted: row.deletedAt !== null,
+    role: row.role === "admin" ? "admin" : "user",
   };
 }
 

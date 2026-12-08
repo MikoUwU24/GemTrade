@@ -15,7 +15,7 @@
 
 ## 2. Route HTTP
 
-Xác thực: **G** = khách được; **A** = cần phiên; **V** = cần phiên và email đã xác thực.
+Xác thực: **G** = khách được; **A** = cần phiên (`requireAuth`); **V** = cần phiên và email đã xác thực (`requireVerifiedUser`); **Admin** = cần phiên với `role = "admin"` (`requireAdmin` trong `apps/api/src/auth/session.ts`: khách trả `401 UNAUTHENTICATED`, user thường trả `403 FORBIDDEN`).
 
 ### Thị trường (`apps/api/src/market/routes.ts`)
 
@@ -91,11 +91,11 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 
 | Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| `GET /accounts` | V | | 200 `{accounts[]}` (tạo idempotent `base` 1 tỷ + `derivatives` 500 triệu) | |
+| `GET /accounts` | V | | 200 `{accounts[]}` (tạo idempotent `base` 1 tỷ + `derivatives` 500 triệu và trả kèm tài khoản thi đấu với `purpose`, `seasonId`) | |
 | `GET /accounts/:accountId` | V | | 200 `AccountDetail` (`base` hoặc `derivatives`) | 404 |
-| `POST /accounts/:accountId/reset` | V | | 200 `AccountSummary` (giai đoạn mới, khóa 7 ngày) | 404, 409, 429 `ACCOUNT_RESET_TOO_SOON` |
+| `POST /accounts/:accountId/reset` | V | | 200 `AccountSummary` (giai đoạn mới, khóa 7 ngày; từ chối tài khoản thi đấu) | 404, 409 `ACCOUNT_NOT_RESETTABLE`, 429 `ACCOUNT_RESET_TOO_SOON` |
 | `GET /instruments/:symbol/trading-info` | G | | 200 `TradingInfo` (pha, biên độ, bước giá, phí, `contractSymbol`) | 404 |
-| `POST /accounts/:accountId/orders` | V | `OrderPlaceBody` (`clientOrderId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`) | 201 `Order` (kèm `requestedSymbol` nếu là alias) | 409 `ORDER_IDEMPOTENCY_KEY_REUSED`/`ACCOUNT_STATUS_INACTIVE`, 422 `UNKNOWN_SYMBOL`/`ORDER_*`, 503 `ACCOUNT_LOCK_TIMEOUT` |
+| `POST /accounts/:accountId/orders` | V | `OrderPlaceBody` (`clientOrderId`, `symbol`, `side`, `type`, `quantity`, `limitPrice?`) | 201 `Order` (kèm `requestedSymbol` nếu là alias) | 409 `ORDER_IDEMPOTENCY_KEY_REUSED`/`ACCOUNT_STATUS_INACTIVE`/`SEASON_NOT_RUNNING`, 422 `UNKNOWN_SYMBOL`/`ORDER_*`, 503 `ACCOUNT_LOCK_TIMEOUT` |
 | `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
 | `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
@@ -144,6 +144,37 @@ Chi tiết hiệu suất (`apps/api/src/performance/queries.ts`, `getUserPerform
 
 Chi tiết backtest (`apps/api/src/backtest/{resolve-universe,queries}.ts`): kiểm tra giới hạn 10 lần chạy/ngày VN (`BACKTEST_DAILY_RUNS = 10`, BR-105) trong giao dịch khoá `SELECT ... FOR UPDATE` trên `users`. Phân giải vũ trụ (`resolveBacktestUniverse`) chỉ nhận `instruments.kind IN ('stock', 'etf')` (BR-107), watchlist/screen thuộc người khác trả `404`; với `screen`, ưu tiên chạy `runScreenOnHistory` tại ngày `from` trong `gold.screener_snapshot_history`, nếu chưa có ngày đó thì chạy snapshot hiện tại và gắn warning `"survivorship_bias"`; vượt `BACKTEST_MAX_SYMBOLS = 100` thì cắt 100 mã đầu theo `market_cap DESC` và gắn warning `"universe_truncated"`; vũ trụ rỗng trả `400 BACKTEST_EMPTY_UNIVERSE`.
 
+### Mùa thi đấu & bảng xếp hạng mùa (`apps/api/src/seasons/routes.ts`, `apps/api/src/seasons/standings.ts`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /seasons` | G | | 200 `SeasonList` (`{ seasons[] }`, có `status` suy ra bởi `seasonStatus`) | |
+| `GET /seasons/:id` | G | | 200 `Season` | 404 `NOT_FOUND` |
+| `POST /seasons/:id/entries` | V | | 201 `MeSeasonEntry` (tạo tài khoản thi đấu qua `createCompetitionAccount` và `season_entries` trong cùng transaction; chỉ khi `upcoming`, BR-92/95) | 401, 403, 404 `NOT_FOUND`, 409 `SEASON_REGISTRATION_CLOSED`/`SEASON_ALREADY_JOINED` |
+| `GET /seasons/:id/standings` | G (có phiên trả thêm `me`) | | 200 `SeasonStandingsResponse` (`asOf`, `standings[]`, `me`; mỗi dòng `StandingRow` chỉ gồm `rank`, `nickname`, `twr`, `maxDrawdown`, `fillCount`, `eligible` — không có `user_id`, email, vị thế hay mã). Header `Vary: Cookie`, `Cache-Control: public, max-age=300` (khách) hoặc `private, no-store` (đã đăng nhập) | 404 `NOT_FOUND` |
+| `GET /seasons/:id/standings/:rank/orders` | G | `rank` ∈ `1..TOP_PUBLIC_RANKS` (10) | 200 `PublicSeasonOrdersResponse` (`{ seasonId, rank, orders[] }`, chỉ khi mùa `finished` và `1 <= rank <= 10`, BR-94) | 404 `NOT_FOUND` |
+| `GET /me/seasons` | A | | 200 `MeSeasonsResponse` (`{ entries[] }` gồm `accountId`, `seasonStatus`, `disqualifiedReason`) | 401 `UNAUTHENTICATED` |
+
+### Quản trị mùa thi đấu (`apps/api/src/seasons/admin-routes.ts`, hook `requireAdmin`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `POST /admin/seasons` | Admin | `SeasonWrite` (`name` 1..80, `startsOn`, `endsOn > startsOn`, `accountKind`, `initialCash > 0`, `rules?`) | 201 `Season` | 400, 401, 403 `FORBIDDEN` |
+| `PUT /admin/seasons/:id` | Admin | `SeasonWrite` (chỉ khi `upcoming`; khi đã có thí sinh đăng ký không được đổi `accountKind` hay `initialCash`) | 200 `Season` | 400, 401, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `SEASON_LOCKED` |
+| `POST /admin/seasons/:id/cancel` | Admin | (chỉ khi `upcoming`) | 200 `Season` (đặt `cancelled_at`) | 401, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `SEASON_LOCKED` |
+| `POST /admin/seasons/:id/disqualify` | Admin | `DisqualifyRequest` (`userId`, `reason` 1..300) | 200 `MeSeasonEntry` (đặt `season_entries.status = 'disqualified'`, đóng băng `paper_accounts.status = 'frozen'`, huỷ mọi lệnh đang mở của tài khoản đó (`closeOrder`, nhả tiền giữ), và tính lại thứ hạng trên snapshot `season_standings` mới nhất, BR-95) | 400, 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` |
+| `GET /admin/seasons/:id/entries` | Admin | | 200 `AdminSeasonEntriesResponse` (`{ entries[] }` gồm `userId`, `email`, `nickname`, `accountId`, `status`, `disqualifiedReason`) | 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` |
+
+### Cài đặt cá nhân & bảng xếp hạng thường trực (`apps/api/src/settings/routes.ts`, `apps/api/src/leaderboard/routes.ts`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /me/settings` | A | | 200 `UserSettings` (`{ publicPerformance }`, mặc định `false`) | 401 `UNAUTHENTICATED` |
+| `PUT /me/settings` | V | `UpdateUserSettings` (`{ publicPerformance }`) | 200 `UserSettings` (upsert `user_settings` giữ nguyên `dashboard_layout`, tăng thế hệ `lb:gen` và xoá cache Valkey `ALL_LEADERBOARD_CACHE_KEYS` qua `bumpLeaderboardGeneration`) | 400, 401, 403 |
+| `GET /leaderboard` | G | `LeaderboardQuery`: `range` ∈ `1m\|3m` (mặc định `1m`), `kind` ∈ `base\|derivatives` (mặc định `base`) | 200 `LeaderboardResponse` (`{ range, kind, asOf, rows[] }`, tối đa 100 dòng `LeaderboardRow`: `rank`, `nickname`, `twr`, `maxDrawdown`). Header `Cache-Control: no-cache` | 400 `VALIDATION_FAILED` |
+
+Chi tiết bảng xếp hạng thường trực (`apps/api/src/leaderboard/queries.ts`, BR-96): `computeLeaderboard` chỉ lấy tài khoản `paper_accounts.purpose = 'personal'`, `status = 'active'`, `kind = kind` của người dùng chưa bị xoá (`users.deleted_at IS NULL`) bật `user_settings.public_performance = true`. Cửa sổ tính `startDate` lùi 30 ngày (`1m`) hoặc 90 ngày (`3m`) lịch trước ngày NAV mới nhất `asOf`: tài khoản cần có điểm neo `portfolio_nav_daily` tại ngày `<= startDate` với `twr_index > 0` và ít nhất 1 phiên trong `(startDate, asOf]`; `twr = endTwrIndex / startTwrIndex - 1`, `maxDrawdown` tính trên chuỗi `twr_index`, sắp xếp TWR giảm dần → `maxDrawdown` tăng dần → `userId` tăng dần. Kết quả được cache 5 phút (`LEADERBOARD_CACHE_TTL_SECONDS = 300`) trên Valkey theo khoá `lb:{kind}:{range}` (`leaderboardCacheKey`) kèm kiểm tra thế hệ `lb:gen` nguyên tử (`writeLeaderboardCacheIfCurrent`) để tránh ghi đè dữ liệu cũ sau khi opt-out; `PUT /me/settings`, `PATCH /me` và `DELETE /account` gọi `bumpLeaderboardGeneration` tăng `lb:gen` và xoá cả 4 khoá `ALL_LEADERBOARD_CACHE_KEYS`.
+
 ## 3. Mã lỗi problem+json
 
 Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phát từ `apps/api/src/problem.ts` (`toProblem`) và route. Mã đã lộ ra client là hợp đồng: không đổi tên, chỉ thêm.
@@ -189,6 +220,12 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `SCREEN_NAME_TAKEN` | 409 | trùng tên bộ lọc đã lưu trong cùng tài khoản (`POST /screener/saved`, `PUT /screener/saved/:id`) |
 | `SCREEN_QUERY_INVALID` | 422 | `saved_screens.query` đã lưu không còn khớp `screenQuerySchema` (`POST /screener/saved/:id/run`, `POST /backtests` với `universe.kind = "screen"`) |
 | `PERFORMANCE_DATA_MISSING` | 503 | bảng `gold.benchmark_daily` chưa tồn tại (`GET /performance`) |
+| `FORBIDDEN` | 403 | `requireAdmin` từ chối người dùng không phải `role = "admin"` (`/admin/seasons*`) |
+| `ACCOUNT_NOT_RESETTABLE` | 409 | từ chối đặt lại tài khoản thi đấu (`POST /accounts/:accountId/reset`, BR-92) |
+| `SEASON_ALREADY_JOINED` | 409 | người dùng đã tham gia mùa thi đấu (`POST /seasons/:id/entries`, BR-95) |
+| `SEASON_REGISTRATION_CLOSED` | 409 | mùa thi đấu không còn ở trạng thái `upcoming` khi đăng ký (`POST /seasons/:id/entries`, BR-92) |
+| `SEASON_NOT_RUNNING` | 409 | đặt lệnh trên tài khoản thi đấu khi mùa không ở trạng thái `running` (`POST /accounts/:accountId/orders`) |
+| `SEASON_LOCKED` | 409 | sửa hoặc huỷ mùa thi đấu không còn ở trạng thái `upcoming` (`PUT /admin/seasons/:id`, `POST /admin/seasons/:id/cancel`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
 
@@ -259,7 +296,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `watchlist.ts` | `MAX_WATCHLISTS = 10`, `MAX_WATCHLIST_SYMBOLS = 100`, tên 1–50 ký tự, mã duy nhất, viết hoa |
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
-| `trading.ts` | `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema`, `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
+| `trading.ts` | `ACCOUNT_PURPOSES`, `accountPurposeSchema`, `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema` (gồm `purpose`, `seasonId`), `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
 | `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`, `screen-diff`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
 | `notifications.ts` | `NOTIFICATION_TYPES` (gồm `screen_changed` nhóm `alerts` và `backtest_done` nhóm `system`), `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 | `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
@@ -267,6 +304,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `performance.ts` | `RISK_FREE_RATE_ANNUAL = 0.05` (⚠ cấu hình được sau), `PERFORMANCE_RANGES`, `BENCHMARK_SYMBOLS`, `PERFORMANCE_ACCOUNTS`, `performanceRangeSchema`, `benchmarkSymbolSchema`, `performanceAccountSchema`, `performanceQuerySchema`, `performanceMetricsSchema`, `performanceSeriesPointSchema`, `performanceResultSchema` |
 | `dashboard.ts` | `DASHBOARD_GRID_COLS = 12`, `DASHBOARD_MAX_WIDGET_HEIGHT = 12`, `DASHBOARD_WIDGET_IDS` (`account_overview`, `performance`, `allocation`, `watchlist_mini`, `recent_alerts`, `market_indices`, `top_movers`, `screen_watch`), `dashboardWidgetIdSchema`, `dashboardWidgetLayoutSchema`, `dashboardLayoutSchema`, `DEFAULT_DASHBOARD_LAYOUT` |
 | `backtest.ts` | `BACKTEST_MAX_YEARS = 10`, `BACKTEST_MAX_SYMBOLS = 100`, `BACKTEST_DAILY_RUNS = 10`, `BACKTEST_KEEP_RESULTS = 20`, `BACKTEST_DISCLAIMER`, `BACKTEST_STATUSES`, `BACKTEST_EXIT_REASONS`, `backtestUniverseSchema`, `backtestSpecSchema`, `backtestEquityPointSchema`, `backtestTradeSchema`, `backtestMetricsSchema`, `backtestResultSchema`, `backtestCreateResponseSchema`, `backtestRunSummarySchema`, `backtestRunDetailSchema`, `backtestRunListSchema` |
+| `seasons.ts` | `SEASON_MARKETS`, `SEASON_ACCOUNT_KINDS`, `SEASON_STATUSES`, `SEASON_ENTRY_STATUSES`, `SEASON_MIN_FILLS = 5`, `SEASON_MIN_SYMBOLS = 3`, `TOP_PUBLIC_RANKS = 10`, `LEADERBOARD_RANGES`, `seasonStatus`, `seasonWriteSchema`, `seasonSchema`, `seasonListSchema`, `standingRowSchema`, `seasonStandingsResponseSchema`, `meSeasonEntrySchema`, `meSeasonSummarySchema`, `meSeasonsResponseSchema`, `adminSeasonEntrySchema`, `adminSeasonEntriesResponseSchema`, `disqualifyRequestSchema`, `leaderboardQuerySchema`, `leaderboardRowSchema`, `leaderboardResponseSchema`, `userSettingsSchema`, `updateUserSettingsSchema` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -285,13 +323,14 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data plane (đọc bởi API) | `continuous_futures_on(as_of)`, view `continuous_futures` | `20261222000003_vn30f1m_view.sql` |
 | API, auth | `users` (xoá mềm `deleted_at`; unique `lower(email)` một phần `WHERE deleted_at IS NULL`), `sessions`, `auth_tokens` (`verify_email`, `reset_password`) | `20261221000001_users_auth.sql`, `20261221000003_users_email_unique_active.sql` |
 | API, watchlist | `watchlists` (`version`), `watchlist_items` (`position`) | `20261221000002_watchlists.sql` |
-| API / Worker, trading | `market_rule_sets`, `paper_accounts`, `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql` |
+| API / Worker, trading | `market_rule_sets`, `paper_accounts` (thêm `season_id`, `paper_accounts_competition_season_check`, `paper_accounts_season_id_idx`), `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql`, `20270503000001_seasons.sql` |
 | Data plane, batch | `financial_items`, `financial_statements`, `company_profiles`, `financial_fetch_state` | `20270308000001_financial_statements.sql` |
 | Data plane, batch | `portfolio_nav_daily` (`PK (account_id, date)`, `ON DELETE CASCADE` theo `paper_accounts`, index `portfolio_nav_daily_date_idx`) | `20270412000001_portfolio_nav_daily.sql` |
 | API / Worker, notifications | `notifications` (`dispatched_at`, `UNIQUE (user_id, dedupe_key)`, partial index `WHERE dispatched_at IS NULL`, `notifications_type_check` gồm `screen_changed`, `backtest_done`), `notification_preferences`, `notification_settings`, `notification_deliveries`, `telegram_links`, `telegram_chats`, `push_subscriptions` | `20270222000001_notifications.sql`, `20270308000002_notification_delivery.sql`, `20270405000002_notification_screen_changed.sql`, `20270426000002_notification_backtest_done.sql` |
 | API / Data worker, backtest | `backtest_runs` (`status`, `spec jsonb`, `resolved_symbols text[]`, `warnings text[]`, index `(status, created_at)` và `(user_id, created_at DESC)`), `backtest_results` (`run_id PK FK ON DELETE CASCADE`, `equity/trades/metrics jsonb`) | `20270426000001_backtests.sql` |
 | API, screener | `saved_screens` (`UNIQUE (user_id, name)`, `CHECK (char_length(name) BETWEEN 1 AND 80)`, `saved_screens_user_updated_idx`) | `20270405000001_saved_screens.sql` |
-| API, dashboard | `user_settings` (`user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE`, `dashboard_layout jsonb`, `updated_at`) | `20270419000001_user_settings.sql` |
+| API, dashboard & settings | `user_settings` (`user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE`, `dashboard_layout jsonb`, `public_performance boolean NOT NULL DEFAULT false`, `updated_at`) | `20270419000001_user_settings.sql`, `20270503000002_user_settings_public_performance.sql` |
+| API / Data plane, seasons | `seasons` (`market IN ('vn')`, `ends_on > starts_on`, `cancelled_at`), `season_entries` (`PK (season_id, user_id)`, `UNIQUE (account_id)`, index `season_entries_user_id_idx`), `season_standings` (`PK (season_id, date, user_id)`, index `season_standings_user_id_idx`, `season_standings_account_id_idx`) | `20270503000001_seasons.sql` |
 | API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

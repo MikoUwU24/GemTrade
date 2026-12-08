@@ -66,6 +66,7 @@ from gemtrade_data.jobs.ingest_daily import (
 from gemtrade_data.jobs.portfolio_nav import PortfolioNavDateError, compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
+from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.logging_setup import configure_logging
 from gemtrade_data.marketdata.bus import TickBus
@@ -205,6 +206,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="snapshot daily portfolio NAV and TWR index for a VN trading date",
     )
     portfolio_nav.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    season_standings = commands.add_parser(
+        "season-standings",
+        help="snapshot daily season standings for running and newly finished seasons",
+    )
+    season_standings.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
     )
 
@@ -980,6 +989,18 @@ def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOut
     return outcome
 
 
+def _season_standings(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        "season_standings",
+        trading_date.isoformat(),
+        lambda: compute_season_standings(conn, trading_date),
+    )
+    print(f"season-standings: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -1089,6 +1110,9 @@ def _run(
         if args.command == "portfolio-nav":
             # Reads only the database, so no source credentials are required.
             return _portfolio_nav(conn, args)
+        if args.command == "season-standings":
+            # Reads only the database, so no source credentials are required.
+            return _season_standings(conn, args)
         if args.command == "export-gold":
             # Reads only the database, so no source credentials are required.
             return _export_gold(conn, settings)

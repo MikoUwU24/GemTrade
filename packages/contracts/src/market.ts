@@ -186,6 +186,12 @@ export const problemCodeSchema = z.enum([
   "PERFORMANCE_DATA_MISSING",
   "BACKTEST_DAILY_LIMIT",
   "BACKTEST_EMPTY_UNIVERSE",
+  "FORBIDDEN",
+  "ACCOUNT_NOT_RESETTABLE",
+  "SEASON_ALREADY_JOINED",
+  "SEASON_REGISTRATION_CLOSED",
+  "SEASON_NOT_RUNNING",
+  "SEASON_LOCKED",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

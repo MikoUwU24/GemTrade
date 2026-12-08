@@ -134,15 +134,10 @@ describe("API accounts & reset", () => {
     const { accounts } = response.json() as { accounts: Array<Record<string, unknown>> };
     expect(accounts).toHaveLength(EXPECTED_ACCOUNTS_COUNT);
     expect(accounts.find((account) => account["kind"] === "base")).toMatchObject({
-      periodNo: 1,
-      initialCash: BASE_INITIAL_CASH,
-      status: "active",
-      closedAt: null,
+      purpose: "personal", seasonId: null, periodNo: 1, initialCash: BASE_INITIAL_CASH, status: "active", closedAt: null,
     });
     expect(accounts.find((account) => account["kind"] === "derivatives")).toMatchObject({
-      periodNo: 1,
-      initialCash: DERIVATIVES_INITIAL_CASH,
-      status: "active",
+      purpose: "personal", seasonId: null, periodNo: 1, initialCash: DERIVATIVES_INITIAL_CASH, status: "active",
     });
   });
 
