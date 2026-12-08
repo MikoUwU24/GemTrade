@@ -138,7 +138,7 @@ Chi tiết hiệu suất (`apps/api/src/performance/queries.ts`, `getUserPerform
 
 | Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| `POST /backtests` | V | `BacktestSpec` (`universe` discriminated union `symbol\|watchlist\|screen`, `from`/`to` ≤ 10 năm, `timeframe = "1D"`, `entry` 1..3 điều kiện AND, `exit` 0..3 điều kiện OR, `takeProfitPct?`, `stopLossPct?`, `maxHoldDays?`, `positionPctNav`, `maxPositions`, `initialCash`, `benchmark`) | 202 `BacktestCreateResponse` (`{ id, status: "queued", resolvedSymbolsCount, warnings, createdAt }`) | 400 `VALIDATION_FAILED` / `BACKTEST_EMPTY_UNIVERSE`, 401, 403, 404 `NOT_FOUND`, 429 `BACKTEST_DAILY_LIMIT`, 503 `SCREENER_SNAPSHOT_MISSING` |
+| `POST /backtests` | V | `BacktestSpec` (`universe` discriminated union `symbol\|watchlist\|screen`, `from`/`to` ≤ 10 năm, `timeframe = "1D"`, `entry` 1..3 điều kiện AND, `exit` 0..3 điều kiện OR, `takeProfitPct?`, `stopLossPct?`, `maxHoldDays?`, `positionPctNav`, `maxPositions`, `initialCash`, `benchmark`) | 202 `BacktestCreateResponse` (`{ id, status: "queued", resolvedSymbolsCount, warnings, createdAt }`) | 400 `VALIDATION_FAILED` / `BACKTEST_EMPTY_UNIVERSE`, 401, 403, 404 `NOT_FOUND`, 422 `SCREEN_QUERY_INVALID`, 429 `BACKTEST_DAILY_LIMIT`, 503 `SCREENER_SNAPSHOT_MISSING` |
 | `GET /backtests` | V | | 200 `BacktestRunList` (20 bản gần nhất của người dùng kèm trạng thái và tóm tắt `metrics`) | 401, 403 |
 | `GET /backtests/:id` | V | | 200 `BacktestRunDetail` (`spec`, `resolvedSymbols`, `warnings`, `status`, `result` nếu đã xong, và chuỗi `disclaimer = BACKTEST_DISCLAIMER` theo BR-106) | 400, 401, 403, 404 `NOT_FOUND` |
 
@@ -187,7 +187,7 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `BACKTEST_EMPTY_UNIVERSE` | 400 | vũ trụ backtest sau lọc `stock`/`etf` không còn mã nào (`POST /backtests`, BR-103/BR-107) |
 | `SCREEN_LIMIT_REACHED` | 409 | vượt `SAVED_SCREENS_MAX` (20) bộ lọc đã lưu trên mỗi tài khoản (`POST /screener/saved`) |
 | `SCREEN_NAME_TAKEN` | 409 | trùng tên bộ lọc đã lưu trong cùng tài khoản (`POST /screener/saved`, `PUT /screener/saved/:id`) |
-| `SCREEN_QUERY_INVALID` | 422 | `saved_screens.query` đã lưu không còn khớp `screenQuerySchema` (`POST /screener/saved/:id/run`) |
+| `SCREEN_QUERY_INVALID` | 422 | `saved_screens.query` đã lưu không còn khớp `screenQuerySchema` (`POST /screener/saved/:id/run`, `POST /backtests` với `universe.kind = "screen"`) |
 | `PERFORMANCE_DATA_MISSING` | 503 | bảng `gold.benchmark_daily` chưa tồn tại (`GET /performance`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
