@@ -49,7 +49,10 @@ function parseOptionalNonEmpty(raw: string | undefined): string | undefined {
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
   API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
-  METRICS_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
+  METRICS_PORT: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
+  ),
   NODE_ENV: z.string().default("development"),
   VALKEY_URL: z.url().default("redis://localhost:6380/0"),
   // Exact scheme://host[:port] the browser sends as Origin; normalised so a trailing slash still matches.

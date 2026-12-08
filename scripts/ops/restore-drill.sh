@@ -21,14 +21,13 @@ if [[ ! -d "$BACKUP_DIR" ]]; then
 fi
 
 shopt -s nullglob
-CANDIDATES=("${BACKUP_DIR%/}/${DB_NAME}_"*.dump)
-if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
-  CANDIDATES=("${BACKUP_DIR%/}/"*.dump)
-fi
+CANDIDATES=(
+  "${BACKUP_DIR%/}/${DB_NAME}_"[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9].dump
+)
 shopt -u nullglob
 
 if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
-  echo "error: no .dump files found in $BACKUP_DIR" >&2
+  echo "error: no ${DB_NAME}_YYYY-MM-DD_HHMMSS.dump files found in $BACKUP_DIR" >&2
   exit 1
 fi
 

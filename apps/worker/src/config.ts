@@ -20,7 +20,10 @@ const envSchema = z.object({
   WORKER_CONSUMER: z.string().min(1).default("matcher-1"),
   INTERNAL_JOBS_HOST: z.string().min(1).default(DEFAULT_JOBS_HOST),
   INTERNAL_JOBS_PORT: z.coerce.number().int().positive().default(DEFAULT_JOBS_PORT),
-  METRICS_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
+  METRICS_PORT: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
+  ),
   INTERNAL_JOBS_TOKEN: z.string().optional(),
   NOTIFIER_POLL_MS: z.coerce.number().int().positive().default(DEFAULT_NOTIFIER_POLL_MS),
   SMTP_URL: z.url().default("smtp://127.0.0.1:1025"),

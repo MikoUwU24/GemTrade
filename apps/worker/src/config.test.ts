@@ -135,3 +135,16 @@ describe("loadWorkerConfig VAPID validation (R14)", () => {
     });
   });
 });
+
+describe("loadWorkerConfig METRICS_PORT", () => {
+  it("falls back to default 9465 when unset or blank and rejects invalid ports", () => {
+    const base = { DATABASE_URL: TEST_DB_URL };
+    const defaultPort = 9465;
+    const customPort = 19465;
+    expect(loadWorkerConfig(base).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: "" }).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: "  " }).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
+    expect(() => loadWorkerConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid worker environment/);
+  });
+});

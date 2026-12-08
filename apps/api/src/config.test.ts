@@ -61,6 +61,8 @@ describe("loadConfig METRICS_PORT", () => {
     const expectedDefaultPort = 9464;
     const customPort = 19464;
     expect(loadConfig(base).metricsPort).toBe(expectedDefaultPort);
+    expect(loadConfig({ ...base, METRICS_PORT: "" }).metricsPort).toBe(expectedDefaultPort);
+    expect(loadConfig({ ...base, METRICS_PORT: "   " }).metricsPort).toBe(expectedDefaultPort);
     expect(loadConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
     expect(() => loadConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid API environment/);
     expect(() => loadConfig({ ...base, METRICS_PORT: "70000" })).toThrow(/Invalid API environment/);
