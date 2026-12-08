@@ -13,6 +13,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { API_PREFIX, buildApp } from "../app.js";
 import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
+import { leaderboardCacheKey, writeLeaderboardCacheIfCurrent } from "./queries.js";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -434,5 +435,44 @@ describe("GET /leaderboard Valkey caching", () => {
     const secondResponse = await call("GET", `${LEADERBOARD_PATH}?range=1m&kind=base`);
     expect(secondResponse.statusCode).toBe(HTTP.ok);
     expect(secondResponse.json<LeaderboardResponse>()).toEqual(firstBody);
+  });
+});
+
+describe("GET /leaderboard opt-out race protection (C1)", () => {
+  it("sends Cache-Control: no-cache and bumps lb:gen on opt-out so stale writes cannot re-poison cache", async () => {
+    const trader = await seedUser("lb-optout-race", { publicPerformance: true });
+    const accountId = await seedAccount({ userId: trader.userId, kind: "base" });
+    await seedNav(accountId, [
+      { date: ANCHOR_DATE, twrIndex: 1.0 },
+      { date: AS_OF_DATE, twrIndex: 1.2 },
+    ]);
+
+    const first = await call("GET", `${LEADERBOARD_PATH}?range=1m&kind=base`);
+    expect(first.statusCode).toBe(HTTP.ok);
+    expect(first.headers["cache-control"]).toBe("no-cache");
+    expect(first.json<LeaderboardResponse>().rows.map((r) => r.nickname)).toContain("lb-optout-race");
+
+    const genBefore = (await redis.get("lb:gen")) ?? "0";
+    const optOut = await call("PUT", SETTINGS_PATH, {
+      cookie: trader.cookie,
+      body: { publicPerformance: false },
+    });
+    expect(optOut.statusCode).toBe(HTTP.ok);
+    const genAfter = await redis.get("lb:gen");
+    expect(Number(genAfter)).toBeGreaterThan(Number(genBefore));
+    expect(await redis.get("lb:base:1m")).toBeNull();
+
+    // Simulate an in-flight computeLeaderboard trying to write stale data after opt-out.
+    const wroteStale = await writeLeaderboardCacheIfCurrent(redis, {
+      cacheKey: leaderboardCacheKey("base", "1m"),
+      payload: JSON.stringify(first.json<LeaderboardResponse>()),
+      expectedGeneration: genBefore,
+    });
+    expect(wroteStale).toBe(false);
+    expect(await redis.get("lb:base:1m")).toBeNull();
+
+    const afterOptOut = await call("GET", `${LEADERBOARD_PATH}?range=1m&kind=base`);
+    expect(afterOptOut.statusCode).toBe(HTTP.ok);
+    expect(afterOptOut.json<LeaderboardResponse>().rows.map((r) => r.nickname)).not.toContain("lb-optout-race");
   });
 });

@@ -11,7 +11,7 @@ import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
 import { requireAuth, requireVerifiedUser } from "../auth/session.js";
-import { ALL_LEADERBOARD_CACHE_KEYS } from "../leaderboard/queries.js";
+import { bumpLeaderboardGeneration } from "../leaderboard/queries.js";
 
 export interface SettingsRoutesOptions {
   readonly db: Kysely<DB>;
@@ -96,7 +96,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<SettingsRoutesOptions> = asyn
         publicPerformance: request.body.publicPerformance,
         now: clock(),
       });
-      await redis.del(...ALL_LEADERBOARD_CACHE_KEYS);
+      await bumpLeaderboardGeneration(redis);
       return result;
     },
   );

@@ -8,9 +8,22 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
+import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
-export const LEADERBOARD_CACHE_TTL_SECONDS = 300;
+const LEADERBOARD_CACHE_TTL_SECONDS = 300;
+export const LEADERBOARD_GENERATION_KEY = "lb:gen";
+const TWO_KEYS = 2;
+
+const SET_IF_GEN_MATCHES_LUA = `
+local gen = redis.call("GET", KEYS[2])
+if not gen then gen = "0" end
+if gen == ARGV[3] then
+  redis.call("SET", KEYS[1], ARGV[1], "EX", tonumber(ARGV[2]))
+  return 1
+end
+return 0
+`;
 
 const LEADERBOARD_MAX_ROWS = 100;
 const LOOKBACK_DAYS: Readonly<Record<LeaderboardRange, number>> = {
@@ -26,9 +39,33 @@ export function leaderboardCacheKey(kind: SeasonAccountKind, range: LeaderboardR
   return `lb:${kind}:${range}`;
 }
 
-export const ALL_LEADERBOARD_CACHE_KEYS: readonly string[] = SEASON_ACCOUNT_KINDS.flatMap((kind) =>
+const ALL_LEADERBOARD_CACHE_KEYS: readonly string[] = SEASON_ACCOUNT_KINDS.flatMap((kind) =>
   LEADERBOARD_RANGES.map((range) => leaderboardCacheKey(kind, range)),
 );
+
+/** Atomically advances the leaderboard generation counter and drops cached snapshots so in-flight reads cannot re-poison cache. */
+export async function bumpLeaderboardGeneration(redis: Redis): Promise<number> {
+  const nextGen = await redis.incr(LEADERBOARD_GENERATION_KEY);
+  await redis.del(...ALL_LEADERBOARD_CACHE_KEYS);
+  return nextGen;
+}
+
+/** Writes a computed leaderboard snapshot only if `lb:gen` has not changed since the read started. */
+export async function writeLeaderboardCacheIfCurrent(
+  redis: Redis,
+  input: { readonly cacheKey: string; readonly payload: string; readonly expectedGeneration: string },
+): Promise<boolean> {
+  const written = await redis.eval(
+    SET_IF_GEN_MATCHES_LUA,
+    TWO_KEYS,
+    input.cacheKey,
+    LEADERBOARD_GENERATION_KEY,
+    input.payload,
+    LEADERBOARD_CACHE_TTL_SECONDS,
+    input.expectedGeneration,
+  );
+  return Number(written) === 1;
+}
 
 export interface ComputeLeaderboardInput {
   readonly range: LeaderboardRange;

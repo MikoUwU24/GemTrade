@@ -246,3 +246,105 @@ describe("Admin season entries & disqualification", () => {
     });
   });
 });
+
+describe("Admin season update guard after entries (C2)", () => {
+  it("returns 409 SEASON_LOCKED when changing accountKind or initialCash after entries exist, while allowing name updates", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin-c2", "admin");
+    const participant = await createUserCookie("joiner-c2", "user");
+
+    const season = (
+      await call("POST", ADMIN_SEASONS_PATH, { cookie: adminCookie, body: seasonPayload("c2-guard") })
+    ).json() as { id: string };
+    expect((await call("POST", `/seasons/${season.id}/entries`, { cookie: participant.cookie })).statusCode).toBe(
+      HTTP.created,
+    );
+
+    const cashChange = await call("PUT", `${ADMIN_SEASONS_PATH}/${season.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("c2-guard", { initialCash: UPDATED_CASH }),
+    });
+    expect(cashChange.statusCode).toBe(HTTP.conflict);
+    expect(cashChange.json()).toMatchObject({ code: "SEASON_LOCKED" });
+
+    const kindChange = await call("PUT", `${ADMIN_SEASONS_PATH}/${season.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("c2-guard", { accountKind: "derivatives" }),
+    });
+    expect(kindChange.statusCode).toBe(HTTP.conflict);
+    expect(kindChange.json()).toMatchObject({ code: "SEASON_LOCKED" });
+
+    const nameChange = await call("PUT", `${ADMIN_SEASONS_PATH}/${season.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("c2-guard-renamed"),
+    });
+    expect(nameChange.statusCode).toBe(HTTP.ok);
+  });
+});
+
+async function seedFinishedOrderAndStandings(input: {
+  readonly seasonId: string;
+  readonly alice: { readonly userId: string; readonly accountId: string };
+  readonly bob: { readonly userId: string; readonly accountId: string };
+}): Promise<void> {
+  await db
+    .insertInto("orders")
+    .values({
+      account_id: input.alice.accountId,
+      client_order_id: "c3-alice-ord-1",
+      request_fingerprint: "fp-c3-alice-ord-1",
+      market: "HOSE",
+      symbol: STOCK_SYM,
+      side: "buy",
+      type: "LO",
+      qty: 100,
+      limit_price: 45_000,
+      hold_price: 45_000,
+      filled_qty: 100,
+      status: "filled",
+      trading_date: MID_DATE,
+      placed_at: new Date(RUNNING_MS),
+      eligible_from: new Date(RUNNING_MS),
+    })
+    .execute();
+  await db
+    .insertInto("season_standings")
+    .values([
+      { season_id: input.seasonId, date: END_DATE, user_id: input.alice.userId, account_id: input.alice.accountId, rank: 1, twr: "0.25", max_drawdown: "0.02", fill_count: 5, symbol_count: 3, eligible: true },
+      { season_id: input.seasonId, date: END_DATE, user_id: input.bob.userId, account_id: input.bob.accountId, rank: 2, twr: "0.10", max_drawdown: "0.01", fill_count: 5, symbol_count: 3, eligible: true },
+    ])
+    .execute();
+}
+
+describe("Admin disqualify recomputes latest standings snapshot (C3)", () => {
+  it("drops disqualified player from finished standings, promotes rank 2 to 1, and hides disqualified orders", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin-c3", "admin");
+    const alice = await createUserCookie("alice-c3", "user");
+    const bob = await createUserCookie("bob-c3", "user");
+    const season = (await call("POST", ADMIN_SEASONS_PATH, { cookie: adminCookie, body: seasonPayload("c3-dq") })).json() as { id: string };
+    const aliceEntry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: alice.cookie })).json() as { accountId: string };
+    const bobEntry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: bob.cookie })).json() as { accountId: string };
+    await seedFinishedOrderAndStandings({
+      seasonId: season.id,
+      alice: { userId: alice.userId, accountId: aliceEntry.accountId },
+      bob: { userId: bob.userId, accountId: bobEntry.accountId },
+    });
+
+    nowMs = Date.parse("2030-08-20T03:00:00.000Z");
+    const dq = await call("POST", `${ADMIN_SEASONS_PATH}/${season.id}/disqualify`, {
+      cookie: adminCookie,
+      body: { userId: alice.userId, reason: "Gian lận khớp lệnh" },
+    });
+    expect(dq.statusCode).toBe(HTTP.ok);
+
+    const standingsResponse = await call("GET", `/seasons/${season.id}/standings`);
+    expect(standingsResponse.statusCode).toBe(HTTP.ok);
+    const standings = (standingsResponse.json() as { standings: Array<{ rank: number | null; eligible: boolean }> }).standings;
+    expect(standings[0]).toMatchObject({ rank: 1, eligible: true });
+    expect(standings[1]).toMatchObject({ rank: null, eligible: false });
+
+    const rank1Orders = await call("GET", `/seasons/${season.id}/standings/1/orders`);
+    expect(rank1Orders.statusCode).toBe(HTTP.ok);
+    expect((rank1Orders.json() as { orders: unknown[] }).orders).toHaveLength(0);
+    expect((await call("GET", `/seasons/${season.id}/standings/2/orders`)).statusCode).toBe(HTTP.notFound);
+  });
+});

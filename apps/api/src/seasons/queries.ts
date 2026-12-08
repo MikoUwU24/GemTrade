@@ -12,7 +12,7 @@ import {
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import { createCompetitionAccount } from "@gemtrade/trading-store";
-import { type Kysely, sql } from "kysely";
+import { type Kysely, sql, type Transaction } from "kysely";
 
 const UNIQUE_VIOLATION_SQLSTATE = "23505";
 
@@ -64,8 +64,8 @@ export class SeasonAlreadyJoinedError extends Error {
 }
 
 export class SeasonLockedError extends Error {
-  constructor(seasonId: string, status: string) {
-    super(`Season ${seasonId} is locked because its status is ${status}.`);
+  constructor(seasonId: string, reason: string) {
+    super(`Season ${seasonId} is locked: ${reason}.`);
     this.name = "SeasonLockedError";
   }
 }
@@ -191,6 +191,7 @@ async function loadJoinableSeason(
     .selectFrom("seasons")
     .select(SEASON_COLUMNS)
     .where("id", "=", input.seasonId)
+    .forShare()
     .executeTakeFirst();
   if (season === undefined) {
     throw new SeasonNotFoundError(input.seasonId);
@@ -283,6 +284,28 @@ export async function createSeason(
   return toSeasonDto(row, tradingDateOf(input.now));
 }
 
+async function assertAccountTermsEditable(
+  trx: Transaction<DB>,
+  existing: SeasonRow,
+  write: SeasonWrite,
+): Promise<void> {
+  if (write.accountKind === existing.account_kind && write.initialCash === existing.initial_cash) {
+    return;
+  }
+  const existingEntry = await trx
+    .selectFrom("season_entries")
+    .select("user_id")
+    .where("season_id", "=", existing.id)
+    .limit(1)
+    .executeTakeFirst();
+  if (existingEntry !== undefined) {
+    throw new SeasonLockedError(
+      existing.id,
+      "accountKind and initialCash cannot change after participants have joined",
+    );
+  }
+}
+
 export async function updateSeason(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly write: SeasonWrite; readonly now: Date },
@@ -300,8 +323,9 @@ export async function updateSeason(
     }
     const currentStatus = toSeasonDto(existing, todayVn).status;
     if (currentStatus !== "upcoming") {
-      throw new SeasonLockedError(input.seasonId, currentStatus);
+      throw new SeasonLockedError(input.seasonId, `status is ${currentStatus}`);
     }
+    await assertAccountTermsEditable(trx, existing, input.write);
 
     const updated = await trx
       .updateTable("seasons")
@@ -338,7 +362,7 @@ export async function cancelSeason(
     }
     const currentStatus = toSeasonDto(existing, todayVn).status;
     if (currentStatus !== "upcoming") {
-      throw new SeasonLockedError(input.seasonId, currentStatus);
+      throw new SeasonLockedError(input.seasonId, `status is ${currentStatus}`);
     }
 
     const updated = await trx
@@ -350,6 +374,54 @@ export async function cancelSeason(
 
     return toSeasonDto(updated, todayVn);
   });
+}
+
+async function recomputeLatestSeasonStandings(
+  trx: Transaction<DB>,
+  input: { readonly seasonId: string; readonly disqualifiedUserId: string },
+): Promise<void> {
+  const latestRow = await trx
+    .selectFrom("season_standings")
+    .select((eb) => eb.fn.max("date").as("latest_date"))
+    .where("season_id", "=", input.seasonId)
+    .executeTakeFirst();
+  const latestDate = latestRow?.latest_date ?? null;
+  if (latestDate === null) return;
+
+  await trx
+    .updateTable("season_standings")
+    .set({ eligible: false, rank: null })
+    .where("season_id", "=", input.seasonId)
+    .where("date", "=", latestDate)
+    .where("user_id", "=", input.disqualifiedUserId)
+    .execute();
+
+  const remaining = await trx
+    .selectFrom("season_standings")
+    .select(["user_id", "twr", "max_drawdown"])
+    .where("season_id", "=", input.seasonId)
+    .where("date", "=", latestDate)
+    .where("eligible", "=", true)
+    .forUpdate()
+    .execute();
+
+  const ordered = [...remaining].sort((left, right) => {
+    const twrDiff = Number(right.twr) - Number(left.twr);
+    if (twrDiff !== 0) return twrDiff;
+    const ddDiff = Math.abs(Number(left.max_drawdown)) - Math.abs(Number(right.max_drawdown));
+    if (ddDiff !== 0) return ddDiff;
+    return left.user_id.localeCompare(right.user_id);
+  });
+
+  for (const [index, row] of ordered.entries()) {
+    await trx
+      .updateTable("season_standings")
+      .set({ rank: index + 1 })
+      .where("season_id", "=", input.seasonId)
+      .where("date", "=", latestDate)
+      .where("user_id", "=", row.user_id)
+      .execute();
+  }
 }
 
 export async function disqualifySeasonEntry(
@@ -390,6 +462,11 @@ export async function disqualifySeasonEntry(
       .set({ status: "frozen" })
       .where("id", "=", entry.account_id)
       .execute();
+
+    await recomputeLatestSeasonStandings(trx, {
+      seasonId: input.seasonId,
+      disqualifiedUserId: input.userId,
+    });
 
     return {
       seasonId: updated.season_id,
