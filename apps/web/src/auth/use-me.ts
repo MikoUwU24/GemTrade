@@ -16,6 +16,10 @@ const USER_DATA_QUERY_KEYS = [
   ["dashboard-layout"],
   ["performance"],
   ["backtests"],
+  ["seasons", "me"],
+  ["seasons", "standings"],
+  ["user-settings"],
+  ["admin"],
 ] as const;
 const ME_STALE_MS = 60_000;
 

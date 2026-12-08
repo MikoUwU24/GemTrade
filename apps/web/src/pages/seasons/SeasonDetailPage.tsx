@@ -11,7 +11,7 @@ import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { messageForError } from "../../auth/error-messages";
 import { useMe } from "../../auth/use-me";
-import { formatNumber } from "../../lib/format-number";
+import { createScaledPriceFormatter, formatNumber } from "../../lib/format-number";
 import {
   formatIsoDateVn,
   formatPercentVn,
@@ -259,7 +259,21 @@ function StandingsTable({
   );
 }
 
-function TopOrdersTable({ orders }: { readonly orders: readonly PublicSeasonOrder[] }) {
+const DERIVATIVES_PRICE_SCALE = 1;
+const formatDerivativesPrice = createScaledPriceFormatter(DERIVATIVES_PRICE_SCALE);
+
+function formatOrderLimitPrice(limitPrice: number | null, accountKind: Season["accountKind"]): string {
+  if (limitPrice === null) return "—";
+  return accountKind === "derivatives" ? formatDerivativesPrice(limitPrice) : formatNumber(limitPrice);
+}
+
+function TopOrdersTable({
+  orders,
+  accountKind,
+}: {
+  readonly orders: readonly PublicSeasonOrder[];
+  readonly accountKind: Season["accountKind"];
+}) {
   if (orders.length === 0) {
     return <p className="text-xs text-muted-foreground">Không có lệnh giao dịch nào.</p>;
   }
@@ -288,7 +302,7 @@ function TopOrdersTable({ orders }: { readonly orders: readonly PublicSeasonOrde
               <td className="figures px-2 py-1.5 text-right">{formatNumber(order.quantity)}</td>
               <td className="figures px-2 py-1.5 text-right">{formatNumber(order.filledQuantity)}</td>
               <td className="figures px-2 py-1.5 text-right">
-                {order.limitPrice !== null ? formatNumber(order.limitPrice) : "—"}
+                {formatOrderLimitPrice(order.limitPrice, accountKind)}
               </td>
               <td className="px-2 py-1.5">{ORDER_STATUS_LABELS[order.status] ?? order.status}</td>
             </tr>
@@ -301,10 +315,12 @@ function TopOrdersTable({ orders }: { readonly orders: readonly PublicSeasonOrde
 
 function TopOrdersPanel({
   seasonId,
+  accountKind,
   rank,
   onClose,
 }: {
   readonly seasonId: string;
+  readonly accountKind: Season["accountKind"];
   readonly rank: number;
   readonly onClose: () => void;
 }) {
@@ -323,7 +339,7 @@ function TopOrdersPanel({
           {messageForError(ordersQuery.error)}
         </p>
       )}
-      {ordersQuery.data && <TopOrdersTable orders={ordersQuery.data.orders} />}
+      {ordersQuery.data && <TopOrdersTable orders={ordersQuery.data.orders} accountKind={accountKind} />}
     </section>
   );
 }
@@ -438,7 +454,9 @@ export function SeasonDetailPage({ id }: { readonly id: string }) {
         selectedRank={selectedRank}
         onSelectRank={setSelectedRank}
       />
-      {selectedRank !== null && <TopOrdersPanel seasonId={id} rank={selectedRank} onClose={handleCloseOrders} />}
+      {selectedRank !== null && (
+        <TopOrdersPanel seasonId={id} accountKind={seasonQuery.data.accountKind} rank={selectedRank} onClose={handleCloseOrders} />
+      )}
     </main>
   );
 }

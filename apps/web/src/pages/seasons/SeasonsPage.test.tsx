@@ -252,3 +252,27 @@ describe("SeasonDetailPage — standings and top-10 orders", () => {
     expect(within(ordersPanel).getByText("120.000")).toBeTruthy();
   });
 });
+
+describe("SeasonDetailPage — derivatives order pricing", () => {
+  it("formats derivatives top-10 order limitPrice with priceScale=1 (13000 -> 1.300,0)", async () => {
+    const derivSeason = { ...FINISHED_SEASON, accountKind: "derivatives" as const };
+    const derivOrders = {
+      ...SAMPLE_TOP_ORDERS,
+      orders: [{ ...SAMPLE_TOP_ORDERS.orders[0]!, symbol: "VN30F2506", limitPrice: 13_000 }],
+    };
+    renderApp(
+      `/seasons/${SEASON_FINISHED_ID}`,
+      baseRoutes([
+        route("GET", `/seasons/${SEASON_FINISHED_ID}`, () => derivSeason),
+        route("GET", `/seasons/${SEASON_FINISHED_ID}/standings`, () => SAMPLE_STANDINGS),
+        route("GET", `/seasons/${SEASON_FINISHED_ID}/standings/1/orders`, () => derivOrders),
+      ]),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Xem lệnh/ }));
+    const ordersPanel = await screen.findByRole("region", { name: /Lệnh giao dịch hạng 1/ });
+    expect(await within(ordersPanel).findByText("VN30F2506")).toBeTruthy();
+    expect(within(ordersPanel).getByText("1.300,0")).toBeTruthy();
+    expect(within(ordersPanel).queryByText("13.000")).toBeNull();
+  });
+});
