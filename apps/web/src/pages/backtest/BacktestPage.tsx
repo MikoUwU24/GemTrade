@@ -5,12 +5,18 @@ import { useMe } from "../../auth/use-me";
 import { BacktestForm } from "./BacktestForm";
 import { BacktestRunList } from "./BacktestRunList";
 import { messageForBacktestError } from "./backtest-form";
-import { useBacktestRuns, useBacktestUniverseOptions, useCreateBacktest } from "./use-backtest";
+import {
+  useBacktestRealtimeRefresh,
+  useBacktestRuns,
+  useBacktestUniverseOptions,
+  useCreateBacktest,
+} from "./use-backtest";
 
-function useBacktestPageController(isVerified: boolean) {
+function useBacktestPageController(isVerified: boolean, userId: string | undefined) {
   const navigate = useNavigate();
   const [submitError, setSubmitError] = useState<string | null>(null);
   const runsQuery = useBacktestRuns(isVerified);
+  useBacktestRealtimeRefresh(isVerified ? userId : undefined);
   const { watchlists, validScreens } = useBacktestUniverseOptions(isVerified);
   const createMutation = useCreateBacktest();
 
@@ -48,7 +54,7 @@ function useBacktestPageController(isVerified: boolean) {
 
 export function BacktestPage() {
   const { me } = useMe();
-  const state = useBacktestPageController(me !== null && me.emailVerified);
+  const state = useBacktestPageController(me !== null && me.emailVerified, me?.id);
 
   if (me !== null && !me.emailVerified) {
     return (

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
 import { renderApp, route, SAMPLE_ME } from "../../auth/test-utils";
+import { BACKTEST_STATUS_LABELS } from "./backtest-form";
 
 const ME_PATH = "/auth/me";
 const UNREAD_PATH = "/notifications/unread-count";
@@ -298,5 +299,38 @@ describe("BacktestPage — unverified disclaimer (B3)", () => {
 
     expect(await screen.findByText(/Hãy xác thực email trước khi sử dụng tính năng backtest/i)).toBeTruthy();
     expect(screen.getByText(BACKTEST_DISCLAIMER)).toBeTruthy();
+  });
+});
+
+describe("BacktestPage — run list polling (B5)", () => {
+  it("polls GET /backtests while any run is queued/running until it finishes", async () => {
+    let fetchCount = 0;
+    const pollWaitMs = 3500;
+    renderApp("/backtest", [
+      route("GET", ME_PATH, () => SAMPLE_ME),
+      route("GET", UNREAD_PATH, () => ({ count: 0 })),
+      route("GET", WATCHLISTS_PATH, () => ({ watchlists: SAMPLE_WATCHLISTS })),
+      route("GET", SAVED_SCREENS_PATH, () => ({ screens: SAMPLE_SCREENS })),
+      route("GET", BACKTESTS_PATH, () => {
+        fetchCount += 1;
+        return {
+          items: [
+            fetchCount === 1
+              ? makeRun({ id: RUN_QUEUED_ID, status: "queued", startedAt: null, finishedAt: null, metrics: null })
+              : makeRun({ id: RUN_QUEUED_ID, status: "done" }),
+          ],
+        };
+      }),
+    ]);
+
+    expect(await screen.findByText(BACKTEST_STATUS_LABELS.queued)).toBeTruthy();
+    await waitFor(
+      () => {
+        expect(screen.getByText(BACKTEST_STATUS_LABELS.done)).toBeTruthy();
+      },
+      { timeout: pollWaitMs },
+    );
+    const minimumPolls = 2;
+    expect(fetchCount).toBeGreaterThanOrEqual(minimumPolls);
   });
 });

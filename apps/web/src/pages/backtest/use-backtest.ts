@@ -41,6 +41,8 @@ export function useBacktestRuns(enabled: boolean) {
     queryKey: BACKTESTS_QUERY_KEY,
     queryFn: async () => backtestRunListSchema.parse(await api.send("GET", BACKTESTS_PATH)).items,
     enabled,
+    refetchInterval: (query) =>
+      query.state.data?.some((run) => isInProgressStatus(run.status)) ? BACKTEST_POLL_INTERVAL_MS : false,
   });
 }
 
@@ -55,16 +57,18 @@ export function useBacktestRun(id: string, enabled: boolean) {
   });
 }
 
-/** Subscribes to `user:{userId}` notification WS events to refresh the backtest run immediately. StrictMode-safe. */
-export function useBacktestRealtimeRefresh(userId: string | undefined, runId: string): void {
+/** Subscribes to `user:{userId}` notification WS events to refresh backtest runs immediately. StrictMode-safe. */
+export function useBacktestRealtimeRefresh(userId: string | undefined, runId?: string): void {
   const queryClient = useQueryClient();
   const { client } = useRealtime();
 
   useEffect(() => {
-    if (!client || !userId || runId.length === 0) return;
+    if (!client || !userId || (runId !== undefined && runId.length === 0)) return;
     const unsubChannel = client.subscribe([`user:${userId}`]);
     const refresh = () => {
-      void queryClient.invalidateQueries({ queryKey: backtestRunQueryKey(runId) });
+      if (runId !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: backtestRunQueryKey(runId) });
+      }
       void queryClient.invalidateQueries({ queryKey: BACKTESTS_QUERY_KEY });
     };
     const unsubNotification = client.onEvent("notification", refresh);
