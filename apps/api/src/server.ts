@@ -12,6 +12,10 @@ import { attachReplayClock } from "./replay-clock.js";
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
 const redis = new Redis(config.valkeyUrl);
+const rateLimitRedis = new Redis(config.valkeyUrl, {
+  enableOfflineQueue: false,
+  maxRetriesPerRequest: 0,
+});
 const subscriber = new Redis(config.valkeyUrl);
 const replaySubscriber = config.marketClock === "replay" ? new Redis(config.valkeyUrl) : null;
 const replayClock = config.marketClock === "replay" ? new ReplayMarketClock() : null;
@@ -21,6 +25,7 @@ const app = buildApp(
   {
     db,
     redis,
+    rateLimitRedis,
     subscriber,
     mailer,
     clock: () => new Date(),
@@ -42,8 +47,13 @@ const app = buildApp(
     metrics,
   },
 );
-const metricsServer = await startMetricsServer({ port: config.metricsPort, registry: metrics.registry });
-app.log.info({ host: "127.0.0.1", port: metricsServer.port }, "api metrics server listening");
+const metricsServer = await startMetricsServer({
+  host: config.metricsHost,
+  port: config.metricsPort,
+  registry: metrics.registry,
+  onError: (error) => app.log.error({ err: error }, "failed to collect api metrics"),
+});
+app.log.info({ host: config.metricsHost, port: metricsServer.port }, "api metrics server listening");
 if (replaySubscriber !== null && replayClock !== null) {
   replaySubscriber.on("error", (error: unknown) =>
     app.log.error({ err: error }, "valkey replay clock subscriber error"),
@@ -51,11 +61,15 @@ if (replaySubscriber !== null && replayClock !== null) {
   await attachReplayClock({ clock: replayClock, connection: replaySubscriber, log: app.log });
 }
 redis.on("error", (error: unknown) => app.log.error({ err: error }, "valkey connection error"));
+rateLimitRedis.on("error", (error: unknown) =>
+  app.log.warn({ err: error }, "valkey rate-limit connection error"),
+);
 subscriber.on("error", (error: unknown) => app.log.error({ err: error }, "valkey subscriber error"));
 app.addHook("onClose", async () => {
   await metricsServer.close();
   replaySubscriber?.disconnect();
   subscriber.disconnect();
+  rateLimitRedis.disconnect();
   await redis.quit();
   await closeDb(db);
 });

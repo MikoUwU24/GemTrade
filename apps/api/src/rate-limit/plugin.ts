@@ -11,6 +11,7 @@ const HTTP_TOO_MANY_REQUESTS = 429;
 
 const SCREENER_CAPACITY = 30;
 const ORDERS_CAPACITY = 10;
+const LOGIN_CAPACITY = 10;
 const AUTH_CAPACITY = 5;
 const DEFAULT_CAPACITY = 300;
 
@@ -35,6 +36,13 @@ const ORDERS_TIER: RateLimitTier = {
   keyBy: "userOrIp",
 };
 
+const LOGIN_TIER: RateLimitTier = {
+  name: "login",
+  capacity: LOGIN_CAPACITY,
+  refillPerSecond: LOGIN_CAPACITY / SECONDS_PER_MINUTE,
+  keyBy: "ip",
+};
+
 const AUTH_TIER: RateLimitTier = {
   name: "auth",
   capacity: AUTH_CAPACITY,
@@ -53,6 +61,7 @@ const ROUTE_TIERS: ReadonlyMap<string, RateLimitTier> = new Map([
   [`POST ${API_PREFIX}/screener/run`, SCREENER_TIER],
   [`POST ${API_PREFIX}/screener/export.csv`, SCREENER_TIER],
   [`POST ${API_PREFIX}/accounts/:accountId/orders`, ORDERS_TIER],
+  [`POST ${API_PREFIX}/auth/login`, LOGIN_TIER],
   [`POST ${API_PREFIX}/auth/register`, AUTH_TIER],
   [`POST ${API_PREFIX}/auth/forgot-password`, AUTH_TIER],
   [`POST ${API_PREFIX}/auth/resend-verification`, AUTH_TIER],

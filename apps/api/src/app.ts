@@ -54,6 +54,8 @@ const DEFAULT_TEST_NOTIFY_LINK_SECRET = "dev-test-only-notify-link-secret-32-byt
 export interface AppDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
+  /** Optional dedicated fast-fail Valkey client for HTTP rate limiting; defaults to `redis`. */
+  readonly rateLimitRedis?: Redis;
   /** Dedicated connection in subscriber mode for the WS gateway; the caller owns its lifecycle. */
   readonly subscriber: SubscriberConnection;
   readonly mailer: Mailer;
@@ -198,7 +200,7 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
   registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
   const clientIp = createClientIpResolver(trustProxy);
   registerRateLimit(app, {
-    redis: deps.redis,
+    redis: deps.rateLimitRedis ?? deps.redis,
     clock: deps.clock,
     clientIp,
     ...(options.rateLimit?.enabled === undefined ? {} : { enabled: options.rateLimit.enabled }),

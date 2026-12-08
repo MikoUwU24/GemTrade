@@ -1,4 +1,4 @@
-import { readdirSync, realpathSync, unlinkSync } from "node:fs";
+import { readdirSync, realpathSync, rmSync, unlinkSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -123,6 +123,19 @@ function parseCliArguments(rawArguments) {
   return { directory: resolve(directory), prefix, dryRun };
 }
 
+const COUNTS_SIDECAR_SUFFIX = ".counts";
+
+/**
+ * Remove expired backup dumps and any matching `.counts` snapshot sidecar files.
+ */
+export function pruneBackupFiles(directory, filenames, options = {}) {
+  if (options.dryRun) return;
+  for (const filename of filenames) {
+    unlinkSync(join(directory, filename));
+    rmSync(join(directory, `${filename}${COUNTS_SIDECAR_SUFFIX}`), { force: true });
+  }
+}
+
 function runCli(rawArguments) {
   const { directory, prefix, dryRun } = parseCliArguments(rawArguments);
   const entries = readdirSync(directory, { withFileTypes: true })
@@ -130,11 +143,7 @@ function runCli(rawArguments) {
     .map((dirent) => dirent.name);
 
   const { keep, remove } = planBackupRetention(entries, { prefix });
-  for (const filename of remove) {
-    if (!dryRun) {
-      unlinkSync(join(directory, filename));
-    }
-  }
+  pruneBackupFiles(directory, remove, { dryRun });
 
   const managedKeepCount = keep.filter((filename) => {
     const parsed = parseBackupFilename(filename);

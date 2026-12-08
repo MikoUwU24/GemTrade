@@ -3,6 +3,7 @@ import { z } from "zod";
 const ALLOWED_ROLES = ["matcher", "eod", "notifier"] as const;
 const DEFAULT_JOBS_HOST = "127.0.0.1";
 const DEFAULT_JOBS_PORT = 8091;
+const DEFAULT_METRICS_HOST = "127.0.0.1";
 const DEFAULT_METRICS_PORT = 9465;
 const MAX_PORT = 65_535;
 const DEFAULT_NOTIFIER_POLL_MS = 2_000;
@@ -20,6 +21,10 @@ const envSchema = z.object({
   WORKER_CONSUMER: z.string().min(1).default("matcher-1"),
   INTERNAL_JOBS_HOST: z.string().min(1).default(DEFAULT_JOBS_HOST),
   INTERNAL_JOBS_PORT: z.coerce.number().int().positive().default(DEFAULT_JOBS_PORT),
+  METRICS_HOST: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(1).default(DEFAULT_METRICS_HOST),
+  ),
   METRICS_PORT: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
@@ -66,6 +71,7 @@ export interface WorkerConfig {
   readonly consumer: string;
   readonly jobs: WorkerJobsConfig | null;
   readonly notifier: WorkerNotifierConfig | null;
+  readonly metricsHost: string;
   readonly metricsPort: number;
 }
 
@@ -152,6 +158,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     consumer: values.WORKER_CONSUMER,
     jobs,
     notifier,
+    metricsHost: values.METRICS_HOST,
     metricsPort: values.METRICS_PORT,
   };
 }

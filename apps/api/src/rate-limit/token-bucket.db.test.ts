@@ -175,6 +175,38 @@ describe("takeToken fail-open on closed Valkey", () => {
     expect(result).toEqual({ allowed: true, retryAfterSeconds: 0 });
     expect(warn).toHaveBeenCalledTimes(1);
   });
+
+  it("fails open in <200ms with a production-configured Redis client when Valkey is down and throttles warnings (E2)", async () => {
+    const productionClient = new Redis("redis://127.0.0.1:1/15");
+    productionClient.on("error", () => undefined);
+    const warn = vi.fn();
+    const maxFailOpenMs = 200;
+    try {
+      const start = Date.now();
+      const first = await takeToken(productionClient, {
+        key: "rl:test:prod-down",
+        capacity: AUTH_CAPACITY,
+        refillPerSecond: AUTH_REFILL_PER_SECOND,
+        now: clock.now().getTime(),
+        log: { warn },
+      });
+      const second = await takeToken(productionClient, {
+        key: "rl:test:prod-down",
+        capacity: AUTH_CAPACITY,
+        refillPerSecond: AUTH_REFILL_PER_SECOND,
+        now: clock.now().getTime(),
+        log: { warn },
+      });
+      const elapsedMs = Date.now() - start;
+
+      expect(first).toEqual({ allowed: true, retryAfterSeconds: 0 });
+      expect(second).toEqual({ allowed: true, retryAfterSeconds: 0 });
+      expect(elapsedMs).toBeLessThan(maxFailOpenMs);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      productionClient.disconnect();
+    }
+  });
 });
 
 describe("HTTP rate limiting with Valkey", () => {

@@ -18,6 +18,7 @@ describe("loadWorkerConfig", () => {
       consumer: "matcher-1",
       jobs: null,
       notifier: null,
+      metricsHost: "127.0.0.1",
       metricsPort: 9465,
     });
 
@@ -146,5 +147,8 @@ describe("loadWorkerConfig METRICS_PORT", () => {
     expect(loadWorkerConfig({ ...base, METRICS_PORT: "  " }).metricsPort).toBe(defaultPort);
     expect(loadWorkerConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
     expect(() => loadWorkerConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid worker environment/);
+    expect(loadWorkerConfig(base).metricsHost).toBe("127.0.0.1");
+    expect(loadWorkerConfig({ ...base, METRICS_HOST: "" }).metricsHost).toBe("127.0.0.1");
+    expect(loadWorkerConfig({ ...base, METRICS_HOST: "172.17.0.1" }).metricsHost).toBe("172.17.0.1");
   });
 });

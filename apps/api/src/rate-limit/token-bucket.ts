@@ -19,6 +19,46 @@ export interface TakeTokenResult {
 
 const SINGLE_KEY_COUNT = 1;
 const MIN_TUPLE_LENGTH = 2;
+const DEFAULT_EVAL_TIMEOUT_MS = 50;
+const WARN_THROTTLE_MS = 10_000;
+
+interface WarnThrottleState {
+  lastWarnMs: number;
+  suppressed: number;
+}
+
+const warnThrottleByClient = new WeakMap<object, WarnThrottleState>();
+
+interface ThrottledWarnOptions {
+  readonly log: RateLimitLogger | undefined;
+  readonly fields: Record<string, unknown>;
+  readonly message: string;
+}
+
+function logThrottledWarn(redis: Redis, options: ThrottledWarnOptions): void {
+  if (options.log === undefined) return;
+  const wallNow = Date.now();
+  const state = warnThrottleByClient.get(redis);
+  if (state !== undefined && wallNow - state.lastWarnMs < WARN_THROTTLE_MS) {
+    state.suppressed += 1;
+    return;
+  }
+  const suppressed = state?.suppressed ?? 0;
+  warnThrottleByClient.set(redis, { lastWarnMs: wallNow, suppressed: 0 });
+  options.log.warn(suppressed > 0 ? { ...options.fields, suppressed } : options.fields, options.message);
+}
+
+async function evalWithTimeout(promise: Promise<unknown>, timeoutMs: number): Promise<unknown> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error(`Valkey rate-limit eval timed out after ${String(timeoutMs)}ms`)), timeoutMs);
+  });
+  try {
+    return await Promise.race([promise, timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 // Single atomic read-refill-consume-expire script so concurrent requests cannot race.
 const TOKEN_BUCKET_LUA = `
@@ -66,24 +106,39 @@ function parseScriptResult(raw: unknown, params: TakeTokenParams): TakeTokenResu
   return { allowed, retryAfterSeconds };
 }
 
-/** Consumes one token from a Valkey token bucket; fails open with a warning on Valkey error. */
+/** Consumes one token from a Valkey token bucket; fails open fast with throttled warnings on Valkey error/unavailability. */
 export async function takeToken(redis: Redis, params: TakeTokenParams): Promise<TakeTokenResult> {
   if (params.capacity <= 0 || params.refillPerSecond <= 0) {
     throw new RangeError("Rate-limit capacity and refillPerSecond must be positive numbers.");
   }
+  if (typeof redis.status === "string" && redis.status !== "ready") {
+    logThrottledWarn(redis, {
+      log: params.log,
+      fields: { key: params.key, status: redis.status },
+      message: "valkey rate-limit client not ready; failing open",
+    });
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
   const nowMs = params.now ?? Date.now();
   try {
-    const raw = await redis.eval(
-      TOKEN_BUCKET_LUA,
-      SINGLE_KEY_COUNT,
-      params.key,
-      params.capacity,
-      params.refillPerSecond,
-      nowMs,
+    const raw = await evalWithTimeout(
+      redis.eval(
+        TOKEN_BUCKET_LUA,
+        SINGLE_KEY_COUNT,
+        params.key,
+        params.capacity,
+        params.refillPerSecond,
+        nowMs,
+      ),
+      DEFAULT_EVAL_TIMEOUT_MS,
     );
     return parseScriptResult(raw, params);
   } catch (error: unknown) {
-    params.log?.warn({ err: error, key: params.key }, "valkey rate-limit error; failing open");
+    logThrottledWarn(redis, {
+      log: params.log,
+      fields: { err: error, key: params.key },
+      message: "valkey rate-limit error; failing open",
+    });
     return { allowed: true, retryAfterSeconds: 0 };
   }
 }

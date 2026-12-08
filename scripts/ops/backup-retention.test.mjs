@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { planBackupRetention } from "./backup-retention.mjs";
+import { planBackupRetention, pruneBackupFiles } from "./backup-retention.mjs";
 
 const MILLISECONDS_PER_DAY = 86_400_000;
 
@@ -134,5 +137,32 @@ describe("planBackupRetention", () => {
     const result = planBackupRetention(few);
     assert.deepEqual(new Set(result.keep), new Set(few));
     assert.deepEqual(result.remove, []);
+  });
+});
+
+describe("pruneBackupFiles", () => {
+  it("deletes expired .dump files along with their .dump.counts sidecars while keeping active sidecars (E4)", () => {
+    const directory = mkdtempSync(join(tmpdir(), "gemtrade-retention-"));
+    try {
+      const keptDump = "gemtrade_2026-12-09_020000.dump";
+      const keptCounts = `${keptDump}.counts`;
+      const expiredDump = "gemtrade_2026-10-01_020000.dump";
+      const expiredCounts = `${expiredDump}.counts`;
+      const expiredWithoutSidecar = "gemtrade_2026-09-01_020000.dump";
+
+      for (const file of [keptDump, keptCounts, expiredDump, expiredCounts, expiredWithoutSidecar]) {
+        writeFileSync(join(directory, file), "fixture");
+      }
+
+      pruneBackupFiles(directory, [expiredDump, expiredWithoutSidecar], { dryRun: false });
+
+      assert.equal(existsSync(join(directory, keptDump)), true);
+      assert.equal(existsSync(join(directory, keptCounts)), true);
+      assert.equal(existsSync(join(directory, expiredDump)), false);
+      assert.equal(existsSync(join(directory, expiredCounts)), false);
+      assert.equal(existsSync(join(directory, expiredWithoutSidecar)), false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

@@ -66,5 +66,8 @@ describe("loadConfig METRICS_PORT", () => {
     expect(loadConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
     expect(() => loadConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid API environment/);
     expect(() => loadConfig({ ...base, METRICS_PORT: "70000" })).toThrow(/Invalid API environment/);
+    expect(loadConfig(base).metricsHost).toBe("127.0.0.1");
+    expect(loadConfig({ ...base, METRICS_HOST: "" }).metricsHost).toBe("127.0.0.1");
+    expect(loadConfig({ ...base, METRICS_HOST: "172.17.0.1" }).metricsHost).toBe("172.17.0.1");
   });
 });

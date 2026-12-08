@@ -3,6 +3,7 @@ import { z } from "zod";
 import { compileTrustList, type TrustProxySetting } from "./client-ip.js";
 
 const DEFAULT_PORT = 3001;
+const DEFAULT_METRICS_HOST = "127.0.0.1";
 const DEFAULT_METRICS_PORT = 9464;
 const MAX_PORT = 65_535;
 const NOTIFY_LINK_SECRET_MIN_LENGTH = 32;
@@ -49,6 +50,10 @@ function parseOptionalNonEmpty(raw: string | undefined): string | undefined {
 const envSchema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL is required, e.g. postgres://user:pass@host:5433/gemtrade"),
   API_PORT: z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_PORT),
+  METRICS_HOST: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(1).default(DEFAULT_METRICS_HOST),
+  ),
   METRICS_PORT: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     z.coerce.number().int().min(1).max(MAX_PORT).default(DEFAULT_METRICS_PORT),
@@ -99,6 +104,7 @@ function resolveVapidPublicKey(values: z.infer<typeof envSchema>): string | unde
 export interface ApiConfig {
   readonly databaseUrl: string;
   readonly port: number;
+  readonly metricsHost: string;
   readonly metricsPort: number;
   readonly production: boolean;
   readonly valkeyUrl: string;
@@ -125,6 +131,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   return {
     databaseUrl: values.DATABASE_URL,
     port: values.API_PORT,
+    metricsHost: values.METRICS_HOST,
     metricsPort: values.METRICS_PORT,
     production: values.NODE_ENV === "production",
     valkeyUrl: values.VALKEY_URL,

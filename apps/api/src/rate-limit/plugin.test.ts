@@ -17,6 +17,7 @@ const HTTP_OK = 200;
 const HTTP_TOO_MANY = 429;
 const SCREENER_CAPACITY = 30;
 const ORDERS_CAPACITY = 10;
+const LOGIN_CAPACITY = 10;
 const AUTH_CAPACITY = 5;
 const DEFAULT_CAPACITY = 300;
 const TRUSTED_PROXY_IP = "10.0.0.10";
@@ -91,6 +92,7 @@ function createPluginTestApp(options: {
   app.post(`${APP_PREFIX}/screener/run`, async () => ({ ok: true }));
   app.post(`${APP_PREFIX}/screener/export.csv`, async () => "csv");
   app.post(`${APP_PREFIX}/accounts/:accountId/orders`, async () => ({ ok: true }));
+  app.post(`${APP_PREFIX}/auth/login`, async () => ({ ok: true }));
   app.post(`${APP_PREFIX}/auth/register`, async () => ({ ok: true }));
   app.post(`${APP_PREFIX}/auth/forgot-password`, async () => ({ ok: true }));
   app.post(`${APP_PREFIX}/auth/resend-verification`, async () => ({ ok: true }));
@@ -186,6 +188,20 @@ describe("registerRateLimit screener & orders tiers", () => {
 });
 
 describe("registerRateLimit auth & default tiers", () => {
+  it("enforces 10/min strictly by IP on POST /auth/login in its own tier (E1)", async () => {
+    const { redis, keys } = createInMemoryEvalRedis();
+    const { app } = createPluginTestApp({ redis });
+    appsToClose.push(app);
+    await expectTierCap({
+      app,
+      method: "POST",
+      url: `${APP_PREFIX}/auth/login`,
+      capacity: LOGIN_CAPACITY,
+      headers: { "x-test-user": USER_ID_A },
+    });
+    expect(keys[0]).toBe(`rl:login:ip:${CLIENT_IP_A}`);
+  });
+
   it("enforces 5/min strictly by IP on auth register, forgot-password, and resend-verification", async () => {
     for (const path of ["/auth/register", "/auth/forgot-password", "/auth/resend-verification"]) {
       const { redis, keys } = createInMemoryEvalRedis();

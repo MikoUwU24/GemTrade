@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CONTAINER="${1:-gemtrade-postgres-1}"
+# Positional arg 1 is accepted for backward compatibility with pg-backup.sh invocations;
+# row counts are verified against the dump's MVCC snapshot sidecar rather than the live DB.
+_UNUSED_SOURCE_CONTAINER="${1:-gemtrade-postgres-1}"
 DB_NAME="${2:-gemtrade}"
 BACKUP_DIR="${BACKUP_DIR:-./backups}"
 PG_USER="${PG_USER:-gemtrade}"
@@ -32,7 +34,14 @@ if [[ ${#CANDIDATES[@]} -eq 0 ]]; then
 fi
 
 LATEST_DUMP="$(ls -1t "${CANDIDATES[@]}" | head -n 1)"
-echo "restore-drill: using dump ${LATEST_DUMP}"
+COUNTS_FILE="${LATEST_DUMP}.counts"
+
+if [[ ! -s "$COUNTS_FILE" ]]; then
+  echo "error: snapshot row counts sidecar not found or empty: $COUNTS_FILE" >&2
+  exit 1
+fi
+
+echo "restore-drill: using dump ${LATEST_DUMP} (counts: ${COUNTS_FILE})"
 
 # Ensure no leftover container from an earlier aborted run blocks startup.
 cleanup
@@ -74,18 +83,23 @@ docker exec -e PGPASSWORD=gemtrade "$DRILL_CONTAINER" psql -h 127.0.0.1 -U "$PG_
   -c "SELECT timescaledb_post_restore();" >/dev/null
 
 mismatch=0
-printf "\n%-20s | %-12s | %-12s | %s\n" "TABLE" "SOURCE" "RESTORED" "STATUS"
+printf "\n%-20s | %-12s | %-12s | %s\n" "TABLE" "SNAPSHOT" "RESTORED" "STATUS"
 printf "%-20s-+-%-12s-+-%-12s-+-%s\n" "--------------------" "------------" "------------" "--------"
 for table in "${KEY_TABLES[@]}"; do
-  src_count="$(docker exec "$CONTAINER" psql -U "$PG_USER" -d "$DB_NAME" -tA -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM public.\"${table}\";")"
+  expected_line="$(grep -E "^${table}=" "$COUNTS_FILE" | head -n 1 || true)"
+  snapshot_count="${expected_line#*=}"
+  if [[ -z "$expected_line" || ! "$snapshot_count" =~ ^[0-9]+$ ]]; then
+    echo "error: missing or invalid snapshot count for table '${table}' in ${COUNTS_FILE}" >&2
+    exit 1
+  fi
   dst_count="$(docker exec -e PGPASSWORD=gemtrade "$DRILL_CONTAINER" psql -h 127.0.0.1 -U "$PG_USER" -d "$DB_NAME" -tA -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM public.\"${table}\";")"
-  if [[ "$src_count" == "$dst_count" ]]; then
+  if [[ "$snapshot_count" == "$dst_count" ]]; then
     status="MATCH"
   else
     status="MISMATCH"
     mismatch=1
   fi
-  printf "%-20s | %-12s | %-12s | %s\n" "$table" "$src_count" "$dst_count" "$status"
+  printf "%-20s | %-12s | %-12s | %s\n" "$table" "$snapshot_count" "$dst_count" "$status"
 done
 
 RTO_SECONDS="$(node -e "process.stdout.write(((Date.now() - ${START_MS}) / 1000).toFixed(2))")"

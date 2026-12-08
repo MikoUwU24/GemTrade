@@ -64,8 +64,13 @@ let lagTimer: ReturnType<typeof setInterval> | null = null;
 const metrics = createWorkerMetrics();
 
 try {
-  metricsServer = await startMetricsServer({ port: config.metricsPort, registry: metrics.registry });
-  log.info({ host: "127.0.0.1", port: metricsServer.port }, "worker metrics server listening");
+  metricsServer = await startMetricsServer({
+    host: config.metricsHost,
+    port: config.metricsPort,
+    registry: metrics.registry,
+    onError: (error) => log.error({ err: error }, "failed to collect worker metrics"),
+  });
+  log.info({ host: config.metricsHost, port: metricsServer.port }, "worker metrics server listening");
   if (config.jobs !== null) {
     const jobs = createEodJobs({ db, redis, rules: getRules, now, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL } });
     jobsServer = buildJobsServer({

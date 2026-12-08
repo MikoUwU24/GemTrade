@@ -12,6 +12,7 @@ export interface MetricsServerOptions {
   readonly port: number;
   readonly host?: string;
   readonly registry: Registry;
+  readonly onError?: (error: unknown) => void;
 }
 
 export interface MetricsServerHandle {
@@ -72,7 +73,12 @@ function listenServer(server: Server, port: number, host: string): Promise<numbe
 export async function startMetricsServer(options: MetricsServerOptions): Promise<MetricsServerHandle> {
   const host = options.host ?? DEFAULT_HOST;
   const server = createServer((request, response) => {
-    handleMetricsRequest(request, response, options.registry).catch(() => {
+    handleMetricsRequest(request, response, options.registry).catch((error: unknown) => {
+      if (options.onError !== undefined) {
+        options.onError(error);
+      } else {
+        console.error("Failed to collect metrics:", error);
+      }
       if (!response.headersSent) {
         response.writeHead(HTTP_INTERNAL_ERROR, { "Content-Type": "text/plain; charset=utf-8" });
       }
