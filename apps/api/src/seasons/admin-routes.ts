@@ -89,7 +89,13 @@ function registerAdminSeasonWriteRoutes(app: FastifyInstance, options: AdminSeas
       schema: {
         params: seasonParamsSchema,
         body: seasonWriteSchema,
-        response: { [HTTP_OK]: seasonSchema, ...ADMIN_AUTH_RESPONSES, [HTTP_NOT_FOUND]: problemSchema, [HTTP_CONFLICT]: problemSchema },
+        response: {
+          [HTTP_OK]: seasonSchema,
+          [HTTP_BAD_REQUEST]: problemSchema,
+          ...ADMIN_AUTH_RESPONSES,
+          [HTTP_NOT_FOUND]: problemSchema,
+          [HTTP_CONFLICT]: problemSchema,
+        },
       },
     },
     async (request) => {

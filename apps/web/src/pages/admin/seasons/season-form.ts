@@ -157,7 +157,6 @@ export type SeasonFormParseResult =
   | { readonly ok: false; readonly error: string };
 
 export interface ParseSeasonFormOptions {
-  readonly requireFutureStart?: boolean;
   readonly now?: Date;
 }
 
@@ -173,7 +172,7 @@ export function parseSeasonFormPayload(
   if (parseIsoDate(state.startsOn) === null || parseIsoDate(state.endsOn) === null) {
     return { ok: false, error: "Vui lòng chọn ngày bắt đầu và ngày kết thúc hợp lệ." };
   }
-  if (options.requireFutureStart && state.startsOn <= todayVnDate(options.now)) {
+  if (state.startsOn <= todayVnDate(options.now)) {
     return { ok: false, error: "Ngày bắt đầu phải sau ngày hôm nay (giờ VN)." };
   }
   if (state.endsOn <= state.startsOn) {

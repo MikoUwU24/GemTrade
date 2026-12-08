@@ -336,6 +336,9 @@ export async function updateSeason(
     if (currentStatus !== "upcoming") {
       throw new SeasonLockedError(input.seasonId, `status is ${currentStatus}`);
     }
+    if (input.write.startsOn <= todayVn) {
+      throw new SeasonStartDateInvalidError(input.write.startsOn, todayVn);
+    }
     await assertAccountTermsEditable(trx, existing, input.write);
 
     const updated = await trx

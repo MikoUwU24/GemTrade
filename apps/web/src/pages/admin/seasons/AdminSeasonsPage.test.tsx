@@ -349,20 +349,41 @@ describe("AdminSeasonsPage — entries and disqualify", () => {
   });
 });
 
-describe("season-form — tomorrow default and future start guard (D1)", () => {
-  it("defaults startsOn to tomorrow VN and rejects startsOn <= today on create", () => {
+describe("season-form — tomorrow default and future start guard (D1, R1)", () => {
+  it("defaults startsOn to tomorrow VN and rejects startsOn <= today on both create and edit", () => {
     const fixedNow = new Date("2030-08-05T03:00:00.000Z"); // 2030-08-05 10:00 VN
     const defaults = createDefaultSeasonForm(fixedNow);
     expect(defaults.startsOn).toBe("2030-08-06");
     expect(defaults.endsOn).toBe("2030-09-06");
 
-    const todayResult = parseSeasonFormPayload(
+    const createTodayResult = parseSeasonFormPayload(
       { ...defaults, name: "Mùa Hôm Nay", startsOn: "2030-08-05", endsOn: "2030-09-05" },
-      { requireFutureStart: true, now: fixedNow },
+      { now: fixedNow },
     );
-    expect(todayResult.ok).toBe(false);
-    if (!todayResult.ok) {
-      expect(todayResult.error).toContain("sau ngày hôm nay");
+    expect(createTodayResult.ok).toBe(false);
+    if (!createTodayResult.ok) {
+      expect(createTodayResult.error).toContain("sau ngày hôm nay");
     }
+  });
+
+  it("blocks moving an upcoming season's startsOn to today in the edit form (R1)", async () => {
+    const todayVn = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Ho_Chi_Minh",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date());
+    const { send } = renderApp(ADMIN_SEASONS_PATH, adminRoutes());
+
+    const upcomingRow = await waitFor(() => getRowForSeason(UPCOMING_SEASON_NAME));
+    fireEvent.click(within(upcomingRow).getByRole("button", { name: "Chỉnh sửa" }));
+    fireEvent.change(screen.getByLabelText("Ngày bắt đầu"), { target: { value: todayVn } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Ngày bắt đầu phải sau ngày hôm nay (giờ VN).",
+    );
+    expect(send).not.toHaveBeenCalledWith("PUT", expect.any(String), expect.anything());
   });
 });
