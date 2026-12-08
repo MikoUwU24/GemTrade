@@ -29,6 +29,7 @@ export interface ResolveUniverseInput {
 export type ResolvedUniverseOutcome =
   | { readonly kind: "ok"; readonly symbols: readonly string[]; readonly warnings: readonly string[] }
   | { readonly kind: "not_found"; readonly resource: "watchlist" | "screen"; readonly id: string }
+  | { readonly kind: "invalid_screen"; readonly id: string; readonly reason: string }
   | { readonly kind: "empty" };
 
 async function filterAllowedEquitySymbols(
@@ -166,7 +167,12 @@ async function resolveScreenSymbols(
     return { kind: "not_found", resource: "screen", id: input.screenId };
   }
 
-  const parsedQuery = screenQuerySchema.parse(screen.query);
+  const parsed = screenQuerySchema.safeParse(screen.query);
+  if (!parsed.success) {
+    const reason = parsed.error.issues[0]?.message ?? "Saved screen query no longer matches schema.";
+    return { kind: "invalid_screen", id: input.screenId, reason };
+  }
+  const parsedQuery = parsed.data;
   const historyAvailable = await hasHistorySnapshotAt(db, input.from);
   if (historyAvailable) {
     const symbols = await runScreenOnHistory(db, parsedQuery, input.from);
