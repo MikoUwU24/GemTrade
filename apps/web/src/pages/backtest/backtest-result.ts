@@ -90,10 +90,11 @@ export function buildBacktestMetricCells(metrics: BacktestMetrics): readonly Bac
   ];
 }
 
-/** Normalizes both equity and benchmark curves to start at 100 for side-by-side comparison. */
+/** Normalizes both equity and benchmark curves to start at 100 on their first common positive date. */
 export function normalizeEquitySeries(points: readonly BacktestEquityPoint[]): NormalizedEquitySeries {
-  const firstEquity = points.find((point) => point.equity > 0)?.equity;
-  const firstBenchmark = points.find((point) => point.benchmark !== null && point.benchmark > 0)?.benchmark ?? null;
+  const firstCommon = points.find((point) => point.equity > 0 && point.benchmark !== null && point.benchmark > 0);
+  const firstEquity = firstCommon?.equity ?? points.find((point) => point.equity > 0)?.equity;
+  const firstBenchmark = firstCommon?.benchmark ?? null;
 
   const equity: NormalizedSeriesPoint[] =
     firstEquity === undefined

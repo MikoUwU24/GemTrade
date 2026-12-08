@@ -52,10 +52,11 @@ export function BacktestPage() {
 
   if (me !== null && !me.emailVerified) {
     return (
-      <main className="mx-auto max-w-4xl p-4">
+      <main className="mx-auto max-w-4xl space-y-4 p-4">
         <p role="status" className="rounded-md border bg-panel p-4 text-sm text-muted-foreground">
           Hãy xác thực email trước khi sử dụng tính năng backtest.
         </p>
+        <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">{BACKTEST_DISCLAIMER}</p>
       </main>
     );
   }

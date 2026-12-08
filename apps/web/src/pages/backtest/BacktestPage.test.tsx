@@ -1,4 +1,4 @@
-import type { BacktestRunSummary, SavedScreen, Watchlist } from "@gemtrade/contracts";
+import { BACKTEST_DISCLAIMER, type BacktestRunSummary, type SavedScreen, type Watchlist } from "@gemtrade/contracts";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../../api/client";
@@ -286,5 +286,17 @@ describe("BacktestPage — async dropdown selection", () => {
         }),
       );
     });
+  });
+});
+
+describe("BacktestPage — unverified disclaimer (B3)", () => {
+  it("still renders BACKTEST_DISCLAIMER for unverified users (BR-106)", async () => {
+    renderApp("/backtest", [
+      route("GET", ME_PATH, () => ({ ...SAMPLE_ME, emailVerified: false })),
+      route("GET", UNREAD_PATH, () => ({ count: 0 })),
+    ]);
+
+    expect(await screen.findByText(/Hãy xác thực email trước khi sử dụng tính năng backtest/i)).toBeTruthy();
+    expect(screen.getByText(BACKTEST_DISCLAIMER)).toBeTruthy();
   });
 });

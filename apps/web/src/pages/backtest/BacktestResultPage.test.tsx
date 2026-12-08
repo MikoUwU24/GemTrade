@@ -376,3 +376,20 @@ describe("BacktestResultPage — stop polling, unverified guard, and normalizati
     expect(normalized.benchmark[1]?.value).toBeCloseTo(expectedBenchmarkEnd);
   });
 });
+
+describe("normalizeEquitySeries — common base date (B4)", () => {
+  it("normalizes equity and benchmark to 100 on their first common date when day 1 benchmark is null", () => {
+    const expectedBase = 100;
+    const expectedEnd = 110;
+    const normalized = normalizeEquitySeries([
+      { date: "2024-02-01", equity: 1_000_000_000, benchmark: null },
+      { date: "2024-02-02", equity: 1_200_000_000, benchmark: 1000 },
+      { date: "2024-02-03", equity: 1_320_000_000, benchmark: 1100 },
+    ]);
+
+    expect(normalized.equity[1]?.value).toBeCloseTo(expectedBase);
+    expect(normalized.equity[2]?.value).toBeCloseTo(expectedEnd);
+    expect(normalized.benchmark[0]?.value).toBeCloseTo(expectedBase);
+    expect(normalized.benchmark[1]?.value).toBeCloseTo(expectedEnd);
+  });
+});
