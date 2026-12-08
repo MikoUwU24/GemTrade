@@ -162,7 +162,7 @@ Chi tiết backtest (`apps/api/src/backtest/{resolve-universe,queries}.ts`): ki�
 | `POST /admin/seasons` | Admin | `SeasonWrite` (`name` 1..80, `startsOn`, `endsOn > startsOn`, `accountKind`, `initialCash > 0`, `rules?`) | 201 `Season` | 400, 401, 403 `FORBIDDEN` |
 | `PUT /admin/seasons/:id` | Admin | `SeasonWrite` (chỉ khi `upcoming`; khi đã có thí sinh đăng ký không được đổi `accountKind` hay `initialCash`) | 200 `Season` | 400, 401, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `SEASON_LOCKED` |
 | `POST /admin/seasons/:id/cancel` | Admin | (chỉ khi `upcoming`) | 200 `Season` (đặt `cancelled_at`) | 401, 403 `FORBIDDEN`, 404 `NOT_FOUND`, 409 `SEASON_LOCKED` |
-| `POST /admin/seasons/:id/disqualify` | Admin | `DisqualifyRequest` (`userId`, `reason` 1..300) | 200 `MeSeasonEntry` (đặt `season_entries.status = 'disqualified'`, đóng băng `paper_accounts.status = 'frozen'`, và tính lại thứ hạng trên snapshot `season_standings` mới nhất, BR-95) | 400, 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` |
+| `POST /admin/seasons/:id/disqualify` | Admin | `DisqualifyRequest` (`userId`, `reason` 1..300) | 200 `MeSeasonEntry` (đặt `season_entries.status = 'disqualified'`, đóng băng `paper_accounts.status = 'frozen'`, huỷ mọi lệnh đang mở của tài khoản đó (`closeOrder`, nhả tiền giữ), và tính lại thứ hạng trên snapshot `season_standings` mới nhất, BR-95) | 400, 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` |
 | `GET /admin/seasons/:id/entries` | Admin | | 200 `AdminSeasonEntriesResponse` (`{ entries[] }` gồm `userId`, `email`, `nickname`, `accountId`, `status`, `disqualifiedReason`) | 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` |
 
 ### Cài đặt cá nhân & bảng xếp hạng thường trực (`apps/api/src/settings/routes.ts`, `apps/api/src/leaderboard/routes.ts`)
