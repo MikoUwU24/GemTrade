@@ -405,6 +405,8 @@ async function recomputeLatestSeasonStandings(
     .forUpdate()
     .execute();
 
+  // Keep comparator in sync with data/src/gemtrade_data/jobs/season_standings.py:_rank_key
+  // (BR-93: highest TWR, smallest abs(max_drawdown), then user_id ascending).
   const ordered = [...remaining].sort((left, right) => {
     const twrDiff = Number(right.twr) - Number(left.twr);
     if (twrDiff !== 0) return twrDiff;

@@ -211,7 +211,10 @@ def _compute_entry_metrics(
 
 
 def _rank_key(draft: _StandingDraft) -> tuple[Decimal, Decimal, str]:
-    """Highest TWR first, ties broken by smaller abs(max_drawdown), then user_id."""
+    """Highest TWR first, ties broken by smaller abs(max_drawdown), then user_id.
+
+    Keep in sync with apps/api/src/seasons/queries.ts:recomputeLatestSeasonStandings.
+    """
     return (-draft.twr, abs(draft.max_drawdown), draft.user_id)
 
 
