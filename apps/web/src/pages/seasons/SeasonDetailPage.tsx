@@ -259,20 +259,16 @@ function StandingsTable({
   );
 }
 
-const DERIVATIVES_PRICE_SCALE = 1;
-const formatDerivativesPrice = createScaledPriceFormatter(DERIVATIVES_PRICE_SCALE);
-
-function formatOrderLimitPrice(limitPrice: number | null, accountKind: Season["accountKind"]): string {
+function formatOrderLimitPrice(limitPrice: number | null, priceScale: number): string {
   if (limitPrice === null) return "—";
-  return accountKind === "derivatives" ? formatDerivativesPrice(limitPrice) : formatNumber(limitPrice);
+  if (priceScale === 0) return formatNumber(limitPrice);
+  return createScaledPriceFormatter(priceScale)(limitPrice);
 }
 
 function TopOrdersTable({
   orders,
-  accountKind,
 }: {
   readonly orders: readonly PublicSeasonOrder[];
-  readonly accountKind: Season["accountKind"];
 }) {
   if (orders.length === 0) {
     return <p className="text-xs text-muted-foreground">Không có lệnh giao dịch nào.</p>;
@@ -302,7 +298,7 @@ function TopOrdersTable({
               <td className="figures px-2 py-1.5 text-right">{formatNumber(order.quantity)}</td>
               <td className="figures px-2 py-1.5 text-right">{formatNumber(order.filledQuantity)}</td>
               <td className="figures px-2 py-1.5 text-right">
-                {formatOrderLimitPrice(order.limitPrice, accountKind)}
+                {formatOrderLimitPrice(order.limitPrice, order.priceScale)}
               </td>
               <td className="px-2 py-1.5">{ORDER_STATUS_LABELS[order.status] ?? order.status}</td>
             </tr>
@@ -315,12 +311,10 @@ function TopOrdersTable({
 
 function TopOrdersPanel({
   seasonId,
-  accountKind,
   rank,
   onClose,
 }: {
   readonly seasonId: string;
-  readonly accountKind: Season["accountKind"];
   readonly rank: number;
   readonly onClose: () => void;
 }) {
@@ -339,7 +333,7 @@ function TopOrdersPanel({
           {messageForError(ordersQuery.error)}
         </p>
       )}
-      {ordersQuery.data && <TopOrdersTable orders={ordersQuery.data.orders} accountKind={accountKind} />}
+      {ordersQuery.data && <TopOrdersTable orders={ordersQuery.data.orders} />}
     </section>
   );
 }
@@ -455,7 +449,7 @@ export function SeasonDetailPage({ id }: { readonly id: string }) {
         onSelectRank={setSelectedRank}
       />
       {selectedRank !== null && (
-        <TopOrdersPanel seasonId={id} accountKind={seasonQuery.data.accountKind} rank={selectedRank} onClose={handleCloseOrders} />
+        <TopOrdersPanel seasonId={id} rank={selectedRank} onClose={handleCloseOrders} />
       )}
     </main>
   );

@@ -14,6 +14,7 @@ export const performanceAccountSchema = z.enum(PERFORMANCE_ACCOUNTS);
 
 export const performanceQuerySchema = z.object({
   account: performanceAccountSchema.default("base"),
+  accountId: z.uuid().optional(),
   range: performanceRangeSchema.default("1m"),
   benchmark: benchmarkSymbolSchema.default("VNINDEX"),
 });

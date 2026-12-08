@@ -265,44 +265,63 @@ describe("DashboardPage — performance & routing guards", () => {
   });
 });
 
-describe("DashboardPage — competition account selector", () => {
-  it("includes competition accounts labeled with the season name in the dashboard account selector", async () => {
-    const compAccountId = "44444444-4444-4444-8444-444444444444";
-    const seasonId = "55555555-5555-4555-8555-555555555555";
-    const compAccount: AccountSummary = {
-      ...SAMPLE_ACCOUNTS[0]!,
-      id: compAccountId,
-      purpose: "competition",
-      seasonId,
-    };
+const COMP_ACCOUNT_ID = "44444444-4444-4444-8444-444444444444";
+const COMP_SEASON_ID = "55555555-5555-4555-8555-555555555555";
+const COMP_PERFORMANCE_PATH = `/performance?account=base&range=1m&benchmark=VNINDEX&accountId=${COMP_ACCOUNT_ID}`;
 
-    renderApp(DASHBOARD_PATH, [
-      route("GET", ACCOUNTS_PATH, () => ({ accounts: [SAMPLE_ACCOUNTS[0]!, compAccount] })),
-      route("GET", "/me/seasons", () => ({
-        entries: [
-          {
-            seasonId,
-            accountId: compAccountId,
-            status: "active",
-            disqualifiedReason: null,
-            createdAt: "2026-12-01T00:00:00.000Z",
-            name: "Giải Mùa Đông",
-            startsOn: "2026-12-01",
-            endsOn: "2026-12-31",
-            accountKind: "base",
-            seasonStatus: "running",
-          },
-        ],
-      })),
-      route("GET", `/accounts/${compAccountId}`, () => ({
-        ...SAMPLE_BASE_DETAIL,
-        id: compAccountId,
-        cash: { available: 500_000_000, held: 0 },
-        positions: [],
-      })),
-      ...dashboardRoutes(),
-    ]);
+function competitionDashboardRoutes() {
+  const compAccount: AccountSummary = {
+    ...SAMPLE_ACCOUNTS[0]!,
+    id: COMP_ACCOUNT_ID,
+    purpose: "competition",
+    seasonId: COMP_SEASON_ID,
+  };
+  return [
+    route("GET", ACCOUNTS_PATH, () => ({ accounts: [SAMPLE_ACCOUNTS[0]!, compAccount] })),
+    route("GET", "/me/seasons", () => ({
+      entries: [
+        {
+          seasonId: COMP_SEASON_ID,
+          accountId: COMP_ACCOUNT_ID,
+          status: "active",
+          disqualifiedReason: null,
+          createdAt: "2026-12-01T00:00:00.000Z",
+          name: "Giải Mùa Đông",
+          startsOn: "2026-12-01",
+          endsOn: "2026-12-31",
+          accountKind: "base",
+          seasonStatus: "running",
+        },
+      ],
+    })),
+    route("GET", `/accounts/${COMP_ACCOUNT_ID}`, () => ({
+      ...SAMPLE_BASE_DETAIL,
+      id: COMP_ACCOUNT_ID,
+      cash: { available: 500_000_000, held: 0 },
+      positions: [],
+    })),
+    route("GET", COMP_PERFORMANCE_PATH, () => ({
+      currency: "VND",
+      range: "1m",
+      from: null,
+      to: null,
+      series: [],
+      metrics: { twr: null, maxDrawdown: null, volatility: null, sharpe: null, beta: null, alpha: null },
+    })),
+    ...dashboardRoutes(),
+  ];
+}
+
+describe("DashboardPage — competition account selector (D2, D3)", () => {
+  it("selects a competition account and fetches both account detail and scoped performance", async () => {
+    const { send } = renderApp(DASHBOARD_PATH, competitionDashboardRoutes());
 
     expect(await screen.findByRole("option", { name: "Thi đấu: Giải Mùa Đông" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Tài khoản"), { target: { value: COMP_ACCOUNT_ID } });
+
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith("GET", `/accounts/${COMP_ACCOUNT_ID}`);
+      expect(send).toHaveBeenCalledWith("GET", COMP_PERFORMANCE_PATH);
+    });
   });
 });

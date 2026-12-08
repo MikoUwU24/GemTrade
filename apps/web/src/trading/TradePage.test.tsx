@@ -14,6 +14,7 @@ import { ACCOUNT_ID, makeOrder } from "./trading-test-utils";
 
 const DERIV_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const CLOSED_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const SAMPLE_CREATED_AT = "2030-01-01T00:00:00.000Z";
 
 const BASE_SUMMARY: AccountSummary = {
   id: ACCOUNT_ID,
@@ -23,7 +24,7 @@ const BASE_SUMMARY: AccountSummary = {
   status: "active",
   periodNo: 2,
   initialCash: 1_000_000_000,
-  createdAt: "2030-01-01T00:00:00.000Z",
+  createdAt: SAMPLE_CREATED_AT,
   closedAt: null,
   resetAvailableAt: null,
 };
@@ -33,7 +34,7 @@ const CLOSED_SUMMARY: AccountSummary = {
   id: CLOSED_ID,
   status: "closed",
   periodNo: 1,
-  closedAt: "2030-01-01T00:00:00.000Z",
+  closedAt: SAMPLE_CREATED_AT,
 };
 
 const DERIV_SUMMARY: AccountSummary = {
@@ -203,39 +204,110 @@ describe("TradePage", () => {
   });
 });
 
-describe("TradePage competition accounts", () => {
-  it("displays competition accounts labeled with the season name", async () => {
-    const compAccountId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
-    const seasonId = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-    const compSummary: AccountSummary = {
-      ...BASE_SUMMARY,
-      id: compAccountId,
-      purpose: "competition",
-      seasonId,
-      periodNo: 1,
-    };
+const COMP_RUNNING_ACCOUNT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const COMP_RUNNING_SEASON_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const COMP_UPCOMING_ACCOUNT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee01";
+const COMP_FROZEN_ACCOUNT_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeee02";
+const COMP_UPCOMING_SEASON_ID = "ffffffff-ffff-4fff-8fff-ffffffffff01";
+const COMP_FROZEN_SEASON_ID = "ffffffff-ffff-4fff-8fff-ffffffffff02";
+
+function makeCompetitionSummary(
+  id: string,
+  seasonId: string,
+  status: AccountSummary["status"] = "active",
+): AccountSummary {
+  return { ...BASE_SUMMARY, id, purpose: "competition", seasonId, status, periodNo: 1 };
+}
+
+function makeSeasonEntry(input: {
+  readonly seasonId: string;
+  readonly accountId: string;
+  readonly name: string;
+  readonly seasonStatus: "upcoming" | "running";
+  readonly status?: "active" | "disqualified";
+}) {
+  return {
+    seasonId: input.seasonId,
+    accountId: input.accountId,
+    status: input.status ?? "active",
+    disqualifiedReason: input.status === "disqualified" ? "Vi phạm" : null,
+    createdAt: SAMPLE_CREATED_AT,
+    name: input.name,
+    startsOn: "2030-01-01",
+    endsOn: "2030-01-31",
+    accountKind: "base" as const,
+    seasonStatus: input.seasonStatus,
+  };
+}
+
+describe("TradePage competition accounts (D2)", () => {
+  it("selects a competition account and fetches its detail and orders", async () => {
+    const compSummary = makeCompetitionSummary(COMP_RUNNING_ACCOUNT_ID, COMP_RUNNING_SEASON_ID);
+    let compDetailCalls = 0;
+    let compOrderCalls = 0;
     renderTradePage([BASE_SUMMARY, compSummary], [
       route("GET", "/me/seasons", () => ({
         entries: [
-          {
-            seasonId,
-            accountId: compAccountId,
-            status: "active",
-            disqualifiedReason: null,
-            createdAt: "2030-01-01T00:00:00.000Z",
+          makeSeasonEntry({
+            seasonId: COMP_RUNNING_SEASON_ID,
+            accountId: COMP_RUNNING_ACCOUNT_ID,
             name: "Giải Mùa Xuân",
-            startsOn: "2030-01-01",
-            endsOn: "2030-01-31",
-            accountKind: "base",
             seasonStatus: "running",
-          },
+          }),
         ],
       })),
-      route("GET", `/accounts/${compAccountId}`, () => ({ ...BASE_DETAIL, id: compAccountId })),
-      route("GET", `/accounts/${compAccountId}/orders`, () => ({ orders: [] })),
+      route("GET", `/accounts/${COMP_RUNNING_ACCOUNT_ID}`, () => {
+        compDetailCalls += 1;
+        return { ...BASE_DETAIL, id: COMP_RUNNING_ACCOUNT_ID };
+      }),
+      route("GET", `/accounts/${COMP_RUNNING_ACCOUNT_ID}/orders`, () => {
+        compOrderCalls += 1;
+        return { orders: [] };
+      }),
     ]);
 
     expect(await screen.findByRole("option", { name: "Thi đấu: Giải Mùa Xuân" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Giai đoạn"), { target: { value: COMP_RUNNING_ACCOUNT_ID } });
+
+    await waitFor(() => {
+      expect(compDetailCalls).toBeGreaterThanOrEqual(1);
+      expect(compOrderCalls).toBeGreaterThanOrEqual(1);
+    });
+  });
+});
+
+describe("TradePage competition status guards (D5)", () => {
+  it("labels frozen competition accounts distinctly and blocks order placement while season is upcoming", async () => {
+    const upcomingSummary = makeCompetitionSummary(COMP_UPCOMING_ACCOUNT_ID, COMP_UPCOMING_SEASON_ID);
+    const frozenSummary = makeCompetitionSummary(COMP_FROZEN_ACCOUNT_ID, COMP_FROZEN_SEASON_ID, "frozen");
+    renderTradePage([BASE_SUMMARY, upcomingSummary, frozenSummary], [
+      route("GET", "/me/seasons", () => ({
+        entries: [
+          makeSeasonEntry({
+            seasonId: COMP_UPCOMING_SEASON_ID,
+            accountId: COMP_UPCOMING_ACCOUNT_ID,
+            name: "Giải Sắp Tới",
+            seasonStatus: "upcoming",
+          }),
+          makeSeasonEntry({
+            seasonId: COMP_FROZEN_SEASON_ID,
+            accountId: COMP_FROZEN_ACCOUNT_ID,
+            name: "Giải Bị Loại",
+            seasonStatus: "running",
+            status: "disqualified",
+          }),
+        ],
+      })),
+      route("GET", `/accounts/${COMP_UPCOMING_ACCOUNT_ID}`, () => ({ ...BASE_DETAIL, id: COMP_UPCOMING_ACCOUNT_ID })),
+      route("GET", `/accounts/${COMP_UPCOMING_ACCOUNT_ID}/orders`, () => ({ orders: [] })),
+      route("GET", `/accounts/${COMP_FROZEN_ACCOUNT_ID}`, () => ({ ...BASE_DETAIL, id: COMP_FROZEN_ACCOUNT_ID })),
+      route("GET", `/accounts/${COMP_FROZEN_ACCOUNT_ID}/orders`, () => ({ orders: [] })),
+    ]);
+
+    expect(await screen.findByRole("option", { name: "Thi đấu: Giải Bị Loại (đã đóng băng)" })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Giai đoạn"), { target: { value: COMP_UPCOMING_ACCOUNT_ID } });
+    expect(await screen.findByText("Mùa giải chưa bắt đầu — chưa thể đặt lệnh.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đặt lệnh" })).toBeNull();
   });
 });
 

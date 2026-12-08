@@ -8,6 +8,12 @@ export interface PeriodSelectProperties {
   readonly onSelect: (accountId: string) => void;
 }
 
+function competitionStatusSuffix(status: AccountSummary["status"]): string {
+  if (status === "active") return "";
+  if (status === "frozen") return " (đã đóng băng)";
+  return " (đã đóng)";
+}
+
 function accountOptionLabel(
   account: AccountSummary,
   seasonNamesById?: ReadonlyMap<string, string>,
@@ -15,7 +21,7 @@ function accountOptionLabel(
   if (account.purpose === "competition") {
     const seasonName = account.seasonId ? seasonNamesById?.get(account.seasonId) : undefined;
     const baseLabel = seasonName ? `Thi đấu: ${seasonName}` : "Thi đấu";
-    return account.status === "active" ? baseLabel : `${baseLabel} (đã đóng)`;
+    return `${baseLabel}${competitionStatusSuffix(account.status)}`;
   }
   return `Giai đoạn ${account.periodNo}${account.status === "active" ? " (đang dùng)" : ""}`;
 }

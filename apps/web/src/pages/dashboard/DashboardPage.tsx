@@ -35,12 +35,16 @@ const GRID_GAP_PX = 12;
 const GRID_MARGIN: readonly [number, number] = [GRID_GAP_PX, GRID_GAP_PX];
 const GRID_PADDING: readonly [number, number] = [0, 0];
 
-function renderWidgetContent(id: DashboardWidgetId, selectedAccountId?: string): ReactElement {
+function renderWidgetContent(
+  id: DashboardWidgetId,
+  selectedAccountId?: string,
+  performanceAccountId?: string,
+): ReactElement {
   switch (id) {
     case "account_overview":
       return <AccountOverviewWidget accountId={selectedAccountId} />;
     case "performance":
-      return <PerformanceWidget />;
+      return <PerformanceWidget accountId={performanceAccountId} />;
     case "allocation":
       return <AllocationWidget accountId={selectedAccountId} />;
     case "watchlist_mini":
@@ -104,12 +108,14 @@ function DashboardGrid({
   layout,
   isEditing,
   selectedAccountId,
+  performanceAccountId,
   onLayoutChange,
   onRemoveWidget,
 }: {
   readonly layout: DashboardLayout;
   readonly isEditing: boolean;
   readonly selectedAccountId?: string;
+  readonly performanceAccountId?: string;
   readonly onLayoutChange: (next: Layout) => void;
   readonly onRemoveWidget: (id: DashboardWidgetId) => void;
 }) {
@@ -136,7 +142,7 @@ function DashboardGrid({
         {layout.widgets.map((widget) => (
           <div key={widget.id}>
             <WidgetCard widgetId={widget.id} isEditing={isEditing} onRemove={onRemoveWidget}>
-              {renderWidgetContent(widget.id, selectedAccountId)}
+              {renderWidgetContent(widget.id, selectedAccountId, performanceAccountId)}
             </WidgetCard>
           </div>
         ))}
@@ -185,8 +191,19 @@ function useDashboardAccountSelection() {
     }
     return accountOptions[0]?.id;
   }, [accountOptions, selectedId]);
+  const selectedAccount = useMemo(
+    () => (accountsQuery.data ?? []).find((account) => account.id === effectiveAccountId),
+    [accountsQuery.data, effectiveAccountId],
+  );
+  const performanceAccountId =
+    selectedAccount?.purpose === "competition" ? selectedAccount.id : undefined;
 
-  return { accountOptions, selectedAccountId: effectiveAccountId, onSelectAccount: setSelectedId };
+  return {
+    accountOptions,
+    selectedAccountId: effectiveAccountId,
+    performanceAccountId,
+    onSelectAccount: setSelectedId,
+  };
 }
 
 export function DashboardPage() {
@@ -223,6 +240,7 @@ export function DashboardPage() {
         layout={editor.activeLayout}
         isEditing={editor.isEditing}
         selectedAccountId={accountSelection.selectedAccountId}
+        performanceAccountId={accountSelection.performanceAccountId}
         onLayoutChange={editor.changeLayout}
         onRemoveWidget={editor.removeWidget}
       />

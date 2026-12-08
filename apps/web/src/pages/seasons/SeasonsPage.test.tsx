@@ -2,6 +2,7 @@ import type { MeSeasonSummary, Season, SeasonStandingsResponse } from "@gemtrade
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { problem, renderApp, route, SAMPLE_ME } from "../../auth/test-utils";
+import { formatPercentVn, formatSignedPercentVn } from "./use-seasons";
 
 const SEASON_UPCOMING_ID = "10000000-0000-4000-8000-000000000001";
 const SEASON_RUNNING_ID = "10000000-0000-4000-8000-000000000002";
@@ -79,6 +80,7 @@ const SAMPLE_TOP_ORDERS = {
       quantity: 1000,
       filledQuantity: 1000,
       limitPrice: 120_000,
+      priceScale: 0,
       status: "filled",
       createdAt: "2030-04-10T02:30:00.000Z",
     },
@@ -253,12 +255,12 @@ describe("SeasonDetailPage — standings and top-10 orders", () => {
   });
 });
 
-describe("SeasonDetailPage — derivatives order pricing", () => {
-  it("formats derivatives top-10 order limitPrice with priceScale=1 (13000 -> 1.300,0)", async () => {
+describe("SeasonDetailPage — per-order priceScale and percent formatting (D4, D6)", () => {
+  it("formats top-10 order limitPrice using per-order priceScale from the API (13000 with scale 1 -> 1.300,0)", async () => {
     const derivSeason = { ...FINISHED_SEASON, accountKind: "derivatives" as const };
     const derivOrders = {
       ...SAMPLE_TOP_ORDERS,
-      orders: [{ ...SAMPLE_TOP_ORDERS.orders[0]!, symbol: "VN30F2506", limitPrice: 13_000 }],
+      orders: [{ ...SAMPLE_TOP_ORDERS.orders[0]!, symbol: "VN30F2506", limitPrice: 13_000, priceScale: 1 }],
     };
     renderApp(
       `/seasons/${SEASON_FINISHED_ID}`,
@@ -274,5 +276,16 @@ describe("SeasonDetailPage — derivatives order pricing", () => {
     expect(await within(ordersPanel).findByText("VN30F2506")).toBeTruthy();
     expect(within(ordersPanel).getByText("1.300,0")).toBeTruthy();
     expect(within(ordersPanel).queryByText("13.000")).toBeNull();
+  });
+
+  it("formats signed and unsigned percentages with vi-VN Intl without '-0,00%' (D6)", () => {
+    const tinyNegative = -0.000_01;
+    const positiveRatio = 0.1525;
+    const negativeRatio = -0.041;
+    expect(formatSignedPercentVn(tinyNegative)).toBe("0,00%");
+    expect(formatPercentVn(tinyNegative)).toBe("0,00%");
+    expect(formatSignedPercentVn(positiveRatio)).toBe("+15,25%");
+    expect(formatSignedPercentVn(negativeRatio)).toBe("-4,10%");
+    expect(formatPercentVn(positiveRatio)).toBe("15,25%");
   });
 });

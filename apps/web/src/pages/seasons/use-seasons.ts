@@ -15,8 +15,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useApi } from "../../api/context";
 
-const PERCENT_SCALE = 100;
 const PERCENT_DECIMALS = 2;
+const ZERO_ROUNDING_THRESHOLD = 0.000_05;
+
+const SIGNED_PERCENT_FORMATTER = new Intl.NumberFormat("vi-VN", {
+  style: "percent",
+  minimumFractionDigits: PERCENT_DECIMALS,
+  maximumFractionDigits: PERCENT_DECIMALS,
+  signDisplay: "exceptZero",
+});
+
+const UNSIGNED_PERCENT_FORMATTER = new Intl.NumberFormat("vi-VN", {
+  style: "percent",
+  minimumFractionDigits: PERCENT_DECIMALS,
+  maximumFractionDigits: PERCENT_DECIMALS,
+});
 
 const publicSeasonOrderSchema = z.object({
   id: z.uuid(),
@@ -26,6 +39,7 @@ const publicSeasonOrderSchema = z.object({
   quantity: z.int().positive(),
   filledQuantity: z.int().nonnegative(),
   limitPrice: z.int().nullable(),
+  priceScale: z.int().nonnegative(),
   status: z.string(),
   createdAt: z.iso.datetime(),
 });
@@ -67,15 +81,17 @@ export function formatIsoDateVn(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
+function formatPercentRatioVn(ratio: number, signed: boolean): string {
+  const normalized = Math.abs(ratio) < ZERO_ROUNDING_THRESHOLD ? 0 : ratio;
+  return (signed ? SIGNED_PERCENT_FORMATTER : UNSIGNED_PERCENT_FORMATTER).format(normalized);
+}
+
 export function formatSignedPercentVn(ratio: number): string {
-  const pct = ratio * PERCENT_SCALE;
-  const sign = pct > 0 ? "+" : "";
-  return `${sign}${pct.toFixed(PERCENT_DECIMALS).replace(".", ",")}%`;
+  return formatPercentRatioVn(ratio, true);
 }
 
 export function formatPercentVn(ratio: number): string {
-  const pct = ratio * PERCENT_SCALE;
-  return `${pct.toFixed(PERCENT_DECIMALS).replace(".", ",")}%`;
+  return formatPercentRatioVn(ratio, false);
 }
 
 export function useSeasons() {

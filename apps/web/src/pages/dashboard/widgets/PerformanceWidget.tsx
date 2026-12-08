@@ -175,6 +175,7 @@ interface PerformanceControlsProperties {
   readonly range: PerformanceRange;
   readonly benchmark: BenchmarkSymbol;
   readonly account: PerformanceAccount;
+  readonly showAccountSelector: boolean;
   readonly onRangeChange: (next: PerformanceRange) => void;
   readonly onBenchmarkChange: (event: ChangeEvent<HTMLSelectElement>) => void;
   readonly onAccountChange: (event: ChangeEvent<HTMLSelectElement>) => void;
@@ -199,6 +200,7 @@ function PerformanceControls({
   range,
   benchmark,
   account,
+  showAccountSelector,
   onRangeChange,
   onBenchmarkChange,
   onAccountChange,
@@ -217,19 +219,57 @@ function PerformanceControls({
           </option>
         ))}
       </select>
-      <select aria-label="Tài khoản hiệu suất" value={account} onChange={onAccountChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
-        {PERFORMANCE_ACCOUNTS.map((accountOption) => (
-          <option key={accountOption} value={accountOption}>
-            {ACCOUNT_LABELS[accountOption]}
-          </option>
-        ))}
-      </select>
+      {showAccountSelector && (
+        <select aria-label="Tài khoản hiệu suất" value={account} onChange={onAccountChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
+          {PERFORMANCE_ACCOUNTS.map((accountOption) => (
+            <option key={accountOption} value={accountOption}>
+              {ACCOUNT_LABELS[accountOption]}
+            </option>
+          ))}
+        </select>
+      )}
       <PerformanceLegend benchmark={benchmark} />
     </div>
   );
 }
 
-export function PerformanceWidget() {
+function PerformanceBody({
+  isLoading,
+  isError,
+  series,
+  metrics,
+}: {
+  readonly isLoading: boolean;
+  readonly isError: boolean;
+  readonly series: readonly PerformanceSeriesPoint[];
+  readonly metrics: PerformanceMetrics | undefined;
+}) {
+  if (isLoading) return <p className="py-8 text-center text-muted-foreground">Đang tải hiệu suất…</p>;
+  if (isError) {
+    return (
+      <p role="alert" className="py-4 text-center text-destructive">
+        Không tải được dữ liệu hiệu suất.
+      </p>
+    );
+  }
+  return (
+    <>
+      <PerformanceChart series={series} />
+      {metrics && (
+        <dl className="grid grid-cols-3 gap-2 border-t pt-2 sm:grid-cols-6">
+          {buildMetricCells(metrics).map((cell) => (
+            <div key={cell.key} data-metric={cell.key}>
+              <dt className="text-[11px] text-muted-foreground">{cell.label}</dt>
+              <dd className="figures font-medium">{cell.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
+}
+
+export function PerformanceWidget({ accountId }: { readonly accountId?: string } = {}) {
   const [range, setRange] = useState<PerformanceRange>("1m");
   const [benchmark, setBenchmark] = useState<BenchmarkSymbol>("VNINDEX");
   const [account, setAccount] = useState<PerformanceAccount>("base");
@@ -243,8 +283,10 @@ export function PerformanceWidget() {
     [],
   );
 
-  const query = usePerformance({ account, range, benchmark }, true);
-  const metrics = query.data?.metrics;
+  const query = usePerformance(
+    accountId === undefined ? { account, range, benchmark } : { account, accountId, range, benchmark },
+    true,
+  );
 
   return (
     <div className="flex flex-col gap-2.5 text-xs">
@@ -252,32 +294,17 @@ export function PerformanceWidget() {
         range={range}
         benchmark={benchmark}
         account={account}
+        showAccountSelector={accountId === undefined}
         onRangeChange={setRange}
         onBenchmarkChange={handleBenchmarkChange}
         onAccountChange={handleAccountChange}
       />
-
-      {query.isLoading ? (
-        <p className="py-8 text-center text-muted-foreground">Đang tải hiệu suất…</p>
-      ) : query.isError ? (
-        <p role="alert" className="py-4 text-center text-destructive">
-          Không tải được dữ liệu hiệu suất.
-        </p>
-      ) : (
-        <>
-          <PerformanceChart series={query.data?.series ?? []} />
-          {metrics && (
-            <dl className="grid grid-cols-3 gap-2 border-t pt-2 sm:grid-cols-6">
-              {buildMetricCells(metrics).map((cell) => (
-                <div key={cell.key} data-metric={cell.key}>
-                  <dt className="text-[11px] text-muted-foreground">{cell.label}</dt>
-                  <dd className="figures font-medium">{cell.value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </>
-      )}
+      <PerformanceBody
+        isLoading={query.isLoading}
+        isError={query.isError}
+        series={query.data?.series ?? []}
+        metrics={query.data?.metrics}
+      />
     </div>
   );
 }
