@@ -72,6 +72,8 @@ const MINUTE_1_MS = Date.parse("2026-11-24T02:15:00Z");
 const MINUTE_2_MS = Date.parse("2026-11-24T02:16:00Z");
 const MINUTE_3_MS = Date.parse("2026-11-24T02:30:00Z");
 const BUCKET_15M_1_MS = Date.parse("2026-11-24T02:15:00Z");
+const FIXTURE_15M_REFRESH_FROM = "2026-11-24T00:00:00Z";
+const FIXTURE_15M_REFRESH_TO = "2026-11-25T00:00:00Z";
 const BUCKET_15M_2_MS = Date.parse("2026-11-24T02:30:00Z");
 const SESSION_PHASE_LAG_MS = 5000;
 const QUOTE_DELAY_MS = 1200;
@@ -89,6 +91,9 @@ let app: FastifyInstance;
 
 async function deleteFixtures(): Promise<void> {
   await db.deleteFrom("users").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
+  // Other suites and Playwright E2E share gemtrade_test and leave watchlist/alert rows on FPT.
+  await db.deleteFrom("watchlist_items").where("symbol", "in", FIXTURE_SYMBOLS).execute();
+  await db.deleteFrom("alerts").where("symbol", "in", FIXTURE_SYMBOLS).execute();
   await db.deleteFrom("instrument_groups").where("symbol", "in", FIXTURE_SYMBOLS).execute();
   await db.deleteFrom("cw_details").where("symbol", "in", FIXTURE_SYMBOLS).execute();
   await db.deleteFrom("future_details").where("symbol", "in", FIXTURE_SYMBOLS).execute();
@@ -164,6 +169,9 @@ async function seedFixtures(): Promise<void> {
       },
     ])
     .execute();
+  // The 1m fixtures sit below the cagg watermark once a policy has run, so real-time
+  // aggregation does not cover them; materialize the fixture day explicitly.
+  await sql`CALL refresh_continuous_aggregate('ohlcv_15m', ${FIXTURE_15M_REFRESH_FROM}::timestamptz, ${FIXTURE_15M_REFRESH_TO}::timestamptz)`.execute(db);
   await sql`
     SELECT compress_chunk(c, if_not_compressed => true)
     FROM show_chunks('ohlcv_1d', older_than => INTERVAL '180 days') c
