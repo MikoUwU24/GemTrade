@@ -79,3 +79,9 @@
 - **Async universe default selection (P7.3 review fix `b4454de`)**: `useBacktestFormController` resolves `effectiveForm` with `form.watchlistId || watchlists[0]?.id || ""` and `form.screenId || validScreens[0]?.id || ""`, so switching to watchlist or saved screen before async queries complete still submits the first valid item instead of an empty ID.
 - **Shared alert clause editor (P7.3)**: `ClauseRow` (`labelPrefix`) and `parseClauses` (`prefix`) are reused from `apps/web/src/pages/alerts/{AlertForm.tsx,alert-form.ts}` so entry (`mua`) and exit (`bán`) rows share DSL parsing while keeping distinct accessible labels.
 - **BR-106 disclaimer & jsdom canvas guard (P7.3)**: `BacktestResultPage` always renders `BacktestDisclaimerBanner` (`runQuery.data?.disclaimer ?? BACKTEST_DISCLAIMER`) in every state (loading, error, unverified, `queued`, `running`, `done`, `failed`), and `BacktestEquityChart` checks `hasCanvasContext(container)` before calling `createChart` so Vitest jsdom tests stay clean while Chromium renders the full chart.
+- **S10 review fixes (P7.3, `d3608c2`, `49c2000`, `b63a3ec`):**
+  - `maxDrawdown` is shown unsigned. `["backtests"]` is in `USER_DATA_QUERY_KEYS`, so switching identity evicts the cached run list.
+  - `/backtest` shows `BACKTEST_DISCLAIMER` on the unverified-email branch too (BR-106).
+  - `normalizeEquitySeries` rebases equity and benchmark to 100 on the first date where both are positive, so the two curves share one base date.
+  - The daily-limit message reads `BACKTEST_DAILY_RUNS` from contracts instead of a hard-coded 10.
+  - `useBacktestRuns` refetches every 2 s while any run is `queued`/`running`, and `BacktestPage` subscribes to the realtime refresh, so the list no longer sticks at "Đang chờ chạy".
