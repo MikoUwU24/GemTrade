@@ -47,6 +47,7 @@ const HTTP = {
   noContent: 204,
   notFound: 404,
   conflict: 409,
+  unprocessableEntity: 422,
   serviceUnavailable: 503,
 } as const;
 
@@ -305,7 +306,7 @@ function registerSavedUpdateRoute(app: ScreenerApp, { db, clock }: ScreenerRoute
   );
 }
 
-function registerSavedDeleteAndRunRoutes(app: ScreenerApp, { db }: ScreenerRoutesOptions): void {
+function registerSavedDeleteRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void {
   app.delete(
     "/screener/saved/:id",
     {
@@ -324,7 +325,9 @@ function registerSavedDeleteAndRunRoutes(app: ScreenerApp, { db }: ScreenerRoute
       return reply.code(HTTP.noContent).send();
     },
   );
+}
 
+function registerSavedRunRoute(app: ScreenerApp, { db }: ScreenerRoutesOptions): void {
   app.post(
     "/screener/saved/:id/run",
     {
@@ -334,6 +337,7 @@ function registerSavedDeleteAndRunRoutes(app: ScreenerApp, { db }: ScreenerRoute
         response: {
           [HTTP.ok]: screenResultSchema,
           [HTTP.notFound]: problemSchema,
+          [HTTP.unprocessableEntity]: problemSchema,
           [HTTP.serviceUnavailable]: problemSchema,
           ...AUTH_PROBLEMS,
         },
@@ -345,7 +349,15 @@ function registerSavedDeleteAndRunRoutes(app: ScreenerApp, { db }: ScreenerRoute
         id: request.params.id,
       });
       if (screen === undefined) throw savedScreenNotFound(request.params.id);
-      return withSnapshotAvailable(async () => runScreen(db, screen.query));
+      if (screen.query === null) {
+        throw new ProblemError(
+          HTTP.unprocessableEntity,
+          "SCREEN_QUERY_INVALID",
+          screen.invalidReason ?? `Saved screen ${request.params.id} query is no longer valid.`,
+        );
+      }
+      const { query } = screen;
+      return withSnapshotAvailable(async () => runScreen(db, query));
     },
   );
 }
@@ -356,7 +368,8 @@ function registerSavedRoutes(app: ScreenerApp, options: ScreenerRoutesOptions): 
     registerSavedReadRoutes(savedApp, options);
     registerSavedCreateRoute(savedApp, options);
     registerSavedUpdateRoute(savedApp, options);
-    registerSavedDeleteAndRunRoutes(savedApp, options);
+    registerSavedDeleteRoute(savedApp, options);
+    registerSavedRunRoute(savedApp, options);
   });
 }
 

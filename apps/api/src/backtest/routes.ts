@@ -27,6 +27,7 @@ const HTTP = {
   accepted: 202,
   badRequest: 400,
   notFound: 404,
+  unprocessableEntity: 422,
   tooManyRequests: 429,
   serviceUnavailable: 503,
 } as const;
@@ -56,6 +57,12 @@ function unwrapUniverse(
         HTTP.notFound,
         "NOT_FOUND",
         `No ${outcome.resource} ${outcome.id} for this account.`,
+      );
+    case "invalid_screen":
+      throw new ProblemError(
+        HTTP.unprocessableEntity,
+        "SCREEN_QUERY_INVALID",
+        `Saved screen ${outcome.id} query is no longer valid: ${outcome.reason}`,
       );
     case "empty":
       throw new ProblemError(
@@ -96,6 +103,7 @@ function registerCreateRoute(app: BacktestApp, { db, clock }: BacktestRoutesOpti
         response: {
           [HTTP.accepted]: backtestCreateResponseSchema,
           [HTTP.notFound]: problemSchema,
+          [HTTP.unprocessableEntity]: problemSchema,
           [HTTP.tooManyRequests]: problemSchema,
           [HTTP.serviceUnavailable]: problemSchema,
           ...AUTH_PROBLEMS,

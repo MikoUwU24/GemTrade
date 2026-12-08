@@ -6,6 +6,7 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Kysely, Transaction } from "kysely";
+import type { ZodError } from "zod";
 
 const PG_UNIQUE_VIOLATION = "23505";
 
@@ -53,11 +54,20 @@ interface SavedScreenRow {
   readonly updated_at: Date;
 }
 
+function formatInvalidQueryReason(error: ZodError): string {
+  const firstIssue = error.issues[0];
+  if (firstIssue === undefined) return "Saved query does not match the current schema.";
+  const path = firstIssue.path.length > 0 ? `${firstIssue.path.join(".")}: ` : "";
+  return `${path}${firstIssue.message}`;
+}
+
 function toSavedScreen(row: SavedScreenRow): SavedScreen {
+  const parsed = screenQuerySchema.safeParse(row.query);
   return {
     id: row.id,
     name: row.name,
-    query: screenQuerySchema.parse(row.query),
+    query: parsed.success ? parsed.data : null,
+    invalidReason: parsed.success ? null : formatInvalidQueryReason(parsed.error),
     notifyOnChange: row.notify_on_change,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),

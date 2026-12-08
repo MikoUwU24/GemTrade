@@ -74,6 +74,7 @@ const HTTP = {
   unauthorized: 401,
   forbidden: 403,
   notFound: 404,
+  unprocessableEntity: 422,
   tooManyRequests: 429,
   serviceUnavailable: 503,
 } as const;
@@ -576,6 +577,28 @@ describe("Backtest API universe truncation", () => {
     expect(resolved[0]).toBe(`${SYMBOL_PREFIX}M105`);
     expect(resolved[BACKTEST_MAX_SYMBOLS - 1]).toBe(`${SYMBOL_PREFIX}M006`);
     expect(resolved).not.toContain(`${SYMBOL_PREFIX}M005`);
+  });
+});
+
+describe("Backtest API invalid saved screen", () => {
+  it("returns 422 SCREEN_QUERY_INVALID when a saved screen query no longer parses (Ruling 3)", async () => {
+    const user = await createUser("invalid-screen", true);
+    const inserted = await db
+      .insertInto("saved_screens")
+      .values({
+        user_id: user.id,
+        name: "Corrupt Screen",
+        query: JSON.stringify({ conditions: [{ field: "removed_metric", op: "gt", value: 1 }] }),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const response = await call("POST", BACKTESTS_PATH, {
+      cookie: user.cookie,
+      body: buildSpec({ kind: "screen", screenId: inserted.id }),
+    });
+    expect(response.statusCode).toBe(HTTP.unprocessableEntity);
+    expect(response.json<Problem>().code).toBe("SCREEN_QUERY_INVALID");
   });
 });
 

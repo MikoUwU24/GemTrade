@@ -47,7 +47,8 @@ export class PerformanceDataMissingError extends Error {
   }
 }
 
-interface RawNavRow {
+interface RawAccountNavRow {
+  readonly account_id: string;
   readonly date: string;
   readonly currency: string;
   readonly nav: number;
@@ -151,34 +152,68 @@ function cutoffDateForRange(latestDate: string, range: PerformanceRange): string
   }
 }
 
+function sumValues(values: Iterable<number>): number {
+  let total = 0;
+  for (const value of values) {
+    total += value;
+  }
+  return total;
+}
+
+/**
+ * Combines per-account daily NAV rows (sorted by date ASC) into a single series.
+ * If an account that already started its NAV series has no row on a later date,
+ * its latest known NAV is carried forward with net_flow = 0. Accounts that have
+ * not started yet are excluded from earlier dates.
+ */
+function combineAccountNavRows(rows: readonly RawAccountNavRow[]): NavPoint[] {
+  const lastNavByAccount = new Map<string, number>();
+  const points: NavPoint[] = [];
+
+  let index = 0;
+  while (index < rows.length) {
+    const currentDate = (rows[index] as RawAccountNavRow).date;
+    let netFlow = 0;
+    while (index < rows.length && (rows[index] as RawAccountNavRow).date === currentDate) {
+      const row = rows[index] as RawAccountNavRow;
+      lastNavByAccount.set(row.account_id, Number(row.nav));
+      netFlow += Number(row.net_flow);
+      index += 1;
+    }
+    points.push({
+      date: currentDate,
+      nav: sumValues(lastNavByAccount.values()),
+      netFlow,
+    });
+  }
+
+  return points;
+}
+
 async function fetchUserNavSeries(
   db: Kysely<DB>,
   userId: string,
   account: PerformanceAccount,
 ): Promise<{ readonly currency: string; readonly points: readonly NavPoint[] }> {
   const kinds = accountKindsFor(account);
-  const result = await sql<RawNavRow>`
+  const result = await sql<RawAccountNavRow>`
     SELECT
+      n.account_id::text AS account_id,
       to_char(n.date, 'YYYY-MM-DD') AS date,
-      min(n.currency) AS currency,
-      sum(n.nav)::double precision AS nav,
-      sum(n.net_flow)::double precision AS net_flow
+      n.currency,
+      n.nav::double precision AS nav,
+      n.net_flow::double precision AS net_flow
     FROM public.portfolio_nav_daily n
     INNER JOIN public.paper_accounts a ON a.id = n.account_id
     WHERE a.user_id = ${userId}::uuid
       AND a.status = 'active'
       AND a.purpose = 'personal'
       AND a.kind IN (${sql.join(kinds.map((kind) => sql`${kind}`))})
-    GROUP BY n.date
-    ORDER BY n.date ASC
+    ORDER BY n.date ASC, n.account_id ASC
   `.execute(db);
 
   const currency = result.rows[0]?.currency ?? DEFAULT_CURRENCY;
-  const points: NavPoint[] = result.rows.map((row) => ({
-    date: row.date,
-    nav: Number(row.nav),
-    netFlow: Number(row.net_flow),
-  }));
+  const points = combineAccountNavRows(result.rows);
   return { currency, points };
 }
 

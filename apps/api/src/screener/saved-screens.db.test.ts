@@ -57,6 +57,7 @@ const HTTP = {
   forbidden: 403,
   notFound: 404,
   conflict: 409,
+  unprocessableEntity: 422,
   serviceUnavailable: 503,
 } as const;
 
@@ -447,5 +448,64 @@ describe("POST /screener/saved/:id/run", () => {
     const response = await call("POST", `${SAVED_PATH}/${saved.id}/run`, { cookie });
     expect(response.statusCode).toBe(HTTP.serviceUnavailable);
     expect(response.json()).toMatchObject({ code: "SCREENER_SNAPSHOT_MISSING" });
+  });
+});
+
+describe("saved screens — invalid stored query (BR-83, Ruling 3)", () => {
+  it("lists invalid rows with query: null and non-null invalidReason, rejects run with 422 SCREEN_QUERY_INVALID, and allows delete", async () => {
+    const cookie = await createUserCookie("invalid-query-owner", true);
+    const owner = await db
+      .selectFrom("users")
+      .select("id")
+      .where("email", "=", `invalid-query-owner${EMAIL_DOMAIN}`)
+      .executeTakeFirstOrThrow();
+
+    const valid = await createSavedScreenViaApi(cookie, "Valid Screen");
+    clock.advance(ADVANCE_MS);
+    const broken = await db
+      .insertInto("saved_screens")
+      .values({
+        user_id: owner.id,
+        name: "Broken Screen",
+        query: JSON.stringify({
+          conditions: [{ field: "removed_legacy_field", op: "gt", value: 1 }],
+        }),
+        notify_on_change: true,
+        created_at: clock.now(),
+        updated_at: clock.now(),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+
+    const listResponse = await call("GET", SAVED_PATH, { cookie });
+    expect(listResponse.statusCode).toBe(HTTP.ok);
+    const listed = listResponse.json<SavedScreenList>().screens;
+    expect(listed.map((item) => item.id)).toEqual([broken.id, valid.id]);
+
+    const listedBroken = listed.find((item) => item.id === broken.id);
+    expect(listedBroken).toBeDefined();
+    expect(listedBroken?.query).toBeNull();
+    expect(listedBroken?.invalidReason).toEqual(expect.any(String));
+    expect((listedBroken?.invalidReason ?? "").length).toBeGreaterThan(0);
+
+    const listedValid = listed.find((item) => item.id === valid.id);
+    expect(listedValid?.query).not.toBeNull();
+    expect(listedValid?.invalidReason).toBeNull();
+
+    const getBroken = await call("GET", `${SAVED_PATH}/${broken.id}`, { cookie });
+    expect(getBroken.statusCode).toBe(HTTP.ok);
+    expect(getBroken.json<SavedScreen>().query).toBeNull();
+    expect(getBroken.json<SavedScreen>().invalidReason).toEqual(expect.any(String));
+
+    const runBroken = await call("POST", `${SAVED_PATH}/${broken.id}/run`, { cookie });
+    expect(runBroken.statusCode).toBe(HTTP.unprocessableEntity);
+    expect(runBroken.json()).toMatchObject({ code: "SCREEN_QUERY_INVALID" });
+
+    const deleteBroken = await call("DELETE", `${SAVED_PATH}/${broken.id}`, { cookie });
+    expect(deleteBroken.statusCode).toBe(HTTP.noContent);
+
+    const afterDelete = await call("GET", SAVED_PATH, { cookie });
+    expect(afterDelete.statusCode).toBe(HTTP.ok);
+    expect(afterDelete.json<SavedScreenList>().screens.map((item) => item.id)).toEqual([valid.id]);
   });
 });

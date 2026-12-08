@@ -33,7 +33,7 @@ export function ScreenWatchWidget() {
   const notificationsQuery = useRecentNotifications(true);
 
   const watchedScreens = useMemo(
-    () => (savedQuery.data ?? []).filter((screen) => screen.notifyOnChange),
+    () => (savedQuery.data ?? []).filter((screen) => screen.notifyOnChange && screen.query !== null && screen.invalidReason === null),
     [savedQuery.data],
   );
   const screenNotifications = useMemo(

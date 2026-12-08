@@ -42,12 +42,46 @@ function RenameForm({ initialName, isPending, onSubmit, onCancel }: RenameFormPr
   );
 }
 
+type ValidSavedScreen = SavedScreen & {
+  readonly query: ScreenQuery;
+  readonly invalidReason: null;
+};
+
+function isValidSavedScreen(screen: SavedScreen): screen is ValidSavedScreen {
+  return screen.query !== null && screen.invalidReason === null;
+}
+
+interface InvalidSavedScreenItemProperties {
+  readonly id: string;
+  readonly name: string;
+  readonly isPending: boolean;
+  readonly onDelete: (id: string) => void;
+}
+
+function InvalidSavedScreenItem({ id, name, isPending, onDelete }: InvalidSavedScreenItemProperties) {
+  const handleDelete = useCallback(() => onDelete(id), [id, onDelete]);
+
+  return (
+    <li className="flex flex-col gap-2 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-muted-foreground">{name}</span>
+        <span className="text-xs text-destructive">Bộ lọc không còn hợp lệ</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <Button type="button" variant="ghost" size="sm" aria-label={`Xóa ${name}`} disabled={isPending} onClick={handleDelete}>
+          Xóa
+        </Button>
+      </div>
+    </li>
+  );
+}
+
 interface SavedScreenItemProperties {
-  readonly screen: SavedScreen;
+  readonly screen: ValidSavedScreen;
   readonly isPending: boolean;
   readonly onLoad: (query: ScreenQuery) => void;
-  readonly onRename: (screen: SavedScreen, nextName: string) => void;
-  readonly onToggleNotify: (screen: SavedScreen) => void;
+  readonly onRename: (screen: ValidSavedScreen, nextName: string) => void;
+  readonly onToggleNotify: (screen: ValidSavedScreen) => void;
   readonly onDelete: (id: string) => void;
 }
 
@@ -156,7 +190,7 @@ function useSavedScreensController(currentQuery: ScreenQuery) {
   );
 
   const handleRename = useCallback(
-    (screen: SavedScreen, nextName: string) => {
+    (screen: ValidSavedScreen, nextName: string) => {
       setErrorMessage(null);
       updateMutation.mutate(
         { id: screen.id, write: { name: nextName, query: screen.query, notifyOnChange: screen.notifyOnChange } },
@@ -167,7 +201,7 @@ function useSavedScreensController(currentQuery: ScreenQuery) {
   );
 
   const handleToggleNotify = useCallback(
-    (screen: SavedScreen) => {
+    (screen: ValidSavedScreen) => {
       setErrorMessage(null);
       updateMutation.mutate(
         { id: screen.id, write: { name: screen.name, query: screen.query, notifyOnChange: !screen.notifyOnChange } },
@@ -206,17 +240,27 @@ export function SavedScreensPanel({ currentQuery, onLoadQuery }: SavedScreensPan
         <p className="text-xs text-muted-foreground">Bạn chưa lưu bộ lọc nào.</p>
       ) : (
         <ul className="divide-y">
-          {screens.map((item) => (
-            <SavedScreenItem
-              key={item.id}
-              screen={item}
-              isPending={controller.isPending}
-              onLoad={onLoadQuery}
-              onRename={controller.handleRename}
-              onToggleNotify={controller.handleToggleNotify}
-              onDelete={controller.handleDelete}
-            />
-          ))}
+          {screens.map((item) =>
+            isValidSavedScreen(item) ? (
+              <SavedScreenItem
+                key={item.id}
+                screen={item}
+                isPending={controller.isPending}
+                onLoad={onLoadQuery}
+                onRename={controller.handleRename}
+                onToggleNotify={controller.handleToggleNotify}
+                onDelete={controller.handleDelete}
+              />
+            ) : (
+              <InvalidSavedScreenItem
+                key={item.id}
+                id={item.id}
+                name={item.name}
+                isPending={controller.isPending}
+                onDelete={controller.handleDelete}
+              />
+            ),
+          )}
         </ul>
       )}
     </section>

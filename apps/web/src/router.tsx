@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import {
   createRootRoute,
   createRoute,
   createRouter,
   Outlet,
   stripSearchParams,
-  useNavigate,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
@@ -14,7 +13,7 @@ import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { RequireAuth } from "./auth/RequireAuth";
-import { useMe } from "./auth/use-me";
+import { IndexRoute } from "./IndexRoute";
 import { AccountPage } from "./pages/account/AccountPage";
 import { AlertsPage } from "./pages/alerts/AlertsPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
@@ -50,21 +49,6 @@ function AppLayout() {
 }
 
 const rootRoute = createRootRoute({ component: AppLayout });
-
-function IndexRoute() {
-  const { me, isLoading } = useMe();
-  const navigate = useNavigate();
-  const hasRedirected = useRef(false);
-
-  useEffect(() => {
-    if (isLoading || me === null || hasRedirected.current) return;
-    hasRedirected.current = true;
-    void navigate({ to: "/dashboard", replace: true });
-  }, [isLoading, me, navigate]);
-
-  if (me !== null) return null;
-  return <HomePage />;
-}
 
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
