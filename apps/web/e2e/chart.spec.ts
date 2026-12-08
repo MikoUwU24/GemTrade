@@ -1,9 +1,13 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
+import { specClientHeaders } from "./support/client-ip";
 
+const SPEC_CLIENT_ID = 4;
 const DEFAULT_DATABASE_URL = "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 const SYMBOL = "FPT";
 const RELATIVE_TOLERANCE = 1e-6;
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
 async function latestRsi14(symbol: string): Promise<number> {
   const client = new pg.Client({ connectionString: process.env.DATABASE_URL ?? DEFAULT_DATABASE_URL });

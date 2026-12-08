@@ -18,7 +18,17 @@ describe("loadWorkerConfig", () => {
       consumer: "matcher-1",
       jobs: null,
       notifier: null,
+      metricsHost: "127.0.0.1",
+      metricsPort: 9465,
     });
+
+    const customMetricsPort = 19465;
+    expect(
+      loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, METRICS_PORT: String(customMetricsPort) }).metricsPort,
+    ).toBe(customMetricsPort);
+    expect(() => loadWorkerConfig({ DATABASE_URL: TEST_DB_URL, METRICS_PORT: "0" })).toThrow(
+      /Invalid worker environment/,
+    );
 
     expect(() =>
       loadWorkerConfig({
@@ -124,5 +134,21 @@ describe("loadWorkerConfig VAPID validation (R14)", () => {
       privateKey: "priv-key",
       subject: "mailto:ops@gemtrade.local",
     });
+  });
+});
+
+describe("loadWorkerConfig METRICS_PORT", () => {
+  it("falls back to default 9465 when unset or blank and rejects invalid ports", () => {
+    const base = { DATABASE_URL: TEST_DB_URL };
+    const defaultPort = 9465;
+    const customPort = 19465;
+    expect(loadWorkerConfig(base).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: "" }).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: "  " }).metricsPort).toBe(defaultPort);
+    expect(loadWorkerConfig({ ...base, METRICS_PORT: String(customPort) }).metricsPort).toBe(customPort);
+    expect(() => loadWorkerConfig({ ...base, METRICS_PORT: "0" })).toThrow(/Invalid worker environment/);
+    expect(loadWorkerConfig(base).metricsHost).toBe("127.0.0.1");
+    expect(loadWorkerConfig({ ...base, METRICS_HOST: "" }).metricsHost).toBe("127.0.0.1");
+    expect(loadWorkerConfig({ ...base, METRICS_HOST: "172.17.0.1" }).metricsHost).toBe("172.17.0.1");
   });
 });

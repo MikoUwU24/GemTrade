@@ -59,9 +59,12 @@ function TermsCheckbox({ control, error }: TermsCheckboxProperties) {
   );
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Controller control={control} name="acceptTerms" render={renderCheckbox} />
         <Label htmlFor="accept-terms">Tôi đồng ý với điều khoản sử dụng</Label>
+        <Link to="/terms" className="text-xs text-muted-foreground underline hover:text-foreground">
+          Xem điều khoản
+        </Link>
       </div>
       {error && <p className="text-sm text-destructive">{error}</p>}
     </div>

@@ -1,8 +1,12 @@
 import { BACKTEST_DISCLAIMER } from "@gemtrade/contracts";
 import { expect, test } from "@playwright/test";
 import { waitForVerificationLink } from "./mailpit";
+import { specClientHeaders } from "./support/client-ip";
 
+const SPEC_CLIENT_ID = 3;
 const PASSWORD = "E2e-Passw0rd!-long-enough";
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
 test("register, verify, submit FPT backtest on /backtest, and view queued result on /backtest/$id", async ({
   page,

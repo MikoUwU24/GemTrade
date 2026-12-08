@@ -18,7 +18,8 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
 | `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn; đổi mã cơ sở trong phiếu lệnh ghi lại `?symbol=` bằng `replace`) |
 | `/login` | `LoginPage` | `next` |
-| `/register` | `RegisterPage` | |
+| `/register` | `RegisterPage` (kèm `<Link to="/terms">Xem điều khoản</Link>` cạnh ô `acceptTerms` theo BR-07) | |
+| `/terms` | `TermsPage` (`src/pages/terms/TermsPage.tsx`, công khai, hiển thị `TERMS_DISCLAIMER` và điều khoản sử dụng theo BR-07) | |
 | `/verify-email` | `VerifyEmailPage` | `token` |
 | `/forgot-password` | `ForgotPasswordPage` | |
 | `/reset-password` | `ResetPasswordPage` | `token` |
@@ -32,7 +33,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/leaderboard` | `LeaderboardPage` | |
 | `/admin/seasons` | `LazyAdminSeasonsPage` (`React.lazy` + `Suspense`, trong `RequireAuth`) | |
 
-`AppLayout`: `AppHeader` (`Dashboard` → `/dashboard`, `Toàn cảnh` → `/market`, `Bảng giá` → `/board`, `Bộ lọc` → `/screener`, `Giao dịch` → `/trade`, `Cảnh báo` → `/alerts`, `Backtest` → `/backtest`, `Thi đấu` → `/seasons`, `Xếp hạng` → `/leaderboard`, `Quản trị mùa giải` → `/admin/seasons` chỉ hiện khi `me?.role === "admin"`, `SymbolSearch` ở mọi trang, `NotificationBell` cho người đã xác thực, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `ToastProvider`.
+`AppLayout`: `AppHeader` (`Dashboard` → `/dashboard`, `Toàn cảnh` → `/market`, `Bảng giá` → `/board`, `Bộ lọc` → `/screener`, `Giao dịch` → `/trade`, `Cảnh báo` → `/alerts`, `Backtest` → `/backtest`, `Thi đấu` → `/seasons`, `Xếp hạng` → `/leaderboard`, `Quản trị mùa giải` → `/admin/seasons` chỉ hiện khi `me?.role === "admin"`, `SymbolSearch` ở mọi trang, `NotificationBell` cho người đã xác thực, `ThemeToggle`, `UserMenu`), `IndexStrip` (VNINDEX, VN30, HNXINDEX, UPCOMINDEX kèm sparkline 5m và `SessionBadge`); `VerifyEmailBanner` cho người chưa xác thực; `AppFooter` (`src/components/AppFooter.tsx`, hiển thị `TERMS_DISCLAIMER` và liên kết `/terms`); `ToastProvider`.
 
 ### 2a. Giao diện sáng/tối (`src/theme/`, `src/styles.css`)
 
@@ -158,7 +159,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 
 | Loại | Nơi | Ghi chú |
 |---|---|---|
-| Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả |
+| Unit/component | `apps/web/src/**/*.test.{ts,tsx}` (`vitest run`, môi trường jsdom) | `pnpm --filter @gemtrade/web test`; test dùng `RealtimeProvider` với `store`/`client` giả (bao gồm `pages/terms/TermsPage.test.tsx` cho BR-07 và `RATE_LIMITED` trong `auth/error-messages.ts`) |
 | E2E | `apps/web/e2e/{chart,account,realtime,alerts,dashboard,backtest,seasons}.spec.ts` (Playwright, chromium, 1 worker) | `pnpm --filter @gemtrade/web test:e2e`; tự khởi động API (`node ../api/dist/server.js`, cổng 3005, kèm `NOTIFY_LINK_SECRET`) và Vite (cổng 5175) với `reuseExistingServer: false`, cần `pnpm --filter @gemtrade/api build` trước, DB dev và Valkey/Mailpit đang chạy; bỏ qua `trading.spec.ts`; không chạy trong CI |
 | E2E giao dịch | `apps/web/e2e/trading.spec.ts` (`playwright.trading.config.ts`) | `pnpm --filter @gemtrade/web test:e2e:trading`; khởi động API (3006), Worker `matcher,eod` (8096), Vite (5176), Valkey db 13, replay `2030-01-07`; cần `pnpm --filter @gemtrade/api --filter @gemtrade/worker build`, DB dev đã migrate, Valkey và Mailpit đang chạy, và không còn api/worker/processor nào khác subscribe trên Valkey 6380 (pub/sub dùng chung mọi db: `beforeAll` đọc `CLIENT LIST` và báo lỗi, kèm địa chỉ, khi có subscriber ngoài db 13); không chạy trong CI. Nội dung: nhập giá kiểu vi-VN, khớp lệnh live, lãi/lỗ tạm tính và màu, chặn T+2, phong tỏa `4.406.600 đ` rồi giải tỏa khi hủy, đặt lại giai đoạn kèm toast |
 | Probe đo tay (không chạy CI) | `apps/web/e2e/board-load-probe.mjs` (RAM/FPS, N tab khách), `apps/web/e2e/latency-probe.mjs` (độ trễ `md:ticks` → trình duyệt theo từng tick, đọc `XRANGE md:ticks` sau khi chạy) | Cần API với `TRUST_PROXY=127.0.0.1`, `vite preview` và một replay đang chạy; cách chạy và kết quả ở `docs/superpowers/notes/p2-ram-remeasure.md`, `p2-latency.md` |

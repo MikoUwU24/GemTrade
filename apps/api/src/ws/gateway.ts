@@ -21,6 +21,7 @@ import { readSessionToken, resolveSession } from "../auth/session.js";
 import type { ClientIpResolver } from "../client-ip.js";
 import { ProblemError } from "../problem.js";
 import { BOARD_SESSION_MARKET, readSysState } from "../market/quotes.js";
+import type { WsMetricsHooks } from "../metrics/registry.js";
 import { BACKPRESSURE_CLOSE_CODE, backpressureAction } from "./core/backpressure.js";
 import { ConnectionRegistry } from "./core/connection-registry.js";
 import { FrameBatcher } from "./core/frame-batcher.js";
@@ -55,11 +56,13 @@ export interface GatewayDeps {
   readonly clientIp: ClientIpResolver;
   readonly allowMissingOrigin: boolean;
   readonly options?: GatewayOptions;
+  readonly metrics?: WsMetricsHooks;
 }
 
-function sendFrame(socket: WebSocket, frame: ServerMessage): void {
+function sendFrame(socket: WebSocket, frame: ServerMessage, metrics?: WsMetricsHooks): void {
   if (socket.readyState !== OPEN_READY_STATE) return;
   socket.send(JSON.stringify(frame));
+  metrics?.onFrameSent();
 }
 
 function parseSysFrame(rawPayload: string, log: FastifyBaseLogger): ServerMessage | null {
@@ -88,11 +91,6 @@ function parseSysFrame(rawPayload: string, log: FastifyBaseLogger): ServerMessag
 const ERR_SAMPLE_SIZE = 5;
 // Error replies are best-effort: never queue them onto a client that is not draining its socket.
 const ERR_BUFFER_LIMIT_BYTES = 262_144;
-
-function sendError(socket: WebSocket, code: WsErrorCode, message?: string): void {
-  if (socket.bufferedAmount > ERR_BUFFER_LIMIT_BYTES) return;
-  sendFrame(socket, message === undefined ? { t: "err", code } : { t: "err", code, msg: message });
-}
 
 function isOversizedChannelList(decoded: unknown): boolean {
   if (typeof decoded !== "object" || decoded === null) return false;
@@ -157,6 +155,15 @@ class GatewayClientSession {
     this.onCleanup = handler;
   }
 
+  private send(frame: ServerMessage): void {
+    sendFrame(this.socket, frame, this.deps.metrics);
+  }
+
+  private sendError(code: WsErrorCode, message?: string): void {
+    if (this.socket.bufferedAmount > ERR_BUFFER_LIMIT_BYTES) return;
+    this.send(message === undefined ? { t: "err", code } : { t: "err", code, msg: message });
+  }
+
   unsubscribeAll(): void {
     const active = this.subs.list();
     if (active.length === 0) return;
@@ -202,7 +209,7 @@ class GatewayClientSession {
     }
     if (decision.action === "skip-market") return;
     for (const frame of this.batcher.drain(nowMs)) {
-      sendFrame(this.socket, frame);
+      this.send(frame);
     }
   }
 
@@ -225,23 +232,23 @@ class GatewayClientSession {
     const nowMs = this.deps.clock().getTime();
     this.lastSeenMs = nowMs;
     if (!this.rateLimiter.take(nowMs)) {
-      sendError(this.socket, "rate_limited");
+      this.sendError("rate_limited");
       return;
     }
     let decoded: unknown;
     try {
       decoded = JSON.parse(String(rawData));
     } catch {
-      sendError(this.socket, "bad_channel", "Malformed JSON");
+      this.sendError("bad_channel", "Malformed JSON");
       return;
     }
     const parsed = clientMessageSchema.safeParse(decoded);
     if (!parsed.success) {
       if (isOversizedChannelList(decoded)) {
-        sendError(this.socket, "too_many_channels", `At most ${MAX_CHANNELS_PER_CONNECTION} channels per command`);
+        this.sendError("too_many_channels", `At most ${MAX_CHANNELS_PER_CONNECTION} channels per command`);
         return;
       }
-      sendError(this.socket, "bad_channel", "Invalid command");
+      this.sendError("bad_channel", "Invalid command");
       return;
     }
     const command = parsed.data;
@@ -254,7 +261,7 @@ class GatewayClientSession {
       return;
     }
     await this.recheckAuthIfDue();
-    sendFrame(this.socket, { t: "pong", ts: nowMs });
+    this.send({ t: "pong", ts: nowMs });
   }
 
   private routeValkeyPayload(channel: string, rawPayload: string): void {
@@ -278,7 +285,7 @@ class GatewayClientSession {
     }
     if (channel.startsWith("user:")) {
       const event = userEventSchema.safeParse(parsed);
-      if (event.success) sendFrame(this.socket, { t: "evt", kind: event.data.evt, id: event.data.id });
+      if (event.success) this.send({ t: "evt", kind: event.data.evt, id: event.data.id });
     }
   }
 
@@ -310,7 +317,7 @@ class GatewayClientSession {
     const { added, rejected } = this.subs.add(requested);
     if (rejected.length > 0) {
       const summary = summarizeRejected(rejected);
-      sendError(this.socket, summary.code, summary.msg);
+      this.sendError(summary.code, summary.msg);
     }
     for (const channel of added) {
       if (this.closed) {
@@ -326,7 +333,7 @@ class GatewayClientSession {
     const snapshots = await loadChannelSnapshots(this.deps.redis, added, this.log);
     if (this.closed) return;
     for (const snap of snapshots) {
-      sendFrame(this.socket, snap);
+      this.send(snap);
     }
   }
 
@@ -350,7 +357,7 @@ function bindSocketLifecycle(
   session: GatewayClientSession,
   runtime: GatewayRuntime,
 ): { enqueueOrDispatch: (data: RawData) => void; markReady: () => Promise<void> } {
-  const { registry, clients } = runtime;
+  const { registry, clients, deps } = runtime;
   const pendingMessages: RawData[] = [];
   let ready = false;
 
@@ -361,6 +368,7 @@ function bindSocketLifecycle(
     clients.delete(session);
     registry.close(session.connectionKey);
     session.unsubscribeAll();
+    deps.metrics?.onDisconnect();
   };
 
   socket.on("close", cleanup);
@@ -413,18 +421,23 @@ async function handleConnection(
   });
   clients.add(session);
   const lifecycle = bindSocketLifecycle(socket, session, runtime);
+  deps.metrics?.onConnect();
   socket.on("message", lifecycle.enqueueOrDispatch);
 
   try {
     const { phase } = await readSysState(deps.redis, request.log);
     if (session.closed) return;
-    sendFrame(socket, {
-      t: "hello",
-      sid,
-      server_ts: deps.clock().getTime(),
-      session: phase,
-      limits: { max_ch: MAX_CHANNELS_PER_CONNECTION },
-    });
+    sendFrame(
+      socket,
+      {
+        t: "hello",
+        sid,
+        server_ts: deps.clock().getTime(),
+        session: phase,
+        limits: { max_ch: MAX_CHANNELS_PER_CONNECTION },
+      },
+      deps.metrics,
+    );
   } catch (error) {
     session.failConnection(error, "hello failed (sys:state read)");
     return;
@@ -441,7 +454,7 @@ export async function registerGateway(app: FastifyInstance, deps: GatewayDeps): 
     const sysFrame = parseSysFrame(rawPayload, app.log);
     if (sysFrame === null) return;
     for (const client of clients) {
-      sendFrame(client.socket, sysFrame);
+      sendFrame(client.socket, sysFrame, deps.metrics);
     }
   });
 

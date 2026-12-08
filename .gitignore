@@ -58,3 +58,6 @@ data/dbt/.user.yml
 # Quality tooling artifacts
 reports/
 .stryker-tmp/
+
+# Local database backups
+backups/

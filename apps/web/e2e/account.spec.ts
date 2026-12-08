@@ -1,8 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { waitForVerificationLink } from "./mailpit";
+import { specClientHeaders } from "./support/client-ip";
 
+const SPEC_CLIENT_ID = 1;
 const SYMBOL = "FPT";
 const PASSWORD = "E2e-Passw0rd!-long-enough";
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
 test("sign up, verify by email, sign in, keep a watchlist, sign out", async ({ page }) => {
   const email = `e2e+${Date.now()}@example.test`;

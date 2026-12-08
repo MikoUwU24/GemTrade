@@ -50,6 +50,10 @@ Cài đặt lõi giao dịch giả lập tài khoản cơ sở: quy tắc thị 
     - `liquidate` (≥ `marginLiquidateBps`, mặc định 9000 = 90%) trong `CONT`: hủy mọi lệnh mở `origin='user'` (`cancelOpenUserFuturesOrders` dùng chung `closeOrder`), đọc lại trạng thái, trừ các bước thanh lý đang mở (`listOpenLiquidationSteps`, index `orders_open_liquidation_by_account` trong `db/migrations/20270222000002_orders_liquidation_index.sql`), lập kế hoạch bằng `planLiquidation`, tạo lệnh `MKT` với `origin='liquidation'`, `client_order_id = liq_{barTsMs}_{symbol}` (+ `_{n}` nếu nhiều bước), `margin_price` = giá trần, ghi thông báo `margin_liquidation` (`dedupe_key = liq:{accountId}:{barTsMs}`), sau commit gọi `fillMarketOrderNow`.
     - `insolvent` (`netAsset <= 0`): thanh lý toàn bộ vị thế khi ở `CONT` rồi đóng băng tài khoản (`freezeAccount`, `status='frozen'`).
   - Lỗi trên một tài khoản được ghi log kèm `accountId` và không chặn các tài khoản còn lại.
+- **Metrics nội bộ (`apps/worker/src/metrics/{registry,server}.ts`, `apps/worker/src/main.ts`)**: khởi động listener HTTP riêng trên `127.0.0.1:${METRICS_PORT}` (mặc định `9465`, phục vụ `GET /metrics` với `Cache-Control: no-store`, `404` cho path/method khác); thu thập `collectDefaultMetrics` và 3 metric chính:
+  - `notifications_sent_total` (`Counter`, nhãn `channel`, `result`, gọi qua `onDeliveryResult` trong `apps/worker/src/notifier/send.ts`).
+  - `eod_job_duration_seconds` (`Histogram`, nhãn `job`, gọi qua `onJobDuration` trong `apps/worker/src/eod/server.ts`).
+  - `stream_consumer_lag` (`Gauge`, khi bật role `matcher`, poll mỗi `15_000` ms qua `pollStreamConsumerLag` gọi `XINFO GROUPS md:bars:1m` cho consumer group `matcher`).
 
 ## 3a. API lệnh (`apps/api/src/trading/`)
 

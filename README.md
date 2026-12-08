@@ -75,7 +75,7 @@ Requires Docker, uv and pnpm. dbmate runs through Docker, no local install neede
 
 ## HTTP API
 
-`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `NOTIFY_LINK_SECRET` (required, ≥ 32 chars, HMAC key for notification unsubscribe links), `API_PORT` (default `3001`), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit and the login lockout both key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
+`apps/api` serves market reads and `/api/v1/auth/*` (cookie `gt_session`) under `/api/v1`. Env: `DATABASE_URL` (required), `NOTIFY_LINK_SECRET` (required, ≥ 32 chars, HMAC key for notification unsubscribe links), `API_PORT` (default `3001`), `METRICS_HOST` (bind address for private Prometheus `/metrics` listener, default `127.0.0.1`; on Linux with containerized Prometheus scraping `host.docker.internal`, set to the Docker bridge IP and firewall ports `9464`/`9465`), `METRICS_PORT` (private Prometheus `/metrics` port, defaults: API `9464`, Worker `9465`; leave unset or assign distinct ports per process when running both on one host), `VALKEY_URL` (default `redis://localhost:6380/0`), `APP_ORIGIN` (default `http://localhost:5173`; every POST/PUT/PATCH/DELETE must send exactly this `Origin`, else 403 `ORIGIN_MISMATCH`), `SMTP_URL` (default `smtp://127.0.0.1:1025`, Mailpit UI on http://127.0.0.1:8025), `MAIL_FROM`, `NODE_ENV=production` adds `Secure` to the cookie, `TRUST_PROXY` (default `false`; otherwise a comma-separated list of the proxy IPs/CIDRs that connect to the API, e.g. Caddy; `true` is refused at startup. Only when the direct socket peer is in the list are `CF-Connecting-IP`, then `X-Forwarded-For`, believed; the WS per-IP guest limit, HTTP rate limiter, and login lockout all key on that IP. If Caddy also accepts traffic that bypasses Cloudflare, it must overwrite `CF-Connecting-IP`). `WS_ALLOW_MISSING_ORIGIN` (default `false`): `/ws` upgrades must send `Origin` equal to `APP_ORIGIN` or get 403 before the upgrade; `true` also admits clients that send no `Origin` and no session cookie (non-browser tools).
 
 ### Accounts (dev)
 
@@ -97,7 +97,7 @@ curl -s 'localhost:3001/api/v1/instruments?q=fp'                 # symbol prefix
 curl -s 'localhost:3001/api/v1/openapi.json'
 ```
 
-Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400, or the 4xx status of another rejected request), `INSTRUMENT_NOT_FOUND` (404), `NOT_FOUND` (404, unknown route), `INTERNAL` (500).
+Prices are integers; divide by `10^priceScale`. Errors are RFC 9457 `application/problem+json` with a stable `code`: `VALIDATION_FAILED` (400, or the 4xx status of another rejected request), `INSTRUMENT_NOT_FOUND` (404), `NOT_FOUND` (404, unknown route), `RATE_LIMITED` (429 with `Retry-After`), `INTERNAL` (500).
 
 ## Data CLI
 
@@ -289,5 +289,26 @@ docker exec gemtrade-postgres-1 psql -U gemtrade -c 'CREATE DATABASE dagster OWN
 ```
 
 Turn the schedule on (UI, or `docker exec gemtrade-dagster-webserver-1 dagster schedule start nightly_eod_schedule -w /opt/dagster/home/workspace.yaml`) and launch a run with `docker exec gemtrade-dagster-webserver-1 dagster job launch -j nightly_eod -w /opt/dagster/home/workspace.yaml`. Stop with `docker compose -f infra/docker-compose.yml --profile batch stop dagster-webserver dagster-daemon`. RAM measurements: `docs/superpowers/notes/p1-ram-spike.md`.
+
+## Monitoring & Backups (ops)
+
+- **Private Prometheus `/metrics` listeners:** `apps/api` (default `127.0.0.1:9464`) and `apps/worker` (default `127.0.0.1:9465`) each bind an isolated `127.0.0.1:${METRICS_PORT}` metrics server; the public API port returns `404` on `/metrics`. Leave `METRICS_PORT` unset in `infra/.env` (or set distinct ports per process) when running both on one host.
+- **Monitoring Compose profile (`monitoring`):** starts `prometheus` (`127.0.0.1:9090`), `grafana` (`127.0.0.1:3300`), and `uptime-kuma` (`127.0.0.1:3301`). Requires `GRAFANA_PG_PASSWORD` in `infra/.env` and a read-only Postgres role (`GRAFANA_PG_USER`, default `gemtrade_ro`) granted `SELECT` on `public` and `gold` schemas:
+
+```bash
+docker compose -f infra/docker-compose.yml --profile monitoring config > /dev/null
+docker compose -f infra/docker-compose.yml --profile monitoring up -d
+```
+
+- **Postgres backup & restore drill (`scripts/ops/`):** `pg-backup.sh` dumps custom-format `.dump` files into `BACKUP_DIR` (`./backups` by default, gitignored) and prunes via `backup-retention.mjs` (keeps 7 daily + 4 Sunday weekly dumps). `restore-drill.sh` restores the newest dump into a throwaway `gemtrade-restore-drill` container (cleaned up via `trap`), verifies row counts across `instruments`, `ohlcv_1d`, `users`, `paper_accounts`, `orders`, and `seasons`, and prints measured RTO:
+
+```bash
+./scripts/ops/pg-backup.sh gemtrade-postgres-1 gemtrade
+./scripts/ops/restore-drill.sh gemtrade-postgres-1 gemtrade
+
+# Safe test-DB drill example:
+BACKUP_DIR=/tmp/gemtrade-drill-backups ./scripts/ops/pg-backup.sh gemtrade-postgres-1 gemtrade_test
+BACKUP_DIR=/tmp/gemtrade-drill-backups ./scripts/ops/restore-drill.sh gemtrade-postgres-1 gemtrade_test
+```
 
 **P0 done when** the live DNSE check (`docs/superpowers/notes/p0-dnse-source.md`, step 4) succeeds: `seed-instruments` then `build-calendar --start 2024-01-01` run end to end, with VNINDEX bars served via DNSE `type=INDEX`.

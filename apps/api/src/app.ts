@@ -22,9 +22,11 @@ import type { Mailer } from "@gemtrade/mailer";
 import { dashboardRoutes } from "./dashboard/routes.js";
 import { leaderboardRoutes } from "./leaderboard/routes.js";
 import { marketRoutes } from "./market/routes.js";
+import { createApiMetrics, type ApiMetrics, type WsMetricsHooks } from "./metrics/registry.js";
 import { notificationsRoutes } from "./notifications/routes.js";
 import { performanceRoutes } from "./performance/routes.js";
 import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
+import { registerRateLimit } from "./rate-limit/plugin.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { seasonRoutes } from "./seasons/routes.js";
@@ -37,6 +39,12 @@ import type { SubscriberConnection } from "./ws/market-subscriber.js";
 export const API_PREFIX = "/api/v1";
 
 const SERVER_ERROR_STATUS = 500;
+const NS_PER_SECOND = 1_000_000_000;
+const SECURITY_HEADERS = [
+  ["X-Content-Type-Options", "nosniff"],
+  ["Referrer-Policy", "strict-origin-when-cross-origin"],
+  ["X-Frame-Options", "DENY"],
+] as const;
 // 200 channels × ~40 chars ≈ 9 KiB is the largest legitimate command; ws closes larger frames with 1009.
 const WS_MAX_PAYLOAD_BYTES = 16_384;
 // Safe test-only fallback when buildApp is invoked directly in non-notification test suites;
@@ -46,6 +54,8 @@ const DEFAULT_TEST_NOTIFY_LINK_SECRET = "dev-test-only-notify-link-secret-32-byt
 export interface AppDeps {
   readonly db: Kysely<DB>;
   readonly redis: Redis;
+  /** Optional dedicated fast-fail Valkey client for HTTP rate limiting; defaults to `redis`. */
+  readonly rateLimitRedis?: Redis;
   /** Dedicated connection in subscriber mode for the WS gateway; the caller owns its lifecycle. */
   readonly subscriber: SubscriberConnection;
   readonly mailer: Mailer;
@@ -70,11 +80,16 @@ export interface AppOptions {
   readonly trustProxy?: TrustProxySetting;
   /** WS_ALLOW_MISSING_ORIGIN; default false (every upgrade must send APP_ORIGIN). */
   readonly wsAllowMissingOrigin?: boolean;
+  /** Enables HTTP Valkey rate limiting; defaults to true. */
+  readonly rateLimit?: { readonly enabled?: boolean };
+  /** Isolated Prometheus metrics registry/collectors; defaults to a fresh registry per app. */
+  readonly metrics?: ApiMetrics;
 }
 
 interface RealtimeSettings {
   readonly clientIp: ClientIpResolver;
   readonly allowMissingOrigin: boolean;
+  readonly wsMetrics: WsMetricsHooks;
 }
 
 function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: RealtimeSettings): void {
@@ -88,6 +103,7 @@ function registerRealtime(app: FastifyInstance, deps: AppDeps, settings: Realtim
       clientIp: settings.clientIp,
       allowMissingOrigin: settings.allowMissingOrigin,
       options: deps.wsOptions,
+      metrics: settings.wsMetrics,
     });
   });
 }
@@ -103,38 +119,11 @@ function buildNotificationsOptions(deps: AppDeps) {
   };
 }
 
-export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
-  const trustProxy = options.trustProxy ?? false;
-  const app = Fastify({ logger: options.logger ?? false, trustProxy });
-  app.setValidatorCompiler(validatorCompiler);
-  app.setSerializerCompiler(serializerCompiler);
-
-  app.setErrorHandler(async (error, request, reply) => {
-    const problem = toProblem(error);
-    if (problem.status >= SERVER_ERROR_STATUS) request.log.error({ err: error }, "unhandled error");
-    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-  });
-
-  app.setNotFoundHandler(async (request, reply) => {
-    const problem = notFoundProblem(request.method, request.url);
-    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
-  });
-
-  const secure = options.secureCookies ?? false;
-  app.register(fastifyCookie);
-  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
-  registerOriginGuard(app, deps.appOrigin);
-  registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
-  const clientIp = createClientIpResolver(trustProxy);
-  registerRealtime(app, deps, { clientIp, allowMissingOrigin: options.wsAllowMissingOrigin ?? false });
-
-  app.register(fastifySwagger, {
-    openapi: {
-      info: { title: "GemTrade API", version: "1.0.0" },
-    },
-    transform: jsonSchemaTransform,
-  });
-
+function registerHttpRoutes(
+  app: FastifyInstance,
+  deps: AppDeps,
+  authSettings: { readonly secure: boolean; readonly clientIp: ClientIpResolver },
+): void {
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
@@ -154,9 +143,84 @@ export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstan
     marketClock: deps.marketClock ?? deps.clock,
     clock: deps.clock,
   });
-  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, secure, clientIp });
-
+  app.register(authRoutes, { prefix: `${API_PREFIX}/auth`, ...deps, ...authSettings });
   app.get(`${API_PREFIX}/openapi.json`, { schema: { hide: true } }, async () => app.swagger());
+}
+
+function registerSecurityHeaders(app: FastifyInstance): void {
+  app.addHook("onSend", async (_request, reply, payload) => {
+    for (const [name, value] of SECURITY_HEADERS) {
+      reply.header(name, value);
+    }
+    return payload;
+  });
+}
+
+function registerHttpMetrics(app: FastifyInstance, metrics: ApiMetrics): void {
+  const startTimes = new WeakMap<object, bigint>();
+  app.addHook("onRequest", async (request) => {
+    startTimes.set(request, process.hrtime.bigint());
+  });
+  app.addHook("onResponse", async (request, reply) => {
+    const startNs = startTimes.get(request);
+    if (startNs === undefined) return;
+    const durationSeconds = Number(process.hrtime.bigint() - startNs) / NS_PER_SECOND;
+    const route = request.routeOptions.url ?? "unmatched";
+    metrics.httpRequestDurationSeconds.observe(
+      { method: request.method, route, status: String(reply.statusCode) },
+      durationSeconds,
+    );
+  });
+}
+
+export function buildApp(deps: AppDeps, options: AppOptions = {}): FastifyInstance {
+  const trustProxy = options.trustProxy ?? false;
+  const metrics = options.metrics ?? createApiMetrics();
+  const app = Fastify({ logger: options.logger ?? false, trustProxy });
+  app.setValidatorCompiler(validatorCompiler);
+  app.setSerializerCompiler(serializerCompiler);
+  registerHttpMetrics(app, metrics);
+  registerSecurityHeaders(app);
+
+  app.setErrorHandler(async (error, request, reply) => {
+    const problem = toProblem(error);
+    if (problem.status >= SERVER_ERROR_STATUS) request.log.error({ err: error }, "unhandled error");
+    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
+  });
+
+  app.setNotFoundHandler(async (request, reply) => {
+    const problem = notFoundProblem(request.method, request.url);
+    return reply.code(problem.status).type(PROBLEM_CONTENT_TYPE).send(problem);
+  });
+
+  const secure = options.secureCookies ?? false;
+  const clientIp = createClientIpResolver(trustProxy);
+  const rateLimitBase = {
+    redis: deps.rateLimitRedis ?? deps.redis,
+    clock: deps.clock,
+    clientIp,
+    ...(options.rateLimit?.enabled === undefined ? {} : { enabled: options.rateLimit.enabled }),
+  };
+  app.register(fastifyCookie);
+  app.register(fastifyWebsocket, { options: { perMessageDeflate: false, maxPayload: WS_MAX_PAYLOAD_BYTES } });
+  registerOriginGuard(app, deps.appOrigin);
+  registerRateLimit(app, { ...rateLimitBase, phase: "ip" });
+  registerSessionResolver(app, { db: deps.db, clock: deps.clock, secure });
+  registerRateLimit(app, { ...rateLimitBase, phase: "userOrIp" });
+  registerRealtime(app, deps, {
+    clientIp,
+    allowMissingOrigin: options.wsAllowMissingOrigin ?? false,
+    wsMetrics: metrics.ws,
+  });
+
+  app.register(fastifySwagger, {
+    openapi: {
+      info: { title: "GemTrade API", version: "1.0.0" },
+    },
+    transform: jsonSchemaTransform,
+  });
+
+  registerHttpRoutes(app, deps, { secure, clientIp });
 
   return app;
 }

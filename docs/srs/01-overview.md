@@ -4,8 +4,8 @@
 
 | Tiến trình | Mã nguồn | Cổng / vai trò | Khởi chạy |
 |---|---|---|---|
-| `api` | `apps/api` (Fastify 5, `src/server.ts`) | `API_PORT`, mặc định 3001; HTTP `/api/v1` và WebSocket `/ws` | `pnpm --filter @gemtrade/api build` rồi `node apps/api/dist/server.js` (`pnpm start`) |
-| `worker` | `apps/worker` (`src/main.ts`) | `WORKER_ROLES` (`matcher,eod,notifier`): khớp lệnh theo `md:bars:1m`, hết hạn phiên, thanh toán T+2; `eod` mở HTTP nội bộ `INTERNAL_JOBS_PORT` (8091); `notifier` phân phối và gửi thông báo đa kênh | `pnpm --filter @gemtrade/worker build` rồi `node apps/worker/dist/main.js` (`pnpm worker:start`) |
+| `api` | `apps/api` (Fastify 5, `src/server.ts`) | `API_PORT`, mặc định 3001; HTTP `/api/v1` và WebSocket `/ws`; metrics riêng `127.0.0.1:${METRICS_PORT}` (mặc định 9464, `/metrics`) | `pnpm --filter @gemtrade/api build` rồi `node apps/api/dist/server.js` (`pnpm start`) |
+| `worker` | `apps/worker` (`src/main.ts`) | `WORKER_ROLES` (`matcher,eod,notifier`): khớp lệnh theo `md:bars:1m`, hết hạn phiên, thanh toán T+2; `eod` mở HTTP nội bộ `INTERNAL_JOBS_PORT` (8091); `notifier` phân phối và gửi thông báo đa kênh; metrics riêng `127.0.0.1:${METRICS_PORT}` (mặc định 9465, `/metrics`) | `pnpm --filter @gemtrade/worker build` rồi `node apps/worker/dist/main.js` (`pnpm worker:start`) |
 | `web` | `apps/web` (React 19 + Vite) | 5173; proxy `/api` và `/ws` (ws) tới `API_DEV_URL` (mặc định `http://127.0.0.1:3001`), `apps/web/vite.config.ts` | `pnpm --filter @gemtrade/web dev` |
 | `ingestor` | `data/src/gemtrade_data/realtime/ingestor.py` | Nguồn tick → `md:ticks`, `sys:session`; failover | Compose profile `realtime` |
 | `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
@@ -16,6 +16,9 @@
 | `valkey` | `valkey/valkey:8.0`, `--maxmemory 256mb --maxmemory-policy noeviction` | `GEMTRADE_VALKEY_PORT`, mặc định **6380** | luôn có |
 | `mailpit` | `axllent/mailpit:v1.21` | SMTP `127.0.0.1:1025`, UI `127.0.0.1:8025` | luôn có |
 | `dbmate` | `ghcr.io/amacneil/dbmate:2.28.0` | chạy migration một lần | profile `tools` |
+| `prometheus` | `prom/prometheus:v3.2.1` | `127.0.0.1:9090`; thu thập `localhost:9090`, `host.docker.internal:9464` (`gemtrade-api`), `host.docker.internal:9465` (`gemtrade-worker`) mỗi 15 s (`infra/monitoring/prometheus.yml`), lưu TSDB 30 ngày | Compose profile `monitoring` |
+| `grafana` | `grafana/grafana-oss:11.5.2` | `127.0.0.1:3300` → `3000`; datasource `Prometheus` và `Postgres` (chỉ đọc), dashboard `API & realtime` (`api-realtime.json`) và `Sức khỏe dữ liệu` (`data-health.json`) | Compose profile `monitoring` |
+| `uptime-kuma` | `louislam/uptime-kuma:1.23.16` | `127.0.0.1:3301` | Compose profile `monitoring` |
 
 Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image Dagster (`gemtrade-data:local`, `infra/dagster/Dockerfile`), có `init: true`; `archiver` có `stop_grace_period: 30s`; cả ba `restart: unless-stopped`. Postgres tạo thêm database `dagster` lúc khởi tạo (`db/init/01-dagster-db.sql`).
 
@@ -27,8 +30,9 @@ Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image D
 | `tools` | `dbmate` | `pnpm db:migrate`, `pnpm db:test:prepare` (DB `gemtrade_test`) |
 | `batch` | `dagster-webserver`, `dagster-daemon` | `pnpm batch:up` |
 | `realtime` | `ingestor`, `processor`, `archiver` | `pnpm realtime:up` |
+| `monitoring` | `prometheus`, `grafana`, `uptime-kuma` | `docker compose -f infra/docker-compose.yml --profile monitoring up -d` |
 
-Biến Compose điều khiển realtime (`infra/docker-compose.yml`): `REALTIME_INGEST_ARGS` (mặc định `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`), `REALTIME_PROCESSOR_CLOCK` (`live` hoặc `replay`), `REALTIME_REPLAY_DIR` (mặc định `../data/.bronze/replay`, mount `/replay` chỉ đọc). Volume: `pgdata`, `bronze` (mount `/bronze`), `dagster_home`.
+Biến Compose điều khiển realtime (`infra/docker-compose.yml`): `REALTIME_INGEST_ARGS` (mặc định `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`), `REALTIME_PROCESSOR_CLOCK` (`live` hoặc `replay`), `REALTIME_REPLAY_DIR` (mặc định `../data/.bronze/replay`, mount `/replay` chỉ đọc). Volume: `pgdata`, `bronze` (mount `/bronze`), `gold` (mount `/gold`), `dagster_home`, `prometheus_data`, `grafana_data`, `uptime_kuma_data`.
 
 ## 3. Luồng dữ liệu
 
@@ -55,7 +59,7 @@ Hai đường: **batch** (CLI/Dagster, lịch sử ngày, chỉ báo, danh mục
 
 ## 4. Biến môi trường (chỉ tên)
 
-Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Settings.from_env`) và `cli.py`; API đọc qua `apps/api/src/config.ts`.
+Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Settings.from_env`) và `cli.py`; API đọc qua `apps/api/src/config.ts`; worker đọc qua `apps/worker/src/config.ts`.
 
 | Biến | Dùng bởi | Ghi chú |
 |---|---|---|
@@ -91,5 +95,8 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `INTERNAL_JOBS_PORT` | worker | Cổng HTTP nội bộ cho role `eod`, mặc định `8091` |
 | `INTERNAL_JOBS_TOKEN` | worker, data | Bearer token (≥ 32 ký tự) xác thực `POST /internal/jobs/{name}` |
 | `TRADING_JOBS_URL` | data | URL gốc của worker `eod` (mặc định `http://worker:8091` trong Compose) |
+| `METRICS_HOST` | api, worker | Địa chỉ bind cho HTTP listener nội bộ phục vụ `GET /metrics` Prometheus; mặc định `127.0.0.1` (trên Linux khi Prometheus chạy trong container scrape `host.docker.internal`, đặt thành IP bridge Docker và chặn cổng `9464`/`9465` từ ngoài bằng firewall) |
+| `METRICS_PORT` | api, worker | Cổng HTTP riêng phục vụ `GET /metrics` Prometheus; mặc định `9464` (`api`) và `9465` (`worker`). Không đặt cùng một cổng khi chạy cả hai trên cùng máy |
+| `GRAFANA_PG_USER`, `GRAFANA_PG_PASSWORD` | Compose (`monitoring`) | Tài khoản Postgres chỉ đọc cho datasource Grafana (`GRAFANA_PG_USER` mặc định `gemtrade_ro`, cấp tối thiểu qua `infra/monitoring/init-readonly-role.sql` chỉ `SELECT` trên 5 bảng `public.ohlcv_1d`, `public.indicators_daily`, `public.portfolio_nav_daily`, `public.job_runs`, `gold.screener_snapshot`) |
 
 Không ghi giá trị khoá bí mật vào tài liệu; `infra/.env` bị gitignore.

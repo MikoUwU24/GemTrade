@@ -11,7 +11,17 @@
 | Giá | Số nguyên; chia `10^priceScale` để hiển thị |
 | Tài liệu máy | `GET /api/v1/openapi.json` (`@fastify/swagger`) |
 | Cache | Đặt `Cache-Control` theo route (mục 2) |
-| Không có | CORS (web dùng cùng origin qua proxy), rate limit chung, phân trang cursor |
+| Giới hạn tần suất | Token bucket Valkey nguyên tử Lua (`apps/api/src/rate-limit/{token-bucket,plugin}.ts`: `takeToken`, `registerRateLimit` chia 2 pha — tầng theo IP chạy trước `registerSessionResolver` để không tra bảng `sessions`, tầng `userOrIp` chạy sau; `client-ip.ts` kiểm `CF-Connecting-IP` bằng `net.isIP`, IPv6 gom theo `/64`); `server.ts` cấp client Valkey riêng (`enableOfflineQueue: false`, `maxRetriesPerRequest: 0`) kết hợp kiểm tra trạng thái `ready` + timeout 50 ms để fail-open tức thì khi Valkey sự cố (tiết lưu log `warn` mỗi 10 s); vượt ngưỡng trả `429 RATE_LIMITED` + header `Retry-After` (giây, `>= 1`) |
+| Header bảo mật | Hook `onSend` (`registerSecurityHeaders` trong `apps/api/src/app.ts`) gắn `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY` trên mọi phản hồi HTTP (kể cả lỗi 4xx/5xx); CSP/HSTS và header cho SPA web cấu hình ở Caddy (`P8.4`) |
+| Metrics nội bộ | `apps/api/src/metrics/{registry,server}.ts` + `apps/api/src/server.ts`: mở listener riêng `${METRICS_HOST}:${METRICS_PORT}` (mặc định `127.0.0.1:9464`, `GET /metrics`, `Cache-Control: no-store`, ghi log khi lỗi thu thập); cổng công khai trả `404` cho `/metrics`. Thu thập `collectDefaultMetrics`, `http_request_duration_seconds` (`method`, `route` = pattern `request.routeOptions.url ?? "unmatched"`, `status`), `ws_connections`, `ws_frames_sent_total` |
+| Không có | CORS (web dùng cùng origin qua proxy), phân trang cursor |
+
+Tầng giới hạn tần suất (`apps/api/src/rate-limit/plugin.ts`, khoá Valkey `rl:{tier}:{subject}`, IP qua `createClientIpResolver` theo `TRUST_PROXY`; chạy song song với khoá tài khoản `login-limiter.ts`):
+- `POST /api/v1/screener/run`, `POST /api/v1/screener/export.csv`: **30 / phút**, khoá theo `user:{userId}` nếu đã xác thực, ngược lại `ip:{clientIp}`.
+- `POST /api/v1/accounts/:accountId/orders`: **10 / giây**, khoá theo `user:{userId}` nếu đã xác thực, ngược lại `ip:{clientIp}`.
+- `POST /api/v1/auth/login`: **10 / phút**, chỉ theo `ip:{clientIp}` (tầng riêng `login` để chặn credential stuffing theo IP mà vẫn giữ nguyên luồng `login-limiter.ts` 5 lần sai → `429 LOGIN_LOCKED`).
+- `POST /api/v1/auth/register`, `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/resend-verification`: **5 / phút**, chỉ theo `ip:{clientIp}`.
+- Các route còn lại: **300 / phút**, chỉ theo `ip:{clientIp}`.
 
 ## 2. Route HTTP
 
@@ -221,6 +231,7 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `SCREEN_QUERY_INVALID` | 422 | `saved_screens.query` đã lưu không còn khớp `screenQuerySchema` (`POST /screener/saved/:id/run`, `POST /backtests` với `universe.kind = "screen"`) |
 | `PERFORMANCE_DATA_MISSING` | 503 | bảng `gold.benchmark_daily` chưa tồn tại (`GET /performance`) |
 | `FORBIDDEN` | 403 | `requireAdmin` từ chối người dùng không phải `role = "admin"` (`/admin/seasons*`) |
+| `RATE_LIMITED` | 429 | `registerRateLimit` (`apps/api/src/rate-limit/plugin.ts`), kèm header `Retry-After` (số nguyên dương tính bằng giây) |
 | `ACCOUNT_NOT_RESETTABLE` | 409 | từ chối đặt lại tài khoản thi đấu (`POST /accounts/:accountId/reset`, BR-92) |
 | `SEASON_ALREADY_JOINED` | 409 | người dùng đã tham gia mùa thi đấu (`POST /seasons/:id/entries`, BR-95) |
 | `SEASON_REGISTRATION_CLOSED` | 409 | mùa thi đấu không còn ở trạng thái `upcoming` khi đăng ký (`POST /seasons/:id/entries`, BR-92) |
