@@ -1,4 +1,5 @@
--- Provision the read-only Postgres role used by Grafana's `Sức khỏe dữ liệu` dashboard (P8.1, E9).
+-- Provision the least-privilege read-only Postgres role used by Grafana's `Sức khỏe dữ liệu` dashboard (P8.1, E9, N2).
+-- Grants SELECT strictly on the 5 tables queried by data-health.json (never users/sessions/auth_tokens).
 -- Usage (pass password via psql variable, never hardcode in repo):
 --   docker exec -i gemtrade-postgres-1 psql -U gemtrade -d gemtrade -v ON_ERROR_STOP=1 \
 --     -v grafana_pg_password="$GRAFANA_PG_PASSWORD" < infra/monitoring/init-readonly-role.sql
@@ -20,16 +21,23 @@ BEGIN
 END
 $$;
 
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM gemtrade_ro;
 GRANT USAGE ON SCHEMA public TO gemtrade_ro;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO gemtrade_ro;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO gemtrade_ro;
+GRANT SELECT ON
+  public.ohlcv_1d,
+  public.indicators_daily,
+  public.portfolio_nav_daily,
+  public.job_runs
+TO gemtrade_ro;
 
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = 'gold') THEN
+    REVOKE ALL ON ALL TABLES IN SCHEMA gold FROM gemtrade_ro;
     GRANT USAGE ON SCHEMA gold TO gemtrade_ro;
-    GRANT SELECT ON ALL TABLES IN SCHEMA gold TO gemtrade_ro;
-    ALTER DEFAULT PRIVILEGES IN SCHEMA gold GRANT SELECT ON TABLES TO gemtrade_ro;
+    IF to_regclass('gold.screener_snapshot') IS NOT NULL THEN
+      GRANT SELECT ON gold.screener_snapshot TO gemtrade_ro;
+    END IF;
   END IF;
 END
 $$;

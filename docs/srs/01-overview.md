@@ -97,6 +97,6 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `TRADING_JOBS_URL` | data | URL gốc của worker `eod` (mặc định `http://worker:8091` trong Compose) |
 | `METRICS_HOST` | api, worker | Địa chỉ bind cho HTTP listener nội bộ phục vụ `GET /metrics` Prometheus; mặc định `127.0.0.1` (trên Linux khi Prometheus chạy trong container scrape `host.docker.internal`, đặt thành IP bridge Docker và chặn cổng `9464`/`9465` từ ngoài bằng firewall) |
 | `METRICS_PORT` | api, worker | Cổng HTTP riêng phục vụ `GET /metrics` Prometheus; mặc định `9464` (`api`) và `9465` (`worker`). Không đặt cùng một cổng khi chạy cả hai trên cùng máy |
-| `GRAFANA_PG_USER`, `GRAFANA_PG_PASSWORD` | Compose (`monitoring`) | Tài khoản Postgres chỉ đọc cho datasource Grafana (`GRAFANA_PG_USER` mặc định `gemtrade_ro`, cần quyền `SELECT` trên schema `public` và `gold`) |
+| `GRAFANA_PG_USER`, `GRAFANA_PG_PASSWORD` | Compose (`monitoring`) | Tài khoản Postgres chỉ đọc cho datasource Grafana (`GRAFANA_PG_USER` mặc định `gemtrade_ro`, cấp tối thiểu qua `infra/monitoring/init-readonly-role.sql` chỉ `SELECT` trên 5 bảng `public.ohlcv_1d`, `public.indicators_daily`, `public.portfolio_nav_daily`, `public.job_runs`, `gold.screener_snapshot`) |
 
 Không ghi giá trị khoá bí mật vào tài liệu; `infra/.env` bị gitignore.
