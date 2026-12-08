@@ -123,6 +123,7 @@ function registerAdminSeasonLifecycleRoutes(app: FastifyInstance, options: Admin
           seasonId: request.params.id,
           userId: request.body.userId,
           reason: request.body.reason,
+          now: options.clock(),
         });
       } catch (error) {
         return mapAdminSeasonError(error);

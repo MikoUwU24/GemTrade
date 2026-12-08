@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 
 import psycopg
+from psycopg.pq import TransactionStatus
 
-from gemtrade_data.backtest.metrics import NavPoint, compute_metrics
 from gemtrade_data.db.job_runs import JobOutcome
 
 logger = logging.getLogger(__name__)
@@ -190,24 +190,31 @@ def _compute_entry_metrics(
     account_id: str, nav_rows: list[_NavPointRow]
 ) -> tuple[Decimal, Decimal]:
     if not nav_rows:
-        return ZERO, ZERO
-    twr = nav_rows[-1].twr_index - ONE
-    if len(nav_rows) < 2:
-        return twr, ZERO
-    if any(row.nav <= ZERO for row in nav_rows[:-1]):
         logger.warning(
-            "season_standings: non-positive prior nav in series for account_id=%s; "
-            "setting max_drawdown=0",
+            "season_standings: no portfolio_nav_daily rows for account_id=%s; "
+            "defaulting twr=0, max_drawdown=0",
             account_id,
         )
-        return twr, ZERO
-    points = [
-        NavPoint(date=row.date.isoformat(), nav=float(row.nav), net_flow=float(row.net_flow))
-        for row in nav_rows
-    ]
-    metrics = compute_metrics(points, (), 0.0)
-    drawdown = 0.0 if metrics.max_drawdown is None else abs(metrics.max_drawdown)
-    return twr, Decimal(str(drawdown))
+        return ZERO, ZERO
+    twr = nav_rows[-1].twr_index - ONE
+    # Anchor peak at 1.0 (opening initial_cash before day 1) so day-1 losses are captured (C4).
+    peak = ONE
+    max_drawdown = ZERO
+    for row in nav_rows:
+        if row.nav <= ZERO or row.twr_index <= ZERO:
+            logger.warning(
+                "season_standings: non-positive nav/twr_index for account_id=%s on %s; "
+                "recording max_drawdown=1",
+                account_id,
+                row.date.isoformat(),
+            )
+            return twr, ONE
+        if row.twr_index > peak:
+            peak = row.twr_index
+        drawdown = (peak - row.twr_index) / peak
+        if drawdown > max_drawdown:
+            max_drawdown = drawdown
+    return twr, max_drawdown
 
 
 def _rank_key(draft: _StandingDraft) -> tuple[Decimal, Decimal, str]:
@@ -265,6 +272,8 @@ def _upsert_standings(conn: psycopg.Connection, rows: list[_StandingRow]) -> Non
 
 def compute_season_standings(conn: psycopg.Connection, trading_date: datetime.date) -> JobOutcome:
     """Compute and upsert daily standings for running and newly finished seasons (BR-93)."""
+    if conn.info.transaction_status == TransactionStatus.IDLE:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
     seasons = _load_target_seasons(conn, trading_date)
     if not seasons:
         return JobOutcome(

@@ -481,3 +481,50 @@ def test_cli_season_standings_parses_date() -> None:
     args_default = _parse_args(["season-standings"])
     assert args_default.command == "season-standings"
     assert args_default.date is None
+
+
+@pytest.mark.db
+def test_drawdown_includes_day1_loss_and_bankrupt_nav_and_logs_missing_nav(
+    standings_env: psycopg.Connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """C4/C5: day-1 drop counts in drawdown, nav<=0 gives 1, missing NAV logs warning."""
+    conn = standings_env
+    season_id = _create_season(conn, "c4-c5")
+    u_day1_loss = _create_user(conn, "c4-day1")
+    u_bankrupt = _create_user(conn, "c4-bankrupt")
+    u_no_nav = _create_user(conn, "c5-nonav")
+
+    acc_day1 = _create_entry(conn, season_id, u_day1_loss)
+    acc_bankrupt = _create_entry(conn, season_id, u_bankrupt)
+    acc_no_nav = _create_entry(conn, season_id, u_no_nav)
+
+    # Day 1 drops 20% from initial_cash (twr_index 1.0 -> 0.80), Day 2 rebounds to 0.90.
+    _seed_nav_series(
+        conn,
+        acc_day1,
+        [
+            (DAY_1, 80_000_000, 100_000_000, Decimal("0.80")),
+            (DAY_2, 90_000_000, 0, Decimal("0.90")),
+        ],
+    )
+    # Account drops below zero on Day 1.
+    _seed_nav_series(
+        conn,
+        acc_bankrupt,
+        [
+            (DAY_1, -5_000_000, 100_000_000, Decimal("-0.05")),
+            (DAY_2, -5_000_000, 0, Decimal("-0.05")),
+        ],
+    )
+    for acc_id in (acc_day1, acc_bankrupt, acc_no_nav):
+        _seed_fills(conn, acc_id, ["SEA01", "SEA02", "SEA03", "SEA01", "SEA02"], trading_date=DAY_1)
+
+    with caplog.at_level("WARNING", logger="gemtrade_data.jobs.season_standings"):
+        compute_season_standings(conn, DAY_2)
+
+    rows = _fetch_standings(conn, season_id, DAY_2)
+    assert rows[u_day1_loss][2] == Decimal("0.2")
+    assert rows[u_bankrupt][2] == Decimal("1")
+    assert rows[u_no_nav][1] == Decimal("0")
+    assert any(acc_no_nav in rec.message for rec in caplog.records)

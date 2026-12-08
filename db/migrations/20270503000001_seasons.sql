@@ -35,6 +35,9 @@ CREATE TABLE public.season_entries (
   PRIMARY KEY (season_id, user_id)
 );
 
+CREATE INDEX season_entries_user_id_idx
+  ON public.season_entries (user_id);
+
 CREATE TABLE public.season_standings (
   season_id uuid NOT NULL REFERENCES public.seasons(id) ON DELETE CASCADE,
   date date NOT NULL,
@@ -49,8 +52,11 @@ CREATE TABLE public.season_standings (
   PRIMARY KEY (season_id, date, user_id)
 );
 
-CREATE INDEX season_standings_season_date_idx
-  ON public.season_standings (season_id, date);
+CREATE INDEX season_standings_user_id_idx
+  ON public.season_standings (user_id);
+
+CREATE INDEX season_standings_account_id_idx
+  ON public.season_standings (account_id);
 
 -- migrate:down
 DROP TABLE IF EXISTS public.season_standings;

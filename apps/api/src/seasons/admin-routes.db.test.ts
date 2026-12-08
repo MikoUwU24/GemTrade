@@ -348,3 +348,52 @@ describe("Admin disqualify recomputes latest standings snapshot (C3)", () => {
     expect((await call("GET", `/seasons/${season.id}/standings/2/orders`)).statusCode).toBe(HTTP.notFound);
   });
 });
+
+describe("Admin disqualify cancels open orders and matcher excludes frozen accounts (C6)", () => {
+  it("cancels open orders, releases held cash, and hides frozen account orders from listOpenOrderIds", async () => {
+    const { listOpenOrderIds } = await import("@gemtrade/trading-store");
+    const { cookie: adminCookie } = await createUserCookie("admin-c6", "admin");
+    const participant = await createUserCookie("player-c6", "user");
+
+    const season = (
+      await call("POST", ADMIN_SEASONS_PATH, { cookie: adminCookie, body: seasonPayload("c6-cancel") })
+    ).json() as { id: string };
+    const entry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: participant.cookie })).json() as {
+      accountId: string;
+    };
+
+    nowMs = RUNNING_MS;
+    const placed = await call("POST", `/accounts/${entry.accountId}/orders`, {
+      cookie: participant.cookie,
+      body: { clientOrderId: "c6-open-1", symbol: STOCK_SYM, side: "buy", type: "LO", quantity: 100, limitPrice: 44_500 },
+    });
+    expect(placed.statusCode).toBe(HTTP.created);
+    const placedOrder = placed.json() as { id: string };
+
+    const openBefore = await listOpenOrderIds(db, { symbol: STOCK_SYM, tradingDate: "2030-08-12" });
+    expect(openBefore).toContain(placedOrder.id);
+
+    const dq = await call("POST", `${ADMIN_SEASONS_PATH}/${season.id}/disqualify`, {
+      cookie: adminCookie,
+      body: { userId: participant.userId, reason: "Lệnh gian lận" },
+    });
+    expect(dq.statusCode).toBe(HTTP.ok);
+
+    const orderAfter = await db
+      .selectFrom("orders")
+      .select("status")
+      .where("id", "=", placedOrder.id)
+      .executeTakeFirstOrThrow();
+    expect(orderAfter.status).toBe("cancelled");
+
+    const cashAfter = await db
+      .selectFrom("cash_balances")
+      .select("held")
+      .where("account_id", "=", entry.accountId)
+      .executeTakeFirstOrThrow();
+    expect(cashAfter.held).toBe(0);
+
+    const openAfter = await listOpenOrderIds(db, { symbol: STOCK_SYM, tradingDate: "2030-08-12" });
+    expect(openAfter).not.toContain(placedOrder.id);
+  });
+});

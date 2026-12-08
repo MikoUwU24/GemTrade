@@ -51,6 +51,7 @@ const EXPECTED_ORDER_KEYS = [
   "id",
   "limitPrice",
   "orderType",
+  "priceScale",
   "quantity",
   "side",
   "status",

@@ -11,7 +11,7 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
-import { createCompetitionAccount } from "@gemtrade/trading-store";
+import { closeOrder, createCompetitionAccount, lockAccount } from "@gemtrade/trading-store";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 const UNIQUE_VIOLATION_SQLSTATE = "23505";
@@ -426,9 +426,29 @@ async function recomputeLatestSeasonStandings(
   }
 }
 
+const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
+
+async function cancelOpenOrdersForAccount(
+  trx: Transaction<DB>,
+  accountId: string,
+  now: Date,
+): Promise<void> {
+  const openOrders = await trx
+    .selectFrom("orders")
+    .selectAll()
+    .where("account_id", "=", accountId)
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .orderBy("placed_at", "asc")
+    .forUpdate()
+    .execute();
+  for (const order of openOrders) {
+    await closeOrder(trx, { order, status: "cancelled", now });
+  }
+}
+
 export async function disqualifySeasonEntry(
   db: Kysely<DB>,
-  input: { readonly seasonId: string; readonly userId: string; readonly reason: string },
+  input: { readonly seasonId: string; readonly userId: string; readonly reason: string; readonly now: Date },
 ): Promise<MeSeasonEntry> {
   return db.transaction().execute(async (trx) => {
     const season = await trx
@@ -459,11 +479,13 @@ export async function disqualifySeasonEntry(
       .returning(["season_id", "account_id", "status", "disqualified_reason", "created_at"])
       .executeTakeFirstOrThrow();
 
+    await lockAccount(trx, entry.account_id);
     await trx
       .updateTable("paper_accounts")
       .set({ status: "frozen" })
       .where("id", "=", entry.account_id)
       .execute();
+    await cancelOpenOrdersForAccount(trx, entry.account_id, input.now);
 
     await recomputeLatestSeasonStandings(trx, {
       seasonId: input.seasonId,

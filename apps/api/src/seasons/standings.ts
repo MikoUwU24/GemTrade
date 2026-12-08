@@ -39,6 +39,7 @@ const publicSeasonOrderSchema = z.strictObject({
   quantity: z.int().positive(),
   filledQuantity: z.int().nonnegative(),
   limitPrice: z.int().nullable(),
+  priceScale: z.int().nonnegative(),
   status: z.string(),
   createdAt: z.iso.datetime(),
 });
@@ -139,20 +140,22 @@ async function loadOrdersForAccount(
 ): Promise<PublicSeasonOrder[]> {
   const orderRows = await db
     .selectFrom("orders")
+    .innerJoin("instruments", "instruments.symbol", "orders.symbol")
     .select([
-      "id",
-      "symbol",
-      "side",
-      "type",
-      "qty",
-      "filled_qty",
-      "limit_price",
-      "status",
-      "placed_at",
+      "orders.id",
+      "orders.symbol",
+      "orders.side",
+      "orders.type",
+      "orders.qty",
+      "orders.filled_qty",
+      "orders.limit_price",
+      "instruments.price_scale",
+      "orders.status",
+      "orders.placed_at",
     ])
-    .where("account_id", "=", accountId)
-    .orderBy("placed_at", "asc")
-    .orderBy("id", "asc")
+    .where("orders.account_id", "=", accountId)
+    .orderBy("orders.placed_at", "asc")
+    .orderBy("orders.id", "asc")
     .execute();
 
   return orderRows.map((row) => ({
@@ -163,6 +166,7 @@ async function loadOrdersForAccount(
     quantity: row.qty,
     filledQuantity: row.filled_qty,
     limitPrice: row.limit_price,
+    priceScale: row.price_scale,
     status: row.status,
     createdAt: row.placed_at.toISOString(),
   }));
