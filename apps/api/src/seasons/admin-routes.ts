@@ -22,11 +22,13 @@ import {
   SeasonEntryNotFoundError,
   SeasonLockedError,
   SeasonNotFoundError,
+  SeasonStartDateInvalidError,
   updateSeason,
 } from "./queries.js";
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
+const HTTP_BAD_REQUEST = 400;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
@@ -44,6 +46,9 @@ export interface AdminSeasonRoutesOptions {
 }
 
 function mapAdminSeasonError(error: unknown): never {
+  if (error instanceof SeasonStartDateInvalidError) {
+    throw new ProblemError(HTTP_BAD_REQUEST, "VALIDATION_FAILED", error.message);
+  }
   if (error instanceof SeasonNotFoundError || error instanceof SeasonEntryNotFoundError) {
     throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", error.message);
   }
@@ -58,14 +63,23 @@ function registerAdminSeasonWriteRoutes(app: FastifyInstance, options: AdminSeas
 
   typed.post(
     "/admin/seasons",
-    { schema: { body: seasonWriteSchema, response: { [HTTP_CREATED]: seasonSchema, ...ADMIN_AUTH_RESPONSES } } },
+    {
+      schema: {
+        body: seasonWriteSchema,
+        response: { [HTTP_CREATED]: seasonSchema, [HTTP_BAD_REQUEST]: problemSchema, ...ADMIN_AUTH_RESPONSES },
+      },
+    },
     async (request, reply) => {
-      const season = await createSeason(options.db, {
-        write: request.body,
-        adminUserId: request.auth!.userId,
-        now: options.clock(),
-      });
-      return reply.code(HTTP_CREATED).send(season);
+      try {
+        const season = await createSeason(options.db, {
+          write: request.body,
+          adminUserId: request.auth!.userId,
+          now: options.clock(),
+        });
+        return reply.code(HTTP_CREATED).send(season);
+      } catch (error) {
+        return mapAdminSeasonError(error);
+      }
     },
   );
 
@@ -75,7 +89,13 @@ function registerAdminSeasonWriteRoutes(app: FastifyInstance, options: AdminSeas
       schema: {
         params: seasonParamsSchema,
         body: seasonWriteSchema,
-        response: { [HTTP_OK]: seasonSchema, ...ADMIN_AUTH_RESPONSES, [HTTP_NOT_FOUND]: problemSchema, [HTTP_CONFLICT]: problemSchema },
+        response: {
+          [HTTP_OK]: seasonSchema,
+          [HTTP_BAD_REQUEST]: problemSchema,
+          ...ADMIN_AUTH_RESPONSES,
+          [HTTP_NOT_FOUND]: problemSchema,
+          [HTTP_CONFLICT]: problemSchema,
+        },
       },
     },
     async (request) => {

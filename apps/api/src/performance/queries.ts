@@ -193,24 +193,38 @@ function combineAccountNavRows(rows: readonly RawAccountNavRow[]): NavPoint[] {
 async function fetchUserNavSeries(
   db: Kysely<DB>,
   userId: string,
-  account: PerformanceAccount,
+  options: { readonly account: PerformanceAccount; readonly accountId?: string },
 ): Promise<{ readonly currency: string; readonly points: readonly NavPoint[] }> {
-  const kinds = accountKindsFor(account);
-  const result = await sql<RawAccountNavRow>`
-    SELECT
-      n.account_id::text AS account_id,
-      to_char(n.date, 'YYYY-MM-DD') AS date,
-      n.currency,
-      n.nav::double precision AS nav,
-      n.net_flow::double precision AS net_flow
-    FROM public.portfolio_nav_daily n
-    INNER JOIN public.paper_accounts a ON a.id = n.account_id
-    WHERE a.user_id = ${userId}::uuid
-      AND a.status = 'active'
-      AND a.purpose = 'personal'
-      AND a.kind IN (${sql.join(kinds.map((kind) => sql`${kind}`))})
-    ORDER BY n.date ASC, n.account_id ASC
-  `.execute(db);
+  const result =
+    options.accountId !== undefined
+      ? await sql<RawAccountNavRow>`
+          SELECT
+            n.account_id::text AS account_id,
+            to_char(n.date, 'YYYY-MM-DD') AS date,
+            n.currency,
+            n.nav::double precision AS nav,
+            n.net_flow::double precision AS net_flow
+          FROM public.portfolio_nav_daily n
+          INNER JOIN public.paper_accounts a ON a.id = n.account_id
+          WHERE a.id = ${options.accountId}::uuid
+            AND a.user_id = ${userId}::uuid
+          ORDER BY n.date ASC, n.account_id ASC
+        `.execute(db)
+      : await sql<RawAccountNavRow>`
+          SELECT
+            n.account_id::text AS account_id,
+            to_char(n.date, 'YYYY-MM-DD') AS date,
+            n.currency,
+            n.nav::double precision AS nav,
+            n.net_flow::double precision AS net_flow
+          FROM public.portfolio_nav_daily n
+          INNER JOIN public.paper_accounts a ON a.id = n.account_id
+          WHERE a.user_id = ${userId}::uuid
+            AND a.status = 'active'
+            AND a.purpose = 'personal'
+            AND a.kind IN (${sql.join(accountKindsFor(options.account).map((kind) => sql`${kind}`))})
+          ORDER BY n.date ASC, n.account_id ASC
+        `.execute(db);
 
   const currency = result.rows[0]?.currency ?? DEFAULT_CURRENCY;
   const points = combineAccountNavRows(result.rows);
@@ -290,7 +304,10 @@ export async function getUserPerformance(
   userId: string,
   query: PerformanceQuery,
 ): Promise<PerformanceResult> {
-  const { currency, points } = await fetchUserNavSeries(db, userId, query.account);
+  const { currency, points } = await fetchUserNavSeries(db, userId, {
+    account: query.account,
+    ...(query.accountId === undefined ? {} : { accountId: query.accountId }),
+  });
   if (points.length === 0) {
     await ensureBenchmarkTableExists(db);
     return {

@@ -522,3 +522,46 @@ describe("GET /performance user isolation and auth", () => {
     expect(forbidden.json<Problem>().code).toBe("EMAIL_NOT_VERIFIED");
   });
 });
+
+describe("GET /performance accountId scope", () => {
+  it("returns only the named account's NAV and ignores the account kind filter", async () => {
+    const user = await createUser("perf-scope", true);
+    const baseAccountId = await createAccount({ userId: user.id, kind: "base" });
+    const derivAccountId = await createAccount({ userId: user.id, kind: "derivatives" });
+    await insertNavRows([
+      { accountId: baseAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: baseAccountId, date: DATE.jun04, nav: 110_000_000, netFlow: 0, twrIndex: 1.1 },
+      { accountId: derivAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: derivAccountId, date: DATE.jun04, nav: 120_000_000, netFlow: 0, twrIndex: 1.2 },
+    ]);
+    await insertBenchmarkRows([
+      { symbol: "VNINDEX", date: DATE.jun03, close: 1200 },
+      { symbol: "VNINDEX", date: DATE.jun04, close: 1212 },
+    ]);
+
+    const response = await getPerformance(`account=base&range=all&accountId=${derivAccountId}`, user.cookie);
+    expect(response.statusCode).toBe(HTTP.ok);
+    const body = response.json<PerformanceResult>();
+    expect(body.series).toHaveLength(EXPECTED.twoPoints);
+    expect(body.series[1]?.portfolio).toBeCloseTo(EXPECTED.norm120, PRECISION_DIGITS);
+    expect(body.metrics.twr).toBeCloseTo(EXPECTED.twr20Pct, PRECISION_DIGITS);
+  });
+
+  it("returns an empty series when accountId belongs to another user", async () => {
+    const owner = await createUser("perf-scope-owner", true);
+    const intruder = await createUser("perf-scope-intruder", true);
+    const ownerAccountId = await createAccount({ userId: owner.id, kind: "base" });
+    await insertNavRows([
+      { accountId: ownerAccountId, date: DATE.jun03, nav: 100_000_000, netFlow: 0, twrIndex: 1 },
+      { accountId: ownerAccountId, date: DATE.jun04, nav: 120_000_000, netFlow: 0, twrIndex: 1.2 },
+    ]);
+    await insertBenchmarkRows([
+      { symbol: "VNINDEX", date: DATE.jun03, close: 1200 },
+      { symbol: "VNINDEX", date: DATE.jun04, close: 1212 },
+    ]);
+
+    const response = await getPerformance(`range=all&accountId=${ownerAccountId}`, intruder.cookie);
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(response.json<PerformanceResult>().series).toEqual([]);
+  });
+});

@@ -35,7 +35,7 @@ export function useSaveDashboardLayout() {
 export function usePerformance(query: PerformanceQuery, enabled: boolean) {
   const api = useDashboardApi();
   return useQuery({
-    queryKey: [...PERFORMANCE_QUERY_KEY, query.account, query.range, query.benchmark],
+    queryKey: [...PERFORMANCE_QUERY_KEY, query.account, query.accountId ?? null, query.range, query.benchmark],
     queryFn: () => api.getPerformance(query),
     enabled,
   });

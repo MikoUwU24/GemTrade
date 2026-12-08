@@ -34,6 +34,7 @@ const UPDATED_CASH = 750_000_000;
 const HTTP = {
   ok: 200,
   created: 201,
+  badRequest: 400,
   unauthorized: 401,
   forbidden: 403,
   notFound: 404,
@@ -199,6 +200,32 @@ describe("Admin season CRUD & lifecycle", () => {
     expect(cancelResponse.statusCode).toBe(HTTP.ok);
     expect(cancelResponse.json()).toMatchObject({ id: target.id, status: "cancelled" });
     expect((cancelResponse.json() as { cancelledAt: string | null }).cancelledAt).not.toBeNull();
+  });
+});
+
+describe("Admin season start-date validation (D1, R1)", () => {
+  it("rejects creating or updating an upcoming season with startsOn <= today VN with 400 VALIDATION_FAILED", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin-d1", "admin");
+    const todayStart = await call("POST", ADMIN_SEASONS_PATH, {
+      cookie: adminCookie,
+      body: seasonPayload("d1-today", { startsOn: "2030-08-05", endsOn: "2030-09-05" }),
+    });
+    expect(todayStart.statusCode).toBe(HTTP.badRequest);
+    expect(todayStart.json()).toMatchObject({ code: "VALIDATION_FAILED" });
+
+    const created = (
+      await call("POST", ADMIN_SEASONS_PATH, {
+        cookie: adminCookie,
+        body: seasonPayload("r1-upcoming"),
+      })
+    ).json() as { id: string };
+
+    const movedToToday = await call("PUT", `${ADMIN_SEASONS_PATH}/${created.id}`, {
+      cookie: adminCookie,
+      body: seasonPayload("r1-upcoming", { startsOn: "2030-08-05", endsOn: "2030-09-05" }),
+    });
+    expect(movedToToday.statusCode).toBe(HTTP.badRequest);
+    expect(movedToToday.json()).toMatchObject({ code: "VALIDATION_FAILED" });
   });
 });
 

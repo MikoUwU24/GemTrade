@@ -3,6 +3,7 @@ import { useMe } from "../../auth/use-me";
 import { DeleteAccountForm } from "./DeleteAccountForm";
 import { NicknameForm } from "./NicknameForm";
 import { NotificationSettings } from "./NotificationSettings";
+import { PublicPerformanceToggle } from "./PublicPerformanceToggle";
 import { SessionList } from "./SessionList";
 
 function AccountContent() {
@@ -13,6 +14,7 @@ function AccountContent() {
       <h1 className="text-2xl font-semibold">Tài khoản</h1>
       <p className="text-sm text-muted-foreground">{me.email}</p>
       <NicknameForm nickname={me.nickname} />
+      <PublicPerformanceToggle emailVerified={me.emailVerified} />
       <NotificationSettings />
       <SessionList />
       <DeleteAccountForm />

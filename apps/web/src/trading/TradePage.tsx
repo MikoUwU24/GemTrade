@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormE
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { useMySeasons } from "../pages/seasons/use-seasons";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
@@ -72,6 +73,7 @@ function AccountToolbar({
   onKindChange,
   kindAccounts,
   selectedAccount,
+  seasonNamesById,
   onSelectPeriod,
   onResetSuccess,
 }: {
@@ -79,21 +81,30 @@ function AccountToolbar({
   readonly onKindChange: (nextKind: AccountKind) => void;
   readonly kindAccounts: readonly AccountSummary[];
   readonly selectedAccount: AccountSummary;
+  readonly seasonNamesById: ReadonlyMap<string, string>;
   readonly onSelectPeriod: (accountId: string) => void;
   readonly onResetSuccess: (newAccountId: string) => void;
 }) {
-  // Ruling 16: periods and reset belong to the base account; derivatives reset waits for S7
-  // (it would abandon open futures positions without MTM or closing).
+  // Ruling 16: periods and reset belong to personal base accounts; competition accounts
+  // can appear for either kind and cannot be reset.
   const isBase = kind === "base";
+  const hasCompetition = kindAccounts.some((account) => account.purpose === "competition");
+  const showAccountSelect = isBase || hasCompetition;
+  const showReset = isBase && selectedAccount.purpose === "personal";
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <KindToggle kind={kind} onChange={onKindChange} />
-        {isBase && (
-          <PeriodSelect accounts={kindAccounts} selectedId={selectedAccount.id} onSelect={onSelectPeriod} />
+        {showAccountSelect && (
+          <PeriodSelect
+            accounts={kindAccounts}
+            selectedId={selectedAccount.id}
+            seasonNamesById={seasonNamesById}
+            onSelect={onSelectPeriod}
+          />
         )}
       </div>
-      {isBase && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
+      {showReset && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
     </div>
   );
 }
@@ -140,11 +151,25 @@ function SymbolPicker({
   );
 }
 
+function inactiveTicketMessage(
+  selectedAccount: AccountSummary,
+  seasonStatus: string | undefined,
+): string | null {
+  if (selectedAccount.status === "frozen") return "Tài khoản đã bị đóng băng — chỉ xem.";
+  if (selectedAccount.status !== "active") return "Giai đoạn đã đóng — chỉ xem.";
+  if (selectedAccount.purpose === "competition") {
+    if (seasonStatus === "upcoming") return "Mùa giải chưa bắt đầu — chưa thể đặt lệnh.";
+    if (seasonStatus === "finished" || seasonStatus === "cancelled") return "Mùa giải đã kết thúc — chỉ xem.";
+  }
+  return null;
+}
+
 function TicketColumn({
   kind,
   symbol,
   onSymbolChange,
   selectedAccount,
+  selectedSeasonStatus,
   detail,
   info,
   infoError,
@@ -153,11 +178,13 @@ function TicketColumn({
   readonly symbol: string;
   readonly onSymbolChange: (nextSymbol: string) => void;
   readonly selectedAccount: AccountSummary;
+  readonly selectedSeasonStatus?: string;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
   readonly infoError: Error | null;
 }) {
-  const isActive = selectedAccount.status === "active";
+  const blockedMessage = inactiveTicketMessage(selectedAccount, selectedSeasonStatus);
+  const canTrade = blockedMessage === null;
   const ticketContext = useMemo(
     () => (detail && info ? buildTicketContext(detail, info, symbol) : null),
     [detail, info, symbol],
@@ -169,15 +196,15 @@ function TicketColumn({
         <span className="text-sm font-medium">Phiếu lệnh</span>
         <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
       </div>
-      {isActive && ticketContext ? (
+      {canTrade && ticketContext ? (
         <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
-      ) : isActive && infoError ? (
+      ) : canTrade && infoError ? (
         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           {tradingInfoErrorMessage(infoError, symbol)}
         </div>
       ) : (
         <div className="panel p-4 text-sm text-muted-foreground">
-          {isActive ? "Đang tải thông tin giao dịch…" : "Giai đoạn đã đóng — chỉ xem."}
+          {blockedMessage ?? "Đang tải thông tin giao dịch…"}
         </div>
       )}
     </div>
@@ -189,6 +216,7 @@ function TradeWorkspace({
   symbol,
   onSymbolChange,
   selectedAccount,
+  selectedSeasonStatus,
   detail,
   info,
   infoError,
@@ -197,12 +225,13 @@ function TradeWorkspace({
   readonly symbol: string;
   readonly onSymbolChange: (nextSymbol: string) => void;
   readonly selectedAccount: AccountSummary;
+  readonly selectedSeasonStatus?: string;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
   readonly infoError: Error | null;
 }) {
   const ordersQuery = useOrders(selectedAccount.id);
-  const isActive = selectedAccount.status === "active";
+  const isActive = inactiveTicketMessage(selectedAccount, selectedSeasonStatus) === null;
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -211,6 +240,7 @@ function TradeWorkspace({
         symbol={symbol}
         onSymbolChange={onSymbolChange}
         selectedAccount={selectedAccount}
+        selectedSeasonStatus={selectedSeasonStatus}
         detail={detail}
         info={info}
         infoError={infoError}
@@ -239,15 +269,30 @@ function useAccountSelection(kind: AccountKind) {
   const selectedAccount = useMemo(
     () =>
       kindAccounts.find((account) => account.id === selectedPeriodIds[kind]) ??
+      kindAccounts.find((account) => account.purpose === "personal" && account.status === "active") ??
       kindAccounts.find((account) => account.status === "active") ??
       kindAccounts[0],
     [kindAccounts, selectedPeriodIds, kind],
   );
+  const hasCompetition = useMemo(
+    () => (accountsQuery.data ?? []).some((account) => account.purpose === "competition"),
+    [accountsQuery.data],
+  );
+  const mySeasonsQuery = useMySeasons(hasCompetition);
+  const seasonNamesById = useMemo(
+    () => new Map((mySeasonsQuery.data ?? []).map((entry) => [entry.seasonId, entry.name])),
+    [mySeasonsQuery.data],
+  );
+  const selectedSeasonStatus = useMemo(() => {
+    const seasonId = selectedAccount?.seasonId;
+    if (!seasonId) return undefined;
+    return mySeasonsQuery.data?.find((entry) => entry.seasonId === seasonId)?.seasonStatus;
+  }, [mySeasonsQuery.data, selectedAccount?.seasonId]);
   const selectPeriod = useCallback(
     (accountId: string) => setSelectedPeriodIds((previous) => ({ ...previous, [kind]: accountId })),
     [kind],
   );
-  return { accountsQuery, kindAccounts, selectedAccount, selectPeriod };
+  return { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod };
 }
 
 /** One ticket symbol per account kind; the base one follows (and writes back) `?symbol=`. */
@@ -278,7 +323,8 @@ export function TradePage(properties: TradePageProperties) {
   useOrderEvents(me?.id);
   const [kind, setKind] = useState<AccountKind>("base");
   const [symbol, setSymbol] = useTicketSymbol(kind, properties);
-  const { accountsQuery, kindAccounts, selectedAccount, selectPeriod } = useAccountSelection(kind);
+  const { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod } =
+    useAccountSelection(kind);
   const detailQuery = useAccountDetail(selectedAccount?.id);
   const infoQuery = useTradingInfo(symbol);
 
@@ -297,6 +343,7 @@ export function TradePage(properties: TradePageProperties) {
         onKindChange={setKind}
         kindAccounts={kindAccounts}
         selectedAccount={selectedAccount}
+        seasonNamesById={seasonNamesById}
         onSelectPeriod={selectPeriod}
         onResetSuccess={selectPeriod}
       />
@@ -305,6 +352,7 @@ export function TradePage(properties: TradePageProperties) {
         symbol={symbol}
         onSymbolChange={setSymbol}
         selectedAccount={selectedAccount}
+        selectedSeasonStatus={selectedSeasonStatus}
         detail={detailQuery.data}
         info={infoQuery.data}
         infoError={infoQuery.error}

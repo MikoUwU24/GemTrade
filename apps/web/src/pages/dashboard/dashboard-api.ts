@@ -21,6 +21,9 @@ function buildPerformancePath(query: PerformanceQuery): string {
     range: query.range,
     benchmark: query.benchmark,
   });
+  if (query.accountId !== undefined) {
+    params.set("accountId", query.accountId);
+  }
   return `/performance?${params.toString()}`;
 }
 
