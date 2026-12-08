@@ -49,13 +49,11 @@ export async function listOpenOrderIds(
 ): Promise<string[]> {
   const rows = await db
     .selectFrom("orders")
-    .innerJoin("paper_accounts", "paper_accounts.id", "orders.account_id")
-    .select("orders.id")
-    .where("orders.symbol", "=", input.symbol)
-    .where("orders.trading_date", "=", input.tradingDate)
-    .where("orders.status", "in", [...OPEN_STATUSES])
-    .where("paper_accounts.status", "=", "active")
-    .orderBy("orders.placed_at", "asc")
+    .select("id")
+    .where("symbol", "=", input.symbol)
+    .where("trading_date", "=", input.tradingDate)
+    .where("status", "in", [...OPEN_STATUSES])
+    .orderBy("placed_at", "asc")
     .execute();
   return rows.map((row) => row.id);
 }
@@ -64,17 +62,13 @@ export async function listOpenOrderIdsByMarket(
   db: Kysely<DB>,
   input: { readonly market: string; readonly throughTradingDate: string; readonly type?: OrderType },
 ): Promise<string[]> {
-  let query = db
-    .selectFrom("orders")
-    .innerJoin("paper_accounts", "paper_accounts.id", "orders.account_id")
-    .select("orders.id");
-  if (input.type !== undefined) query = query.where("orders.type", "=", input.type);
+  let query = db.selectFrom("orders").select("id");
+  if (input.type !== undefined) query = query.where("type", "=", input.type);
   const rows = await query
-    .where("orders.market", "=", input.market)
-    .where("orders.trading_date", "<=", input.throughTradingDate)
-    .where("orders.status", "in", [...OPEN_STATUSES])
-    .where("paper_accounts.status", "=", "active")
-    .orderBy("orders.placed_at", "asc")
+    .where("market", "=", input.market)
+    .where("trading_date", "<=", input.throughTradingDate)
+    .where("status", "in", [...OPEN_STATUSES])
+    .orderBy("placed_at", "asc")
     .execute();
   return rows.map((row) => row.id);
 }
@@ -108,14 +102,12 @@ export async function listUnfilledMarketOrderIds(
 ): Promise<string[]> {
   const rows = await db
     .selectFrom("orders")
-    .innerJoin("paper_accounts", "paper_accounts.id", "orders.account_id")
-    .select("orders.id")
-    .where("orders.trading_date", "=", tradingDate)
-    .where("orders.type", "=", "MKT")
-    .where("orders.filled_qty", "=", 0)
-    .where("orders.status", "=", "open")
-    .where("paper_accounts.status", "=", "active")
-    .orderBy("orders.placed_at", "asc")
+    .select("id")
+    .where("trading_date", "=", tradingDate)
+    .where("type", "=", "MKT")
+    .where("filled_qty", "=", 0)
+    .where("status", "=", "open")
+    .orderBy("placed_at", "asc")
     .execute();
   return rows.map((row) => row.id);
 }

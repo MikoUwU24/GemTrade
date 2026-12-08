@@ -349,8 +349,8 @@ describe("Admin disqualify recomputes latest standings snapshot (C3)", () => {
   });
 });
 
-describe("Admin disqualify cancels open orders and matcher excludes frozen accounts (C6)", () => {
-  it("cancels open orders, releases held cash, and hides frozen account orders from listOpenOrderIds", async () => {
+describe("Admin disqualify cancels open orders and releases held cash (C6)", () => {
+  it("cancels open orders, releases held cash, and removes them from listOpenOrderIds", async () => {
     const { listOpenOrderIds } = await import("@gemtrade/trading-store");
     const { cookie: adminCookie } = await createUserCookie("admin-c6", "admin");
     const participant = await createUserCookie("player-c6", "user");
