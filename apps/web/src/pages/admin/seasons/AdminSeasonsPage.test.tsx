@@ -2,6 +2,7 @@ import type { AdminSeasonEntry, Me, Season } from "@gemtrade/contracts";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { problem, renderApp, route, SAMPLE_ME } from "../../../auth/test-utils";
+import { createDefaultSeasonForm, parseSeasonFormPayload } from "./season-form";
 
 const ADMIN_SEASONS_PATH = "/admin/seasons";
 const UPCOMING_SEASON_NAME = "Giải Mùa Thu";
@@ -345,5 +346,23 @@ describe("AdminSeasonsPage — entries and disqualify", () => {
         body: { userId: USER_ACTIVE_ID, reason: "Vi phạm thể lệ đặt lệnh" },
       }),
     );
+  });
+});
+
+describe("season-form — tomorrow default and future start guard (D1)", () => {
+  it("defaults startsOn to tomorrow VN and rejects startsOn <= today on create", () => {
+    const fixedNow = new Date("2030-08-05T03:00:00.000Z"); // 2030-08-05 10:00 VN
+    const defaults = createDefaultSeasonForm(fixedNow);
+    expect(defaults.startsOn).toBe("2030-08-06");
+    expect(defaults.endsOn).toBe("2030-09-06");
+
+    const todayResult = parseSeasonFormPayload(
+      { ...defaults, name: "Mùa Hôm Nay", startsOn: "2030-08-05", endsOn: "2030-09-05" },
+      { requireFutureStart: true, now: fixedNow },
+    );
+    expect(todayResult.ok).toBe(false);
+    if (!todayResult.ok) {
+      expect(todayResult.error).toContain("sau ngày hôm nay");
+    }
   });
 });

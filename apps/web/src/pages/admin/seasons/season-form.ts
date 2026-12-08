@@ -78,8 +78,17 @@ function todayVnDate(now: Date = new Date()): string {
   return VN_DATE_FORMATTER.format(now);
 }
 
+function addOneCalendarDay(isoDate: string): string {
+  const parsed = parseIsoDate(isoDate);
+  if (parsed === null) return isoDate;
+  const next = new Date(Date.UTC(parsed.year, parsed.month - 1, parsed.day + 1));
+  const paddedMonth = String(next.getUTCMonth() + 1).padStart(TWO_DIGITS, "0");
+  const paddedDay = String(next.getUTCDate()).padStart(TWO_DIGITS, "0");
+  return `${String(next.getUTCFullYear())}-${paddedMonth}-${paddedDay}`;
+}
+
 export function createDefaultSeasonForm(now: Date = new Date()): SeasonFormState {
-  const startsOn = todayVnDate(now);
+  const startsOn = addOneCalendarDay(todayVnDate(now));
   return {
     name: "",
     startsOn,
@@ -147,7 +156,15 @@ export type SeasonFormParseResult =
   | { readonly ok: true; readonly payload: SeasonWrite }
   | { readonly ok: false; readonly error: string };
 
-export function parseSeasonFormPayload(state: SeasonFormState): SeasonFormParseResult {
+export interface ParseSeasonFormOptions {
+  readonly requireFutureStart?: boolean;
+  readonly now?: Date;
+}
+
+export function parseSeasonFormPayload(
+  state: SeasonFormState,
+  options: ParseSeasonFormOptions = {},
+): SeasonFormParseResult {
   const trimmedName = state.name.trim();
   if (trimmedName.length === 0) return { ok: false, error: "Vui lòng nhập tên mùa giải." };
   if (trimmedName.length > SEASON_NAME_MAX_LENGTH) {
@@ -155,6 +172,9 @@ export function parseSeasonFormPayload(state: SeasonFormState): SeasonFormParseR
   }
   if (parseIsoDate(state.startsOn) === null || parseIsoDate(state.endsOn) === null) {
     return { ok: false, error: "Vui lòng chọn ngày bắt đầu và ngày kết thúc hợp lệ." };
+  }
+  if (options.requireFutureStart && state.startsOn <= todayVnDate(options.now)) {
+    return { ok: false, error: "Ngày bắt đầu phải sau ngày hôm nay (giờ VN)." };
   }
   if (state.endsOn <= state.startsOn) {
     return { ok: false, error: "Ngày kết thúc phải sau ngày bắt đầu." };

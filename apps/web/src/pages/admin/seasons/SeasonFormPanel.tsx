@@ -161,7 +161,7 @@ export function SeasonFormPanel({
   const handleSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      const result = parseSeasonFormPayload(form);
+      const result = parseSeasonFormPayload(form, { requireFutureStart: editingSeason === null });
       if (!result.ok) {
         setValidationError(result.error);
         return;
@@ -169,7 +169,7 @@ export function SeasonFormPanel({
       setValidationError(null);
       onSubmitPayload(result.payload);
     },
-    [form, onSubmitPayload],
+    [editingSeason, form, onSubmitPayload],
   );
 
   const errorMessage = validationError ?? (apiError !== null ? messageForError(apiError) : null);

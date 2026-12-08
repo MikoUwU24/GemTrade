@@ -70,6 +70,13 @@ export class SeasonLockedError extends Error {
   }
 }
 
+export class SeasonStartDateInvalidError extends Error {
+  constructor(startsOn: string, todayVn: string) {
+    super(`Season startsOn (${startsOn}) must be after today VN (${todayVn}) so participants can register.`);
+    this.name = "SeasonStartDateInvalidError";
+  }
+}
+
 export class SeasonEntryNotFoundError extends Error {
   constructor(seasonId: string, userId: string) {
     super(`Entry for user ${userId} in season ${seasonId} not found.`);
@@ -265,6 +272,10 @@ export async function createSeason(
   db: Kysely<DB>,
   input: { readonly write: SeasonWrite; readonly adminUserId: string; readonly now: Date },
 ): Promise<Season> {
+  const todayVn = tradingDateOf(input.now);
+  if (input.write.startsOn <= todayVn) {
+    throw new SeasonStartDateInvalidError(input.write.startsOn, todayVn);
+  }
   const row = await db
     .insertInto("seasons")
     .values({
