@@ -79,7 +79,7 @@ export function formatViInteger(value: number): string {
 export function buildBacktestMetricCells(metrics: BacktestMetrics): readonly BacktestMetricCell[] {
   return [
     { key: "twr", label: "TWR", value: formatSignedPercent(metrics.twr) },
-    { key: "maxDrawdown", label: "Max Drawdown", value: formatSignedPercent(metrics.maxDrawdown) },
+    { key: "maxDrawdown", label: "Max Drawdown", value: formatUnsignedPercent(metrics.maxDrawdown) },
     { key: "volatility", label: "Biến động", value: formatUnsignedPercent(metrics.volatility) },
     { key: "sharpe", label: "Sharpe", value: formatDecimal(metrics.sharpe) },
     { key: "beta", label: "Beta", value: formatDecimal(metrics.beta) },

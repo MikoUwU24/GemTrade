@@ -63,7 +63,7 @@ const SAMPLE_RESULT: NonNullable<BacktestRunDetail["result"]> = {
   ],
   metrics: {
     twr: 0.092,
-    maxDrawdown: -0.045,
+    maxDrawdown: 0.045,
     volatility: 0.125,
     sharpe: 1.42,
     beta: null,
@@ -255,6 +255,7 @@ describe("BacktestResultPage — done, failed, warnings, and disclaimer", () => 
     }
 
     expect(document.querySelector('[data-metric="twr"]')?.textContent).toContain("+9,20%");
+    expect(document.querySelector('[data-metric="maxDrawdown"]')?.textContent).toBe("Max Drawdown4,50%");
     expect(document.querySelector('[data-metric="beta"]')?.textContent).toContain("—");
     expect(document.querySelector('[data-metric="alpha"]')?.textContent).toContain("—");
     expect(document.querySelector('[data-metric="tradeCount"]')?.textContent).toContain("1");

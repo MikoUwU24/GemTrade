@@ -46,7 +46,7 @@ function makeRun(overrides: Partial<BacktestRunSummary> = {}): BacktestRunSummar
     error: null,
     metrics: {
       twr: SAMPLE_TWR,
-      maxDrawdown: -0.05,
+      maxDrawdown: 0.05,
       volatility: 0.12,
       sharpe: 1.4,
       beta: 0.9,
