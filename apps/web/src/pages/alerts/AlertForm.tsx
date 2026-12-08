@@ -163,12 +163,21 @@ interface ClauseRowProperties {
   readonly index: number;
   readonly clause: ClauseFormState;
   readonly canRemove: boolean;
+  readonly labelPrefix?: string;
   readonly onUpdate: (index: number, next: ClauseFormState) => void;
   readonly onRemove: (index: number) => void;
 }
 
-function ClauseRow({ index, clause, canRemove, onUpdate, onRemove }: ClauseRowProperties) {
+export function ClauseRow({
+  index,
+  clause,
+  canRemove,
+  labelPrefix = "",
+  onUpdate,
+  onRemove,
+}: ClauseRowProperties) {
   const clauseNumber = String(index + 1);
+  const labelSuffix = labelPrefix.length > 0 ? `${labelPrefix} ${clauseNumber}` : clauseNumber;
   const handleLeft = useCallback((left: OperandFormState) => onUpdate(index, { ...clause, left }), [clause, index, onUpdate]);
   const handleOp = useCallback(
     (event: ChangeEvent<HTMLSelectElement>) => onUpdate(index, { ...clause, op: event.target.value as AlertOperator }),
@@ -182,15 +191,15 @@ function ClauseRow({ index, clause, canRemove, onUpdate, onRemove }: ClauseRowPr
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-md border p-2.5">
-      <OperandEditor sideLabel={`vế trái ${clauseNumber}`} operand={clause.left} onChange={handleLeft} />
-      <select aria-label={`Toán tử ${clauseNumber}`} value={clause.op} onChange={handleOp} className={SELECT_CLASS}>
+      <OperandEditor sideLabel={`vế trái ${labelSuffix}`} operand={clause.left} onChange={handleLeft} />
+      <select aria-label={`Toán tử ${labelSuffix}`} value={clause.op} onChange={handleOp} className={SELECT_CLASS}>
         {ALERT_OPERATORS.map((op) => (
           <option key={op} value={op}>
             {OPERATOR_LABELS[op]}
           </option>
         ))}
       </select>
-      <OperandEditor sideLabel={`vế phải ${clauseNumber}`} operand={clause.right} onChange={handleRight} />
+      <OperandEditor sideLabel={`vế phải ${labelSuffix}`} operand={clause.right} onChange={handleRight} />
       {canRemove && (
         <Button type="button" variant="ghost" size="sm" onClick={handleRemove} className="ml-auto">
           Xóa điều kiện

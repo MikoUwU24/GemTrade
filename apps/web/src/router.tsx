@@ -16,6 +16,8 @@ import { RequireAuth } from "./auth/RequireAuth";
 import { IndexRoute } from "./IndexRoute";
 import { AccountPage } from "./pages/account/AccountPage";
 import { AlertsPage } from "./pages/alerts/AlertsPage";
+import { BacktestPage } from "./pages/backtest/BacktestPage";
+import { BacktestResultPage } from "./pages/backtest/BacktestResultPage";
 import { ForgotPasswordPage } from "./pages/auth/ForgotPasswordPage";
 import { LoginPage } from "./pages/auth/LoginPage";
 import { RegisterPage } from "./pages/auth/RegisterPage";
@@ -221,12 +223,39 @@ const screenerRoute = createRoute({
   },
 });
 
+const backtestRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/backtest",
+  component: function BacktestRoute() {
+    return (
+      <RequireAuth>
+        <BacktestPage />
+      </RequireAuth>
+    );
+  },
+});
+
+const backtestResultRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/backtest/$id",
+  component: function BacktestResultRoute() {
+    const { id } = backtestResultRoute.useParams();
+    return (
+      <RequireAuth>
+        <BacktestResultPage id={id} />
+      </RequireAuth>
+    );
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   marketRoute,
   dashboardRoute,
   boardRoute,
   screenerRoute,
+  backtestRoute,
+  backtestResultRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,

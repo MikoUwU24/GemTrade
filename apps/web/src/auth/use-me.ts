@@ -15,6 +15,7 @@ const USER_DATA_QUERY_KEYS = [
   ["saved-screens"],
   ["dashboard-layout"],
   ["performance"],
+  ["backtests"],
 ] as const;
 const ME_STALE_MS = 60_000;
 
