@@ -15,6 +15,7 @@
     "knip:baseline": "node scripts/knip-check.mjs --update",
     "licenses:check": "node scripts/check-licenses.mjs",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\"",
+    "ops:ram-check": "node scripts/ops/ram-check.mjs",
     "e2e:edge": "pnpm --filter @gemtrade/api --filter @gemtrade/web build && docker compose -p gemtrade -f infra/docker-compose.yml --profile edge up -d caddy && pnpm --filter @gemtrade/web exec playwright test -c playwright.edge.config.ts",
     "clean": "turbo clean",
     "contracts:gen": "pnpm --filter @gemtrade/contracts build && node packages/contracts/scripts/gen.mjs",
