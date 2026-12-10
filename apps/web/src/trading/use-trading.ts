@@ -1,10 +1,11 @@
-import type { OrderPlaceBody, TradingInfo } from "@gemtrade/contracts";
+import type { ConditionalOrderCreateBody, OrderPlaceBody, TradingInfo } from "@gemtrade/contracts";
 import { phaseRejection } from "@gemtrade/trading-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { messageForError } from "../auth/error-messages";
 import { useToast } from "../components/Toaster";
 import { useRealtime } from "../realtime/RealtimeProvider";
+import { useConditionalApi } from "./conditional-api";
 import { useTradingApi } from "./trading-api";
 
 const TRADING_QUERY_KEYS = {
@@ -16,6 +17,8 @@ const TRADING_QUERY_KEYS = {
   orders: (id: string) => ["trading", "orders", id],
   infoRoot: ["trading", "info"],
   info: (symbol: string) => ["trading", "info", symbol],
+  conditionalRoot: ["trading", "conditional"],
+  conditional: (id: string) => ["trading", "conditional", id],
 } as const;
 
 export function useAccounts() {
@@ -109,6 +112,35 @@ export function useCancelOrder(accountId: string) {
   });
 }
 
+export function useConditionalOrders(accountId: string | undefined) {
+  const api = useConditionalApi();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.conditional(accountId ?? ""),
+    queryFn: () => api.list(accountId!),
+    enabled: Boolean(accountId),
+  });
+}
+
+export function useCreateConditionalOrder(accountId: string) {
+  const api = useConditionalApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ConditionalOrderCreateBody) => api.create({ accountId, body }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
+  });
+}
+
+export function useCancelConditionalOrder(accountId: string) {
+  const api = useConditionalApi();
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return useMutation({
+    mutationFn: (conditionalOrderId: string) => api.cancel({ accountId, conditionalOrderId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
+    onError: (error) => toast(messageForError(error)),
+  });
+}
+
 export function useResetAccount(accountId: string) {
   const api = useTradingApi();
   const queryClient = useQueryClient();
@@ -130,12 +162,19 @@ export function useOrderEvents(userId: string | undefined): void {
       void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accounts });
       void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accountRoot });
       void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.ordersRoot });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot });
+    };
+    // A rejected conditional only produces a notification (no order), so refresh on both.
+    const invalidateConditional = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot });
     };
     const unsubEvent = client.onEvent("order_changed", invalidateUserTrading);
+    const unsubNotification = client.onEvent("notification", invalidateConditional);
     const unsubReconnect = client.onReconnect(invalidateUserTrading);
     return () => {
       unsubChannel();
       unsubEvent();
+      unsubNotification();
       unsubReconnect();
     };
   }, [client, queryClient, userId]);

@@ -1,9 +1,10 @@
-import type { AccountDetail, AccountKind, AccountSummary, TradingInfo } from "@gemtrade/contracts";
+import type { AccountDetail, AccountKind, AccountSummary, Order, TradingInfo } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
 import { useMySeasons } from "../pages/seasons/use-seasons";
+import { ConditionalOrdersPanel } from "./ConditionalOrdersPanel";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
@@ -211,6 +212,25 @@ function TicketColumn({
   );
 }
 
+/** F-26 / R2: conditional orders exist on base accounts only. */
+function conditionalTabFor(input: {
+  readonly kind: AccountKind;
+  readonly accountId: string;
+  readonly orders: readonly Order[];
+  readonly canCancel: boolean;
+}) {
+  if (input.kind !== "base") return undefined;
+  return {
+    label: "Lệnh điều kiện",
+    content: <ConditionalOrdersPanel accountId={input.accountId} orders={input.orders} canCancel={input.canCancel} />,
+  };
+}
+
+function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; readonly detail: AccountDetail | undefined; readonly canTrade: boolean }) {
+  if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} /> : null;
+  return detail?.kind === "base" ? <Portfolio account={detail} canTrade={canTrade} /> : null;
+}
+
 function TradeWorkspace({
   kind,
   symbol,
@@ -232,6 +252,8 @@ function TradeWorkspace({
 }) {
   const ordersQuery = useOrders(selectedAccount.id);
   const isActive = inactiveTicketMessage(selectedAccount, selectedSeasonStatus) === null;
+  const orders = ordersQuery.data ?? [];
+  const conditionalTab = conditionalTabFor({ kind, accountId: selectedAccount.id, orders, canCancel: isActive });
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -246,14 +268,14 @@ function TradeWorkspace({
         infoError={infoError}
       />
       <div className="flex flex-col gap-4">
-        {kind === "derivatives" ? (
-          detail?.kind === "derivatives" ? (
-            <DerivativesPanel account={detail} />
-          ) : null
-        ) : detail?.kind === "base" ? (
-          <Portfolio account={detail} />
-        ) : null}
-        <OrderBook accountId={selectedAccount.id} accountKind={kind} orders={ordersQuery.data ?? []} canCancel={isActive} />
+        <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+        <OrderBook
+          accountId={selectedAccount.id}
+          accountKind={kind}
+          orders={orders}
+          canCancel={isActive}
+          extraTab={conditionalTab}
+        />
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ export {
   conditionalTriggerQuantity,
   isConditionalTriggered,
   settlementGate,
+  checkConditionalLegs,
   validateConditionalDraft,
   type ConditionalDraftIssue,
   type ConditionalDraftLeg,

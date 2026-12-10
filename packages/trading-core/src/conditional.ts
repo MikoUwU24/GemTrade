@@ -74,6 +74,23 @@ function ocoIssue(legs: readonly ConditionalDraftLeg[]): ConditionalDraftResult 
   };
 }
 
+/**
+ * Tick and OCO checks against a tick table; the web ticket calls this with `TradingInfo.tickSizes`
+ * so client and server run the same rules.
+ */
+export function checkConditionalLegs(input: {
+  readonly legs: readonly ConditionalDraftLeg[];
+  readonly tickTable: TickTable;
+}): ConditionalDraftResult {
+  for (const leg of input.legs) {
+    const triggerIssue = tickIssue("Trigger price", leg.triggerPrice, input.tickTable);
+    if (triggerIssue !== null) return triggerIssue;
+    const limitIssue = leg.limitPrice === null ? null : tickIssue("Limit price", leg.limitPrice, input.tickTable);
+    if (limitIssue !== null) return limitIssue;
+  }
+  return ocoIssue(input.legs) ?? { ok: true };
+}
+
 /** Tick sizes come from the same table `basePolicy.checkOrder` uses (one source of truth). */
 export function validateConditionalDraft(input: {
   readonly legs: readonly ConditionalDraftLeg[];
@@ -81,11 +98,5 @@ export function validateConditionalDraft(input: {
   readonly rules: RuleSet;
 }): ConditionalDraftResult {
   const { tickTable } = instrumentRules(input.instrument, input.rules);
-  for (const leg of input.legs) {
-    const triggerIssue = tickIssue("Trigger price", leg.triggerPrice, tickTable);
-    if (triggerIssue !== null) return triggerIssue;
-    const limitIssue = leg.limitPrice === null ? null : tickIssue("Limit price", leg.limitPrice, tickTable);
-    if (limitIssue !== null) return limitIssue;
-  }
-  return ocoIssue(input.legs) ?? { ok: true };
+  return checkConditionalLegs({ legs: input.legs, tickTable });
 }
