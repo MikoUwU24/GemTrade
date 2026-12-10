@@ -115,13 +115,16 @@ async function processBarEntry(context: LoopContext, entry: BarEntry): Promise<v
     conditionalMarket !== null &&
     isContinuousBar({ timeline: context.timeline, market: conditionalMarket, barStartMs: bar.startMs, tradingDate })
   ) {
-    await triggerConditionalsOnBar(context.runtime, {
+    const outcome = await triggerConditionalsOnBar(context.runtime, {
       symbol: entry.symbol,
       bar,
       timeline: context.timeline,
       market: conditionalMarket,
       failures: context.orderFailures,
     });
+    if (Object.values(outcome).some((count) => count > 0)) {
+      context.runtime.log.info({ symbol: entry.symbol, barStartMs: bar.startMs, ...outcome }, "conditional orders evaluated on bar");
+    }
   }
   if (instrument?.kind === "future") {
     context.marks.update(entry.symbol, bar.close);
@@ -227,8 +230,8 @@ function attachSubscriptions(
 
 async function runStartup(context: LoopContext): Promise<void> {
   const { runtime, settlement } = context;
-  await seedPhaseTimeline(runtime, { timeline: context.timeline, markets: BASE_MARKETS });
   const today = tradingDateOf(runtime.now());
+  await seedPhaseTimeline(runtime, { timeline: context.timeline, markets: BASE_MARKETS, tradingDate: today });
   if (runtime.marketClockMode === "live") {
     await settlement.onMarketTime(runtime.now());
     await expireStaleOrders(runtime, today);

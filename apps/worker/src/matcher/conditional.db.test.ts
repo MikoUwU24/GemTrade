@@ -18,14 +18,14 @@ import {
 } from "@gemtrade/trading-store";
 import { Redis } from "ioredis";
 import type { Insertable } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { conditionalClientOrderId, triggerConditionalCandidate, triggerConditionalsOnBar } from "./conditional-trigger.js";
 import type { MatcherDeps } from "./matcher-deps.js";
 import { runMatcher } from "./matcher.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { PhaseTimeline } from "./phase-timeline.js";
-import { silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitForSubscriber, waitUntil } from "./test-support.js";
+import { silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitUntil } from "./test-support.js";
 
 const DOMAIN = "wk-cond.example";
 const PREFIX = "WKC";
@@ -48,6 +48,8 @@ const GAP = 1_000;
 const PARENT_QTY = 500;
 const PARENT_FILLED = 300;
 const REDIS_PAIR = 2;
+const MATCHER_ONLY = 1;
+const MATCHER_AND_LISTENER = 2;
 const SYMBOLS = Array.from({ length: 12 }, (_unused, index) => `${PREFIX}${String(index + 1)}`);
 
 const db = createDb(TEST_DATABASE_URL);
@@ -196,8 +198,12 @@ beforeAll(async () => {
   }
 });
 
-afterAll(async () => {
+afterEach(async () => {
+  // sys:state is shared by every worker suite on db 14; never leave a phase behind.
   await redis.hdel(SYS_STATE_KEY, HOSE_PHASE_FIELD);
+});
+
+afterAll(async () => {
   for (const symbol of SYMBOLS) await redis.del(`quote:${symbol}`);
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
@@ -336,9 +342,10 @@ async function runMatcherUntilDrained(input: {
   lastId: string;
   until?: () => Promise<boolean>;
   log?: MatcherDeps["log"];
+  channel?: string;
 }): Promise<void> {
   const group = `g-${randomUUID()}`;
-  const channel = `test:to:${randomUUID()}`;
+  const channel = input.channel ?? `test:to:${randomUUID()}`;
   await redis.xgroup("CREATE", input.stream, group, "0", "MKSTREAM");
   const controller = new AbortController();
   const running = runMatcher(
@@ -360,7 +367,10 @@ async function runMatcherUntilDrained(input: {
     controller.signal,
   );
   try {
-    await waitForSubscriber(redis, channel);
+    await waitUntil(async () => {
+      const reply = (await redis.pubsub("NUMSUB", channel)) as [string, number];
+      return Number(reply[1]) >= (input.channel === undefined ? MATCHER_ONLY : MATCHER_AND_LISTENER);
+    }, `the matcher subscription on ${channel}`);
     await waitUntil(() => groupDrained(input.stream, group, input.lastId), "the matcher to ack every bar");
     if (input.until !== undefined) await waitUntil(input.until, "the expected conditional state");
   } finally {
@@ -388,7 +398,9 @@ describe("continuous-session gate through the matcher (RF2, BR-136)", () => {
     expect((await conditionalRow(conditional.id)).status).toBe("active");
     await db.deleteFrom("conditional_orders").where("id", "=", conditional.id).execute();
   });
+});
 
+describe("continuous-session gate: unknown phase, HNX fallback, first CONT bar", () => {
   it("does not trigger with an unknown phase (no sys:state) and logs a warning", async () => {
     const symbol = SYMBOLS[6]!;
     const { accountId } = await holder("g-unknown", symbol, { available: QTY });
@@ -403,6 +415,24 @@ describe("continuous-session gate through the matcher (RF2, BR-136)", () => {
 
     expect((await conditionalRow(conditional.id)).status).toBe("active");
     expect(warnings.some((message) => message.includes("session phase unknown"))).toBe(true);
+  });
+
+  it("triggers an HNX conditional using the HOSE phase when only HOSE session events exist (replay)", async () => {
+    const symbol = `${PREFIX}HNX`;
+    await createTestInstrument(db, { symbol, exchange: "HNX", kind: "stock" });
+    await db
+      .insertInto("reference_prices")
+      .values({ symbol, trading_date: TRADE_DATE, ref: REF, ceil: 49_500, floor: 40_500, source: "test" })
+      .execute();
+    const { accountId } = await holder("g-hnx", symbol, { available: QTY });
+    const conditional = await insertConditional(accountId, symbol, { trigger_price: 44_000, limit_price: 44_000 });
+    await redis.hset(SYS_STATE_KEY, HOSE_PHASE_FIELD, JSON.stringify({ phase: "CONT", ts: vn("09:15") }));
+    const stream = `test:bars:${randomUUID()}`;
+    const lastId = await xaddBars(stream, symbol, [bar("10:05", { low: STOP_TRIGGER, high: 44_500 })]);
+
+    await runMatcherUntilDrained({ stream, lastId });
+
+    expect((await conditionalRow(conditional.id)).status).toBe("triggered");
   });
 
   it("triggers on the first CONT bar after the auction (09:16)", async () => {
@@ -549,6 +579,11 @@ describe("band check at trigger time (RF9)", () => {
 
 describe("MKT trigger", () => {
   it("publishes the placed order on trade:orders and the existing market-order path fills it", async () => {
+    const channel = `test:to:${randomUUID()}`;
+    const listener = new Redis(TEST_VALKEY_URL);
+    const published: string[] = [];
+    listener.on("message", (_channel: string, message: string) => published.push(message));
+    await listener.subscribe(channel);
     const symbol = SYMBOLS[4]!;
     const { accountId } = await holder("m1", symbol, { available: QTY });
     const conditional = await insertConditional(accountId, symbol, { order_type: "MKT", limit_price: null });
@@ -573,6 +608,7 @@ describe("MKT trigger", () => {
     await runMatcherUntilDrained({
       stream,
       lastId,
+      channel,
       until: async () => {
         const row = await conditionalRow(conditional.id);
         if (row.triggered_order_id === null) return false;
@@ -584,6 +620,8 @@ describe("MKT trigger", () => {
     const orders = await ordersOf(accountId);
     expect(orders).toHaveLength(1);
     expect(orders[0]).toMatchObject({ type: "MKT", origin: "conditional", status: "filled", filled_qty: QTY });
+    expect(published.map((message) => JSON.parse(message) as unknown)).toEqual([{ v: 1, orderId: orders[0]!.id }]);
+    await listener.quit();
     await db.deleteFrom("ohlcv_1m").where("symbol", "=", symbol).execute();
   });
 });

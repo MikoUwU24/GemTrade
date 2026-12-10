@@ -6,6 +6,7 @@ import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timel
 
 const TRADING_DATE = "2030-03-04";
 const MID_MINUTE_OFFSET_MS = 400;
+const RESENDS = 20;
 
 function vn(time: string): number {
   return Date.parse(`${TRADING_DATE}T${time}:00+07:00`);
@@ -45,8 +46,19 @@ describe("isContinuousBar (BR-136, RF2)", () => {
     expect(continuous(hoseDay(), time)).toBe(expected);
   });
 
-  it("returns false for a market with no recorded phase", () => {
-    expect(continuous(hoseDay(), "10:00", "HNX")).toBe(false);
+  it("returns false when no market has a recorded phase", () => {
+    expect(continuous(new PhaseTimeline(), "10:00", "HNX")).toBe(false);
+  });
+
+  it("falls back to the HOSE phase for HNX when HNX has no events (replay publishes HOSE only)", () => {
+    expect(continuous(hoseDay(), "10:00", "HNX")).toBe(true);
+    expect(continuous(hoseDay(), "11:35", "UPCOM")).toBe(false);
+  });
+
+  it("ignores a re-sent identical phase so it cannot push real transitions out", () => {
+    const timeline = hoseDay();
+    for (let resend = 0; resend < RESENDS; resend += 1) timeline.record({ market: "HOSE", phase: "CLOSED", ts: vn("14:50") });
+    expect(continuous(timeline, "09:16")).toBe(true);
   });
 
   it("judges a 14:29 bar processed after the ATC event by its own start time: still continuous", () => {
@@ -86,23 +98,30 @@ describe("seedPhaseTimeline", () => {
   it("seeds a market from the sys:state {phase, ts} snapshot", async () => {
     const timeline = new PhaseTimeline();
     const redis = redisWith({ "phase:HOSE": JSON.stringify({ phase: "CONT", ts: vn("09:15") }) });
-    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"] });
+    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"], tradingDate: TRADING_DATE });
     expect(timeline.phaseAt("HOSE", vn("10:00"))).toBe("CONT");
   });
 
   it("skips an invalid snapshot with a warn log and leaves the phase unknown", async () => {
     const timeline = new PhaseTimeline();
     const redis = redisWith({ "phase:HOSE": JSON.stringify({ phase: "LUNCH", ts: 1 }) });
-    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"] });
+    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"], tradingDate: TRADING_DATE });
     expect(timeline.phaseAt("HOSE", vn("10:00"))).toBeNull();
     expect(log.warn).toHaveBeenCalled();
+  });
+
+  it("ignores a snapshot from another trading date (e.g. left by a crashed replay)", async () => {
+    const timeline = new PhaseTimeline();
+    const redis = redisWith({ "phase:HOSE": JSON.stringify({ phase: "CONT", ts: Date.parse("2030-03-01T10:00:00+07:00") }) });
+    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"], tradingDate: TRADING_DATE });
+    expect(timeline.phaseAt("HOSE", vn("10:00"))).toBeNull();
   });
 
   it("does not override a live event already recorded", async () => {
     const timeline = new PhaseTimeline();
     timeline.record({ market: "HOSE", phase: "BREAK", ts: vn("11:30") });
     const redis = redisWith({ "phase:HOSE": JSON.stringify({ phase: "CONT", ts: vn("09:15") }) });
-    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"] });
+    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"], tradingDate: TRADING_DATE });
     expect(timeline.phaseAt("HOSE", vn("10:00"))).toBeNull();
   });
 });

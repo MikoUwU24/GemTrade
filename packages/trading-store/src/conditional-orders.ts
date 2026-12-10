@@ -8,6 +8,11 @@ export type NewConditionalOrder = Insertable<DB["conditional_orders"]>;
 const ACTIVE = "active";
 const ENDED_PARENT_STATUSES = ["cancelled", "expired"] as const;
 
+/** A parent order that ended without further fills possible (R3); filled orders are not "ended unfilled". */
+export function isEndedOrderStatus(status: string): boolean {
+  return (ENDED_PARENT_STATUSES as readonly string[]).includes(status);
+}
+
 export async function insertConditionalOrders(
   trx: Transaction<DB>,
   rows: readonly NewConditionalOrder[],

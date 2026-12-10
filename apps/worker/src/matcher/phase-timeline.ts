@@ -1,5 +1,5 @@
 import { type SessionPhase, sessionPhaseSchema } from "@gemtrade/contracts";
-import { atoAuctionBarStartMs, minuteStartMs } from "@gemtrade/trading-core";
+import { atoAuctionBarStartMs, minuteStartMs, tradingDateOf } from "@gemtrade/trading-core";
 import type { Redis } from "ioredis";
 import { z } from "zod";
 
@@ -8,6 +8,8 @@ import type { MatcherDeps } from "./matcher-deps.js";
 /** One trading day has ~6 transitions (ATO, CONT, BREAK, CONT, ATC, CLOSED); keep about two days. */
 const MAX_TRANSITIONS_PER_MARKET = 16;
 const ATO_MARKET = "HOSE";
+/** HOSE hours drive every VN market (processor `DEFAULT_VN_MARKET`); replay publishes only HOSE events. */
+const FALLBACK_MARKET = "HOSE";
 const SYS_STATE_KEY = "sys:state";
 const PHASE_FIELD_PREFIX = "phase:";
 
@@ -30,6 +32,9 @@ export class PhaseTimeline {
     const minuteMs = minuteStartMs(event.ts);
     const insertAt = transitions.findIndex((transition) => transition.minuteMs > minuteMs);
     const entry = { phase: event.phase, minuteMs };
+    const previous = insertAt === -1 ? transitions.at(-1) : transitions[insertAt - 1];
+    // A re-sent phase (reconnect snapshot, looping replay) is not a transition; keep the history short.
+    if (previous?.phase === event.phase) return;
     if (insertAt === -1) transitions.push(entry);
     else transitions.splice(insertAt, 0, entry);
     if (transitions.length > MAX_TRANSITIONS_PER_MARKET) transitions.shift();
@@ -43,7 +48,7 @@ export class PhaseTimeline {
   }
 
   phaseAt(market: string, atMs: number): SessionPhase | null {
-    const transitions = this.byMarket.get(market);
+    const transitions = this.byMarket.get(market) ?? this.byMarket.get(FALLBACK_MARKET);
     if (transitions === undefined) return null;
     let phase: SessionPhase | null = null;
     for (const transition of transitions) {
@@ -70,7 +75,7 @@ const phaseSnapshotSchema = z.object({ phase: sessionPhaseSchema, ts: z.number()
 /** Seeds from `sys:state` fields `phase:<market>` = `{"phase","ts"}` (written by the processor). */
 export async function seedPhaseTimeline(
   deps: { readonly redis: Redis; readonly log: MatcherDeps["log"] },
-  input: { readonly timeline: PhaseTimeline; readonly markets: readonly string[] },
+  input: { readonly timeline: PhaseTimeline; readonly markets: readonly string[]; readonly tradingDate: string },
 ): Promise<void> {
   for (const market of input.markets) {
     const raw = await deps.redis.hget(SYS_STATE_KEY, `${PHASE_FIELD_PREFIX}${market}`);
@@ -85,6 +90,10 @@ export async function seedPhaseTimeline(
     const snapshot = phaseSnapshotSchema.safeParse(parsed);
     if (!snapshot.success) {
       deps.log.warn({ market, raw }, "invalid phase in sys:state; timeline not seeded");
+      continue;
+    }
+    if (tradingDateOf(new Date(snapshot.data.ts)) !== input.tradingDate) {
+      deps.log.info({ market, raw }, "sys:state phase is from another trading date; timeline not seeded");
       continue;
     }
     input.timeline.seed({ market, phase: snapshot.data.phase, ts: snapshot.data.ts });

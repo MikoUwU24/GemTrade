@@ -1,5 +1,8 @@
 import {
+  CONDITIONAL_CLIENT_ORDER_PREFIX,
   type ConditionalKind,
+  conditionalKindSchema,
+  conditionalOrderTypeSchema,
   type NotificationType,
   type OrderStatus,
   tradeOrderEventSchema,
@@ -19,6 +22,7 @@ import {
   cancelConditionalOrders,
   claimConditionalForTrigger,
   type ConditionalOrderRow,
+  isEndedOrderStatus,
   listActiveConditionalsForBar,
   loadPriceLimits,
   loadTradableInstrument,
@@ -56,7 +60,7 @@ const SKIPPED: TriggerCommit = { result: "skipped", userId: null, notificationId
 
 /** Client order id of the order a conditional places; `orders UNIQUE (account_id, client_order_id)` is the second exactly-once guard. */
 export function conditionalClientOrderId(conditionalId: string): string {
-  return `cond-${conditionalId}`;
+  return `${CONDITIONAL_CLIENT_ORDER_PREFIX}${conditionalId}`;
 }
 
 async function readSellableShares(trx: Transaction<DB>, input: { readonly accountId: string; readonly symbol: string }) {
@@ -163,6 +167,15 @@ async function commitTrigger(
     // Guard 1 (BR-138): only an `active` row can be consumed; a reprocessed bar finds none.
     const claimed = await claimConditionalForTrigger(trx, row.id);
     if (claimed === undefined) return SKIPPED;
+    if (account.kind !== "base") {
+      const placed = {
+        ok: false,
+        status: 422,
+        code: "CONDITIONAL_ACCOUNT_KIND",
+        detail: `Conditional orders run on base accounts only; account ${account.id} is ${account.kind}.`,
+      } as const;
+      return recordOutcome(trx, { row, placed, userId: account.userId, quantity, barTs, now });
+    }
     const shares = await readSellableShares(trx, { accountId: row.account_id, symbol: row.symbol });
     if (settlementGate({ quantity, ...shares }) === "defer") {
       return { ...SKIPPED, result: "deferred" } as const;
@@ -170,7 +183,7 @@ async function commitTrigger(
     const draft = {
       clientOrderId: conditionalClientOrderId(row.id),
       side: "sell" as const,
-      type: row.order_type as "LO" | "MKT",
+      type: conditionalOrderTypeSchema.parse(row.order_type),
       quantity,
       limitPrice: row.limit_price,
     };
@@ -221,7 +234,8 @@ export async function triggerConditionalCandidate(
   },
 ): Promise<CandidateResult> {
   const { row, bar } = input;
-  if (!isConditionalTriggered({ kind: row.kind as ConditionalKind, triggerPrice: row.trigger_price, bar })) return "skipped";
+  const kind: ConditionalKind = conditionalKindSchema.parse(row.kind);
+  if (!isConditionalTriggered({ kind, triggerPrice: row.trigger_price, bar })) return "skipped";
   const parent =
     row.parent_order_id === null
       ? null
@@ -232,7 +246,7 @@ export async function triggerConditionalCandidate(
           .executeTakeFirstOrThrow();
   const quantity = conditionalTriggerQuantity({ quantity: row.qty, parentFilledQty: parent?.filled_qty ?? null });
   if (quantity === null) {
-    const parentEnded = parent?.status === "cancelled" || parent?.status === "expired";
+    const parentEnded = parent !== null && isEndedOrderStatus(parent.status);
     return parentEnded && (await cancelOrphan(deps, row)) ? "cancelled" : "skipped";
   }
   const commit = await commitTrigger(deps, { ...input, quantity });
