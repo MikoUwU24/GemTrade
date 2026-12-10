@@ -1,6 +1,6 @@
 # Notifications & Alerts UI — Multi-Channel Delivery (merged spec + plan)
 
-**Status:** In review on `feat/s8` (PR to `main`; implemented 2026-12-06, S8 Plan N: `P5.4–P5.6`, `F-11` ✅, `F-12` ✅, `F-13` 🟡, `BR-70…74` ✅). Verify against `db/migrations/20270308000002_notification_delivery.sql`, `packages/contracts/src/notifications.ts`, `packages/notification-store/src/`, `packages/mailer/src/`, `apps/api/src/notifications/routes.ts`, `apps/worker/src/notifier/`, `apps/worker/src/matcher/fill-notification.ts`, and `apps/web/src/{notifications,pages/notifications,pages/alerts,pages/account/NotificationSettings.tsx}` before relying on it.
+**Status:** Shipped 2026-12-06 (PR #20, merge `906e0b6`; implemented 2026-12-06, S8 Plan N: `P5.4–P5.6`, `F-11` ✅, `F-12` ✅, `F-13` 🟡, `BR-70…74` ✅). Verify against `db/migrations/20270308000002_notification_delivery.sql`, `packages/contracts/src/notifications.ts`, `packages/notification-store/src/`, `packages/mailer/src/`, `apps/api/src/notifications/routes.ts`, `apps/worker/src/notifier/`, `apps/worker/src/matcher/fill-notification.ts`, and `apps/web/src/{notifications,pages/notifications,pages/alerts,pages/account/NotificationSettings.tsx}` before relying on it.
 
 **Source files merged:** `docs/superpowers/plans/2026-12-05-s8-notifications.md`, `docs/superpowers/plans/2026-12-05-s8-review.md` (R1, R2, R5, R6, R10, R11–R14).
 

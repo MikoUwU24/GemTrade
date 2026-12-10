@@ -12,6 +12,7 @@
 - **Definition of Done của một hạng mục:** test xanh (unit + tích hợp với Postgres thật) · CI xanh · chạy được trên replay · archive cập nhật trước khi push (`archive-before-push`).
 - **Nhánh:** mỗi phase một nhánh `feat/pN-<tên>`, merge vào `main` khi demo phase đạt.
 - **Khi trễ:** cắt theo thứ tự F-31 quốc tế (P9.3 → P9.2 → toàn bộ) → F-18 thi đấu → F-26 lệnh điều kiện → F-13 Web Push → F-10 phái sinh → F-17 backtest (business-spec §14). F-23, F-25 tự bỏ nếu spike nguồn không đạt. Không cắt test, data quality, chức năng M.
+- **Kiểm "giống production" mỗi sprint (từ S11, cho tới khi deploy ở S18):** chạy `docker compose` đủ các profile với giới hạn tổng 8 GB RAM, và chạy E2E sau một reverse proxy cục bộ (`TRUST_PROXY`, `CF-Connecting-IP`). Ghi kết quả vào retro.
 - **Mã hạng mục:** `P1.3` = task 3 của phase P1 (danh sách task theo roadmap, tóm tắt ở cột Backlog).
 
 ## Lịch tổng
@@ -27,7 +28,7 @@
 | S7 | 22/02 – 07/03 | P4 → P5 | Phái sinh xong; cảnh báo |
 | S8 | 08/03 – 21/03 | P5 → P6 | 4 kênh thông báo; screener |
 | S9 | 22/03 – 04/04 | P6 → P7 | Dashboard hiệu suất; backtest |
-| S10 | 05/04 – 18/04 | P7 → P8 | Thi đấu; vận hành, triển khai, tài liệu |
+| S10 | 05/04 – 18/04 | P7 → P8 | Thi đấu; rate limit, metrics, backup (P8.1, P8.3, P8.5). Triển khai dời sang S18 |
 | S11 | 19/04 – 02/05 | P5 bổ sung | Lệnh điều kiện, lịch sự kiện, PWA (F-26, F-24, F-28) |
 | S12 | 03/05 – 16/05 | P6 bổ sung | Biểu đồ nâng cao, lệnh và sự kiện trên biểu đồ (F-21, F-20) |
 | S13 | 17/05 – 30/05 | P6 bổ sung | Trang chủ, tổng quan thị trường, tin tức VN, nhật ký giao dịch (F-22, F-29, F-27) |
@@ -35,10 +36,13 @@
 | S15 | 14/06 – 27/06 | P9 | Spike nguồn quốc tế; Mỹ, tài khoản quốc tế, ví, đổi tiền (F-31: P9.0, P9.1) |
 | S16 | 28/06 – 11/07 | P9 | XETRA, LSE, Euronext Paris, TSE (F-31: P9.2) |
 | S17 | 12/07 – 25/07 | P9 | Thi đấu theo thị trường (F-31: P9.3, bỏ nếu không có F-18); đệm |
+| S18 | 26/07 – 08/08 | P8 | Load test, VPS, deploy, CI/CD, tài liệu as-built, báo cáo đồ án (P8.2, P8.4, P8.6) |
 
 Tết Nguyên đán 2027 rơi vào khoảng 06/02 → S6 kéo dài 3 tuần với khối lượng của 2 tuần.
 
 S11–S17 (thêm 2026-12-06) chứa F-20…F-31 (business-spec §17, §18). Thứ tự trong từng sprint theo business-spec §17.12. Đến 2026-12-06 tiến độ thực tế đã tới S8–S9, nên ngày của các sprint chỉ là mốc danh nghĩa: sprint sau bắt đầu ngay khi sprint trước đạt demo. F-24, F-26 và PWA thuộc P5 theo spec, nhưng P5 đã ship nên được xếp vào S11 thay vì chen vào S7–S8.
+
+Ngày 2026-12-08 quyết định dời P8.2, P8.4 và P8.6 từ S10 sang S18, sau khi đủ tính năng. Lý do: chỉ deploy và load test một lần trên hệ thống cuối cùng, vì P9 đổi tải và cấu hình, và báo cáo đồ án viết khi đã hết tính năng. Cái giá: đến hết S17 hệ thống chỉ chạy local, nên mỗi sprint phải qua bài kiểm "giống production" ở phần Quy ước.
 
 ---
 
@@ -260,13 +264,11 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | P7.3 Web backtest | |
 | P7.4–7.5 Mùa thi đấu, bảng xếp hạng, admin — **chuẩn bị F-31:** cột `seasons.market` (mặc định `vn`) | F-18, BR-91…96, technical-design §4.10 |
 | P8.1 Prometheus, Grafana, Uptime Kuma, sức khỏe dữ liệu | architecture §11 |
-| P8.2 Load test replay ×60 + k6 | architecture §10 |
-| P8.3 Backup + diễn tập restore | |
-| P8.4 Thuê VPS 8 GB (Hetzner CAX21 / VPS Việt Nam), deploy, CI/CD | ADR-18, ADR-20 |
+| P8.3 Backup + diễn tập restore (`pg_dump`; `wal-g`/R2 sang S18) | |
 | P8.5 Rate limit, rà soát bảo mật, điều khoản | BR-07 |
-| P8.6 Tài liệu as-built, báo cáo đồ án | |
+| ~~P8.2, P8.4, P8.6~~ dời sang S18 (quyết định 2026-12-08) | |
 
-**Demo cuối:** hệ thống chạy trên VPS công khai; kịch bản demo đầy đủ từ đăng ký → giao dịch → cảnh báo → dashboard → backtest → bảng xếp hạng.
+**Demo:** chạy local trên replay: đăng ký → giao dịch → cảnh báo → dashboard → backtest → mùa thi đấu và bảng xếp hạng; rate limit trả 429; Grafana hiện metrics; diễn tập restore đạt.
 
 ## S11 — Lệnh điều kiện, lịch sự kiện, PWA (P5 bổ sung)
 
@@ -342,6 +344,17 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 
 **Demo:** mùa "Mỹ" và mùa "Nhật" chạy song song, bảng xếp hạng cập nhật sau giờ đóng cửa của từng sàn.
 
+## S18 — Vận hành, triển khai, bàn giao (P8 phần cuối)
+
+| Backlog | Liên kết |
+|---|---|
+| P8.2 Load test replay ×60 + k6, trên đủ tính năng S11–S17 | architecture §10 |
+| P8.4 Thuê VPS 8 GB (Hetzner CAX21 / VPS Việt Nam), Caddy TLS, `TRUST_PROXY`, CSP/HSTS, deploy, CI/CD | ADR-18, ADR-20 |
+| Phần còn lại của P8.1 (metrics Python) và P8.3 (`wal-g`, backup lên R2) | architecture §11 |
+| P8.6 Tài liệu as-built, báo cáo đồ án | |
+
+**Demo cuối:** hệ thống chạy trên VPS công khai; kịch bản demo đầy đủ từ đăng ký → giao dịch → cảnh báo → dashboard → backtest → bảng xếp hạng, cộng các tính năng S11–S17 đã giữ lại.
+
 ---
 
 ## Theo dõi rủi ro theo sprint
@@ -357,6 +370,8 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 | S14: spike F-23/F-25 không có nguồn? | Bỏ chức năng đó (BR-125, BR-130), dồn thời gian cho F-28 |
 | S15: Yahoo hoặc Alpaca chặn truy cập, hay yêu cầu gỡ? | Rủi ro điều khoản đã chấp nhận (business-spec §18.11); tạm dừng thị trường mất nguồn, giữ các thị trường còn lại |
 | S15: còn chậm > 1 tuần? | Cắt P9.3, rồi P9.2 |
+| Mỗi sprint S11–S17: kiểm "giống production" không đạt (vượt 8 GB, lỗi sau proxy)? | Sửa ngay trong sprint đó, không dồn sang S18 |
+| S17: còn chậm > 1 tuần? | Cắt P9.3 để giữ nguyên S18; S18 không bị cắt vì là điều kiện bàn giao |
 
 ## Retro
 
