@@ -29,6 +29,7 @@ import { notFoundProblem, PROBLEM_CONTENT_TYPE, toProblem } from "./problem.js";
 import { registerRateLimit } from "./rate-limit/plugin.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
+import { calendarRoutes } from "./calendar/routes.js";
 import { seasonRoutes } from "./seasons/routes.js";
 import { settingsRoutes } from "./settings/routes.js";
 import { tradingRoutes } from "./trading/routes.js";
@@ -135,6 +136,7 @@ function registerHttpRoutes(
   app.register(notificationsRoutes, buildNotificationsOptions(deps));
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(seasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(calendarRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(tradingRoutes, {
     prefix: API_PREFIX,

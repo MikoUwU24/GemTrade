@@ -303,6 +303,9 @@ jobs:
       - name: Run Playwright trading E2E
         run: pnpm --filter @gemtrade/web test:e2e:trading
 
+      - name: Run Playwright PWA E2E
+        run: pnpm --filter @gemtrade/web test:e2e:pwa
+
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@v4

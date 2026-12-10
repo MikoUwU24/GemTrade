@@ -230,6 +230,20 @@ services:
       - uptime_kuma_data:/app/data
     restart: unless-stopped
 
+  caddy:
+    # Local HTTPS edge for production-like E2E (`pnpm e2e:edge`); Apache-2.0, pinned.
+    image: caddy:2.8.4-alpine
+    profiles: ["edge"]
+    ports:
+      - "127.0.0.1:8443:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../apps/web/dist:/srv/web:ro
+      - caddy_data:/data
+    restart: unless-stopped
+
 volumes:
   pgdata:
   bronze:
@@ -238,3 +252,4 @@ volumes:
   prometheus_data:
   grafana_data:
   uptime_kuma_data:
+  caddy_data:

@@ -76,6 +76,7 @@ const CATEGORY_LABEL_VI: Readonly<Record<NotificationCategory, string>> = {
   margin: "Ký quỹ",
   expiry: "Đáo hạn",
   system: "Hệ thống",
+  calendar: "Lịch sự kiện",
 };
 
 function parseNotificationCursor(raw: string): NotificationCursor {

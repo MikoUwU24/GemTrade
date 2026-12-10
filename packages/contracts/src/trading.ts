@@ -39,27 +39,55 @@ export function isContinuousFuturesAlias(symbol: string): boolean {
   return (CONTINUOUS_FUTURES_ALIASES as readonly string[]).includes(symbol);
 }
 export const CLIENT_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Orders placed by a triggered conditional use `cond-<conditionalId>`; users may not take that namespace. */
+export const CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-";
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
 const SYMBOL_MAX_LENGTH = 20;
 
+export const CONDITIONAL_ORDER_TYPES = ["LO", "MKT"] as const;
+export const conditionalOrderTypeSchema = z.enum(CONDITIONAL_ORDER_TYPES);
+
+export const normalizedSymbolSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SYMBOL_MAX_LENGTH)
+  .transform((value) => value.toUpperCase());
+
+export const conditionalLegSchema = z
+  .object({
+    triggerPrice: z.int().positive(),
+    orderType: conditionalOrderTypeSchema,
+    limitPrice: z.int().positive().optional(),
+  })
+  .refine((leg) => (leg.orderType === "LO") === (leg.limitPrice !== undefined), {
+    message: "limitPrice is required for LO legs and forbidden for MKT legs",
+    path: ["limitPrice"],
+  });
+
+export const orderExitsSchema = z.object({
+  stopLoss: conditionalLegSchema.optional(),
+  takeProfit: conditionalLegSchema.optional(),
+});
+
 export const orderPlaceBodySchema = z
   .object({
     clientOrderId: z.string().regex(CLIENT_ORDER_ID_PATTERN),
-    symbol: z
-      .string()
-      .trim()
-      .min(1)
-      .max(SYMBOL_MAX_LENGTH)
-      .transform((value) => value.toUpperCase()),
+    symbol: normalizedSymbolSchema,
     side: orderSideSchema,
     type: orderTypeSchema,
     quantity: z.int().min(1).max(MAX_ORDER_QUANTITY),
     limitPrice: z.int().positive().optional(),
+    exits: orderExitsSchema.optional(),
   })
   .refine((body) => (body.type === "LO") === (body.limitPrice !== undefined), {
     message: "limitPrice is required for LO orders and forbidden for other order types",
     path: ["limitPrice"],
+  })
+  .refine((body) => !body.clientOrderId.startsWith(CONDITIONAL_CLIENT_ORDER_PREFIX), {
+    message: `clientOrderId must not start with "${CONDITIONAL_CLIENT_ORDER_PREFIX}" (reserved for conditional orders); choose another id`,
+    path: ["clientOrderId"],
   });
 
 export const orderSchema = z.object({
@@ -76,6 +104,8 @@ export const orderSchema = z.object({
   status: orderStatusSchema,
   placedAt: z.iso.datetime(),
   eligibleFrom: z.iso.datetime(),
+  /** Ids of the conditional exits created with this buy (`exits` on POST /orders); absent otherwise. */
+  exitConditionalOrderIds: z.array(z.uuid()).optional(),
   tradingDate: z.iso.date(),
 });
 
@@ -235,6 +265,9 @@ export type AccountPurpose = z.infer<typeof accountPurposeSchema>;
 export type InstrumentKind = z.infer<typeof instrumentKindSchema>;
 export type InstrumentStatus = z.infer<typeof instrumentStatusSchema>;
 export type OrderPlaceBody = z.infer<typeof orderPlaceBodySchema>;
+export type ConditionalOrderType = z.infer<typeof conditionalOrderTypeSchema>;
+export type ConditionalLeg = z.infer<typeof conditionalLegSchema>;
+export type OrderExits = z.infer<typeof orderExitsSchema>;
 export type Order = z.infer<typeof orderSchema>;
 export type Fill = z.infer<typeof fillSchema>;
 export type OrderDetail = z.infer<typeof orderDetailSchema>;

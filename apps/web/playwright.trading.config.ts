@@ -15,7 +15,7 @@ export default defineConfig({
   globalSetup: "./e2e/support/seed.ts",
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   testDir: "e2e",
-  testMatch: /trading\.spec\.ts/,
+  testMatch: /(trading|conditional|calendar)\.spec\.ts/,
   workers: 1,
   use: { baseURL: WEB_ORIGIN, browserName: "chromium" },
   webServer: [

@@ -89,6 +89,13 @@ export interface BacktestRuns {
   warnings: Generated<string[]>;
 }
 
+export interface CalendarRemindersSent {
+  created_at: Generated<Timestamp>;
+  event_key: string;
+  trading_date: string;
+  user_id: string;
+}
+
 export interface CashBalances {
   account_id: string;
   available: Generated<number>;
@@ -103,6 +110,31 @@ export interface CompanyProfiles {
   name_vi: string | null;
   source: string;
   symbol: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface ConditionalOrders {
+  account_id: string;
+  cancel_reason: string | null;
+  client_request_id: string;
+  created_at: Timestamp;
+  eligible_from: Timestamp;
+  expires_on: string;
+  id: Generated<string>;
+  kind: string;
+  limit_price: number | null;
+  oco_group_id: string | null;
+  order_type: string;
+  parent_order_id: string | null;
+  qty: number;
+  reject_code: string | null;
+  reject_detail: string | null;
+  side: Generated<string>;
+  status: Generated<string>;
+  symbol: string;
+  trigger_price: number;
+  triggered_bar_ts: Timestamp | null;
+  triggered_order_id: string | null;
   updated_at: Generated<Timestamp>;
 }
 
@@ -616,8 +648,10 @@ export interface DB {
   auth_tokens: AuthTokens;
   backtest_results: BacktestResults;
   backtest_runs: BacktestRuns;
+  calendar_reminders_sent: CalendarRemindersSent;
   cash_balances: CashBalances;
   company_profiles: CompanyProfiles;
+  conditional_orders: ConditionalOrders;
   continuous_futures: ContinuousFutures;
   corporate_action_observations: CorporateActionObservations;
   corporate_actions: CorporateActions;

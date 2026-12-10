@@ -52,6 +52,9 @@ describe("formatNotification", () => {
         status: "done",
         tradeCount: 12,
       },
+      conditional_triggered: { symbol: "FPT", kind: "stop_loss", quantity: 100, triggerPrice: AVG_PRICE, orderType: "MKT" },
+      conditional_rejected: { symbol: "FPT", kind: "take_profit", triggerPrice: 50_000, rejectCode: "ORDER_POSITION_INSUFFICIENT" },
+      calendar_event: { symbol: "FPT", kind: "ex_date", date: "2030-03-05", title: "FPT giao dịch không hưởng quyền" },
     };
 
     for (const type of NOTIFICATION_TYPES) {
@@ -155,5 +158,37 @@ describe("formatNotification backtest_done", () => {
     });
     expect(backtestFailed.title).toContain("thất bại");
     expect(backtestFailed.href).toBe("/backtest");
+  });
+});
+
+describe("formatNotification conditional and calendar types (F-26, F-27)", () => {
+  it("titles a triggered stop-loss with side, quantity and the vi-VN trigger price, linking to /trade", () => {
+    const display = formatNotification({
+      type: "conditional_triggered",
+      payload: { symbol: "FPT", kind: "stop_loss", quantity: 100, triggerPrice: AVG_PRICE, orderType: "MKT" },
+    });
+    expect(display.title).toBe("Lệnh điều kiện đã kích hoạt: FPT bán 100 @ 44.500");
+    expect(display.body).toBe("Lệnh cắt lỗ FPT chạm giá 44.500 và đã đặt lệnh bán 100 cổ phiếu (MKT).");
+    expect(display.href).toBe("/trade");
+  });
+
+  it("explains a rejected conditional with the Vietnamese reason for its problem code", () => {
+    const display = formatNotification({
+      type: "conditional_rejected",
+      payload: { symbol: "FPT", kind: "take_profit", triggerPrice: 50_000, rejectCode: "ORDER_POSITION_INSUFFICIENT" },
+    });
+    expect(display.title).toBe("Lệnh điều kiện bị từ chối: FPT");
+    expect(display.body).toBe(
+      "Lệnh chốt lời FPT chạm giá 50.000 nhưng không đặt được lệnh: Số lượng chứng khoán khả dụng không đủ.",
+    );
+  });
+
+  it("dates a calendar reminder dd/mm/yyyy and links to /calendar", () => {
+    const display = formatNotification({
+      type: "calendar_event",
+      payload: { symbol: "FPT", kind: "ex_date", date: "2030-03-05", title: "FPT giao dịch không hưởng quyền" },
+    });
+    expect(display.title).toBe("Lịch sự kiện 05/03/2030: FPT giao dịch không hưởng quyền");
+    expect(display.href).toBe("/calendar");
   });
 });

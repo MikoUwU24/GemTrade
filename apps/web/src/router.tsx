@@ -25,6 +25,9 @@ import { RegisterPage } from "./pages/auth/RegisterPage";
 import { ResetPasswordPage } from "./pages/auth/ResetPasswordPage";
 import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
+import { CalendarPage, type CalendarSearch } from "./pages/calendar/CalendarPage";
+import { monthOf, weekOf } from "./pages/calendar/calendar-grid";
+import { calendarScopeSchema } from "@gemtrade/contracts";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { HomePage } from "./pages/home/HomePage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
@@ -300,6 +303,42 @@ const adminSeasonsRoute = createRoute({
   },
 });
 
+const VN_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+const isoMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+
+// Defaults are read at parse time so "today" follows the VN calendar, not the build date.
+const calendarSearchSchema = z.object({
+  view: z.enum(["month", "week"]).catch("month").default("month"),
+  month: isoMonth.optional().catch(undefined),
+  week: z.iso.date().optional().catch(undefined),
+  scope: calendarScopeSchema.catch("all").default("all"),
+});
+
+function resolveCalendarSearch(search: z.infer<typeof calendarSearchSchema>): CalendarSearch {
+  const today = VN_DATE_FORMAT.format(new Date());
+  return {
+    view: search.view,
+    month: search.month ?? monthOf(today),
+    week: weekOf(search.week ?? today),
+    scope: search.scope,
+  };
+}
+
+const calendarRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/calendar",
+  validateSearch: calendarSearchSchema,
+  component: function CalendarRoute() {
+    const search = resolveCalendarSearch(calendarRoute.useSearch());
+    const navigate = calendarRoute.useNavigate();
+    const handleSearchChange = useCallback(
+      (next: CalendarSearch) => void navigate({ search: next, replace: true }),
+      [navigate],
+    );
+    return <CalendarPage search={search} onSearchChange={handleSearchChange} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   marketRoute,
@@ -311,6 +350,7 @@ const routeTree = rootRoute.addChildren([
   seasonsRoute,
   seasonDetailRoute,
   leaderboardRoute,
+  calendarRoute,
   adminSeasonsRoute,
   symbolRoute,
   tradeRoute,

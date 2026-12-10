@@ -8,39 +8,30 @@ import { UserMenu } from "./UserMenu";
 const NAV_CLASS =
   "border-b-2 border-transparent px-1 py-3 text-sm whitespace-nowrap text-muted-foreground hover:text-foreground data-[status=active]:border-primary data-[status=active]:font-semibold data-[status=active]:text-foreground";
 
+const NAV_LINKS = [
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/market", label: "Toàn cảnh" },
+  { to: "/board", label: "Bảng giá" },
+  { to: "/screener", label: "Bộ lọc" },
+  { to: "/trade", label: "Giao dịch" },
+  { to: "/calendar", label: "Lịch sự kiện" },
+  { to: "/alerts", label: "Cảnh báo" },
+  { to: "/backtest", label: "Backtest" },
+  { to: "/seasons", label: "Thi đấu" },
+  { to: "/leaderboard", label: "Xếp hạng" },
+] as const;
+
 export function AppHeader() {
   const { me } = useMe();
   return (
     <header className="flex flex-wrap items-center gap-x-5 border-b bg-panel px-4">
       <span className="ticker text-base">GemTrade</span>
       <nav aria-label="Trang chính" className="flex gap-4">
-        <Link to="/dashboard" className={NAV_CLASS}>
-          Dashboard
-        </Link>
-        <Link to="/market" className={NAV_CLASS}>
-          Toàn cảnh
-        </Link>
-        <Link to="/board" className={NAV_CLASS}>
-          Bảng giá
-        </Link>
-        <Link to="/screener" className={NAV_CLASS}>
-          Bộ lọc
-        </Link>
-        <Link to="/trade" className={NAV_CLASS}>
-          Giao dịch
-        </Link>
-        <Link to="/alerts" className={NAV_CLASS}>
-          Cảnh báo
-        </Link>
-        <Link to="/backtest" className={NAV_CLASS}>
-          Backtest
-        </Link>
-        <Link to="/seasons" className={NAV_CLASS}>
-          Thi đấu
-        </Link>
-        <Link to="/leaderboard" className={NAV_CLASS}>
-          Xếp hạng
-        </Link>
+        {NAV_LINKS.map((link) => (
+          <Link key={link.to} to={link.to} className={NAV_CLASS}>
+            {link.label}
+          </Link>
+        ))}
         {me?.role === "admin" && (
           <Link to="/admin/seasons" className={NAV_CLASS}>
             Quản trị mùa giải

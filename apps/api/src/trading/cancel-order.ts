@@ -2,7 +2,7 @@ import type { Order } from "@gemtrade/contracts";
 import { AccountLockTimeout, closeOrder, lockAccount, lockAccountOrder } from "@gemtrade/trading-store";
 
 import { ProblemError } from "../problem.js";
-import type { TradingDeps } from "./place-order.js";
+import type { TradingDeps } from "./trading-deps.js";
 import { publishOrderChanged } from "./publish.js";
 import { toOrderDto } from "./views.js";
 

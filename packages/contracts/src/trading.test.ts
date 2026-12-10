@@ -46,6 +46,13 @@ describe("orderPlaceBodySchema", () => {
   });
 });
 
+describe("reserved conditional client ids", () => {
+  it("rejects a user clientOrderId with the matcher's cond- prefix and keeps other ids", () => {
+    expect(orderPlaceBodySchema.safeParse({ ...VALID_LO_ORDER, clientOrderId: "cond-1234" }).success).toBe(false);
+    expect(orderPlaceBodySchema.safeParse({ ...VALID_LO_ORDER, clientOrderId: "condor-1" }).success).toBe(true);
+  });
+});
+
 describe("trading ws & problem codes", () => {
   it("order_changed is a valid user event", () => {
     expect(

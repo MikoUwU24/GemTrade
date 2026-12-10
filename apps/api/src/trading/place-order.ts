@@ -1,52 +1,42 @@
-import { randomUUID } from "node:crypto";
-
-import { type AccountKind, type Order, type OrderPlaceBody, seasonStatus } from "@gemtrade/contracts";
+import type { AccountKind, Order, OrderPlaceBody } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import {
-  basePolicy,
-  derivativesPolicy,
-  eligibleFromMs,
-  orderRequestFingerprint,
-  type PriceLimits,
-  type RuleSet,
-  type TradableInstrument,
-  tradingDateOf,
-} from "@gemtrade/trading-core";
+import { basePolicy, derivativesPolicy, orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout,
+  checkAccountCanTrade,
+  type ConditionalOrderRow,
+  findConditionalOrdersByRequest,
   findOrderByClientId,
-  insertOrder,
+  insertConditionalOrders,
   loadLastTradingDate,
   loadPriceLimits,
   loadTradableInstrument,
   lockAccount,
-  postJournal,
-  readBalances,
+  type LockedAccount,
+  placeBaseOrderInTx,
   resolveFuturesAlias,
 } from "@gemtrade/trading-store";
-import type { FastifyBaseLogger } from "fastify";
-import type { Redis } from "ioredis";
 import type { Kysely, Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
+import {
+  assertBaseAccount,
+  assertConditionalCapacity,
+  assertValidDraft,
+  buildConditionalRows,
+  conditionalExpiryDate,
+  legsOf,
+} from "./conditional-orders.js";
 import { readMarketPhase } from "./market-phase.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
 import { publishOrderPlaced } from "./publish.js";
-import type { RulesCache } from "./rules-cache.js";
+import type { TradingDeps } from "./trading-deps.js";
 import { toOrderDto } from "./views.js";
 
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-
-export interface TradingDeps {
-  readonly db: Kysely<DB>;
-  readonly redis: Redis;
-  readonly marketClock: () => Date;
-  readonly rules: RulesCache;
-  readonly log: FastifyBaseLogger;
-}
 
 export interface PlaceOrderRequest {
   readonly accountId: string;
@@ -130,87 +120,83 @@ async function prefetchOrderContext(
   }
 }
 
-async function postHoldJournal(
+async function insertBaseOrder(
   trx: Transaction<DB>,
   input: {
-    readonly accountId: string;
-    readonly orderId: string;
-    readonly symbol: string;
-    readonly side: OrderPlaceBody["side"];
-    readonly quantity: number;
-    readonly holdCash: number;
-    readonly tradingDate: string;
-    readonly now: Date;
-  },
-): Promise<void> {
-  const postings = basePolicy.holdPostings({
-    accountId: input.accountId,
-    symbol: input.symbol,
-    side: input.side,
-    quantity: input.quantity,
-    holdCash: input.holdCash,
-  });
-  if (postings.length === 0) return;
-  await postJournal(trx, {
-    accountId: input.accountId,
-    kind: "order_hold",
-    refType: "order",
-    refId: input.orderId,
-    tradingDate: input.tradingDate,
-    occurredAt: input.now,
-    idempotencyKey: `hold:${input.orderId}`,
-    postings,
-  });
-}
-
-async function insertAndHoldOrder(
-  trx: Transaction<DB>,
-  input: {
-    readonly accountId: string;
+    readonly account: LockedAccount;
     readonly body: OrderPlaceBody;
-    readonly instrument: TradableInstrument;
-    readonly phase: Awaited<ReturnType<typeof readMarketPhase>>;
-    readonly limits: PriceLimits;
-    readonly rules: RuleSet;
+    readonly context: OrderContext;
     readonly fingerprint: string;
     readonly now: Date;
     readonly tradingDate: string;
   },
 ): Promise<Order> {
-  const { accountId, body, instrument, phase, limits, rules, fingerprint, now, tradingDate } = input;
-  const draft = { side: body.side, type: body.type, quantity: body.quantity, limitPrice: body.limitPrice ?? null };
-  const balances = await readBalances(trx, { accountId, symbol: instrument.symbol });
-  const check = basePolicy.checkOrder({ draft, instrument, phase, limits, rules, balances });
-  if (!check.ok) throw new ProblemError(HTTP_UNPROCESSABLE, check.code, check.detail);
-  const orderId = randomUUID();
-  const inserted = await insertOrder(trx, {
-    id: orderId,
-    account_id: accountId,
-    client_order_id: body.clientOrderId,
-    symbol: instrument.symbol,
-    market: instrument.exchange,
-    side: draft.side,
-    type: draft.type,
-    qty: draft.quantity,
-    limit_price: draft.limitPrice,
-    hold_price: check.holdPrice,
-    held_cash_remaining: check.holdCash,
-    request_fingerprint: fingerprint,
-    placed_at: now,
-    eligible_from: new Date(eligibleFromMs({ placedAtMs: now.getTime(), type: draft.type })),
-    trading_date: tradingDate,
+  const { body } = input;
+  const result = await placeBaseOrderInTx(trx, {
+    account: input.account,
+    draft: {
+      clientOrderId: body.clientOrderId,
+      side: body.side,
+      type: body.type,
+      quantity: body.quantity,
+      limitPrice: body.limitPrice ?? null,
+    },
+    context: input.context,
+    fingerprint: input.fingerprint,
+    now: input.now,
+    tradingDate: input.tradingDate,
+    origin: "user",
   });
-  await postHoldJournal(trx, {
-    accountId,
-    orderId,
-    symbol: instrument.symbol,
-    side: draft.side,
-    quantity: draft.quantity,
-    holdCash: check.holdCash,
-    tradingDate,
-    now,
-  });
-  return toOrderDto(inserted);
+  if (!result.ok) throw new ProblemError(result.status, result.code, result.detail);
+  return toOrderDto(result.order);
+}
+
+/**
+ * R3: exits attached to a buy are created in the parent's transaction with `parent_order_id`;
+ * no position check (the parent has not filled yet). Any failure rolls the parent back too.
+ */
+async function insertAttachedExits(
+  trx: Transaction<DB>,
+  input: {
+    readonly account: LockedAccount;
+    readonly body: OrderPlaceBody;
+    readonly order: Order;
+    readonly context: OrderContext;
+    readonly now: Date;
+    readonly expiresOn: string;
+  },
+): Promise<string[]> {
+  const { account, body, order, context } = input;
+  const legs = legsOf(body.exits ?? {});
+  if (legs.length === 0) return [];
+  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules });
+  await assertConditionalCapacity(trx, { accountId: account.id, newLegs: legs.length });
+  const rows = await insertConditionalOrders(
+    trx,
+    buildConditionalRows({
+      accountId: account.id,
+      clientRequestId: body.clientOrderId,
+      symbol: order.symbol,
+      quantity: body.quantity,
+      legs,
+      parentOrderId: order.id,
+      now: input.now,
+      expiresOn: input.expiresOn,
+    }),
+  );
+  return rows.map((row) => row.id);
+}
+
+function assertExitsAllowed(account: LockedAccount, body: OrderPlaceBody): void {
+  if (body.exits === undefined) return;
+  assertBaseAccount(account);
+  if (body.side !== "buy") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "CONDITIONAL_ACCOUNT_KIND",
+      "Stop-loss / take-profit exits can be attached to buy orders only; place a standalone conditional order for a position.",
+    );
+  }
 }
 
 async function prefetchAccountMarks(
@@ -224,37 +210,53 @@ async function prefetchAccountMarks(
   return readFuturesMarks(deps, { symbols, tradingDate: input.tradingDate });
 }
 
-async function assertSeasonRunningForOrder(
+/** Same clientOrderId + fingerprint returns the stored order (with its attached exits); a different body is 409. */
+async function findReplayedOrder(
   trx: Transaction<DB>,
-  seasonId: string | null,
-  tradingDate: string,
-): Promise<void> {
-  if (seasonId === null) {
-    throw new ProblemError(HTTP_CONFLICT, "SEASON_NOT_RUNNING", "Competition account is not linked to a season.");
-  }
-  const season = await trx
-    .selectFrom("seasons")
-    .select(["starts_on", "ends_on", "cancelled_at"])
-    .where("id", "=", seasonId)
-    .executeTakeFirst();
-  const status =
-    season === undefined
-      ? "unknown"
-      : seasonStatus(
-          {
-            startsOn: season.starts_on,
-            endsOn: season.ends_on,
-            cancelledAt: season.cancelled_at === null ? null : season.cancelled_at.toISOString(),
-          },
-          tradingDate,
-        );
-  if (status !== "running") {
+  input: { readonly accountId: string; readonly body: OrderPlaceBody; readonly fingerprint: string },
+): Promise<Order | undefined> {
+  const { accountId, body, fingerprint } = input;
+  const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
+  if (existing === undefined) return undefined;
+  if (existing.request_fingerprint !== fingerprint) {
     throw new ProblemError(
       HTTP_CONFLICT,
-      "SEASON_NOT_RUNNING",
-      `Season ${seasonId} is not running (status: ${status}); orders are allowed only during a running season.`,
+      "ORDER_IDEMPOTENCY_KEY_REUSED",
+      `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
     );
   }
+  const stored = await findConditionalOrdersByRequest(trx, { accountId, clientRequestId: body.clientOrderId });
+  const exits = stored.filter((row) => row.parent_order_id === existing.id);
+  if (!sameExits(exits, body.exits === undefined ? [] : legsOf(body.exits))) {
+    throw new ProblemError(
+      HTTP_CONFLICT,
+      "ORDER_IDEMPOTENCY_KEY_REUSED",
+      `clientOrderId ${body.clientOrderId} was already used with different stop-loss / take-profit exits; send a new clientOrderId.`,
+    );
+  }
+  const order = toOrderDto(existing);
+  if (body.exits === undefined) return order;
+  return { ...order, exitConditionalOrderIds: exits.map((row) => row.id) };
+}
+
+/** The exits of a replay must match what the first request stored (both sorted stop_loss first). */
+function sameExits(
+  stored: readonly Pick<ConditionalOrderRow, "kind" | "trigger_price" | "order_type" | "limit_price">[],
+  legs: ReturnType<typeof legsOf>,
+): boolean {
+  return (
+    stored.length === legs.length &&
+    stored.every((row, index) => {
+      const draft = legs[index];
+      return (
+        draft !== undefined &&
+        row.kind === draft.kind &&
+        row.trigger_price === draft.leg.triggerPrice &&
+        row.order_type === draft.leg.orderType &&
+        row.limit_price === (draft.leg.limitPrice ?? null)
+      );
+    })
+  );
 }
 
 async function executePlaceOrderTx(
@@ -268,29 +270,18 @@ async function executePlaceOrderTx(
     readonly tradingDate: string;
     readonly marks: ReadonlyMap<string, number>;
     readonly requestedSymbol: string | null;
+    readonly exitsExpireOn: string | null;
   },
 ): Promise<{ readonly order: Order; readonly created: boolean }> {
-  const { accountId, body, fingerprint, prefetched, now, tradingDate, marks, requestedSymbol } = context;
+  const { accountId, body, fingerprint, prefetched, now, tradingDate, marks, requestedSymbol, exitsExpireOn } = context;
   return db.transaction().execute(async (trx) => {
     const account = await lockAccountOrThrow(trx, accountId);
-    if (account.status !== "active") {
-      throw new ProblemError(HTTP_CONFLICT, "ACCOUNT_STATUS_INACTIVE", `Account ${accountId} is ${account.status}.`);
-    }
-    if (account.purpose === "competition") {
-      await assertSeasonRunningForOrder(trx, account.seasonId, tradingDate);
-    }
-    const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
-    if (existing !== undefined) {
-      if (existing.request_fingerprint === fingerprint) {
-        return { order: toOrderDto(existing), created: false };
-      }
-      throw new ProblemError(
-        HTTP_CONFLICT,
-        "ORDER_IDEMPOTENCY_KEY_REUSED",
-        `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
-      );
-    }
+    const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
+    if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
+    const replayed = await findReplayedOrder(trx, { accountId, body, fingerprint });
+    if (replayed !== undefined) return { order: replayed, created: false };
     if (!prefetched.ok) throw prefetched.error;
+    assertExitsAllowed(account, body);
     const order =
       account.kind === "derivatives"
         ? await insertFuturesOrder(trx, {
@@ -303,8 +294,17 @@ async function executePlaceOrderTx(
             marks,
             requestedSymbol,
           })
-        : await insertAndHoldOrder(trx, { accountId, body, ...prefetched.value, fingerprint, now, tradingDate });
-    return { order, created: true };
+        : await insertBaseOrder(trx, { account, body, context: prefetched.value, fingerprint, now, tradingDate });
+    if (exitsExpireOn === null) return { order, created: true };
+    const exitConditionalOrderIds = await insertAttachedExits(trx, {
+      account,
+      body,
+      order,
+      context: prefetched.value,
+      now,
+      expiresOn: exitsExpireOn,
+    });
+    return { order: { ...order, exitConditionalOrderIds }, created: true };
   });
 }
 
@@ -336,6 +336,7 @@ export async function placeOrder(
     prefetchAccountMarks(deps, { accountId, accountKind, tradingDate }),
   ]);
 
+  const exitsExpireOn = body.exits === undefined ? null : await conditionalExpiryDate(deps.db, tradingDate);
   const outcome = await executePlaceOrderTx(deps.db, {
     accountId,
     body,
@@ -345,6 +346,7 @@ export async function placeOrder(
     tradingDate,
     marks,
     requestedSymbol,
+    exitsExpireOn,
   });
 
   if (outcome.created) {

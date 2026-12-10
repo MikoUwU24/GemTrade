@@ -186,6 +186,16 @@ describe("ticket identity & labels", () => {
     expect(createTicketIdentity(key).clientOrderId).not.toBe(first.clientOrderId);
   });
 
+  it("changing the attached exits of a retried buy gets a new clientOrderId (R3)", () => {
+    const ticket: OrderTicket = { side: "buy", type: "LO", quantity: 100, price: 44_500 };
+    const first = createTicketIdentity(ticketKeyFor({ symbol: "FPT", ticket }));
+    const withStop = ticketKeyFor({ symbol: "FPT", ticket, exits: { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } } });
+    expect(identityForAttempt(first, withStop).clientOrderId).not.toBe(first.clientOrderId);
+    expect(withStop).toBe(
+      ticketKeyFor({ symbol: "FPT", ticket, exits: { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } } }),
+    );
+  });
+
   it("the same ticket on another symbol gets a new clientOrderId (review M-6)", () => {
     const ticket: OrderTicket = { side: "buy", type: "LO", quantity: 1, price: 13_000 };
     const first = createTicketIdentity(ticketKeyFor({ symbol: "VN30F1M", ticket }));

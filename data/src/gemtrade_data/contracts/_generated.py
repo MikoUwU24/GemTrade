@@ -252,6 +252,8 @@ class Job(StrEnum):
     mark_to_market = "mark-to-market"
     reconcile_ledger = "reconcile-ledger"
     screen_diff = "screen-diff"
+    expire_conditional_orders = "expire-conditional-orders"
+    calendar_reminders = "calendar-reminders"
 
 
 class Status(StrEnum):
@@ -683,12 +685,15 @@ class NotificationType(StrEnum):
     alert_expired = "alert_expired"
     alert_disabled = "alert_disabled"
     order_filled = "order_filled"
+    conditional_triggered = "conditional_triggered"
+    conditional_rejected = "conditional_rejected"
     margin_warning = "margin_warning"
     margin_liquidation = "margin_liquidation"
     futures_settled = "futures_settled"
     email_limit_reached = "email_limit_reached"
     screen_changed = "screen_changed"
     backtest_done = "backtest_done"
+    calendar_event = "calendar_event"
 
 
 class BacktestStatus(StrEnum):

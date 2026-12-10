@@ -10,7 +10,7 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Mailer } from "@gemtrade/mailer";
-import { signUnsubscribe } from "@gemtrade/notification-store";
+import { isDefaultOffCategory, signUnsubscribe } from "@gemtrade/notification-store";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import type { WorkerLogger } from "../publish.js";
@@ -183,31 +183,46 @@ async function recoverStaleSending(db: Kysely<DB>, now: Date): Promise<void> {
     .execute();
 }
 
-async function loadDisabledPreferenceKeys(
+interface PreferenceOverrides {
+  readonly disabled: ReadonlySet<string>;
+  readonly enabled: ReadonlySet<string>;
+}
+
+async function loadPreferenceOverrides(
   trx: Transaction<DB>,
   userIds: readonly string[],
-): Promise<ReadonlySet<string>> {
+): Promise<PreferenceOverrides> {
   const rows = await trx
     .selectFrom("notification_preferences")
-    .select(["user_id", "category", "channel"])
+    .select(["user_id", "category", "channel", "enabled"])
     .where("user_id", "in", [...new Set(userIds)])
-    .where("enabled", "=", false)
     .execute();
-  return new Set(rows.map((row) => `${row.user_id}:${row.category}:${row.channel}`));
+  const keyOf = (row: (typeof rows)[number]) => `${row.user_id}:${row.category}:${row.channel}`;
+  return {
+    disabled: new Set(rows.filter((row) => !row.enabled).map(keyOf)),
+    enabled: new Set(rows.filter((row) => row.enabled).map(keyOf)),
+  };
+}
+
+/** Re-checked at send time: a default-off category (BR-129) needs a live opt-in row, not only an absent opt-out. */
+function isChannelAllowed(item: ClaimedDelivery, overrides: PreferenceOverrides): boolean {
+  const category = CATEGORY_OF[item.notification.type];
+  const key = `${item.userId}:${category}:${item.channel}`;
+  if (overrides.disabled.has(key)) return false;
+  return !isDefaultOffCategory(category) || overrides.enabled.has(key);
 }
 
 function splitByPreference(
   claimed: readonly ClaimedDelivery[],
-  disabledKeys: ReadonlySet<string>,
+  overrides: PreferenceOverrides,
 ): { readonly toSend: readonly ClaimedDelivery[]; readonly toSkipIds: readonly string[] } {
   const toSend: ClaimedDelivery[] = [];
   const toSkipIds: string[] = [];
   for (const item of claimed) {
-    const category = CATEGORY_OF[item.notification.type];
-    if (disabledKeys.has(`${item.userId}:${category}:${item.channel}`)) {
-      toSkipIds.push(item.deliveryId);
-    } else {
+    if (isChannelAllowed(item, overrides)) {
       toSend.push(item);
+    } else {
+      toSkipIds.push(item.deliveryId);
     }
   }
   return { toSend, toSkipIds };
@@ -256,11 +271,11 @@ async function claimDueDeliveries(
     const claimed = await selectDueDeliveries(trx, now, options);
     if (claimed.length === 0) return [];
 
-    const disabledKeys = await loadDisabledPreferenceKeys(
+    const overrides = await loadPreferenceOverrides(
       trx,
       claimed.map((item) => item.userId),
     );
-    const { toSend, toSkipIds } = splitByPreference(claimed, disabledKeys);
+    const { toSend, toSkipIds } = splitByPreference(claimed, overrides);
 
     if (toSkipIds.length > 0) {
       await trx
@@ -441,6 +456,8 @@ function resolveNotificationUrl(notification: Notification, appOrigin: string): 
         : `${appOrigin}/symbol/${encodeURIComponent(symbol)}`;
     }
     case "order_filled":
+    case "conditional_triggered":
+    case "conditional_rejected":
     case "margin_warning":
     case "margin_liquidation":
     case "futures_settled":
@@ -451,6 +468,8 @@ function resolveNotificationUrl(notification: Notification, appOrigin: string): 
       return `${appOrigin}/screener`;
     case "backtest_done":
       return `${appOrigin}/backtest`;
+    case "calendar_event":
+      return `${appOrigin}/calendar`;
   }
 }
 

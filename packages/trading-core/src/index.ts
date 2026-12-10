@@ -1,5 +1,16 @@
 export { atoAuctionBarStartMs, isAtoLapsedAt } from "./auction.js";
 export { nextAverageCost } from "./average-cost.js";
+export {
+  conditionalTriggerQuantity,
+  isConditionalTriggered,
+  settlementGate,
+  checkConditionalLegs,
+  validateConditionalDraft,
+  type ConditionalDraftIssue,
+  type ConditionalDraftLeg,
+  type ConditionalDraftResult,
+  type ConditionalKind,
+} from "./conditional.js";
 export { basePolicy, FillAboveHoldPriceError } from "./base-policy.js";
 export {
   averageCostAfterStockDividend,

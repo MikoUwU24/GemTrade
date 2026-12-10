@@ -590,7 +590,9 @@
             "expire-instruments",
             "mark-to-market",
             "reconcile-ledger",
-            "screen-diff"
+            "screen-diff",
+            "expire-conditional-orders",
+            "calendar-reminders"
           ]
         },
         "tradingDate": {
@@ -1456,12 +1458,15 @@
         "alert_expired",
         "alert_disabled",
         "order_filled",
+        "conditional_triggered",
+        "conditional_rejected",
         "margin_warning",
         "margin_liquidation",
         "futures_settled",
         "email_limit_reached",
         "screen_changed",
-        "backtest_done"
+        "backtest_done",
+        "calendar_event"
       ],
       "title": "NotificationType"
     },

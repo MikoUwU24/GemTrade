@@ -2,6 +2,7 @@ import {
   CONTINUOUS_FUTURES_ALIASES,
   type AccountKind,
   type Order,
+  type OrderExits,
   type OrderSide,
   type OrderType,
   type TradingInfo,
@@ -27,8 +28,11 @@ import {
   type TicketEstimate,
   type TicketIdentity,
 } from "./order-ticket";
+import { ExitsFields } from "./ConditionalOrderForm";
+import { buildExits, EMPTY_EXITS, type ExitsDraft } from "./conditional-form";
 import { usePlaceOrder } from "./use-trading";
 import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
+import { OFFLINE_ORDER_HINT, useOnline } from "../pwa/use-online";
 
 const ORDER_TYPES_BASE: readonly OrderType[] = ["LO", "MKT", "ATO", "ATC"];
 const ORDER_TYPES_FUTURES: readonly OrderType[] = ["LO", "MKT"];
@@ -241,14 +245,37 @@ function TicketInputs({
   );
 }
 
+/** Client checks for the ticket and any attached exits; `attached` is set only when both pass. */
+function prepareSubmission(
+  ticket: OrderTicket,
+  context: TicketContext,
+  exits: ExitsDraft | null,
+): { readonly errors: readonly string[]; readonly attached: OrderExits | null } {
+  const builtExits = exits === null ? null : buildExits(exits, context.info);
+  const errors = [...validateTicket(ticket, context), ...(builtExits?.ok === false ? builtExits.errors : [])];
+  return { errors, attached: builtExits?.ok === true ? builtExits.value : null };
+}
+
+function serverErrorMessage(error: unknown, ticket: OrderTicket, context: TicketContext): string {
+  const coveredBySettlement =
+    error instanceof ApiError &&
+    error.code === "ORDER_POSITION_INSUFFICIENT" &&
+    context.position !== undefined &&
+    ticket.quantity <= context.position.available + context.position.pending;
+  const t2 = coveredBySettlement && context.position ? formatPendingT2Message(context.position) : null;
+  return t2 ?? messageForError(error);
+}
+
 function useOrderSubmission(input: {
   readonly accountId: string;
   readonly symbol: string;
   readonly ticket: OrderTicket;
   readonly context: TicketContext;
+  /** Attached exits (R3) when the buy-side "kèm theo" section is open; null otherwise. */
+  readonly exits: ExitsDraft | null;
   readonly onPlaced?: (order: Order) => void;
 }) {
-  const { accountId, symbol, ticket, context, onPlaced } = input;
+  const { accountId, symbol, ticket, context, exits, onPlaced } = input;
   const placeOrder = usePlaceOrder(accountId);
   const [clientErrors, setClientErrors] = useState<readonly string[]>([]);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -256,11 +283,11 @@ function useOrderSubmission(input: {
 
   const submit = useCallback(async () => {
     setServerError(null);
-    const errors = validateTicket(ticket, context);
+    const { errors, attached } = prepareSubmission(ticket, context, exits);
     setClientErrors(errors);
     if (errors.length > 0) return;
 
-    const ticketKey = ticketKeyFor({ symbol, ticket });
+    const ticketKey = ticketKeyFor({ symbol, ticket, exits: attached });
     const identity = identityForAttempt(identityReference.current, ticketKey);
     identityReference.current = identity;
     try {
@@ -271,6 +298,7 @@ function useOrderSubmission(input: {
         type: ticket.type,
         quantity: ticket.quantity,
         ...(ticket.type === "LO" && ticket.price !== null ? { limitPrice: ticket.price } : {}),
+        ...(attached === null ? {} : { exits: attached }),
       });
       identityReference.current = createTicketIdentity(ticketKey);
       onPlaced?.(order);
@@ -279,18 +307,49 @@ function useOrderSubmission(input: {
       if (error instanceof ApiError && error.code === "ORDER_IDEMPOTENCY_KEY_REUSED") {
         identityReference.current = createTicketIdentity(ticketKey);
       }
-      const t2 =
-        error instanceof ApiError &&
-        error.code === "ORDER_POSITION_INSUFFICIENT" &&
-        context.position &&
-        ticket.quantity <= context.position.available + context.position.pending
-          ? formatPendingT2Message(context.position)
-          : null;
-      setServerError(t2 ?? messageForError(error));
+      setServerError(serverErrorMessage(error, ticket, context));
     }
-  }, [context, onPlaced, placeOrder, symbol, ticket]);
+  }, [context, exits, onPlaced, placeOrder, symbol, ticket]);
 
   return { submit, clientErrors, serverError, isPending: placeOrder.isPending };
+}
+
+function AttachedExits({
+  open,
+  onToggle,
+  value,
+  onChange,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+  readonly value: ExitsDraft;
+  readonly onChange: (next: ExitsDraft) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="self-start text-xs font-medium text-primary hover:underline"
+      >
+        Cắt lỗ / Chốt lời kèm theo
+      </button>
+      {open && <ExitsFields value={value} onChange={onChange} />}
+    </div>
+  );
+}
+
+/** R2/R3: exits attach to base-account buys only; `exits` is null while the section is closed. */
+function useAttachedExits(canAttachExits: boolean) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState<ExitsDraft>(EMPTY_EXITS);
+  const onToggle = useCallback(() => setOpen((previous) => !previous), []);
+  return {
+    canAttachExits,
+    exits: canAttachExits && open ? value : null,
+    exitsPanel: { open, onToggle, value, onChange: setValue },
+  };
 }
 
 function TicketErrors({
@@ -323,8 +382,23 @@ function OrderFormHeader({ symbol, info }: { readonly symbol: string; readonly i
   );
 }
 
+function useTicket(values: Partial<FormValues>, priceScale: number): OrderTicket {
+  const side = values.side ?? "buy";
+  const orderType = values.type ?? "LO";
+  return useMemo(
+    () => ({
+      side,
+      type: orderType,
+      quantity: parseQuantityInput(values.quantity ?? "") ?? 0,
+      price: orderType === "LO" ? parsePriceInput(values.priceText ?? "", priceScale) : null,
+    }),
+    [side, orderType, values.quantity, values.priceText, priceScale],
+  );
+}
+
 export function OrderForm({ accountId, accountKind, symbol, context, onSelectSymbol, onPlaced }: OrderFormProperties) {
   const { info } = context;
+  const isOnline = useOnline();
   const isFutures = info.futures !== null;
   const mismatch = accountMismatchMessage(accountKind, info);
   const form = useForm<FormValues>({
@@ -332,19 +406,11 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
     defaultValues: { side: "buy", type: "LO", quantity: String(info.lotSize), priceText: "" },
   });
   const values = useWatch({ control: form.control });
-  const side = values.side ?? "buy";
-  const orderType = values.type ?? "LO";
-  const ticket: OrderTicket = useMemo(
-    () => ({
-      side,
-      type: orderType,
-      quantity: parseQuantityInput(values.quantity ?? "") ?? 0,
-      price: orderType === "LO" ? parsePriceInput(values.priceText ?? "", info.priceScale) : null,
-    }),
-    [side, orderType, values.quantity, values.priceText, info.priceScale],
-  );
+  const ticket = useTicket(values, info.priceScale);
+  const { side, type: orderType } = ticket;
   const estimate = useMemo(() => estimateTicket(ticket, context), [ticket, context]);
-  const { submit, clientErrors, serverError, isPending } = useOrderSubmission({ accountId, symbol, ticket, context, onPlaced });
+  const { canAttachExits, exits, exitsPanel } = useAttachedExits(accountKind === "base" && side === "buy");
+  const { submit, clientErrors, serverError, isPending } = useOrderSubmission({ accountId, symbol, ticket, context, exits, onPlaced });
   const handleSide = useCallback((side: OrderSide) => form.setValue("side", side), [form]);
   const handleType = useCallback((type: OrderType) => form.setValue("type", type), [form]);
   const handleFormSubmit = useMemo(() => form.handleSubmit(submit), [form, submit]);
@@ -361,11 +427,13 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
         onSelect={handleType}
       />
       <TicketInputs register={form.register} showPrice={orderType === "LO"} />
+      {canAttachExits && <AttachedExits {...exitsPanel} />}
       <EstimateSummary estimate={estimate} side={side} isFutures={isFutures} />
       <TicketErrors clientErrors={clientErrors} serverError={serverError} />
+      {!isOnline && <p className="text-xs text-destructive">{OFFLINE_ORDER_HINT}</p>}
       <button
         type="submit"
-        disabled={isPending || mismatch !== null}
+        disabled={isPending || mismatch !== null || !isOnline}
         className={`rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${side === "buy" ? "bg-buy" : "bg-sell"}`}
       >
         Đặt lệnh

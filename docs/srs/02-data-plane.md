@@ -101,6 +101,8 @@ Ví dụ chạy: `cd data && uv run --env-file ../infra/.env gemtrade-data <lệ
 | `corporate_actions_postcheck` | `eod` | `ohlcv_1d` | `corporate_actions_postcheck` |
 | `trading_mark_to_market` | `eod` | `futures_daily_bars` | `POST /internal/jobs/mark-to-market` |
 | `trading_ledger_reconcile` | `eod` | `trading_mark_to_market` | `POST /internal/jobs/reconcile-ledger` |
+| `trading_conditional_expiry` | `eod` | `trading_ledger_reconcile` | `POST /internal/jobs/expire-conditional-orders` (BR-137) |
+| `trading_calendar_reminders` | `eod` | `trading_calendar`, `trading_ledger_reconcile` | `POST /internal/jobs/calendar-reminders` (BR-129) |
 | `portfolio_nav` | `eod` | `trading_ledger_reconcile` | `compute_portfolio_nav` (`portfolio_nav`) |
 | `season_standings` | `eod` | `portfolio_nav` | `compute_season_standings` (`season_standings`, metadata `SEASON_STANDINGS_METADATA_KEYS`) |
 | `financial_statements` | `fundamentals` | | `sync_financials` (`DEFAULT_MAX_SYMBOLS = 250`) |

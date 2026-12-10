@@ -193,6 +193,13 @@ export const problemCodeSchema = z.enum([
   "SEASON_NOT_RUNNING",
   "SEASON_LOCKED",
   "RATE_LIMITED",
+  "CONDITIONAL_LIMIT_REACHED",
+  "CONDITIONAL_ACCOUNT_KIND",
+  "CONDITIONAL_POSITION_INSUFFICIENT",
+  "CONDITIONAL_OCO_ORDER",
+  "CONDITIONAL_NOT_ACTIVE",
+  "CONDITIONAL_TICK_SIZE",
+  "CALENDAR_RANGE_INVALID",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

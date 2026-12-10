@@ -342,6 +342,37 @@ describe("TradePage derivatives (Ruling 16)", () => {
   });
 });
 
+describe("TradePage conditional orders (F-26, R2)", () => {
+  it("shows the Lệnh điều kiện tab on the base account and hides it on derivatives", async () => {
+    renderTradePage([BASE_SUMMARY, DERIV_SUMMARY], [
+      route("GET", `/accounts/${ACCOUNT_ID}/conditional-orders`, () => ({ conditionalOrders: [] })),
+    ]);
+    expect(await screen.findByRole("tab", { name: "Lệnh điều kiện" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Phái sinh" }));
+    expect(await screen.findByText("Danh mục phái sinh")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Lệnh điều kiện" })).toBeNull();
+    expect(screen.queryByText("Cắt lỗ / Chốt lời kèm theo")).toBeNull();
+  });
+
+  it("refetches the conditional list on a notification event (triggered or rejected)", async () => {
+    let listCalls = 0;
+    const { ws } = renderTradePage([BASE_SUMMARY, DERIV_SUMMARY], [
+      route("GET", `/accounts/${ACCOUNT_ID}/conditional-orders`, () => {
+        listCalls += 1;
+        return { conditionalOrders: [] };
+      }),
+    ]);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "Lệnh điều kiện" }), { button: 0 });
+    expect(await screen.findByText("Chưa có lệnh điều kiện.")).toBeTruthy();
+    const before = listCalls;
+
+    ws.emit("notification");
+
+    await waitFor(() => expect(listCalls).toBeGreaterThan(before));
+  });
+});
+
 describe("TradePage reset (BR-31)", () => {
   it("reset is disabled until resetAvailableAt, shown as dd/MM/yyyy HH:mm in Vietnam time", async () => {
     renderTradePage([{ ...BASE_SUMMARY, resetAvailableAt: "2099-01-01T00:00:00.000Z" }]);

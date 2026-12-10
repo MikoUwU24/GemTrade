@@ -8,12 +8,15 @@ export const NOTIFICATION_TYPES = [
   "alert_expired",
   "alert_disabled",
   "order_filled",
+  "conditional_triggered",
+  "conditional_rejected",
   "margin_warning",
   "margin_liquidation",
   "futures_settled",
   "email_limit_reached",
   "screen_changed",
   "backtest_done",
+  "calendar_event",
 ] as const;
 
 export const NOTIFICATION_CATEGORIES = [
@@ -22,6 +25,7 @@ export const NOTIFICATION_CATEGORIES = [
   "margin",
   "expiry",
   "system",
+  "calendar",
 ] as const;
 
 export const NOTIFICATION_CHANNELS = ["email", "telegram", "push"] as const;
@@ -41,12 +45,15 @@ export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory
   alert_expired: "alerts",
   alert_disabled: "alerts",
   order_filled: "orders",
+  conditional_triggered: "orders",
+  conditional_rejected: "orders",
   margin_warning: "margin",
   margin_liquidation: "margin",
   futures_settled: "expiry",
   email_limit_reached: "system",
   screen_changed: "alerts",
   backtest_done: "system",
+  calendar_event: "calendar",
 };
 
 const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

@@ -10,6 +10,8 @@ import {
 } from "@gemtrade/trading-store";
 
 import type { MatcherDeps } from "../matcher/matcher-deps.js";
+import { runCalendarReminders } from "./calendar-reminders.js";
+import { runExpireConditionalOrders } from "./expire-conditional.js";
 import { expireInactiveInstrumentOrders } from "./expire-instruments.js";
 import { runScreenDiff } from "./screen-diff.js";
 
@@ -115,5 +117,7 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["mark-to-market"]: (tradingDate) => runMarkToMarket(deps, tradingDate),
     ["reconcile-ledger"]: (tradingDate) => runReconcileLedger(deps, tradingDate),
     ["screen-diff"]: (tradingDate) => runScreenDiff(deps, tradingDate),
+    ["expire-conditional-orders"]: (tradingDate) => runExpireConditionalOrders(deps, tradingDate),
+    ["calendar-reminders"]: (tradingDate) => runCalendarReminders(deps, tradingDate),
   };
 }

@@ -1,6 +1,6 @@
 import type { Order, TradingInfo } from "@gemtrade/contracts";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { problem, route } from "../auth/test-utils";
 import { OrderForm } from "./OrderForm";
 import type { TicketContext } from "./order-ticket";
@@ -69,7 +69,41 @@ function setQtyAndPrice(quantity: string, price: string): void {
   fireEvent.change(screen.getByLabelText(PRICE_LABEL), { target: { value: price } });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+function setBrowserOnline(isOnline: boolean): void {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(isOnline);
+  window.dispatchEvent(new Event(isOnline ? "online" : "offline"));
+}
+
+describe("OrderForm attached exits (R3)", () => {
+  it("sends exits.stopLoss with a buy when the kèm theo section is filled", async () => {
+    const posted: unknown[] = [];
+    renderTrading(<OrderForm accountId={ACCOUNT_ID} accountKind="base" symbol="FPT" context={BASE_CONTEXT} />, [
+      route("POST", ORDERS_PATH, (options) => {
+        posted.push(options?.body);
+        return makeOrder();
+      }),
+    ]);
+    setQtyAndPrice("100", "44.500");
+    fireEvent.click(screen.getByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" }));
+    fireEvent.click(screen.getByLabelText("Cắt lỗ"));
+    fireEvent.change(screen.getByLabelText("Giá kích hoạt cắt lỗ"), { target: { value: "42.000" } });
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ side: "buy", exits: { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } } });
+  });
+
+  it("offers no exits on the sell side", () => {
+    renderTrading(<OrderForm accountId={ACCOUNT_ID} accountKind="base" symbol="FPT" context={BASE_CONTEXT} />, []);
+    fireEvent.click(screen.getByRole("button", { name: "Bán" }));
+    expect(screen.queryByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" })).toBeNull();
+  });
+});
 
 describe("OrderForm base", () => {
   it("submits a LO buy and shows the estimate", async () => {
@@ -265,5 +299,21 @@ describe("OrderForm idempotency key", () => {
     fireEvent.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
     await waitFor(() => expect(ids).toHaveLength(EXPECTED_ATTEMPTS));
     expect(ids[1]).not.toBe(ids[0]);
+  });
+});
+
+describe("OrderForm offline (BR-145)", () => {
+  it("disables the submit with the Vietnamese hint while offline and re-enables it online", () => {
+    renderTrading(<OrderForm accountId={ACCOUNT_ID} accountKind="base" symbol="FPT" context={BASE_CONTEXT} />, []);
+    const submit = () => screen.getByRole("button", { name: SUBMIT_LABEL }) as HTMLButtonElement;
+    expect(submit().disabled).toBe(false);
+
+    act(() => setBrowserOnline(false));
+    expect(submit().disabled).toBe(true);
+    expect(screen.getByText("Mất kết nối — không thể đặt lệnh")).toBeTruthy();
+
+    act(() => setBrowserOnline(true));
+    expect(submit().disabled).toBe(false);
+    expect(screen.queryByText("Mất kết nối — không thể đặt lệnh")).toBeNull();
   });
 });

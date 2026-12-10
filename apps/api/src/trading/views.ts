@@ -1,13 +1,24 @@
-import type {
-  AccountSummary,
-  Fill,
-  Order,
-  OrderDetail,
-  OrderSide,
-  OrderStatus,
-  OrderType,
+import {
+  type AccountSummary,
+  type ConditionalOrder,
+  conditionalCancelReasonSchema,
+  conditionalKindSchema,
+  conditionalOrderTypeSchema,
+  conditionalStatusSchema,
+  type Fill,
+  type Order,
+  type OrderDetail,
+  type OrderSide,
+  type OrderStatus,
+  type OrderType,
 } from "@gemtrade/contracts";
-import { type FillRow, type LockedAccount, type OrderRow, resetAvailableAt } from "@gemtrade/trading-store";
+import {
+  type ConditionalOrderRow,
+  type FillRow,
+  type LockedAccount,
+  type OrderRow,
+  resetAvailableAt,
+} from "@gemtrade/trading-store";
 
 export function toAccountSummary(account: LockedAccount): AccountSummary {
   const nextReset = resetAvailableAt(account);
@@ -58,5 +69,27 @@ export function toOrderDetail(order: OrderRow, fills: readonly FillRow[]): Order
   return {
     ...toOrderDto(order),
     fills: fills.map(toFillDto),
+  };
+}
+
+export function toConditionalOrderDto(row: ConditionalOrderRow): ConditionalOrder {
+  return {
+    id: row.id,
+    accountId: row.account_id,
+    symbol: row.symbol,
+    kind: conditionalKindSchema.parse(row.kind),
+    triggerPrice: row.trigger_price,
+    orderType: conditionalOrderTypeSchema.parse(row.order_type),
+    limitPrice: row.limit_price,
+    quantity: row.qty,
+    ocoGroupId: row.oco_group_id,
+    parentOrderId: row.parent_order_id,
+    status: conditionalStatusSchema.parse(row.status),
+    rejectCode: row.reject_code,
+    rejectDetail: row.reject_detail,
+    cancelReason: row.cancel_reason === null ? null : conditionalCancelReasonSchema.parse(row.cancel_reason),
+    triggeredOrderId: row.triggered_order_id,
+    createdAt: row.created_at.toISOString(),
+    expiresOn: row.expires_on,
   };
 }

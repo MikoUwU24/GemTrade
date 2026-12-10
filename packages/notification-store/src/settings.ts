@@ -54,7 +54,20 @@ function normalizeTime(raw: string): string {
   return raw.slice(0, HH_MM_LENGTH);
 }
 
-function defaultEnabledForChannel(channels: ChannelStates, channel: NotificationChannel): boolean {
+/** BR-129: categories a user must opt into on every channel, even a connected one. */
+const DEFAULT_OFF_CATEGORIES: ReadonlySet<NotificationCategory> = new Set<NotificationCategory>(["calendar"]);
+
+/** True when external channels stay off for this category unless the user stored an opt-in row. */
+export function isDefaultOffCategory(category: NotificationCategory): boolean {
+  return DEFAULT_OFF_CATEGORIES.has(category);
+}
+
+function defaultEnabledForChannel(
+  channels: ChannelStates,
+  category: NotificationCategory,
+  channel: NotificationChannel,
+): boolean {
+  if (isDefaultOffCategory(category)) return false;
   switch (channel) {
     case "email":
       return channels.email.verified;
@@ -120,7 +133,7 @@ function buildPreferencesMap(
     const channelMap = {} as Record<NotificationChannel, boolean>;
     for (const channel of NOTIFICATION_CHANNELS) {
       const override = overrideLookup.get(`${category}:${channel}`);
-      channelMap[channel] = override ?? defaultEnabledForChannel(channels, channel);
+      channelMap[channel] = override ?? defaultEnabledForChannel(channels, category, channel);
     }
     preferences[category] = channelMap;
   }
@@ -160,7 +173,7 @@ function collectOverrideRows(
   for (const category of NOTIFICATION_CATEGORIES) {
     for (const channel of NOTIFICATION_CHANNELS) {
       const desired = preferences[category][channel];
-      if (desired !== defaultEnabledForChannel(channels, channel)) {
+      if (desired !== defaultEnabledForChannel(channels, category, channel)) {
         rows.push({ user_id: userId, category, channel, enabled: desired });
       }
     }

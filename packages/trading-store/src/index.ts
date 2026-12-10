@@ -16,6 +16,23 @@ export {
 } from "./accounts.js";
 export { loadSettlementDate } from "./calendar.js";
 export {
+  cancelConditionalOrders,
+  cancelOrphanedChildren,
+  claimConditionalForTrigger,
+  countActiveConditionalOrders,
+  expireConditionalOrders,
+  findConditionalOrdersByRequest,
+  insertConditionalOrders,
+  isEndedOrderStatus,
+  listActiveConditionalsForBar,
+  listConditionalOrders,
+  markConditionalRejected,
+  markConditionalTriggered,
+  type CancelConditionalInput,
+  type ConditionalOrderRow,
+  type NewConditionalOrder,
+} from "./conditional-orders.js";
+export {
   applyCorporateActions,
   entitledHoldings,
   type CorporateActionRun,
@@ -57,12 +74,21 @@ export {
   type OrderRow,
 } from "./orders.js";
 export {
+  checkAccountCanTrade,
+  placeBaseOrderInTx,
+  type BaseOrderContext,
+  type BaseOrderDraft,
+  type PlaceBaseOrderFailure,
+  type PlaceBaseOrderResult,
+} from "./place-base-order.js";
+export {
   reconcileAccount,
   reconcileAllAccounts,
   type AccountMismatch,
   type ProjectionMismatch,
 } from "./reconcile.js";
 export { loadRuleSet } from "./rules.js";
+export { addTradingSessions } from "./session-count.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
 export {
   createTestFutureContract,
@@ -78,3 +104,9 @@ export {
   settleMaturedWarrants,
   type WarrantExpiryRun,
 } from "./warrant-expiry.js";
+export {
+  corporateActionLabel,
+  cwLastTradingTitle,
+  exDateTitle,
+  type CorporateActionTitleInput,
+} from "./calendar-titles.js";

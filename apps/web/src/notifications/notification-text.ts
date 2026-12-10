@@ -1,5 +1,7 @@
 import type { Notification, NotificationType } from "@gemtrade/contracts";
 
+import { messageForProblemCode } from "../auth/error-messages";
+
 export interface NotificationDisplay {
   readonly title: string;
   readonly body: string;
@@ -14,6 +16,12 @@ const FALLBACK_HREF = "/notifications";
 const TRADE_HREF = "/trade";
 const SCREENER_HREF = "/screener";
 const BACKTEST_HREF = "/backtest";
+const CALENDAR_HREF = "/calendar";
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
+const CONDITIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
+  stop_loss: "cắt lỗ",
+  take_profit: "chốt lời",
+};
 
 const VI_NUMBER_FORMATTER = new Intl.NumberFormat("vi-VN");
 const ORDER_SIDE_LABELS: Readonly<Record<string, string>> = {
@@ -195,11 +203,59 @@ function formatBacktestDone(payload: Payload): NotificationDisplay {
   };
 }
 
+function conditionalParts(payload: Payload) {
+  return {
+    symbol: readString(payload, "symbol") ?? "mã",
+    kindLabel: CONDITIONAL_KIND_LABELS[readString(payload, "kind") ?? ""] ?? "điều kiện",
+    quantity: readFormattedNumber(payload, ["quantity"]) ?? "",
+    trigger: readFormattedNumber(payload, ["triggerPrice"]) ?? "giá kích hoạt",
+  };
+}
+
+function formatConditionalTriggered(payload: Payload): NotificationDisplay {
+  const { symbol, kindLabel, quantity, trigger } = conditionalParts(payload);
+  const orderType = readString(payload, "orderType") ?? "LO";
+  return {
+    title: `Lệnh điều kiện đã kích hoạt: ${symbol} bán ${quantity} @ ${trigger}`,
+    body: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh bán ${quantity} cổ phiếu (${orderType}).`,
+    href: TRADE_HREF,
+  };
+}
+
+function formatConditionalRejected(payload: Payload): NotificationDisplay {
+  const { symbol, kindLabel, trigger } = conditionalParts(payload);
+  const code = readString(payload, "rejectCode");
+  const reason = (code === null ? null : messageForProblemCode(code)) ?? "Hệ thống từ chối lệnh.";
+  return {
+    title: `Lệnh điều kiện bị từ chối: ${symbol}`,
+    body: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} nhưng không đặt được lệnh: ${reason}`,
+    href: TRADE_HREF,
+  };
+}
+
+function formatIsoDateVn(raw: string | null): string | null {
+  const match = raw === null ? null : ISO_DATE_PATTERN.exec(raw);
+  return match === null ? null : `${match[3]!}/${match[2]!}/${match[1]!}`;
+}
+
+function formatCalendarEvent(payload: Payload): NotificationDisplay {
+  const title = readString(payload, "title") ?? "Sự kiện doanh nghiệp";
+  const date = formatIsoDateVn(readString(payload, "date"));
+  return {
+    title: date === null ? `Lịch sự kiện: ${title}` : `Lịch sự kiện ${date}: ${title}`,
+    body: `${title}${date === null ? "" : ` vào phiên ${date}`}. Bạn đang nắm giữ mã này.`,
+    href: CALENDAR_HREF,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
   alert_disabled: formatAlertDisabled,
   order_filled: formatOrderFilled,
+  conditional_triggered: formatConditionalTriggered,
+  conditional_rejected: formatConditionalRejected,
+  calendar_event: formatCalendarEvent,
   margin_warning: formatMarginWarning,
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,

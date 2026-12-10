@@ -17,7 +17,11 @@ export interface OrderBookProperties {
   readonly accountKind: AccountKind;
   readonly orders: readonly Order[];
   readonly canCancel: boolean;
+  /** An extra tab beside the order tabs (the "Lệnh điều kiện" list on base accounts). */
+  readonly extraTab?: { readonly label: string; readonly content: ReactNode };
 }
+
+const EXTRA_TAB_VALUE = "extra";
 
 type PriceCellProperties = { readonly symbol: string; readonly limitPrice: number };
 
@@ -145,7 +149,7 @@ function OrderTabTable({
   );
 }
 
-export function OrderBook({ accountId, accountKind, orders, canCancel }: OrderBookProperties) {
+export function OrderBook({ accountId, accountKind, orders, canCancel, extraTab }: OrderBookProperties) {
   const cancelOrder = useCancelOrder(accountId);
   const grouped = useMemo(() => groupOrdersByTab(orders), [orders]);
   const handleCancel = useCallback(
@@ -166,6 +170,7 @@ export function OrderBook({ accountId, accountKind, orders, canCancel }: OrderBo
               {ORDER_BOOK_TAB_LABELS[tab]} ({grouped[tab].length})
             </TabsTrigger>
           ))}
+          {extraTab && <TabsTrigger value={EXTRA_TAB_VALUE}>{extraTab.label}</TabsTrigger>}
         </TabsList>
         {ORDER_BOOK_TABS.map((tab: OrderBookTab) => (
           <TabsContent key={tab} value={tab}>
@@ -178,6 +183,7 @@ export function OrderBook({ accountId, accountKind, orders, canCancel }: OrderBo
             />
           </TabsContent>
         ))}
+        {extraTab && <TabsContent value={EXTRA_TAB_VALUE}>{extraTab.content}</TabsContent>}
       </Tabs>
     </section>
   );
