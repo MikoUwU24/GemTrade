@@ -117,6 +117,13 @@ describe("seedPhaseTimeline", () => {
     expect(timeline.phaseAt("HOSE", vn("10:00"))).toBeNull();
   });
 
+  it("seeds a replay snapshot whatever the wall-clock date (replay matcher restart)", async () => {
+    const timeline = new PhaseTimeline();
+    const redis = redisWith({ "phase:HOSE": JSON.stringify({ phase: "CONT", ts: vn("09:15") }) });
+    await seedPhaseTimeline({ redis, log }, { timeline, markets: ["HOSE"], tradingDate: null });
+    expect(timeline.phaseAt("HOSE", vn("10:00"))).toBe("CONT");
+  });
+
   it("does not override a live event already recorded", async () => {
     const timeline = new PhaseTimeline();
     timeline.record({ market: "HOSE", phase: "BREAK", ts: vn("11:30") });

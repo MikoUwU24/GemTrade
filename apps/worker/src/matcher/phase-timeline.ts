@@ -75,7 +75,12 @@ const phaseSnapshotSchema = z.object({ phase: sessionPhaseSchema, ts: z.number()
 /** Seeds from `sys:state` fields `phase:<market>` = `{"phase","ts"}` (written by the processor). */
 export async function seedPhaseTimeline(
   deps: { readonly redis: Redis; readonly log: MatcherDeps["log"] },
-  input: { readonly timeline: PhaseTimeline; readonly markets: readonly string[]; readonly tradingDate: string },
+  input: {
+    readonly timeline: PhaseTimeline;
+    readonly markets: readonly string[];
+    /** Live: ignore a snapshot from another day. Null in replay, where the wall clock says nothing about the bars. */
+    readonly tradingDate: string | null;
+  },
 ): Promise<void> {
   for (const market of input.markets) {
     const raw = await deps.redis.hget(SYS_STATE_KEY, `${PHASE_FIELD_PREFIX}${market}`);
@@ -92,7 +97,7 @@ export async function seedPhaseTimeline(
       deps.log.warn({ market, raw }, "invalid phase in sys:state; timeline not seeded");
       continue;
     }
-    if (tradingDateOf(new Date(snapshot.data.ts)) !== input.tradingDate) {
+    if (input.tradingDate !== null && tradingDateOf(new Date(snapshot.data.ts)) !== input.tradingDate) {
       deps.log.info({ market, raw }, "sys:state phase is from another trading date; timeline not seeded");
       continue;
     }

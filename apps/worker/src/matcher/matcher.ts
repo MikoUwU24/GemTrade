@@ -231,7 +231,11 @@ function attachSubscriptions(
 async function runStartup(context: LoopContext): Promise<void> {
   const { runtime, settlement } = context;
   const today = tradingDateOf(runtime.now());
-  await seedPhaseTimeline(runtime, { timeline: context.timeline, markets: BASE_MARKETS, tradingDate: today });
+  await seedPhaseTimeline(runtime, {
+    timeline: context.timeline,
+    markets: BASE_MARKETS,
+    tradingDate: runtime.marketClockMode === "live" ? today : null,
+  });
   if (runtime.marketClockMode === "live") {
     await settlement.onMarketTime(runtime.now());
     await expireStaleOrders(runtime, today);
