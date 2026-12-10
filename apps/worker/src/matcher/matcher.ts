@@ -25,6 +25,7 @@ import {
 import { EXPIRY_GRACE_MS, expireOpenOrders, expireStaleOrders } from "./expiry.js";
 import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
+import { PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
@@ -34,6 +35,7 @@ const ERROR_BACKOFF_MS = 1000;
 const ONE_MINUTE_MS = 60_000;
 /** The 09:15 auction bar closes one minute after the CONT event; then the processor's flush grace. */
 const AUCTION_SETTLE_MS = ONE_MINUTE_MS + EXPIRY_GRACE_MS;
+const BASE_MARKETS = ["HOSE", "HNX", "UPCOM"] as const;
 
 export interface MatcherRuntime extends MatcherDeps {
   readonly subscriber: Redis;
@@ -59,6 +61,7 @@ interface LoopContext {
   readonly streamOptions: BarStreamOptions;
   readonly ack: (ids: readonly string[]) => Promise<void>;
   readonly orderFailures: OrderFailureTracker;
+  readonly timeline: PhaseTimeline;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -181,11 +184,16 @@ function attachSubscriptions(
       replayClock.advanceTo(message.ts);
       enqueue(() => settlement.onMarketTime(replayClock.now()));
     }
-    if (message.kind === "session") handleSessionEvent(context, { event: message, enqueueAfter });
+    if (message.kind === "session") {
+      context.timeline.record(message);
+      handleSessionEvent(context, { event: message, enqueueAfter });
+    }
   });
 }
 
-async function runStartup(runtime: MatcherRuntime, settlement: SettlementTrigger): Promise<void> {
+async function runStartup(context: LoopContext): Promise<void> {
+  const { runtime, settlement } = context;
+  await seedPhaseTimeline(runtime, { timeline: context.timeline, markets: BASE_MARKETS });
   const today = tradingDateOf(runtime.now());
   if (runtime.marketClockMode === "live") {
     await settlement.onMarketTime(runtime.now());
@@ -269,6 +277,7 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
     streamOptions,
     ack,
     orderFailures: new OrderFailureTracker(runtime.log),
+    timeline: new PhaseTimeline(),
   };
 
   await ensureBarGroup(runtime.redis, streamOptions);
@@ -278,7 +287,7 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
     runtime.channels.tradeOrders,
     runtime.channels.sysSession ?? SYS_SESSION_CHANNEL,
   );
-  await runStartup(effectiveDeps, settlement);
+  await runStartup(context);
 
   const settleTimer =
     runtime.marketClockMode === "live"
