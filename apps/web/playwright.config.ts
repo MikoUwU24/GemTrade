@@ -21,8 +21,9 @@ export default defineConfig({
   globalSetup: "./e2e/support/seed.ts",
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   testDir: "e2e",
-  // Specs with their own config: trading/conditional/calendar (matcher stack), pwa (production preview).
-  testIgnore: [/(trading|conditional|calendar|pwa)\.spec\.ts/, /support\//],
+  // Specs with their own config: trading/conditional/calendar (matcher stack), pwa (production
+  // preview), edge (Caddy).
+  testIgnore: [/(trading|conditional|calendar|pwa|edge)\.spec\.ts/, /support\//],
   workers: 1,
   use: { baseURL: WEB_ORIGIN, browserName: "chromium" },
   webServer: [

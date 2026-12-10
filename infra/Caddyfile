@@ -1,0 +1,27 @@
+# Local production-like edge (Compose profile `edge`, https://localhost:8443). Not the production
+# config: P8.4 runs Caddy behind Cloudflare, which sets the real CF-Connecting-IP itself.
+{
+	local_certs
+}
+
+localhost {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007} {
+			# LOCAL TEST ONLY: lets E2E pick the client IP per request (RF12). In production
+			# this line must not exist; Cloudflare's own header is passed through instead.
+			header_up CF-Connecting-IP {http.request.header.X-Test-Client-IP}
+		}
+	}
+
+	handle /ws* {
+		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007}
+	}
+
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}
