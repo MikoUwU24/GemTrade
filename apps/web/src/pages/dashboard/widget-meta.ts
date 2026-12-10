@@ -89,6 +89,14 @@ export const WIDGET_META: Readonly<Record<DashboardWidgetId, WidgetMeta>> = {
     minW: MIN_WIDGET_W,
     minH: MIN_WIDGET_H,
   },
+  news: {
+    id: "news",
+    title: "Tin tức",
+    defaultW: TWO_THIRDS_COLS,
+    defaultH: DEFAULT_H,
+    minW: MIN_WIDGET_W,
+    minH: MIN_WIDGET_H,
+  },
 };
 
 const WIDGET_ID_SET: ReadonlySet<string> = new Set(DASHBOARD_WIDGET_IDS);

@@ -27,6 +27,7 @@ import { PerformanceWidget } from "./widgets/PerformanceWidget";
 import { RecentAlertsWidget } from "./widgets/RecentAlertsWidget";
 import { ScreenWatchWidget } from "./widgets/ScreenWatchWidget";
 import { TopMoversWidget } from "./widgets/TopMoversWidget";
+import { NewsWidget } from "./widgets/NewsWidget";
 import { WatchlistMiniWidget } from "./widgets/WatchlistMiniWidget";
 
 const INITIAL_GRID_WIDTH = 1200;
@@ -57,6 +58,8 @@ function renderWidgetContent(
       return <TopMoversWidget />;
     case "screen_watch":
       return <ScreenWatchWidget />;
+    case "news":
+      return <NewsWidget />;
   }
 }
 

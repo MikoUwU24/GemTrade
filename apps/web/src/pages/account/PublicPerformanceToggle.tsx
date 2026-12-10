@@ -1,11 +1,10 @@
 import { userSettingsSchema, type UserSettings } from "@gemtrade/contracts";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState, type ChangeEvent } from "react";
 import { useApi } from "../../api/context";
 import { messageForError } from "../../auth/error-messages";
 
-const USER_SETTINGS_QUERY_KEY = ["user-settings"] as const;
-const USER_SETTINGS_PATH = "/me/settings";
+import { USER_SETTINGS_PATH, USER_SETTINGS_QUERY_KEY, useUserSettings } from "./use-user-settings";
 
 function PublicPerformanceControl({
   checked,
@@ -59,10 +58,7 @@ function usePublicPerformanceSetting() {
   const queryClient = useQueryClient();
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  const settingsQuery = useQuery<UserSettings>({
-    queryKey: USER_SETTINGS_QUERY_KEY,
-    queryFn: async () => userSettingsSchema.parse(await api.send("GET", USER_SETTINGS_PATH)),
-  });
+  const settingsQuery = useUserSettings();
 
   const updateMutation = useMutation<UserSettings, Error, boolean>({
     mutationFn: async (publicPerformance) =>

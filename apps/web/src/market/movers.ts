@@ -1,4 +1,4 @@
-import type { Quote } from "@gemtrade/contracts";
+import { TOP_MOVER_MIN_VALUE_VND, type Quote } from "@gemtrade/contracts";
 import { tradedValue } from "./format-quote";
 
 export type MoverKind = "gainers" | "losers" | "value";
@@ -14,4 +14,11 @@ export function topMovers(quotes: readonly Quote[], kind: MoverKind, count: numb
     .filter((quote) => quote.px > 0 && quote.vol > 0)
     .sort(COMPARATORS[kind])
     .slice(0, count);
+}
+
+const DECIMAL_BASE = 10;
+
+/** BR-121: top lists count only symbols traded for at least 1 tỷ đ in the session. */
+export function liquidQuotes(quotes: readonly Quote[], priceScaleOf: (symbol: string) => number): readonly Quote[] {
+  return quotes.filter((quote) => tradedValue(quote) / DECIMAL_BASE ** priceScaleOf(quote.sym) >= TOP_MOVER_MIN_VALUE_VND);
 }

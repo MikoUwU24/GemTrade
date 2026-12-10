@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { problem, renderApp, route, SAMPLE_ME } from "./auth/test-utils";
 
 const ME_PATH = "/auth/me";
-const HOME_HEADING = "Toàn cảnh thị trường";
+const HOME_HEADING = "GemTrade — Toàn cảnh thị trường chứng khoán Việt Nam";
 const SKELETON_LABEL = "Đang tải";
 
 function createDeferred<T>() {
@@ -53,5 +53,21 @@ describe("IndexRoute", () => {
     expect(await screen.findByRole("heading", { name: HOME_HEADING })).toBeTruthy();
     expect(router.state.location.pathname).toBe("/");
     expect(screen.queryByRole("main", { name: SKELETON_LABEL })).toBeNull();
+  });
+
+  it("stays on the home page for a signed-in user who chose it (BR-118)", async () => {
+    const { router } = renderApp("/", [
+      route("GET", ME_PATH, () => SAMPLE_ME),
+      route("GET", "/me/settings", () => ({ publicPerformance: false, startPage: "home" })),
+    ]);
+
+    expect(await screen.findByRole("heading", { name: HOME_HEADING })).toBeTruthy();
+    expect(router.state.location.pathname).toBe("/");
+    expect(screen.queryByRole("link", { name: "Tạo tài khoản" })).toBeNull();
+  });
+
+  it("shows the sign-up invitation to guests (F-22)", async () => {
+    renderApp("/", [route("GET", ME_PATH, () => problem("UNAUTHENTICATED"))]);
+    expect(await screen.findByRole("link", { name: "Tạo tài khoản" })).toBeTruthy();
   });
 });

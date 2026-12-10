@@ -75,6 +75,9 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   CONDITIONAL_NOT_ACTIVE: "Lệnh điều kiện không còn ở trạng thái chờ.",
   CONDITIONAL_TICK_SIZE: "Giá kích hoạt hoặc giá đặt không đúng bước giá.",
   CALENDAR_RANGE_INVALID: "Khoảng ngày không hợp lệ (tối đa 62 ngày).",
+  NEWS_CURSOR_INVALID: "Danh sách tin đã thay đổi, vui lòng tải lại trang.",
+  NEWS_SOURCE_NOT_FOUND: "Không tìm thấy nguồn tin.",
+  NEWS_TAG_NOT_FOUND: "Tin này không gắn mã đó.",
 };
 
 /** Vietnamese text for a problem code stored in data (e.g. a rejected conditional order); null for unknown codes. */
