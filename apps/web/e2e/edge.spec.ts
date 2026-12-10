@@ -1,6 +1,7 @@
 // Production-like path (P8.4 prep): browser → Caddy (HTTPS, local CA) → API on the host.
 // Users `e2e-edge+*@example.test` stay in the dev DB like the other E2E suites.
 import { expect, test, type Page } from "@playwright/test";
+import pg from "pg";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { valkeyCommands } from "./support/valkey";
 
@@ -14,6 +15,20 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const IP_HALF_RANGE = 125;
 const QUOTE_PRICE = 44_900;
+const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
+const SEO_SOURCE = "e2e-edge-seo";
+const SEO_TITLE = "E2E: FPT & HPG <tăng> (tin kiểm thử)";
+const SEO_TITLE_ESCAPED = "E2E: FPT &amp; HPG &lt;tăng&gt; (tin kiểm thử)";
+
+async function withDatabase<T>(run: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: DATABASE_URL });
+  await client.connect();
+  try {
+    return await run(client);
+  } finally {
+    await client.end();
+  }
+}
 
 // Two distinct TEST-NET-2 addresses, fresh per run so a rerun inside the refill minute starts full.
 function testClientIps(): readonly [string, string] {
@@ -81,3 +96,41 @@ test("the service worker registers on the HTTPS origin", async ({ page }) => {
   const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope);
   expect(scope).toBe(`${EDGE_ORIGIN}/`);
 });
+
+test.describe("public pages through the proxy (BR-159)", () => {
+  test.beforeAll(async () => {
+    await withDatabase(async (client) => {
+      await client.query("DELETE FROM news_sources WHERE id = $1", [SEO_SOURCE]);
+      await client.query(
+        "INSERT INTO news_sources (id, name, region, feed_url, language) VALUES ($1, 'Nguồn E2E', 'vn', 'https://feed.test/e2e-edge.rss', 'vi')",
+        [SEO_SOURCE],
+      );
+      await client.query(
+        "INSERT INTO news_items (source_id, region, url, title, title_key, language, published_at, fetched_at)" +
+          " VALUES ($1, 'vn', 'https://news.test/e2e-edge-seo', $2, 'e2e edge seo', 'vi', now(), now())",
+        [SEO_SOURCE, SEO_TITLE],
+      );
+    });
+  });
+
+  test.afterAll(async () => {
+    await withDatabase((client) => client.query("DELETE FROM news_sources WHERE id = $1", [SEO_SOURCE]));
+  });
+
+  test("/ and /news carry head tags and an escaped headline without JavaScript", async ({ request }) => {
+    const home = await request.get(`${EDGE_ORIGIN}/`);
+    const homeHtml = await home.text();
+    expect(home.headers()["content-type"]).toContain("text/html");
+    expect(homeHtml).toContain('<meta property="og:title" content="GemTrade — Toàn cảnh thị trường chứng khoán Việt Nam" />');
+    expect(homeHtml).toContain(`<link rel="canonical" href="${EDGE_ORIGIN}/" />`);
+    expect(homeHtml).toContain(SEO_TITLE_ESCAPED);
+
+    const news = await (await request.get(`${EDGE_ORIGIN}/news`)).text();
+    expect(news).toContain("<title>Tin tức thị trường — GemTrade</title>");
+    expect(news).toContain(SEO_TITLE_ESCAPED);
+
+    const asset = await request.get(`${EDGE_ORIGIN}/og-image.png`);
+    expect(asset.headers()["content-type"]).toBe("image/png");
+  });
+});
+

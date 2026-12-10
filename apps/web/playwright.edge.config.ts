@@ -1,11 +1,14 @@
 import { createHash, X509Certificate } from "node:crypto";
+import { dirname, resolve } from "node:path";
 import { connect } from "node:tls";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
 // Production-like check (P8.4 prep): the built SPA and the API are reached only through the local
 // Caddy `edge` profile on https://localhost:8443 (`pnpm e2e:edge` builds the web and starts Caddy).
 // The API runs on the host with production cookies and trusts the Docker networks Caddy connects from.
 const API_PORT = 3007;
+const WEB_INDEX_HTML = resolve(dirname(fileURLToPath(import.meta.url)), "dist/index.html");
 const EDGE_ORIGIN = "https://localhost:8443";
 const API_ORIGIN = `http://127.0.0.1:${String(API_PORT)}`;
 const SERVER_START_TIMEOUT_MS = 60_000;
@@ -64,6 +67,8 @@ export default defineConfig({
       APP_ORIGIN: EDGE_ORIGIN,
       TRUST_PROXY: DOCKER_PROXY_RANGES,
       NOTIFY_LINK_SECRET: process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",
+      // BR-159: Caddy routes /, /news and /market to GET /api/v1/page/* built from this file.
+      WEB_INDEX_HTML: WEB_INDEX_HTML,
     },
     reuseExistingServer: false,
     timeout: SERVER_START_TIMEOUT_MS,

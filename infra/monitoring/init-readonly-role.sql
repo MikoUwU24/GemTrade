@@ -1,5 +1,5 @@
 -- Provision the least-privilege read-only Postgres role used by Grafana's `Sức khỏe dữ liệu` dashboard (P8.1, E9, N2).
--- Grants SELECT strictly on the 5 tables queried by data-health.json (never users/sessions/auth_tokens).
+-- Grants SELECT strictly on the 6 tables queried by data-health.json (never users/sessions/auth_tokens).
 -- Usage (pass password via psql variable, never hardcode in repo):
 --   docker exec -i gemtrade-postgres-1 psql -U gemtrade -d gemtrade -v ON_ERROR_STOP=1 \
 --     -v grafana_pg_password="$GRAFANA_PG_PASSWORD" < infra/monitoring/init-readonly-role.sql
@@ -27,7 +27,8 @@ GRANT SELECT ON
   public.ohlcv_1d,
   public.indicators_daily,
   public.portfolio_nav_daily,
-  public.job_runs
+  public.job_runs,
+  public.news_sources
 TO gemtrade_ro;
 
 DO $$

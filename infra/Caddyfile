@@ -7,6 +7,20 @@
 localhost {
 	encode zstd gzip
 
+	# BR-159 (S12 R1): public pages come from the API with SEO head tags and a text snapshot;
+	# the SPA then takes over in the browser. Every other path stays a static file.
+	@publicHome path /
+	handle @publicHome {
+		rewrite * /api/v1/page/home
+		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007}
+	}
+
+	@publicPages path /news /market
+	handle @publicPages {
+		rewrite * /api/v1/page{path}
+		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007}
+	}
+
 	handle /api/* {
 		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007} {
 			# LOCAL TEST ONLY: lets E2E pick the client IP per request (RF12). In production
