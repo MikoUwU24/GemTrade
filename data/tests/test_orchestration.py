@@ -46,6 +46,7 @@ EOD_ASSETS = {
     "corporate_actions_postcheck",
     "trading_mark_to_market",
     "trading_ledger_reconcile",
+    "trading_conditional_expiry",
     "portfolio_nav",
     "season_standings",
     *CATALOG_ASSETS,
@@ -207,6 +208,18 @@ def test_trading_mark_to_market_between_futures_bars_and_reconcile() -> None:
     )
     assert AssetKey("futures_daily_bars") in mtm.dependency_keys
     assert AssetKey("trading_mark_to_market") in reconcile.dependency_keys
+
+
+def test_trading_conditional_expiry_runs_after_reconcile_in_nightly_eod() -> None:
+    """expire-conditional-orders (BR-137) runs in the EOD group after the ledger reconcile."""
+    expiry = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_conditional_expiry")
+    )
+    assert expiry.dependency_keys == {AssetKey("trading_ledger_reconcile")}
+    assert expiry.group_names_by_key[AssetKey("trading_conditional_expiry")] == "eod"
+    eod_job = defs.resolve_job_def("nightly_eod")
+    assert AssetKey("trading_conditional_expiry") in eod_job.asset_layer.executable_asset_keys
+    defs.get_repository_def().load_all_definitions()
 
 
 def test_portfolio_nav_depends_on_trading_ledger_reconcile() -> None:
@@ -541,6 +554,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "corporate_actions_postcheck",
         "trading_mark_to_market",
         "trading_reconcile_ledger",
+        "trading_expire_conditional_orders",
         "portfolio_nav",
         "season_standings",
     }

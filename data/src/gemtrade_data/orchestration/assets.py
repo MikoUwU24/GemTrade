@@ -282,6 +282,12 @@ def trading_ledger_reconcile(context: AssetExecutionContext, gemtrade: Gemtrade)
 
 
 @asset(group_name=EOD_GROUP, deps=[trading_ledger_reconcile])
+def trading_conditional_expiry(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Expire conditional orders past their 30th session and cancel orphaned exits (BR-137)."""
+    _run_trading_job(context, gemtrade, "expire-conditional-orders")
+
+
+@asset(group_name=EOD_GROUP, deps=[trading_ledger_reconcile])
 def portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     trading_date = gemtrade.now().date()
     with gemtrade.connect() as conn:
@@ -320,6 +326,7 @@ EOD_ASSETS = [
     corporate_actions_postcheck,
     trading_mark_to_market,
     trading_ledger_reconcile,
+    trading_conditional_expiry,
     portfolio_nav,
     season_standings,
 ]
