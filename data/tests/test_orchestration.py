@@ -50,6 +50,7 @@ EOD_ASSETS = {
     "trading_calendar_reminders",
     "portfolio_nav",
     "season_standings",
+    "volume_profiles",
     *CATALOG_ASSETS,
 }
 
@@ -574,6 +575,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "trading_calendar_reminders",
         "portfolio_nav",
         "season_standings",
+        "compute_volume_profiles",
     }
     assert all(
         _check_passed(result, name)
@@ -703,3 +705,28 @@ def test_eod_checks_stay_green_with_futures_rows_in_dagster(
         (future_symbol, RUN_TIME.date()),
     ).fetchone()
     assert ind == (1,)
+
+
+def test_news_assets_and_schedules() -> None:
+    news_fetch_schedule = defs.resolve_schedule_def("news_fetch_schedule")
+    assert news_fetch_schedule.cron_schedule == "*/15 * * * *"
+    assert news_fetch_schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    purge_schedule = defs.resolve_schedule_def("news_purge_schedule")
+    assert purge_schedule.cron_schedule == "0 3 * * *"
+    fetch_job = defs.resolve_job_def("news_fetch")
+    assert {key.to_user_string() for key in fetch_job.asset_layer.executable_asset_keys} == {
+        "news_items"
+    }
+    purge_job = defs.resolve_job_def("news_purge")
+    assert {key.to_user_string() for key in purge_job.asset_layer.executable_asset_keys} == {
+        "news_retention"
+    }
+
+
+def test_volume_profiles_runs_in_nightly_eod_after_ohlcv_1d() -> None:
+    profiles = next(asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("volume_profiles"))
+    assert AssetKey("ohlcv_1d") in profiles.dependency_keys
+    nightly = defs.resolve_job_def("nightly_eod")
+    assert "volume_profiles" in {
+        key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
+    }

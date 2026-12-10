@@ -7,7 +7,7 @@ import threading
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import cast, get_args
 
@@ -63,11 +63,17 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
+from gemtrade_data.jobs.news_fetch import fetch_news
+from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
+from gemtrade_data.jobs.news_retention import purge_news
 from gemtrade_data.jobs.portfolio_nav import PortfolioNavDateError, compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
+from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
+from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.logging_setup import configure_logging
 from gemtrade_data.marketdata.bus import TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
@@ -214,6 +220,15 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="snapshot daily season standings for running and newly finished seasons",
     )
     season_standings.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    commands.add_parser("news-fetch", help="fetch every enabled RSS news source (F-29)")
+    commands.add_parser("news-purge", help="delete news older than 90 days (BR-152)")
+    volume_profile = commands.add_parser(
+        "volume-profile", help="average intraday volume profile of the previous 20 sessions"
+    )
+    volume_profile.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
     )
 
@@ -1001,6 +1016,40 @@ def _season_standings(conn: psycopg.Connection, args: argparse.Namespace) -> Job
     return outcome
 
 
+def _news_fetch(conn: psycopg.Connection) -> JobOutcome:
+    now = datetime.now(UTC)
+    with httpx.Client() as client:
+        outcome = run_job(
+            conn,
+            NEWS_FETCH_JOB_NAME,
+            now.isoformat(timespec="minutes"),
+            lambda: fetch_news(conn, client=client, now=now),
+        )
+    print(f"news-fetch: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
+def _news_purge(conn: psycopg.Connection) -> JobOutcome:
+    now = datetime.now(UTC)
+    outcome = run_job(
+        conn, NEWS_RETENTION_JOB_NAME, now.date().isoformat(), lambda: purge_news(conn, now=now)
+    )
+    print(f"news-purge: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
+def _volume_profile(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    trading_date = args.date or vn_today()
+    outcome = run_job(
+        conn,
+        VOLUME_PROFILE_JOB_NAME,
+        trading_date.isoformat(),
+        lambda: compute_volume_profiles(conn, trading_date),
+    )
+    print(f"volume-profile: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     observations = read_corporate_actions(args.file)
 
@@ -1113,6 +1162,14 @@ def _run(
         if args.command == "season-standings":
             # Reads only the database, so no source credentials are required.
             return _season_standings(conn, args)
+        if args.command == "news-fetch":
+            # Public RSS feeds only: no source credentials are required.
+            return _news_fetch(conn)
+        if args.command == "news-purge":
+            return _news_purge(conn)
+        if args.command == "volume-profile":
+            # Reads only the database, so no source credentials are required.
+            return _volume_profile(conn, args)
         if args.command == "export-gold":
             # Reads only the database, so no source credentials are required.
             return _export_gold(conn, settings)

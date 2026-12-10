@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Sample Atom feed</title>
+  <entry>
+    <title>Tech stocks lead early gains (sample)</title>
+    <link rel="alternate" href="https://example.com/news/sample-1"/>
+    <summary>Short sample summary.</summary>
+    <published>2030-03-06T04:30:00Z</published>
+  </entry>
+</feed>
