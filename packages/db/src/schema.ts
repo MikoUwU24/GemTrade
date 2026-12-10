@@ -89,6 +89,13 @@ export interface BacktestRuns {
   warnings: Generated<string[]>;
 }
 
+export interface CalendarRemindersSent {
+  created_at: Generated<Timestamp>;
+  event_key: string;
+  trading_date: string;
+  user_id: string;
+}
+
 export interface CashBalances {
   account_id: string;
   available: Generated<number>;
@@ -641,6 +648,7 @@ export interface DB {
   auth_tokens: AuthTokens;
   backtest_results: BacktestResults;
   backtest_runs: BacktestRuns;
+  calendar_reminders_sent: CalendarRemindersSent;
   cash_balances: CashBalances;
   company_profiles: CompanyProfiles;
   conditional_orders: ConditionalOrders;

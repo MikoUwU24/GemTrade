@@ -104,3 +104,9 @@ export {
   settleMaturedWarrants,
   type WarrantExpiryRun,
 } from "./warrant-expiry.js";
+export {
+  corporateActionLabel,
+  cwLastTradingTitle,
+  exDateTitle,
+  type CorporateActionTitleInput,
+} from "./calendar-titles.js";

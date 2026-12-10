@@ -1,8 +1,8 @@
 import { CALENDAR_EVENT_KINDS, type CalendarEvent, type CalendarEventKind } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { corporateActionLabel, cwLastTradingTitle, exDateTitle } from "@gemtrade/trading-store";
 import { type Kysely, sql } from "kysely";
 
-const VI_NUMBER = new Intl.NumberFormat("vi-VN");
 const ISO_SATURDAY = 6;
 
 export interface CalendarRange {
@@ -28,14 +28,6 @@ function inRange(date: string | null, range: CalendarRange): date is string {
   return date !== null && date >= range.from && date <= range.to;
 }
 
-function actionLabel(row: CorporateActionRow): string {
-  if (row.kind === "cash_dividend" && row.cash_per_share !== null) {
-    return `cổ tức ${VI_NUMBER.format(row.cash_per_share)} đ/cp`;
-  }
-  const ratio = `${String(row.ratio_numerator ?? "")}:${String(row.ratio_denominator ?? "")}`;
-  return row.kind === "bonus_shares" ? `thưởng cổ phiếu ${ratio}` : `cổ tức cổ phiếu ${ratio}`;
-}
-
 function actionDetail(row: CorporateActionRow): CalendarEvent["detail"] {
   return {
     actionKind: row.kind,
@@ -48,10 +40,10 @@ function actionDetail(row: CorporateActionRow): CalendarEvent["detail"] {
 
 /** One corporate action yields up to three dated events (BR-128). */
 function corporateActionEvents(row: CorporateActionRow, range: CalendarRange): CalendarEvent[] {
-  const label = actionLabel(row);
+  const label = corporateActionLabel(row);
   const detail = actionDetail(row);
   const candidates: ReadonlyArray<{ kind: CalendarEventKind; date: string | null; title: string }> = [
-    { kind: "ex_date", date: row.ex_date, title: `${row.symbol} giao dịch không hưởng quyền ${label}` },
+    { kind: "ex_date", date: row.ex_date, title: exDateTitle(row) },
     { kind: "record_date", date: row.record_date, title: `${row.symbol} chốt danh sách hưởng ${label}` },
     { kind: "payment_date", date: row.payment_date, title: `${row.symbol} thanh toán ${label}` },
   ];
@@ -91,7 +83,7 @@ async function listCoveredWarrantEvents(db: Kysely<DB>, range: CalendarRange, sy
   const rows = await query.execute();
   return rows.flatMap((row) => [
     ...(inRange(row.last_trading_date, range)
-      ? [{ date: row.last_trading_date, kind: "cw_last_trading" as const, symbol: row.symbol, title: `${row.symbol} giao dịch cuối cùng`, detail: {} }]
+      ? [{ date: row.last_trading_date, kind: "cw_last_trading" as const, symbol: row.symbol, title: cwLastTradingTitle(row.symbol), detail: {} }]
       : []),
     ...(inRange(row.maturity_date, range)
       ? [{ date: row.maturity_date, kind: "cw_maturity" as const, symbol: row.symbol, title: `${row.symbol} đáo hạn`, detail: {} }]

@@ -47,6 +47,7 @@ EOD_ASSETS = {
     "trading_mark_to_market",
     "trading_ledger_reconcile",
     "trading_conditional_expiry",
+    "trading_calendar_reminders",
     "portfolio_nav",
     "season_standings",
     *CATALOG_ASSETS,
@@ -219,6 +220,21 @@ def test_trading_conditional_expiry_runs_after_reconcile_in_nightly_eod() -> Non
     assert expiry.group_names_by_key[AssetKey("trading_conditional_expiry")] == "eod"
     eod_job = defs.resolve_job_def("nightly_eod")
     assert AssetKey("trading_conditional_expiry") in eod_job.asset_layer.executable_asset_keys
+    defs.get_repository_def().load_all_definitions()
+
+
+def test_trading_calendar_reminders_runs_after_calendar_and_reconcile() -> None:
+    """calendar-reminders (BR-129) needs the refreshed calendar and runs after the reconcile."""
+    reminders = next(
+        asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("trading_calendar_reminders")
+    )
+    assert reminders.dependency_keys == {
+        AssetKey("trading_calendar"),
+        AssetKey("trading_ledger_reconcile"),
+    }
+    assert reminders.group_names_by_key[AssetKey("trading_calendar_reminders")] == "eod"
+    eod_job = defs.resolve_job_def("nightly_eod")
+    assert AssetKey("trading_calendar_reminders") in eod_job.asset_layer.executable_asset_keys
     defs.get_repository_def().load_all_definitions()
 
 
@@ -555,6 +571,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "trading_mark_to_market",
         "trading_reconcile_ledger",
         "trading_expire_conditional_orders",
+        "trading_calendar_reminders",
         "portfolio_nav",
         "season_standings",
     }
