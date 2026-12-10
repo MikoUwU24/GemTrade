@@ -7,6 +7,7 @@ import {
   AccountNotResettable,
   AccountResetTooSoon,
   ensurePersonalAccounts,
+  insertConditionalOrders,
   insertOrder,
   loadPriceLimits,
   loadRuleSet,
@@ -169,6 +170,38 @@ describe("resetAccount", () => {
       wallNow: addMs(p2.createdAt, RESET_COOLDOWN_MS),
     });
     expect(p3.periodNo).toBe(PERIOD_3);
+  });
+});
+
+describe("resetAccount conditional orders", () => {
+  it("reset cancels the old account's active conditional orders with reason account_reset", async () => {
+    const userId = await createVerifiedTestUser(db, `r-cond@${DOMAIN}`);
+    const { base } = await ensurePersonalAccounts(db, { userId, now: NOW });
+    const [active] = await db.transaction().execute(async (trx) =>
+      insertConditionalOrders(trx, [
+        {
+          account_id: base.id,
+          client_request_id: "reset-cond-1",
+          symbol: SYMBOL,
+          kind: "stop_loss",
+          trigger_price: 44_000,
+          order_type: "MKT",
+          qty: BUY_QTY,
+          created_at: NOW,
+          eligible_from: NOW,
+          expires_on: "2030-02-28",
+        },
+      ]),
+    );
+
+    await resetAccount(db, { accountId: base.id, now: NOW, wallNow: T0 });
+
+    const after = await db
+      .selectFrom("conditional_orders")
+      .select(["status", "cancel_reason"])
+      .where("id", "=", active!.id)
+      .executeTakeFirstOrThrow();
+    expect(after).toEqual({ status: "cancelled", cancel_reason: "account_reset" });
   });
 });
 

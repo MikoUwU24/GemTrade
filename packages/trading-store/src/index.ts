@@ -16,6 +16,22 @@ export {
 } from "./accounts.js";
 export { loadSettlementDate } from "./calendar.js";
 export {
+  cancelConditionalOrders,
+  cancelOrphanedChildren,
+  claimConditionalForTrigger,
+  countActiveConditionalOrders,
+  expireConditionalOrders,
+  findConditionalOrdersByRequest,
+  insertConditionalOrders,
+  listActiveConditionalsForBar,
+  listConditionalOrders,
+  markConditionalRejected,
+  markConditionalTriggered,
+  type CancelConditionalInput,
+  type ConditionalOrderRow,
+  type NewConditionalOrder,
+} from "./conditional-orders.js";
+export {
   applyCorporateActions,
   entitledHoldings,
   type CorporateActionRun,
@@ -71,6 +87,7 @@ export {
   type ProjectionMismatch,
 } from "./reconcile.js";
 export { loadRuleSet } from "./rules.js";
+export { addTradingSessions } from "./session-count.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
 export {
   createTestFutureContract,

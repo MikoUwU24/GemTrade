@@ -11,6 +11,7 @@ import {
 } from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
 
+import { cancelConditionalOrders } from "./conditional-orders.js";
 import { postJournal } from "./journal.js";
 import { closeOrder } from "./lifecycle.js";
 import { lockAccountOrder } from "./orders.js";
@@ -336,6 +337,7 @@ export async function resetAccount(
     }
 
     const cancelledOrderIds = await cancelAccountOpenOrders(trx, current.id, input.now);
+    await cancelConditionalOrders(trx, { accountId: current.id, reason: "account_reset", now: input.now });
     await trx
       .updateTable("paper_accounts")
       .set({ status: "closed", closed_at: input.wallNow })
