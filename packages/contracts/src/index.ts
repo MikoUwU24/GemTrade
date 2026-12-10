@@ -520,3 +520,20 @@ export {
   type ConditionalStatus,
   type OrderExits,
 } from "./conditional-orders.js";
+export {
+  CALENDAR_EVENT_KINDS,
+  CALENDAR_MAX_SPAN_DAYS,
+  CALENDAR_SCOPES,
+  calendarEventKindSchema,
+  calendarEventSchema,
+  calendarEventsResponseSchema,
+  calendarQuerySchema,
+  calendarScopeSchema,
+  calendarSpanDays,
+  isCalendarRangeValid,
+  type CalendarEvent,
+  type CalendarEventKind,
+  type CalendarEventsResponse,
+  type CalendarQuery,
+  type CalendarScope,
+} from "./calendar.js";

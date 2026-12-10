@@ -74,6 +74,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   CONDITIONAL_OCO_ORDER: "Giá cắt lỗ phải thấp hơn giá chốt lời.",
   CONDITIONAL_NOT_ACTIVE: "Lệnh điều kiện không còn ở trạng thái chờ.",
   CONDITIONAL_TICK_SIZE: "Giá kích hoạt hoặc giá đặt không đúng bước giá.",
+  CALENDAR_RANGE_INVALID: "Khoảng ngày không hợp lệ (tối đa 62 ngày).",
 };
 
 /** Vietnamese text for a problem code stored in data (e.g. a rejected conditional order); null for unknown codes. */

@@ -199,6 +199,7 @@ export const problemCodeSchema = z.enum([
   "CONDITIONAL_OCO_ORDER",
   "CONDITIONAL_NOT_ACTIVE",
   "CONDITIONAL_TICK_SIZE",
+  "CALENDAR_RANGE_INVALID",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
