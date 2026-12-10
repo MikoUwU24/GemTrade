@@ -45,6 +45,8 @@ async function publishBar(ts: number, prices: { open: number; high: number; low:
 }
 
 async function settleT2(): Promise<void> {
+  // The worker jobs server listens on loopback only (127.0.0.1) and has no TLS; this is a local test.
+  // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request
   const res = await fetch(`${WORKER_JOBS_ORIGIN}/internal/jobs/settle-t2`, {
     method: "POST",
     headers: { authorization: `Bearer ${INTERNAL_JOBS_TOKEN}`, "content-type": "application/json" },

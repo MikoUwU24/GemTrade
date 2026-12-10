@@ -22,6 +22,8 @@ const EDGE_PORT = 8443;
  */
 async function caddyLeafSpkiHash(): Promise<string | undefined> {
   return new Promise((resolve) => {
+    // Reads the untrusted local cert only to pin its key; the browser then trusts that one key, nothing else.
+    // nosemgrep: problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification
     const socket = connect({ host: "127.0.0.1", port: EDGE_PORT, servername: "localhost", rejectUnauthorized: false }, () => {
       const certificate = new X509Certificate(socket.getPeerCertificate().raw);
       socket.end();
