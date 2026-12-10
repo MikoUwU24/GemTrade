@@ -27,23 +27,30 @@ function formatDayMonth(isoDate: string): string {
   return `${day}/${month}`;
 }
 
-function ProtectCell({ symbol, onProtect }: { readonly symbol: string; readonly onProtect: (symbol: string) => void }) {
+function ProtectButton({ symbol, onProtect }: { readonly symbol: string; readonly onProtect: (symbol: string) => void }) {
   const handleProtect = useCallback(() => onProtect(symbol), [onProtect, symbol]);
   return (
-    <td className="py-2 pl-2 text-right">
-      <button
-        type="button"
-        onClick={handleProtect}
-        aria-label={`Đặt cắt lỗ / chốt lời ${symbol}`}
-        className="whitespace-nowrap rounded border px-2 py-0.5 text-xs hover:bg-muted"
-      >
-        Cắt lỗ / chốt lời
-      </button>
-    </td>
+    <button
+      type="button"
+      onClick={handleProtect}
+      aria-label={`Đặt cắt lỗ / chốt lời ${symbol}`}
+      className="self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
+    >
+      Cắt lỗ / chốt lời
+    </button>
   );
 }
 
-function SymbolCell({ position, frozen }: { readonly position: Position; readonly frozen: boolean }) {
+// The action sits under the symbol so "Lãi/lỗ tạm tính" stays the row's last cell.
+function SymbolCell({
+  position,
+  frozen,
+  onProtect,
+}: {
+  readonly position: Position;
+  readonly frozen: boolean;
+  readonly onProtect: ((symbol: string) => void) | undefined;
+}) {
   return (
     <td className="py-2 pr-2">
       <div className="flex flex-col gap-0.5">
@@ -56,6 +63,7 @@ function SymbolCell({ position, frozen }: { readonly position: Position; readonl
         {position.kind === "cw" && position.lastTradingDate && (
           <span className="text-[11px] text-muted-foreground">GD cuối {formatDayMonth(position.lastTradingDate)}</span>
         )}
+        {onProtect && <ProtectButton symbol={position.symbol} onProtect={onProtect} />}
       </div>
     </td>
   );
@@ -84,7 +92,7 @@ function PositionRow({
 
   return (
     <tr className="border-t">
-      <SymbolCell position={position} frozen={valuation.frozen} />
+      <SymbolCell position={position} frozen={valuation.frozen} onProtect={onProtect} />
       <td className="py-2 pr-2 text-right">{formatNumber(position.available)}</td>
       <td className="py-2 pr-2 text-right">{formatNumber(position.held)}</td>
       <td className="py-2 pr-2 text-right">
@@ -100,7 +108,6 @@ function PositionRow({
       <td className={`py-2 text-right font-medium ${pnlClass}`}>
         {formatSignedPnl(valuation.unrealizedPnl, valuation.unrealizedPct)}
       </td>
-      {onProtect && <ProtectCell symbol={position.symbol} onProtect={onProtect} />}
     </tr>
   );
 }
@@ -125,7 +132,6 @@ function PositionsTable({
             <th className="py-1.5 pr-2 text-right">Giá hiện tại</th>
             <th className="py-1.5 pr-2 text-right">Giá trị</th>
             <th className="py-1.5 text-right">Lãi/lỗ tạm tính</th>
-            {onProtect && <th className="py-1.5" />}
           </tr>
         </thead>
         <tbody>
