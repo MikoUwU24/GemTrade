@@ -15,8 +15,6 @@ import {
   placeBaseOrderInTx,
   resolveFuturesAlias,
 } from "@gemtrade/trading-store";
-import type { FastifyBaseLogger } from "fastify";
-import type { Redis } from "ioredis";
 import type { Kysely, Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
@@ -32,20 +30,12 @@ import { readMarketPhase } from "./market-phase.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
 import { publishOrderPlaced } from "./publish.js";
-import type { RulesCache } from "./rules-cache.js";
+import type { TradingDeps } from "./trading-deps.js";
 import { toOrderDto } from "./views.js";
 
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-
-export interface TradingDeps {
-  readonly db: Kysely<DB>;
-  readonly redis: Redis;
-  readonly marketClock: () => Date;
-  readonly rules: RulesCache;
-  readonly log: FastifyBaseLogger;
-}
 
 export interface PlaceOrderRequest {
   readonly accountId: string;

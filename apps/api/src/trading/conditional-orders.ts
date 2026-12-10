@@ -37,7 +37,7 @@ import {
 import type { Kysely, Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
-import type { TradingDeps } from "./place-order.js";
+import type { TradingDeps } from "./trading-deps.js";
 import { toConditionalOrderDto } from "./views.js";
 
 const HTTP_NOT_FOUND = 404;
