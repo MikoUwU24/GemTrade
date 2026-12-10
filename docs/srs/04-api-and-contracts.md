@@ -36,6 +36,8 @@ Xác thực: **G** = khách được; **A** = cần phiên (`requireAuth`); **V*
 | `GET /instruments/:symbol` | G | | Instrument + `cw` hoặc `future` + `liveSymbol` (mã thật để subscribe `q:`/`bar:`; `VN30F1M`/`VN30F2M` trả hợp đồng tháng gần hiện hành, mã khác trả chính nó) | `max-age=3600`; alias (`liveSymbol ≠ symbol`) chỉ `max-age=60` vì đổi khi roll tháng |
 | `GET /quotes` | G (nhóm `watchlist:` cần phiên) | đúng một trong `symbols` (CSV, 1–2000 mã) hoặc `group` ∈ `VN30,HOSE,HNX,UPCOM,CW,FUT,watchlist:{uuid}` | `{ quotes[], session, priceScales }` | `max-age=1` |
 | `GET /session` | G | | `{ phase, tradingDate, source, delayMs }` | `max-age=5` |
+| `GET /market/meta` | G | `group` `HOSE`\|`HNX`\|`UPCOM`\|`VN30` | `{ symbols: [{ symbol, industry, issueShares }] }` từ `company_profiles` (null khi chưa có hồ sơ; F-22 R7) — `market/overview.ts`, `overview-routes.ts`, cache trong tiến trình 10 phút | `public, max-age=600` |
+| `GET /market/volume-spikes` | G | `group`, `k` 1–10 (mặc định `VOLUME_SPIKE_K = 2`) | `{ asOfMark, spikes: [{ symbol, ratio, volume, averageVolume }] }`: `vol` của `quote:{sym}` chia `volume_profiles.avg_cum_volume` tại mốc 5 phút hiện tại (`sessionMark`, theo đồng hồ thị trường; `null` ngoài 09:00–14:49 VN), bỏ quote không thuộc ngày VN hiện tại (cuối tuần, ngày nghỉ), giữ `ratio >= k`, tối đa `VOLUME_SPIKES_MAX = 20` (F-22 R8) — cache 5 giây (BR-120) | `public, max-age=5` |
 
 Chi tiết `bars`: `from`/`to` là epoch ms (chuỗi chữ số) với `1m,5m,15m,1h` và `YYYY-MM-DD` với `1D,1W,1M`, sai dạng là `400 VALIDATION_FAILED` (`validateRangeParameter`); `time` trả về cùng dạng (epoch ms chuỗi hoặc ngày). `1D` đọc `ohlcv_1d` (giá điều chỉnh), `1W`/`1M` gom `time_bucket('1 week' | '1 month')` từ `ohlcv_1d`, intraday đọc `ohlcv_1m`/`ohlcv_5m`/`ohlcv_15m`/`ohlcv_1h` (`market/queries.ts`). `time_bucket` tuần căn thứ Hai.
 
@@ -129,6 +131,29 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 
 `watchlist` lọc theo mọi mã trong các watchlist của người dùng; `holdings` theo mã có vị thế `> 0` (cơ sở) hoặc `net_qty <> 0` (phái sinh) ở tài khoản `active`. Ngày nghỉ luôn được trả cùng sự kiện của mã.
 
+### Tin tức (`apps/api/src/news/routes.ts`, `queries.ts`, F-29)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /news` | G (`watchlist=true` cần phiên) | `NewsListQuery`: `region` `vn`\|`us`\|`eu`\|`jp` (mặc định `vn`), `source?`, `symbol?` (viết hoa), `watchlist?` (`"true"`/`"false"`), `cursor?`, `limit` 1–50 (mặc định 20) | 200 `{ items: NewsItem[], nextCursor }` mới nhất trước, phân trang keyset `(published_at, id)` (cursor mang `published_at::text` để giữ micro giây); `symbols` bỏ tag đã gỡ (`removed_at`). `symbol` và `watchlist` lọc giao nhau. `Cache-Control: public, max-age=60` (lọc watchlist: `private, no-store`) | 401 `UNAUTHENTICATED`, 422 `NEWS_CURSOR_INVALID` |
+| `GET /news/regions` | G | | 200 `{ regions }`: khu vực có nguồn đang bật và có tin của nguồn đó trong 7 ngày (`NEWS_REGION_ACTIVE_DAYS`, BR-164), thứ tự `vn`, `us`, `eu`, `jp` | — |
+
+### Quản trị tin tức (`apps/api/src/news/admin-routes.ts`, hook `requireAdmin`)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /admin/news/sources` | Admin | | 200 `{ sources: NewsSource[] }` (gồm `consecutiveFailures`, `lastFetchedAt`, `lastError`) | 401, 403 |
+| `PATCH /admin/news/sources/:id` | Admin | `{ enabled }` | 200 `NewsSource` (BR-150) | 401, 403, 404 `NEWS_SOURCE_NOT_FOUND` |
+| `DELETE /admin/news/:id/symbols/:symbol` | Admin | | 204; đặt `news_item_symbols.removed_at` (giữ lần gỡ đầu; lần lấy tin sau không gắn lại) (BR-153) | 401, 403, 404 `NEWS_TAG_NOT_FOUND` |
+
+### Trang công khai cho SEO (`apps/api/src/seo/routes.ts`, `page.ts`, `escape.ts`, BR-159)
+
+| Route | Auth | Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /page/:name` | G | `name` `home`\|`news`\|`market` | 200 `text/html; charset=utf-8`: `index.html` của bản build web (`WEB_INDEX_HTML`, đọc một lần lúc khởi động; thiếu `<title>` hoặc `<div id="root"></div>` thì API không khởi động) với `<title>`, `meta description`, `canonical`, `og:*`, `twitter:card` theo `PAGE_HEADS`, và trong `#root` một đoạn HTML tĩnh: `h1`, mô tả, 10 (`home`) / 30 (`news`) tiêu đề tin `vn` mới nhất. Mọi giá trị chèn vào đều qua `escapeHtml`. `Cache-Control: public, max-age=60` | 404 `NOT_FOUND` khi chưa đặt `WEB_INDEX_HTML`, 400 tên trang lạ |
+
+Caddy chuyển `/` → `/api/v1/page/home`, `/news` và `/market` → `/api/v1/page{path}`; React thay đoạn HTML tĩnh khi mount (xem `01-overview.md`).
+
 ### Bộ lọc cổ phiếu — Screener (`apps/api/src/screener/routes.ts`)
 
 | Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
@@ -197,8 +222,8 @@ Chi tiết backtest (`apps/api/src/backtest/{resolve-universe,queries}.ts`): ki�
 
 | Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| `GET /me/settings` | A | | 200 `UserSettings` (`{ publicPerformance }`, mặc định `false`) | 401 `UNAUTHENTICATED` |
-| `PUT /me/settings` | V | `UpdateUserSettings` (`{ publicPerformance }`) | 200 `UserSettings` (upsert `user_settings` giữ nguyên `dashboard_layout`, tăng thế hệ `lb:gen` và xoá cache Valkey `ALL_LEADERBOARD_CACHE_KEYS` qua `bumpLeaderboardGeneration`) | 400, 401, 403 |
+| `GET /me/settings` | A | | 200 `UserSettings` (`{ publicPerformance, startPage }`, mặc định `false`, `dashboard`) | 401 `UNAUTHENTICATED` |
+| `PUT /me/settings` | V | `UpdateUserSettings` (`{ publicPerformance, startPage? }`; thiếu `startPage` thì giữ giá trị cũ, BR-118) | 200 `UserSettings` (upsert `user_settings` giữ nguyên `dashboard_layout`, tăng thế hệ `lb:gen` và xoá cache Valkey `ALL_LEADERBOARD_CACHE_KEYS` qua `bumpLeaderboardGeneration`) | 400, 401, 403 |
 | `GET /leaderboard` | G | `LeaderboardQuery`: `range` ∈ `1m\|3m` (mặc định `1m`), `kind` ∈ `base\|derivatives` (mặc định `base`) | 200 `LeaderboardResponse` (`{ range, kind, asOf, rows[] }`, tối đa 100 dòng `LeaderboardRow`: `rank`, `nickname`, `twr`, `maxDrawdown`). Header `Cache-Control: no-cache` | 400 `VALIDATION_FAILED` |
 
 Chi tiết bảng xếp hạng thường trực (`apps/api/src/leaderboard/queries.ts`, BR-96): `computeLeaderboard` chỉ lấy tài khoản `paper_accounts.purpose = 'personal'`, `status = 'active'`, `kind = kind` của người dùng chưa bị xoá (`users.deleted_at IS NULL`) bật `user_settings.public_performance = true`. Cửa sổ tính `startDate` lùi 30 ngày (`1m`) hoặc 90 ngày (`3m`) lịch trước ngày NAV mới nhất `asOf`: tài khoản cần có điểm neo `portfolio_nav_daily` tại ngày `<= startDate` với `twr_index > 0` và ít nhất 1 phiên trong `(startDate, asOf]`; `twr = endTwrIndex / startTwrIndex - 1`, `maxDrawdown` tính trên chuỗi `twr_index`, sắp xếp TWR giảm dần → `maxDrawdown` tăng dần → `userId` tăng dần. Kết quả được cache 5 phút (`LEADERBOARD_CACHE_TTL_SECONDS = 300`) trên Valkey theo khoá `lb:{kind}:{range}` (`leaderboardCacheKey`) kèm kiểm tra thế hệ `lb:gen` nguyên tử (`writeLeaderboardCacheIfCurrent`) để tránh ghi đè dữ liệu cũ sau khi opt-out; `PUT /me/settings`, `PATCH /me` và `DELETE /account` gọi `bumpLeaderboardGeneration` tăng `lb:gen` và xoá cả 4 khoá `ALL_LEADERBOARD_CACHE_KEYS`.
@@ -261,6 +286,9 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `CONDITIONAL_OCO_ORDER` | 422 | OCO có giá cắt lỗ không thấp hơn giá chốt lời |
 | `CONDITIONAL_NOT_ACTIVE` | 409 | hủy lệnh điều kiện không còn `active` |
 | `CALENDAR_RANGE_INVALID` | 422 | `GET /calendar/events` có `to < from` hoặc dài hơn 62 ngày |
+| `NEWS_CURSOR_INVALID` | 422 | `GET /news` với `cursor` không do API cấp |
+| `NEWS_SOURCE_NOT_FOUND` | 404 | `PATCH /admin/news/sources/:id` với nguồn không tồn tại |
+| `NEWS_TAG_NOT_FOUND` | 404 | `DELETE /admin/news/:id/symbols/:symbol` khi tin không gắn mã đó |
 | `SEASON_LOCKED` | 409 | sửa hoặc huỷ mùa thi đấu không còn ở trạng thái `upcoming` (`PUT /admin/seasons/:id`, `POST /admin/seasons/:id/cancel`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
@@ -337,6 +365,8 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `notifications.ts` | `NOTIFICATION_TYPES` (gồm `screen_changed` nhóm `alerts`, `backtest_done` nhóm `system`, `conditional_triggered` / `conditional_rejected` nhóm `orders`, `calendar_event` nhóm `calendar` — nhóm `calendar` mặc định tắt ở email/Telegram/Web Push, chỉ bật khi người dùng có hàng `notification_preferences` bật, `isDefaultOffCategory` trong `packages/notification-store/src/settings.ts`), `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 | `conditional-orders.ts` | `CONDITIONAL_ORDERS_ACTIVE_MAX = 50`, `CONDITIONAL_ORDER_TTL_SESSIONS = 30`, `CONDITIONAL_KINDS`, `CONDITIONAL_STATUSES`, `CONDITIONAL_CANCEL_REASONS`, `conditionalOrderCreateBodySchema`, `conditionalOrderSchema`, `conditionalOrdersResponseSchema`; `trading.ts` thêm `CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-"`, `conditionalLegSchema`, `orderExitsSchema` (`exits` trên `orderPlaceBodySchema`), `exitConditionalOrderIds` trên `orderSchema` |
 | `calendar.ts` | `CALENDAR_EVENT_KINDS`, `CALENDAR_SCOPES`, `CALENDAR_MAX_SPAN_DAYS = 62`, `calendarQuerySchema`, `calendarEventSchema`, `calendarEventsResponseSchema`, `calendarSpanDays`, `isCalendarRangeValid` |
+| `news.ts` | `NEWS_REGIONS` (`vn`, `us`, `eu`, `jp`), `NEWS_LANGUAGES`, `NEWS_PAGE_LIMIT_DEFAULT = 20`, `NEWS_PAGE_LIMIT_MAX = 50`, `NEWS_RETENTION_DAYS = 90`, `NEWS_REGION_ACTIVE_DAYS = 7`, `newsListQuerySchema`, `newsItemSchema`, `newsListResponseSchema`, `newsRegionsResponseSchema`, `newsSourceSchema`, `newsSourcesResponseSchema`, `newsSourceUpdateSchema` |
+| `market-overview.ts` | `TOP_MOVER_MIN_VALUE_VND = 1_000_000_000` (BR-121), `VOLUME_SPIKE_K = 2`, `VOLUME_SPIKE_K_MAX = 10`, `VOLUME_SPIKES_MAX = 20`, `MARKET_GROUPS`, `marketMetaQuerySchema`, `marketMetaResponseSchema`, `volumeSpikesQuerySchema`, `volumeSpikesResponseSchema` |
 | `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
 | `screener.ts` | `SCREEN_MAX_CONDITIONS = 10`, `SCREEN_PAGE_MAX = 200`, `SCREEN_PAGE_DEFAULT = 50`, `SCREEN_EXPORT_MAX_ROWS = 2000`, `SAVED_SCREENS_MAX = 20`, `SCREENER_NUMERIC_FIELDS`, `SCREENER_ENUM_FIELDS`, `SCREENER_BOOLEAN_FIELDS`, `SCREENER_FIELD_IDS`, `screenConditionSchema`, `screenQuerySchema`, `screenRowSchema`, `screenResultSchema`, `screenerFieldInfoSchema` (TS-only), `SCREENER_PRESETS`, `derivativeScreenQuerySchema`, `derivativeScreenRowSchema`, `derivativeScreenResultSchema`, `savedScreenWriteSchema`, `savedScreenSchema` (`query` nullable, `invalidReason: string \| null`), `savedScreenListSchema` |
 | `performance.ts` | `RISK_FREE_RATE_ANNUAL = 0.05` (⚠ cấu hình được sau), `PERFORMANCE_RANGES`, `BENCHMARK_SYMBOLS`, `PERFORMANCE_ACCOUNTS`, `performanceRangeSchema`, `benchmarkSymbolSchema`, `performanceAccountSchema`, `performanceQuerySchema`, `performanceMetricsSchema`, `performanceSeriesPointSchema`, `performanceResultSchema` |
@@ -371,6 +401,8 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API / Data plane, seasons | `seasons` (`market IN ('vn')`, `ends_on > starts_on`, `cancelled_at`), `season_entries` (`PK (season_id, user_id)`, `UNIQUE (account_id)`, index `season_entries_user_id_idx`), `season_standings` (`PK (season_id, date, user_id)`, index `season_standings_user_id_idx`, `season_standings_account_id_idx`) | `20270503000001_seasons.sql` |
 | API / Worker, lệnh điều kiện | `conditional_orders` (xem `07-trading.md` §3b; `orders.origin` thêm `'conditional'`) | `20270510000001_conditional_orders.sql` |
 | Worker, lịch | `calendar_reminders_sent` (`PK (user_id, event_key)`, `trading_date`, `ON DELETE CASCADE` theo `users`) | `20270510000003_calendar_reminders.sql` |
+| Data (news job) / API, tin tức | `news_sources` (cấu hình nguồn RSS: `region`, `feed_url` duy nhất `https://`, `language`, `enabled`, `consecutive_failures`, `last_fetched_at`, `last_error`; seed `vietstock-chung-khoan`, `vnexpress-kinh-doanh`), `news_items` (`url` duy nhất, `title_key` cho luật trùng 24 giờ, index `(region, published_at DESC, id DESC)`), `news_item_symbols` (`removed_at` khi admin gỡ), `news_tag_exclusions` (seed `VND`) | `20270517000001_news.sql` |
+| Data (EOD) / API, tổng quan | `volume_profiles` (`PK (symbol, minute_of_session)`, mốc 5 phút từ 09:00 VN, `avg_cum_volume`, `sessions`, `computed_for`); `user_settings.start_page` (`dashboard`\|`home`, mặc định `dashboard`, BR-118) | `20270517000002_market_overview.sql` |
 | API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

@@ -117,7 +117,12 @@ uv run --env-file ../infra/.env gemtrade-data seed-reference [--symbols FPT,41I1
 uv run --env-file ../infra/.env gemtrade-data sync-financials [--max-symbols 250] [--symbols FPT,VCB]
 uv run --env-file ../infra/.env gemtrade-data build-screener
 uv run --env-file ../infra/.env gemtrade-data export-gold
+uv run --env-file ../infra/.env gemtrade-data news-fetch      # public RSS feeds in news_sources (F-29)
+uv run --env-file ../infra/.env gemtrade-data news-purge      # delete news older than 90 days
+uv run --env-file ../infra/.env gemtrade-data volume-profile [--date 2026-12-11]
 ```
+
+News: `news-fetch` reads the enabled rows of `news_sources` (seeded: Vietstock chứng khoán, VnExpress Kinh doanh) and needs no credentials. Dagster runs it every 15 minutes once `news_fetch_schedule` is turned on. The public pages `/`, `/news` and `/market` get SEO head tags only when the API runs with `WEB_INDEX_HTML` pointing at the built `apps/web/dist/index.html` behind Caddy (`pnpm e2e:edge`).
 
 `--source` is a global option and goes BEFORE the subcommand.
 

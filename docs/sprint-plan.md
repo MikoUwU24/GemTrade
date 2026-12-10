@@ -298,6 +298,12 @@ Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superp
 
 **Demo:** khách mở `/` thấy chỉ số, tổng quan, tin mới VN; tin gắn đúng mã HOSE.
 
+**Trạng thái (2026-12-11, nhánh `feat/s12`, chưa push):** xong ba hạng mục, không cắt mục nào. F-22 ✅; riêng mục mã ảnh hưởng chỉ số bị ẩn theo BR-122 vì thiếu free-float. F-29 🟡: code đủ 4 khu vực nhưng mới seed 2 nguồn `vn` (Vietstock, VnExpress), nguồn quốc tế chờ S14. SEO chọn cách server chèn thẻ head và đoạn HTML tĩnh cho `/`, `/news`, `/market` (BR-159 🟡, phần blog chờ F-30). Demo đã chạy:
+- `apps/web/e2e/news.spec.ts`: khách thấy "Tin mới" trên `/`, lọc `/news?symbol=FPT`, khối "Tin liên quan" trên trang mã.
+- `data/tests/test_news_store.py` và `test_news_tagging.py`: tin gắn đúng mã HOSE, bỏ từ trong danh sách loại trừ.
+- `apps/web/e2e/edge.spec.ts`: `curl` qua Caddy nhận `og:title` và tiêu đề tin đã escape.
+Chi tiết ở [`superpowers/archive/news-home-seo.md`](superpowers/archive/news-home-seo.md).
+
 ## S13 — Biểu đồ nâng cao, nhật ký (P6 bổ sung)
 
 | Backlog | Liên kết |
@@ -385,6 +391,12 @@ Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superp
 ## Retro
 
 _(ghi sau mỗi sprint)_
+
+### S12 (2026-12-11)
+
+- **Tốt:** đổi chỗ S12 ↔ S13 không chạm việc nào khác. RED đủ RF1–RF10. Chạy cả web unit đã bắt được một vòng lặp render ở trang chủ (`useMe` gọi hai lần) trước khi lên production. Kiểm "giống production" đạt: `pnpm e2e:edge` 8/8, có kiểm SEO qua proxy. RAM toàn stack với replay 30 mã đạt đỉnh 2,38 GiB / 8 GiB (S11 với 1 mã: 2,26 GiB); tốn nhiều nhất vẫn là dagster-daemon (0,59), dagster-webserver (0,33) và ingestor (0,31).
+- **Chưa tốt:** `feedparser` phải bỏ vì kéo theo gói license PSF ngoài allowlist; parser tự viết chỉ đọc RSS 2.0 và Atom. Test DB Python và TS dùng chung `gemtrade_test` nên dữ liệu sót lại phá test của bên kia. Máy dev thiếu RAM khi vừa chạy cả stack vừa chạy test.
+- **Thay đổi:** kiểm điều khoản của Vietstock và VnExpress trước khi bật lịch `news_fetch_schedule`. Tách DB test cho pytest và TS. Từ S13 đo RAM bằng replay từ 100 mã trở lên.
 
 ### S11 (2026-12-10)
 
