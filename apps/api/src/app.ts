@@ -21,6 +21,7 @@ import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "@gemtrade/mailer";
 import { dashboardRoutes } from "./dashboard/routes.js";
 import { leaderboardRoutes } from "./leaderboard/routes.js";
+import { marketOverviewRoutes } from "./market/overview-routes.js";
 import { marketRoutes } from "./market/routes.js";
 import { createApiMetrics, type ApiMetrics, type WsMetricsHooks } from "./metrics/registry.js";
 import { notificationsRoutes } from "./notifications/routes.js";
@@ -30,6 +31,9 @@ import { registerRateLimit } from "./rate-limit/plugin.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { calendarRoutes } from "./calendar/routes.js";
+import { adminNewsRoutes } from "./news/admin-routes.js";
+import { seoRoutes } from "./seo/routes.js";
+import { newsRoutes } from "./news/routes.js";
 import { seasonRoutes } from "./seasons/routes.js";
 import { settingsRoutes } from "./settings/routes.js";
 import { tradingRoutes } from "./trading/routes.js";
@@ -70,6 +74,8 @@ export interface AppDeps {
   readonly telegramBotUsername?: string;
   /** Optional VAPID public key for Web Push; when omitted, Web Push subscription is disabled. */
   readonly vapidPublicKey?: string;
+  /** Built web index.html for the SEO page route (BR-159); omitted disables the route. */
+  readonly indexHtml?: string;
   readonly wsOptions?: GatewayOptions;
 }
 
@@ -126,6 +132,12 @@ function registerHttpRoutes(
   authSettings: { readonly secure: boolean; readonly clientIp: ClientIpResolver },
 ): void {
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(marketOverviewRoutes, {
+    prefix: API_PREFIX,
+    db: deps.db,
+    redis: deps.redis,
+    marketClock: deps.marketClock ?? deps.clock,
+  });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
@@ -137,6 +149,9 @@ function registerHttpRoutes(
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(seasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(calendarRoutes, { prefix: API_PREFIX, db: deps.db });
+  app.register(newsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(adminNewsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(seoRoutes, { prefix: API_PREFIX, db: deps.db, indexHtml: deps.indexHtml ?? null, appOrigin: deps.appOrigin });
   app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(tradingRoutes, {
     prefix: API_PREFIX,

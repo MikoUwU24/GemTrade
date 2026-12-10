@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { closeDb, createDb } from "@gemtrade/db";
 import { ReplayMarketClock } from "@gemtrade/trading-core";
 import { Redis } from "ioredis";
@@ -8,6 +10,7 @@ import { createSmtpMailer } from "@gemtrade/mailer";
 import { createApiMetrics } from "./metrics/registry.js";
 import { startMetricsServer } from "./metrics/server.js";
 import { attachReplayClock } from "./replay-clock.js";
+import { isUsableIndexTemplate } from "./seo/page.js";
 
 const config = loadConfig();
 const db = createDb(config.databaseUrl);
@@ -21,6 +24,10 @@ const replaySubscriber = config.marketClock === "replay" ? new Redis(config.valk
 const replayClock = config.marketClock === "replay" ? new ReplayMarketClock() : null;
 const mailer = createSmtpMailer({ smtpUrl: config.smtpUrl, from: config.mailFrom });
 const metrics = createApiMetrics();
+const indexHtml = config.webIndexHtmlPath === undefined ? undefined : readFileSync(config.webIndexHtmlPath, "utf8");
+if (indexHtml !== undefined && !isUsableIndexTemplate(indexHtml)) {
+  throw new Error(`WEB_INDEX_HTML ${String(config.webIndexHtmlPath)} has no <title> or empty <div id="root">; point it at the built apps/web/dist/index.html`);
+}
 const app = buildApp(
   {
     db,
@@ -38,6 +45,7 @@ const app = buildApp(
     ...(config.vapidPublicKey === undefined
       ? {}
       : { vapidPublicKey: config.vapidPublicKey }),
+    ...(indexHtml === undefined ? {} : { indexHtml }),
   },
   {
     logger: true,
