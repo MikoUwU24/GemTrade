@@ -280,6 +280,12 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 
 **Demo:** đặt cắt lỗ cho mã đang giữ, replay giá xuyên ngưỡng → lệnh kích hoạt đúng một lần, kể cả khi restart `matcher`; lịch hiện GDKHQ của mã trong watchlist.
 
+**Trạng thái (2026-12-10, nhánh `feat/s11`, chưa push):** xong cả ba hạng mục, không cắt mục nào. F-26 🟡, vì lệnh điều kiện mới có cho tài khoản cơ sở; HĐTL hoãn theo R2. F-24 ✅. F-28 🟡, vì mới xong phần PWA. Phần demo đã chạy:
+- `apps/web/e2e/conditional.spec.ts` đặt cắt lỗ trên replay, cho giá xuyên ngưỡng và kiểm lệnh chuyển "Đã kích hoạt".
+- `apps/worker/src/replay-conditional.db.test.ts` và RF1 kiểm lệnh chỉ kích hoạt một lần, kể cả khi replay lại hoặc khởi động lại.
+- `apps/web/e2e/calendar.spec.ts` kiểm lịch hiện GDKHQ của mã trong watchlist và mã đang giữ.
+Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superpowers/archive/conditional-orders-calendar-pwa.md).
+
 ## S12 — Biểu đồ nâng cao (P6 bổ sung)
 
 | Backlog | Liên kết |
@@ -376,3 +382,9 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 ## Retro
 
 _(ghi sau mỗi sprint)_
+
+### S11 (2026-12-10)
+
+- **Tốt:** chuyển việc đặt lệnh cơ sở vào `@gemtrade/trading-store` (R8) mà không phải sửa assertion nào trong bộ test trading của api (RF8). Có đủ 12 bằng chứng RED (RF1–RF12). Kiểm "giống production" đạt: `pnpm e2e:edge` qua Caddy được 7/7 (cookie Secure, WS `wss`, giới hạn theo IP thật của client, service worker trên HTTPS). Toàn stack ở các profile `realtime`, `batch`, `monitoring`, `edge` chạy replay ×10 đạt đỉnh 2,26 GiB trên ngân sách 8 GiB; tốn nhiều nhất là dagster-daemon (0,55), dagster-webserver (0,33) và ingestor (0,27).
+- **Chưa tốt:** đồng hồ replay chỉ chạy tới, nên các spec Playwright dùng chung một worker phải xếp giờ theo thứ tự cố định. Script `test:db`, `pnpm test` (data), `contracts:check`, `knip:check` và `db:codegen` hỏng trên Windows vì quoting. Phép đo RAM chỉ có một mã, nên đó là mức sàn, chưa phải phép thử tải.
+- **Thay đổi:** spec E2E mới phải khai giờ replay trong config. Đưa các script trên về dạng chạy được cả hai hệ điều hành. Ở S12 đo lại RAM bằng replay nhiều mã.

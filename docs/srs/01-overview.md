@@ -19,6 +19,7 @@
 | `prometheus` | `prom/prometheus:v3.2.1` | `127.0.0.1:9090`; thu thập `localhost:9090`, `host.docker.internal:9464` (`gemtrade-api`), `host.docker.internal:9465` (`gemtrade-worker`) mỗi 15 s (`infra/monitoring/prometheus.yml`), lưu TSDB 30 ngày | Compose profile `monitoring` |
 | `grafana` | `grafana/grafana-oss:11.5.2` | `127.0.0.1:3300` → `3000`; datasource `Prometheus` và `Postgres` (chỉ đọc), dashboard `API & realtime` (`api-realtime.json`) và `Sức khỏe dữ liệu` (`data-health.json`) | Compose profile `monitoring` |
 | `uptime-kuma` | `louislam/uptime-kuma:1.23.16` | `127.0.0.1:3301` | Compose profile `monitoring` |
+| `caddy` | `caddy:2.8.4-alpine`, `infra/Caddyfile` | `127.0.0.1:8443` → `443` (chứng chỉ `local_certs`); `/api/*`, `/ws*` → `host.docker.internal:${EDGE_API_PORT:-3007}`, còn lại phục vụ tĩnh `apps/web/dist`; dòng `header_up CF-Connecting-IP {X-Test-Client-IP}` chỉ dùng cho test cục bộ | Compose profile `edge` |
 
 Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image Dagster (`gemtrade-data:local`, `infra/dagster/Dockerfile`), có `init: true`; `archiver` có `stop_grace_period: 30s`; cả ba `restart: unless-stopped`. Postgres tạo thêm database `dagster` lúc khởi tạo (`db/init/01-dagster-db.sql`).
 
@@ -31,6 +32,9 @@ Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image D
 | `batch` | `dagster-webserver`, `dagster-daemon` | `pnpm batch:up` |
 | `realtime` | `ingestor`, `processor`, `archiver` | `pnpm realtime:up` |
 | `monitoring` | `prometheus`, `grafana`, `uptime-kuma` | `docker compose -f infra/docker-compose.yml --profile monitoring up -d` |
+| `edge` | `caddy` | `pnpm e2e:edge` (build api + web, bật `caddy`, chạy `playwright.edge.config.ts`; để `caddy` chạy sau khi xong) |
+
+Đo RAM toàn stack: `pnpm ops:ram-check -- --minutes N [--interval-seconds S] [--process tên=pid]` (`scripts/ops/ram-check.mjs`) lấy mẫu `docker stats` của mọi container `gemtrade-*` cộng tiến trình host, in mức đỉnh theo dịch vụ và tổng; thoát 1 nếu vượt `BUDGET_BYTES` = 8 GiB (ADR-20). Lần đo S11: đỉnh 2,26 GiB.
 
 Biến Compose điều khiển realtime (`infra/docker-compose.yml`): `REALTIME_INGEST_ARGS` (mặc định `--primary binance --standby none --symbols BTCUSDT,ETHUSDT --session always`), `REALTIME_PROCESSOR_CLOCK` (`live` hoặc `replay`), `REALTIME_REPLAY_DIR` (mặc định `../data/.bronze/replay`, mount `/replay` chỉ đọc). Volume: `pgdata`, `bronze` (mount `/bronze`), `gold` (mount `/gold`), `dagster_home`, `prometheus_data`, `grafana_data`, `uptime_kuma_data`.
 
