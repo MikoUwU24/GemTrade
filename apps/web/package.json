@@ -10,7 +10,8 @@
     "type-check": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:e2e": "playwright test",
-    "test:e2e:trading": "playwright test -c playwright.trading.config.ts"
+    "test:e2e:trading": "playwright test -c playwright.trading.config.ts",
+    "test:e2e:pwa": "playwright test -c playwright.pwa.config.ts"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",

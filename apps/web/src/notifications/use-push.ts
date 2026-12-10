@@ -3,11 +3,12 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import type { ApiClient } from "../api/client";
 import { useApi } from "../api/context";
+import { registerServiceWorker, SERVICE_WORKER_URL } from "../pwa/register-sw";
 
 const SETTINGS_QUERY_KEY = ["notification-settings"] as const;
 const PUSH_KEY_PATH = "/notification-channels/push/key";
 const PUSH_CHANNEL_PATH = "/notification-channels/push";
-const SERVICE_WORKER_PATH = "/sw.js";
+const SERVICE_WORKER_PATH = SERVICE_WORKER_URL;
 const BASE64_BLOCK_LENGTH = 4;
 
 /** Converts a URL-safe base64 VAPID public key into a Uint8Array for PushManager.subscribe(). */
@@ -67,7 +68,8 @@ async function subscribeBrowserPush(publicKey: string): Promise<ExtractedSubscri
   if (permission !== "granted") {
     throw new PushError("Trình duyệt đã từ chối quyền thông báo.");
   }
-  await navigator.serviceWorker.register(SERVICE_WORKER_PATH);
+  // Same single registration as main.tsx; push also works on the dev server, where main.tsx skips it.
+  await registerServiceWorker({ enabled: true, navigator });
   const registration = await navigator.serviceWorker.ready;
   const existing = await registration.pushManager.getSubscription();
   const subscription =
