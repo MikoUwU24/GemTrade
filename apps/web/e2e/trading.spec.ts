@@ -204,3 +204,18 @@ test("reset starts period 2 with 1.000.000.000 đ and keeps period 1 readable", 
   await page.getByRole("tab", { name: /Đã hủy \(1\)/ }).click();
   await expect(page.locator("table").getByText("FPT")).toBeVisible();
 });
+
+test("order entry is blocked while the browser is offline (BR-145, RF11)", async ({ page, context }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  await signInPage(page, email);
+  await page.goto("/trade?symbol=FPT");
+  const submit = page.getByRole("button", { name: "Đặt lệnh", exact: true });
+  await expect(submit).toBeEnabled();
+
+  await context.setOffline(true);
+  await expect(submit).toBeDisabled();
+  await expect(page.getByText("Mất kết nối — không thể đặt lệnh")).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(submit).toBeEnabled();
+});

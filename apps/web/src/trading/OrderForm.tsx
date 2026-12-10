@@ -32,6 +32,7 @@ import { ExitsFields } from "./ConditionalOrderForm";
 import { buildExits, EMPTY_EXITS, type ExitsDraft } from "./conditional-form";
 import { usePlaceOrder } from "./use-trading";
 import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
+import { OFFLINE_ORDER_HINT, useOnline } from "../pwa/use-online";
 
 const ORDER_TYPES_BASE: readonly OrderType[] = ["LO", "MKT", "ATO", "ATC"];
 const ORDER_TYPES_FUTURES: readonly OrderType[] = ["LO", "MKT"];
@@ -397,6 +398,7 @@ function useTicket(values: Partial<FormValues>, priceScale: number): OrderTicket
 
 export function OrderForm({ accountId, accountKind, symbol, context, onSelectSymbol, onPlaced }: OrderFormProperties) {
   const { info } = context;
+  const isOnline = useOnline();
   const isFutures = info.futures !== null;
   const mismatch = accountMismatchMessage(accountKind, info);
   const form = useForm<FormValues>({
@@ -428,9 +430,10 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
       {canAttachExits && <AttachedExits {...exitsPanel} />}
       <EstimateSummary estimate={estimate} side={side} isFutures={isFutures} />
       <TicketErrors clientErrors={clientErrors} serverError={serverError} />
+      {!isOnline && <p className="text-xs text-destructive">{OFFLINE_ORDER_HINT}</p>}
       <button
         type="submit"
-        disabled={isPending || mismatch !== null}
+        disabled={isPending || mismatch !== null || !isOnline}
         className={`rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${side === "buy" ? "bg-buy" : "bg-sell"}`}
       >
         Đặt lệnh

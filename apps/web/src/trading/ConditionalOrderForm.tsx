@@ -11,6 +11,7 @@ import {
   type ExitsDraft,
 } from "./conditional-form";
 import { useCreateConditionalOrder, useTradingInfo } from "./use-trading";
+import { OFFLINE_ORDER_HINT, useOnline } from "../pwa/use-online";
 
 const LEG_FIELD: Readonly<Record<ConditionalKind, keyof ExitsDraft>> = {
   stop_loss: "stopLoss",
@@ -140,8 +141,39 @@ function useConditionalSubmit(input: { readonly accountId: string; readonly onDo
   return { submit, errors, isPending: create.isPending };
 }
 
+function SubmitArea({
+  errors,
+  isOnline,
+  disabled,
+}: {
+  readonly errors: readonly string[];
+  readonly isOnline: boolean;
+  readonly disabled: boolean;
+}) {
+  return (
+    <>
+      <div role="alert" className="flex flex-col gap-1">
+        {errors.map((error) => (
+          <p key={error} className="text-xs text-destructive">
+            {error}
+          </p>
+        ))}
+      </div>
+      {!isOnline && <p className="text-xs text-destructive">{OFFLINE_ORDER_HINT}</p>}
+      <button
+        type="submit"
+        disabled={disabled}
+        className="rounded-md bg-sell py-2 text-sm font-semibold text-white disabled:opacity-50"
+      >
+        Đặt lệnh điều kiện
+      </button>
+    </>
+  );
+}
+
 export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDone }: ConditionalOrderFormProperties) {
   const info = useTradingInfo(symbol);
+  const isOnline = useOnline();
   const [quantityText, setQuantityText] = useState(String(defaultQuantity));
   const [exits, setExits] = useState<ExitsDraft>(EMPTY_EXITS);
   const { submit, errors, isPending } = useConditionalSubmit({ accountId, onDone });
@@ -172,20 +204,7 @@ export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDon
         />
       </label>
       <ExitsFields value={exits} onChange={setExits} />
-      <div role="alert" className="flex flex-col gap-1">
-        {errors.map((error) => (
-          <p key={error} className="text-xs text-destructive">
-            {error}
-          </p>
-        ))}
-      </div>
-      <button
-        type="submit"
-        disabled={isPending || !info.data}
-        className="rounded-md bg-sell py-2 text-sm font-semibold text-white disabled:opacity-50"
-      >
-        Đặt lệnh điều kiện
-      </button>
+      <SubmitArea errors={errors} isOnline={isOnline} disabled={isPending || !info.data || !isOnline} />
     </form>
   );
 }

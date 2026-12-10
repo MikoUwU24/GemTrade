@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuthApi } from "../auth/auth-api";
 import { useMe, useRefreshIdentity } from "../auth/use-me";
+import { InstallAppButton } from "../pwa/InstallAppButton";
 
 const LOGOUT_ERROR_MESSAGE = "Không thể đăng xuất, thử lại.";
 
@@ -28,6 +29,7 @@ export function UserMenu() {
   if (me === null)
     return (
       <nav className="flex items-center gap-3 text-sm">
+        <InstallAppButton />
         <Link to="/login" className="hover:underline">
           Đăng nhập
         </Link>
@@ -43,6 +45,7 @@ export function UserMenu() {
           {LOGOUT_ERROR_MESSAGE}
         </span>
       )}
+      <InstallAppButton />
       <Link to="/account" className="hover:underline">
         {me.nickname}
       </Link>

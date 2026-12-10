@@ -1,6 +1,6 @@
 import type { TradingInfo } from "@gemtrade/contracts";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { problem, route } from "../auth/test-utils";
 import { ConditionalOrderForm } from "./ConditionalOrderForm";
 import { ACCOUNT_ID, renderTrading } from "./trading-test-utils";
@@ -44,7 +44,10 @@ async function enableLeg(name: "Cắt lỗ" | "Chốt lời", trigger: string): 
   fireEvent.change(screen.getByLabelText(`Giá kích hoạt ${name.toLowerCase()}`), { target: { value: trigger } });
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("ConditionalOrderForm (F-26)", () => {
   it("sends the typed vi-VN trigger 44.500 as 44500 with the position quantity by default", async () => {
@@ -85,5 +88,21 @@ describe("ConditionalOrderForm (F-26)", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("Đã đạt tối đa 50 lệnh điều kiện đang chờ"),
     );
+  });
+});
+
+describe("ConditionalOrderForm offline (BR-145)", () => {
+  it("cannot be submitted while the browser is offline", async () => {
+    renderForm(() => ({ conditionalOrders: [] }));
+    await enableLeg("Cắt lỗ", "44.500");
+    await waitFor(() => expect((screen.getByRole("button", { name: SUBMIT }) as HTMLButtonElement).disabled).toBe(false));
+
+    act(() => {
+      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    expect((screen.getByRole("button", { name: SUBMIT }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText("Mất kết nối — không thể đặt lệnh")).toBeTruthy();
   });
 });
