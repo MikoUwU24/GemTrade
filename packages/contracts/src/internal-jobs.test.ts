@@ -8,7 +8,7 @@ import {
 } from "./internal-jobs.js";
 
 describe("internal job schemas", () => {
-  it("internalJobNameSchema options equal the 6 job names in order", () => {
+  it("internalJobNameSchema options equal the 8 job names in order", () => {
     expect(internalJobNameSchema.options).toEqual([
       "settle-t2",
       "apply-corporate-actions",
@@ -16,6 +16,8 @@ describe("internal job schemas", () => {
       "mark-to-market",
       "reconcile-ledger",
       "screen-diff",
+      "expire-conditional-orders",
+      "calendar-reminders",
     ]);
     expect(INTERNAL_JOB_NAMES).toEqual(internalJobNameSchema.options);
   });

@@ -17,9 +17,9 @@ import {
   type NotificationChannel,
 } from "./notifications.js";
 
-const EXPECTED_CATEGORY_COUNT = 5;
+const EXPECTED_CATEGORY_COUNT = 6;
 const EXPECTED_CHANNEL_COUNT = 3;
-const EXPECTED_TYPE_COUNT = 10;
+const EXPECTED_TYPE_COUNT = 13;
 const ZERO_UNREAD = 0;
 const POSITIVE_UNREAD = 12;
 const NEGATIVE_UNREAD = -1;
@@ -37,6 +37,7 @@ const VALID_PREFERENCES: Record<NotificationCategory, Record<NotificationChannel
   margin: { ...ALL_TRUE_CHANNELS },
   expiry: { email: true, telegram: false, push: false },
   system: { email: false, telegram: false, push: true },
+  calendar: { ...ALL_TRUE_CHANNELS },
 };
 
 const VALID_QUIET = {
@@ -52,12 +53,15 @@ const VALID_CHANNELS = {
 };
 
 describe("notification types and CATEGORY_OF", () => {
-  it("includes order_filled, email_limit_reached, screen_changed, and backtest_done in NOTIFICATION_TYPES", () => {
+  it("includes order_filled, conditional_triggered, conditional_rejected, email_limit_reached, screen_changed, backtest_done, and calendar_event in NOTIFICATION_TYPES", () => {
     expect(NOTIFICATION_TYPES).toHaveLength(EXPECTED_TYPE_COUNT);
     expect(notificationTypeSchema.safeParse("order_filled").success).toBe(true);
+    expect(notificationTypeSchema.safeParse("conditional_triggered").success).toBe(true);
+    expect(notificationTypeSchema.safeParse("conditional_rejected").success).toBe(true);
     expect(notificationTypeSchema.safeParse("email_limit_reached").success).toBe(true);
     expect(notificationTypeSchema.safeParse("screen_changed").success).toBe(true);
     expect(notificationTypeSchema.safeParse("backtest_done").success).toBe(true);
+    expect(notificationTypeSchema.safeParse("calendar_event").success).toBe(true);
   });
 
   it("maps every NOTIFICATION_TYPES member to a valid NotificationCategory per Ruling 1", () => {
@@ -69,17 +73,21 @@ describe("notification types and CATEGORY_OF", () => {
       expect(notificationCategorySchema.safeParse(category).success).toBe(true);
     }
 
+    expect(CATEGORY_OF.calendar_event).toBe("calendar");
     expect(CATEGORY_OF).toEqual({
       alert_fired: "alerts",
       alert_expired: "alerts",
       alert_disabled: "alerts",
       order_filled: "orders",
+      conditional_triggered: "orders",
+      conditional_rejected: "orders",
       margin_warning: "margin",
       margin_liquidation: "margin",
       futures_settled: "expiry",
       email_limit_reached: "system",
       screen_changed: "alerts",
       backtest_done: "system",
+      calendar_event: "calendar",
     });
   });
 
