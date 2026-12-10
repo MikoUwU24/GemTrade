@@ -28,6 +28,8 @@ function buildPreferences(
     margin: { ...values },
     expiry: { ...values },
     system: { ...values },
+    // BR-129: reminders are opt-in on every channel, whatever is connected.
+    calendar: { email: false, telegram: false, push: false },
   };
 }
 
@@ -136,6 +138,29 @@ describe("notification settings persistence and overrides", () => {
   });
 });
 
+describe("calendar category is opt-in (BR-129)", () => {
+  it("keeps calendar off for a connected user while orders stay on, and an opt-in row turns it on", async () => {
+    const userId = await createTestUser("settings-calendar", true);
+    await db.insertInto("telegram_chats").values({ user_id: userId, chat_id: TEST_CHAT_ID + 1 }).execute();
+
+    const defaults = await loadSettings(db, userId);
+    expect(defaults.preferences.calendar).toEqual({ email: false, telegram: false, push: false });
+    expect(defaults.preferences.orders).toEqual({ email: true, telegram: true, push: false });
+
+    const prefs = buildPreferences({ email: true, telegram: true, push: false });
+    prefs.calendar.telegram = true;
+    const saved = await saveSettings(db, { userId, update: { quiet: defaults.quiet, preferences: prefs }, now: BASE_TIME });
+
+    expect(saved.preferences.calendar).toEqual({ email: false, telegram: true, push: false });
+    const rows = await db
+      .selectFrom("notification_preferences")
+      .select(["category", "channel", "enabled"])
+      .where("user_id", "=", userId)
+      .execute();
+    expect(rows).toEqual([{ category: "calendar", channel: "telegram", enabled: true }]);
+  });
+});
+
 describe("notification settings validation and unsubscribe", () => {
   it("rejects enabling disconnected telegram/push or unverified email with ChannelUnavailableError", async () => {
     const verifiedUser = await createTestUser("settings-reject-tg", true);
@@ -174,7 +199,8 @@ describe("notification settings validation and unsubscribe", () => {
 
     const loaded = await loadSettings(db, userId);
     for (const category of NOTIFICATION_CATEGORIES) {
-      expect(loaded.preferences[category].email).toBe(category !== "expiry");
+      // calendar is off by default (BR-129), so only expiry changes.
+      expect(loaded.preferences[category].email).toBe(category !== "expiry" && category !== "calendar");
     }
   });
 });

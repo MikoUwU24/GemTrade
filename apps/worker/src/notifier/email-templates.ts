@@ -164,11 +164,88 @@ function formatBacktestDone(payload: Readonly<Record<string, unknown>>): Notific
   };
 }
 
+const VI_NUMBER = new Intl.NumberFormat("vi-VN");
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
+
+const CONDITIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
+  stop_loss: "cắt lỗ",
+  take_profit: "chốt lời",
+};
+
+/** Reasons a triggered conditional can fail with (placement codes from trading-store). */
+const CONDITIONAL_REJECT_REASONS: Readonly<Record<string, string>> = {
+  ORDER_POSITION_INSUFFICIENT: "không đủ cổ phiếu khả dụng để bán",
+  ORDER_PRICE_OUT_OF_BAND: "giá đặt nằm ngoài biên độ trần/sàn của phiên",
+  ORDER_PRICE_TICK_INVALID: "giá đặt không đúng bước giá",
+  ORDER_PRICE_LIMITS_UNAVAILABLE: "chưa có giá tham chiếu của phiên",
+  ORDER_SESSION_CLOSED: "thị trường không trong phiên khớp lệnh liên tục",
+  ORDER_INSTRUMENT_NOT_TRADABLE: "mã không còn giao dịch",
+  ACCOUNT_STATUS_INACTIVE: "tài khoản không còn hoạt động",
+  SEASON_NOT_RUNNING: "mùa thi đấu không còn diễn ra",
+  CONDITIONAL_ACCOUNT_KIND: "chỉ tài khoản cơ sở được dùng lệnh điều kiện",
+};
+
+function readPrice(payload: Readonly<Record<string, unknown>>, key: string): string | null {
+  const value = payload[key];
+  return typeof value === "number" && Number.isFinite(value) ? VI_NUMBER.format(value) : null;
+}
+
+function conditionalSubjectLine(payload: Readonly<Record<string, unknown>>): {
+  readonly symbol: string;
+  readonly kindLabel: string;
+  readonly quantity: string;
+  readonly trigger: string;
+} {
+  return {
+    symbol: readString(payload, "symbol") ?? "mã",
+    kindLabel: CONDITIONAL_KIND_LABELS[readString(payload, "kind") ?? ""] ?? "điều kiện",
+    quantity: readPrice(payload, "quantity") ?? "",
+    trigger: readPrice(payload, "triggerPrice") ?? "giá kích hoạt",
+  };
+}
+
+function formatConditionalTriggered(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const { symbol, kindLabel, quantity, trigger } = conditionalSubjectLine(payload);
+  const orderType = readString(payload, "orderType") ?? "LO";
+  return {
+    subject: `Lệnh điều kiện đã kích hoạt: ${symbol} bán ${quantity} @ ${trigger}`,
+    summary: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh bán ${quantity} cổ phiếu (${orderType}).`,
+  };
+}
+
+function formatConditionalRejected(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const { symbol, kindLabel, trigger } = conditionalSubjectLine(payload);
+  const code = readString(payload, "rejectCode");
+  const reason = code === null ? "hệ thống từ chối lệnh" : (CONDITIONAL_REJECT_REASONS[code] ?? `hệ thống từ chối lệnh (${code})`);
+  return {
+    subject: `Lệnh điều kiện bị từ chối: ${symbol}`,
+    summary: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} nhưng không đặt được lệnh: ${reason}.`,
+  };
+}
+
+function formatVnDate(isoDate: string | null): string | null {
+  const match = isoDate === null ? null : ISO_DATE_PATTERN.exec(isoDate);
+  return match === null ? null : `${match[3]!}/${match[2]!}/${match[1]!}`;
+}
+
+function formatCalendarEvent(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const title = readString(payload, "title") ?? "Sự kiện doanh nghiệp";
+  const date = formatVnDate(readString(payload, "date"));
+  const prefix = date === null ? "Lịch sự kiện" : `Lịch sự kiện ${date}`;
+  return {
+    subject: `${prefix}: ${title}`,
+    summary: `${title}${date === null ? "" : ` vào phiên ${date}`}. Bạn đang nắm giữ mã này.`,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
   alert_disabled: formatAlertDisabled,
   order_filled: formatOrderFilled,
+  conditional_triggered: formatConditionalTriggered,
+  conditional_rejected: formatConditionalRejected,
+  calendar_event: formatCalendarEvent,
   margin_warning: formatMarginWarning,
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,

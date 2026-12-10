@@ -28,6 +28,7 @@ const CATEGORY_LABELS: Readonly<Record<NotificationCategory, string>> = {
   margin: "Ký quỹ",
   expiry: "Đáo hạn",
   system: "Hệ thống",
+  calendar: "Lịch sự kiện",
 };
 
 const CHANNEL_LABELS: Readonly<Record<NotificationChannel, string>> = {

@@ -31,6 +31,7 @@ function makeSettings(
       margin: { email: true, telegram: false, push: false },
       expiry: { email: true, telegram: false, push: false },
       system: { email: true, telegram: false, push: false },
+      calendar: { email: false, telegram: false, push: false },
     },
     ...overrides,
   };
@@ -65,6 +66,16 @@ describe("NotificationSettings — channel availability", () => {
     expect((pushAlertsSwitch as HTMLInputElement).disabled).toBe(true);
     expect((emailAlertsSwitch as HTMLInputElement).disabled).toBe(false);
     expect(screen.getAllByRole("button", { name: "Kết nối" }).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("lists Lịch sự kiện with its channel switches off by default (BR-129)", async () => {
+    renderSettings([route("GET", SETTINGS_PATH, () => makeSettings())]);
+
+    const calendarEmail = await screen.findByRole("switch", { name: "Lịch sự kiện - Email" });
+    expect((calendarEmail as HTMLInputElement).checked).toBe(false);
+    expect((calendarEmail as HTMLInputElement).disabled).toBe(false);
+    expect((screen.getByRole("switch", { name: "Lịch sự kiện - Telegram" }) as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByRole("switch", { name: "Lịch sự kiện - Web Push" }) as HTMLInputElement).checked).toBe(false);
   });
 
   it("disables Email switches and shows verification hint when email is unverified", async () => {
@@ -231,6 +242,7 @@ describe("NotificationSettings — Web Push (F-13)", () => {
             margin: { email: true, telegram: false, push: connected },
             expiry: { email: true, telegram: false, push: connected },
             system: { email: true, telegram: false, push: connected },
+            calendar: { email: false, telegram: false, push: false },
           },
         }),
       ),

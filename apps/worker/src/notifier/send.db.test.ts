@@ -582,3 +582,47 @@ describe("sendDue preference re-check on claim (R6)", () => {
     expect(delivery.status).toBe("skipped");
   });
 });
+
+describe("sendDue: opt-in calendar category (BR-129)", () => {
+  async function plannedCalendarEmail(name: string) {
+    const user = await createTestUser(name);
+    await db
+      .insertInto("notification_preferences")
+      .values({ user_id: user.id, category: "calendar", channel: "email", enabled: true })
+      .execute();
+    await db.transaction().execute((trx) =>
+      insertNotification(trx, {
+        userId: user.id,
+        type: "calendar_event",
+        payload: { symbol: "FPT", kind: "ex_date", date: "2030-01-09", title: "FPT giao dịch không hưởng quyền" },
+        createdAt: QUIET_2315_VN,
+      }),
+    );
+    await dispatchPending({ db, now: () => QUIET_2315_VN, log: silentLog }, { batchSize: BATCH_SIZE });
+    return user;
+  }
+
+  it("sends a calendar email while the user stays opted in", async () => {
+    await plannedCalendarEmail("cal-opted-in");
+    const fake = createFakeEmailSender();
+    await sendDue(makeDeps({ current: QUIET_END_VN }, fake.sender), { batchSize: BATCH_SIZE });
+    expect(fake.sent).toHaveLength(ONE_COUNT);
+  });
+
+  it("skips a planned calendar email once the opt-in row is removed (back to the default off)", async () => {
+    const user = await plannedCalendarEmail("cal-opted-out");
+    await db.deleteFrom("notification_preferences").where("user_id", "=", user.id).execute();
+
+    const fake = createFakeEmailSender();
+    await sendDue(makeDeps({ current: QUIET_END_VN }, fake.sender), { batchSize: BATCH_SIZE });
+
+    expect(fake.sent).toHaveLength(ZERO_COUNT);
+    const delivery = await db
+      .selectFrom("notification_deliveries as nd")
+      .innerJoin("notifications as n", "n.id", "nd.notification_id")
+      .select("nd.status")
+      .where("n.user_id", "=", user.id)
+      .executeTakeFirstOrThrow();
+    expect(delivery.status).toBe("skipped");
+  });
+});

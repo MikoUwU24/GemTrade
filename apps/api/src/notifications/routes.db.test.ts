@@ -155,6 +155,8 @@ function buildPreferences(
     margin: { ...values },
     expiry: { ...values },
     system: { ...values },
+    // BR-129: calendar stays off on every channel unless opted in.
+    calendar: { email: false, push: false, telegram: false },
   };
 }
 

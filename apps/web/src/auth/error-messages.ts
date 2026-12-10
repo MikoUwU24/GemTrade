@@ -68,7 +68,18 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SEASON_NOT_RUNNING: "Mùa giải hiện không trong thời gian giao dịch.",
   SEASON_LOCKED: "Không thể chỉnh sửa mùa giải đã bắt đầu hoặc đã kết thúc.",
   RATE_LIMITED: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
+  CONDITIONAL_LIMIT_REACHED: "Tài khoản đã có 50 lệnh điều kiện đang chờ. Hủy bớt trước khi đặt thêm.",
+  CONDITIONAL_ACCOUNT_KIND: "Lệnh điều kiện chỉ dùng cho tài khoản cơ sở và lệnh mua.",
+  CONDITIONAL_POSITION_INSUFFICIENT: "Số cổ phiếu đang giữ (kể cả chờ về) ít hơn khối lượng lệnh điều kiện.",
+  CONDITIONAL_OCO_ORDER: "Giá cắt lỗ phải thấp hơn giá chốt lời.",
+  CONDITIONAL_NOT_ACTIVE: "Lệnh điều kiện không còn ở trạng thái chờ.",
+  CONDITIONAL_TICK_SIZE: "Giá kích hoạt hoặc giá đặt không đúng bước giá.",
 };
+
+/** Vietnamese text for a problem code stored in data (e.g. a rejected conditional order); null for unknown codes. */
+export function messageForProblemCode(code: string): string | null {
+  return Object.hasOwn(PROBLEM_MESSAGES, code) ? PROBLEM_MESSAGES[code as ProblemCode] : null;
+}
 
 export function messageForError(error: unknown): string {
   return error instanceof ApiError ? PROBLEM_MESSAGES[error.code] : GENERIC_ERROR_MESSAGE;

@@ -35,6 +35,7 @@ export {
 export {
   ChannelUnavailableError,
   disableEmailCategory,
+  isDefaultOffCategory,
   loadSettings,
   saveSettings,
   type ChannelUnavailableReason,
