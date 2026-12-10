@@ -96,7 +96,7 @@ export function assertValidDraft(input: {
 }
 
 /** Board lots are checked at creation, so a stop never fails on ORDER_QUANTITY_LOT_INVALID when it fires. */
-export function assertBoardLot(input: {
+function assertBoardLot(input: {
   readonly quantity: number;
   readonly instrument: TradableInstrument;
   readonly rules: RuleSet;
