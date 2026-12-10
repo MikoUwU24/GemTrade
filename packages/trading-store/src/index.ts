@@ -57,6 +57,14 @@ export {
   type OrderRow,
 } from "./orders.js";
 export {
+  checkAccountCanTrade,
+  placeBaseOrderInTx,
+  type BaseOrderContext,
+  type BaseOrderDraft,
+  type PlaceBaseOrderFailure,
+  type PlaceBaseOrderResult,
+} from "./place-base-order.js";
+export {
   reconcileAccount,
   reconcileAllAccounts,
   type AccountMismatch,

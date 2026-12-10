@@ -1,27 +1,16 @@
-import { randomUUID } from "node:crypto";
-
-import { type AccountKind, type Order, type OrderPlaceBody, seasonStatus } from "@gemtrade/contracts";
+import type { AccountKind, Order, OrderPlaceBody } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import {
-  basePolicy,
-  derivativesPolicy,
-  eligibleFromMs,
-  orderRequestFingerprint,
-  type PriceLimits,
-  type RuleSet,
-  type TradableInstrument,
-  tradingDateOf,
-} from "@gemtrade/trading-core";
+import { basePolicy, derivativesPolicy, orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout,
+  checkAccountCanTrade,
   findOrderByClientId,
-  insertOrder,
   loadLastTradingDate,
   loadPriceLimits,
   loadTradableInstrument,
   lockAccount,
-  postJournal,
-  readBalances,
+  type LockedAccount,
+  placeBaseOrderInTx,
   resolveFuturesAlias,
 } from "@gemtrade/trading-store";
 import type { FastifyBaseLogger } from "fastify";
@@ -130,87 +119,35 @@ async function prefetchOrderContext(
   }
 }
 
-async function postHoldJournal(
+async function insertBaseOrder(
   trx: Transaction<DB>,
   input: {
-    readonly accountId: string;
-    readonly orderId: string;
-    readonly symbol: string;
-    readonly side: OrderPlaceBody["side"];
-    readonly quantity: number;
-    readonly holdCash: number;
-    readonly tradingDate: string;
-    readonly now: Date;
-  },
-): Promise<void> {
-  const postings = basePolicy.holdPostings({
-    accountId: input.accountId,
-    symbol: input.symbol,
-    side: input.side,
-    quantity: input.quantity,
-    holdCash: input.holdCash,
-  });
-  if (postings.length === 0) return;
-  await postJournal(trx, {
-    accountId: input.accountId,
-    kind: "order_hold",
-    refType: "order",
-    refId: input.orderId,
-    tradingDate: input.tradingDate,
-    occurredAt: input.now,
-    idempotencyKey: `hold:${input.orderId}`,
-    postings,
-  });
-}
-
-async function insertAndHoldOrder(
-  trx: Transaction<DB>,
-  input: {
-    readonly accountId: string;
+    readonly account: LockedAccount;
     readonly body: OrderPlaceBody;
-    readonly instrument: TradableInstrument;
-    readonly phase: Awaited<ReturnType<typeof readMarketPhase>>;
-    readonly limits: PriceLimits;
-    readonly rules: RuleSet;
+    readonly context: OrderContext;
     readonly fingerprint: string;
     readonly now: Date;
     readonly tradingDate: string;
   },
 ): Promise<Order> {
-  const { accountId, body, instrument, phase, limits, rules, fingerprint, now, tradingDate } = input;
-  const draft = { side: body.side, type: body.type, quantity: body.quantity, limitPrice: body.limitPrice ?? null };
-  const balances = await readBalances(trx, { accountId, symbol: instrument.symbol });
-  const check = basePolicy.checkOrder({ draft, instrument, phase, limits, rules, balances });
-  if (!check.ok) throw new ProblemError(HTTP_UNPROCESSABLE, check.code, check.detail);
-  const orderId = randomUUID();
-  const inserted = await insertOrder(trx, {
-    id: orderId,
-    account_id: accountId,
-    client_order_id: body.clientOrderId,
-    symbol: instrument.symbol,
-    market: instrument.exchange,
-    side: draft.side,
-    type: draft.type,
-    qty: draft.quantity,
-    limit_price: draft.limitPrice,
-    hold_price: check.holdPrice,
-    held_cash_remaining: check.holdCash,
-    request_fingerprint: fingerprint,
-    placed_at: now,
-    eligible_from: new Date(eligibleFromMs({ placedAtMs: now.getTime(), type: draft.type })),
-    trading_date: tradingDate,
+  const { body } = input;
+  const result = await placeBaseOrderInTx(trx, {
+    account: input.account,
+    draft: {
+      clientOrderId: body.clientOrderId,
+      side: body.side,
+      type: body.type,
+      quantity: body.quantity,
+      limitPrice: body.limitPrice ?? null,
+    },
+    context: input.context,
+    fingerprint: input.fingerprint,
+    now: input.now,
+    tradingDate: input.tradingDate,
+    origin: "user",
   });
-  await postHoldJournal(trx, {
-    accountId,
-    orderId,
-    symbol: instrument.symbol,
-    side: draft.side,
-    quantity: draft.quantity,
-    holdCash: check.holdCash,
-    tradingDate,
-    now,
-  });
-  return toOrderDto(inserted);
+  if (!result.ok) throw new ProblemError(result.status, result.code, result.detail);
+  return toOrderDto(result.order);
 }
 
 async function prefetchAccountMarks(
@@ -222,39 +159,6 @@ async function prefetchAccountMarks(
   }
   const symbols = await listOpenFuturesSymbols(deps.db, input.accountId);
   return readFuturesMarks(deps, { symbols, tradingDate: input.tradingDate });
-}
-
-async function assertSeasonRunningForOrder(
-  trx: Transaction<DB>,
-  seasonId: string | null,
-  tradingDate: string,
-): Promise<void> {
-  if (seasonId === null) {
-    throw new ProblemError(HTTP_CONFLICT, "SEASON_NOT_RUNNING", "Competition account is not linked to a season.");
-  }
-  const season = await trx
-    .selectFrom("seasons")
-    .select(["starts_on", "ends_on", "cancelled_at"])
-    .where("id", "=", seasonId)
-    .executeTakeFirst();
-  const status =
-    season === undefined
-      ? "unknown"
-      : seasonStatus(
-          {
-            startsOn: season.starts_on,
-            endsOn: season.ends_on,
-            cancelledAt: season.cancelled_at === null ? null : season.cancelled_at.toISOString(),
-          },
-          tradingDate,
-        );
-  if (status !== "running") {
-    throw new ProblemError(
-      HTTP_CONFLICT,
-      "SEASON_NOT_RUNNING",
-      `Season ${seasonId} is not running (status: ${status}); orders are allowed only during a running season.`,
-    );
-  }
 }
 
 async function executePlaceOrderTx(
@@ -273,12 +177,8 @@ async function executePlaceOrderTx(
   const { accountId, body, fingerprint, prefetched, now, tradingDate, marks, requestedSymbol } = context;
   return db.transaction().execute(async (trx) => {
     const account = await lockAccountOrThrow(trx, accountId);
-    if (account.status !== "active") {
-      throw new ProblemError(HTTP_CONFLICT, "ACCOUNT_STATUS_INACTIVE", `Account ${accountId} is ${account.status}.`);
-    }
-    if (account.purpose === "competition") {
-      await assertSeasonRunningForOrder(trx, account.seasonId, tradingDate);
-    }
+    const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
+    if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
     const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
     if (existing !== undefined) {
       if (existing.request_fingerprint === fingerprint) {
@@ -303,7 +203,7 @@ async function executePlaceOrderTx(
             marks,
             requestedSymbol,
           })
-        : await insertAndHoldOrder(trx, { accountId, body, ...prefetched.value, fingerprint, now, tradingDate });
+        : await insertBaseOrder(trx, { account, body, context: prefetched.value, fingerprint, now, tradingDate });
     return { order, created: true };
   });
 }
