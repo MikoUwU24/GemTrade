@@ -200,6 +200,9 @@ export const problemCodeSchema = z.enum([
   "CONDITIONAL_NOT_ACTIVE",
   "CONDITIONAL_TICK_SIZE",
   "CALENDAR_RANGE_INVALID",
+  "NEWS_CURSOR_INVALID",
+  "NEWS_SOURCE_NOT_FOUND",
+  "NEWS_TAG_NOT_FOUND",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

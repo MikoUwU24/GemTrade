@@ -348,6 +348,44 @@ export interface MarketRuleSets {
   scope: string;
 }
 
+export interface NewsItems {
+  fetched_at: Timestamp;
+  id: Generated<number>;
+  language: string;
+  published_at: Timestamp;
+  region: string;
+  source_id: string;
+  summary: Generated<string>;
+  title: string;
+  title_key: string;
+  url: string;
+}
+
+export interface NewsItemSymbols {
+  news_id: number;
+  removed_at: Timestamp | null;
+  symbol: string;
+}
+
+export interface NewsSources {
+  consecutive_failures: Generated<number>;
+  created_at: Generated<Timestamp>;
+  enabled: Generated<boolean>;
+  feed_url: string;
+  id: string;
+  language: string;
+  last_error: string | null;
+  last_fetched_at: Timestamp | null;
+  name: string;
+  region: string;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface NewsTagExclusions {
+  note: string | null;
+  word: string;
+}
+
 export interface NotificationDeliveries {
   attempts: Generated<number>;
   channel: string;
@@ -622,8 +660,17 @@ export interface Users {
 export interface UserSettings {
   dashboard_layout: Json;
   public_performance: Generated<boolean>;
+  start_page: Generated<string>;
   updated_at: Generated<Timestamp>;
   user_id: string;
+}
+
+export interface VolumeProfiles {
+  avg_cum_volume: number;
+  computed_for: string;
+  minute_of_session: number;
+  sessions: number;
+  symbol: string;
 }
 
 export interface WatchlistItems {
@@ -672,6 +719,10 @@ export interface DB {
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
+  news_item_symbols: NewsItemSymbols;
+  news_items: NewsItems;
+  news_sources: NewsSources;
+  news_tag_exclusions: NewsTagExclusions;
   notification_deliveries: NotificationDeliveries;
   notification_preferences: NotificationPreferences;
   notification_settings: NotificationSettings;
@@ -699,6 +750,7 @@ export interface DB {
   trading_calendar: TradingCalendar;
   user_settings: UserSettings;
   users: Users;
+  volume_profiles: VolumeProfiles;
   watchlist_items: WatchlistItems;
   watchlists: Watchlists;
 }

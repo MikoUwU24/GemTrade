@@ -13,6 +13,7 @@ const ROW_HEIGHT_DEFAULT = 4;
 const ROW_0 = 0;
 const ROW_1 = ROW_HEIGHT_DEFAULT;
 const ROW_2 = 8;
+const ROW_3 = 12;
 const COL_0 = 0;
 const COL_1 = COL_SPAN_THIRD;
 const COL_2 = COL_SPAN_TWO_THIRDS;
@@ -26,6 +27,7 @@ export const DASHBOARD_WIDGET_IDS = [
   "market_indices",
   "top_movers",
   "screen_watch",
+  "news",
 ] as const;
 
 export const dashboardWidgetIdSchema = z.enum(DASHBOARD_WIDGET_IDS);
@@ -75,5 +77,6 @@ export const DEFAULT_DASHBOARD_LAYOUT: DashboardLayout = {
     { id: "market_indices", x: COL_0, y: ROW_2, w: COL_SPAN_THIRD, h: ROW_HEIGHT_DEFAULT },
     { id: "top_movers", x: COL_1, y: ROW_2, w: COL_SPAN_THIRD, h: ROW_HEIGHT_DEFAULT },
     { id: "screen_watch", x: COL_2, y: ROW_2, w: COL_SPAN_THIRD, h: ROW_HEIGHT_DEFAULT },
+    { id: "news", x: COL_0, y: ROW_3, w: COL_SPAN_TWO_THIRDS, h: ROW_HEIGHT_DEFAULT },
   ],
 };
