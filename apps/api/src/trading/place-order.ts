@@ -4,7 +4,9 @@ import { basePolicy, derivativesPolicy, orderRequestFingerprint, tradingDateOf }
 import {
   AccountLockTimeout,
   checkAccountCanTrade,
+  findConditionalOrdersByRequest,
   findOrderByClientId,
+  insertConditionalOrders,
   loadLastTradingDate,
   loadPriceLimits,
   loadTradableInstrument,
@@ -18,6 +20,14 @@ import type { Redis } from "ioredis";
 import type { Kysely, Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
+import {
+  assertBaseAccount,
+  assertConditionalCapacity,
+  assertValidDraft,
+  buildConditionalRows,
+  conditionalExpiryDate,
+  legsOf,
+} from "./conditional-orders.js";
 import { readMarketPhase } from "./market-phase.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
@@ -150,6 +160,54 @@ async function insertBaseOrder(
   return toOrderDto(result.order);
 }
 
+/**
+ * R3: exits attached to a buy are created in the parent's transaction with `parent_order_id`;
+ * no position check (the parent has not filled yet). Any failure rolls the parent back too.
+ */
+async function insertAttachedExits(
+  trx: Transaction<DB>,
+  input: {
+    readonly account: LockedAccount;
+    readonly body: OrderPlaceBody;
+    readonly order: Order;
+    readonly context: OrderContext;
+    readonly now: Date;
+    readonly expiresOn: string;
+  },
+): Promise<string[]> {
+  const { account, body, order, context } = input;
+  const legs = legsOf(body.exits ?? {});
+  if (legs.length === 0) return [];
+  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules });
+  await assertConditionalCapacity(trx, { accountId: account.id, newLegs: legs.length });
+  const rows = await insertConditionalOrders(
+    trx,
+    buildConditionalRows({
+      accountId: account.id,
+      clientRequestId: body.clientOrderId,
+      symbol: order.symbol,
+      quantity: body.quantity,
+      legs,
+      parentOrderId: order.id,
+      now: input.now,
+      expiresOn: input.expiresOn,
+    }),
+  );
+  return rows.map((row) => row.id);
+}
+
+function assertExitsAllowed(account: LockedAccount, body: OrderPlaceBody): void {
+  if (body.exits === undefined) return;
+  assertBaseAccount(account);
+  if (body.side !== "buy") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "CONDITIONAL_ACCOUNT_KIND",
+      "Stop-loss / take-profit exits can be attached to buy orders only; place a standalone conditional order for a position.",
+    );
+  }
+}
+
 async function prefetchAccountMarks(
   deps: TradingDeps,
   input: { readonly accountId: string; readonly accountKind: AccountKind; readonly tradingDate: string },
@@ -159,6 +217,27 @@ async function prefetchAccountMarks(
   }
   const symbols = await listOpenFuturesSymbols(deps.db, input.accountId);
   return readFuturesMarks(deps, { symbols, tradingDate: input.tradingDate });
+}
+
+/** Same clientOrderId + fingerprint returns the stored order (with its attached exits); a different body is 409. */
+async function findReplayedOrder(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly body: OrderPlaceBody; readonly fingerprint: string },
+): Promise<Order | undefined> {
+  const { accountId, body, fingerprint } = input;
+  const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
+  if (existing === undefined) return undefined;
+  if (existing.request_fingerprint !== fingerprint) {
+    throw new ProblemError(
+      HTTP_CONFLICT,
+      "ORDER_IDEMPOTENCY_KEY_REUSED",
+      `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
+    );
+  }
+  const order = toOrderDto(existing);
+  if (body.exits === undefined) return order;
+  const exits = await findConditionalOrdersByRequest(trx, { accountId, clientRequestId: body.clientOrderId });
+  return { ...order, exitConditionalOrderIds: exits.map((row) => row.id) };
 }
 
 async function executePlaceOrderTx(
@@ -172,25 +251,18 @@ async function executePlaceOrderTx(
     readonly tradingDate: string;
     readonly marks: ReadonlyMap<string, number>;
     readonly requestedSymbol: string | null;
+    readonly exitsExpireOn: string | null;
   },
 ): Promise<{ readonly order: Order; readonly created: boolean }> {
-  const { accountId, body, fingerprint, prefetched, now, tradingDate, marks, requestedSymbol } = context;
+  const { accountId, body, fingerprint, prefetched, now, tradingDate, marks, requestedSymbol, exitsExpireOn } = context;
   return db.transaction().execute(async (trx) => {
     const account = await lockAccountOrThrow(trx, accountId);
     const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
     if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
-    const existing = await findOrderByClientId(trx, { accountId, clientOrderId: body.clientOrderId });
-    if (existing !== undefined) {
-      if (existing.request_fingerprint === fingerprint) {
-        return { order: toOrderDto(existing), created: false };
-      }
-      throw new ProblemError(
-        HTTP_CONFLICT,
-        "ORDER_IDEMPOTENCY_KEY_REUSED",
-        `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
-      );
-    }
+    const replayed = await findReplayedOrder(trx, { accountId, body, fingerprint });
+    if (replayed !== undefined) return { order: replayed, created: false };
     if (!prefetched.ok) throw prefetched.error;
+    assertExitsAllowed(account, body);
     const order =
       account.kind === "derivatives"
         ? await insertFuturesOrder(trx, {
@@ -204,7 +276,16 @@ async function executePlaceOrderTx(
             requestedSymbol,
           })
         : await insertBaseOrder(trx, { account, body, context: prefetched.value, fingerprint, now, tradingDate });
-    return { order, created: true };
+    if (exitsExpireOn === null) return { order, created: true };
+    const exitConditionalOrderIds = await insertAttachedExits(trx, {
+      account,
+      body,
+      order,
+      context: prefetched.value,
+      now,
+      expiresOn: exitsExpireOn,
+    });
+    return { order: { ...order, exitConditionalOrderIds }, created: true };
   });
 }
 
@@ -236,6 +317,7 @@ export async function placeOrder(
     prefetchAccountMarks(deps, { accountId, accountKind, tradingDate }),
   ]);
 
+  const exitsExpireOn = body.exits === undefined ? null : await conditionalExpiryDate(deps.db, tradingDate);
   const outcome = await executePlaceOrderTx(deps.db, {
     accountId,
     body,
@@ -245,6 +327,7 @@ export async function placeOrder(
     tradingDate,
     marks,
     requestedSymbol,
+    exitsExpireOn,
   });
 
   if (outcome.created) {

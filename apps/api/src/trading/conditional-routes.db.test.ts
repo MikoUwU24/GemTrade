@@ -1,0 +1,312 @@
+import { CONDITIONAL_ORDERS_ACTIVE_MAX } from "@gemtrade/contracts";
+import { closeDb, createDb } from "@gemtrade/db";
+import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import {
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  ensurePersonalAccounts,
+  insertConditionalOrders,
+  postJournal,
+} from "@gemtrade/trading-store";
+import type { FastifyInstance, InjectOptions } from "fastify";
+import { Redis } from "ioredis";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { API_PREFIX, buildApp } from "../app.js";
+import { FakeClock, FakeMailer, inertSubscriber } from "../auth/test-support.js";
+import { hashToken } from "../auth/tokens.js";
+
+const TEST_DATABASE_URL =
+  process.env["TEST_DATABASE_URL"] ??
+  "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable";
+const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:6380/15";
+const TEST_VALKEY_DB = 15;
+const APP_ORIGIN = "http://app.test";
+const DOMAIN = "api-cond.example";
+const PREFIX = "ACO";
+const SYMBOL = `${PREFIX}1`;
+const TRADE_DATE = "2030-03-04";
+const NOW_MS = Date.parse("2030-03-04T03:05:30.000Z"); // 10:05:30 VN
+const QTY = 100;
+const CONCURRENT_POSTS = 5;
+const OCO_LEGS = 2;
+const FREE_SLOTS = 2;
+const PRE_EXISTING_ACTIVE = CONDITIONAL_ORDERS_ACTIVE_MAX - FREE_SLOTS;
+const HTTP = { ok: 200, created: 201, notFound: 404, conflict: 409, unprocessable: 422 } as const;
+
+const db = createDb(TEST_DATABASE_URL);
+const redis = new Redis(TEST_VALKEY_URL);
+let app: FastifyInstance;
+let clock: FakeClock;
+
+async function call(method: InjectOptions["method"], path: string, options: { body?: object; cookie: string }) {
+  return app.inject({
+    method,
+    url: `${API_PREFIX}${path}`,
+    headers: { origin: APP_ORIGIN, cookie: options.cookie },
+    ...(options.body === undefined ? {} : { payload: options.body }),
+  });
+}
+
+async function signedInHolder(name: string, shares: number) {
+  const userId = await createVerifiedTestUser(db, `${name}@${DOMAIN}`);
+  const token = `tok-${name}-${String(Date.now())}`;
+  await db
+    .insertInto("sessions")
+    .values({ user_id: userId, token_hash: hashToken(token), last_seen_at: clock.now(), created_at: clock.now(), ip: "10.0.0.1" })
+    .execute();
+  const { base, derivatives } = await ensurePersonalAccounts(db, { userId, now: clock.now() });
+  if (shares > 0) {
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId: base.id,
+        kind: "account_open",
+        refType: "account",
+        refId: base.id,
+        tradingDate: TRADE_DATE,
+        occurredAt: clock.now(),
+        idempotencyKey: `cond-api-seed:${base.id}`,
+        postings: [
+          { accountId: base.id, bucket: "sec.available", unit: SYMBOL, amount: shares, availableOn: null },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: SYMBOL, amount: -shares, availableOn: null },
+        ],
+      }),
+    );
+  }
+  return { userId, cookie: `gt_session=${token}`, baseId: base.id, derivativesId: derivatives.id };
+}
+
+function stopLossBody(clientRequestId: string, overrides: object = {}) {
+  return {
+    clientRequestId,
+    symbol: SYMBOL.toLowerCase(),
+    quantity: QTY,
+    stopLoss: { triggerPrice: 44_000, orderType: "LO", limitPrice: 43_900 },
+    ...overrides,
+  };
+}
+
+async function activeCount(accountId: string): Promise<number> {
+  const row = await db
+    .selectFrom("conditional_orders")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("account_id", "=", accountId)
+    .where("status", "=", "active")
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
+
+beforeAll(async () => {
+  await redis.select(TEST_VALKEY_DB);
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("reference_prices")
+    .values({ symbol: SYMBOL, trading_date: TRADE_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "test" })
+    .execute();
+  clock = new FakeClock(new Date(NOW_MS));
+  app = buildApp({
+    db,
+    redis,
+    subscriber: inertSubscriber(),
+    mailer: new FakeMailer(),
+    clock: () => clock.now(),
+    marketClock: () => clock.now(),
+    appOrigin: APP_ORIGIN,
+  });
+  await app.ready();
+});
+
+beforeEach(async () => {
+  await redis.flushdb();
+  await redis.hset("sys:state", "phase:HOSE", JSON.stringify({ phase: "CONT", ts: NOW_MS }));
+});
+
+afterAll(async () => {
+  await app.close();
+  await deleteTestUsers(db, DOMAIN);
+  await deleteTestInstruments(db, PREFIX);
+  await redis.quit();
+  await closeDb(db);
+});
+
+describe("POST /accounts/:id/conditional-orders", () => {
+  it("creates a standalone stop-loss (201) expiring on the 30th session and lists it", async () => {
+    const user = await signedInHolder("c1", QTY);
+    const res = await call("POST", `/accounts/${user.baseId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody("sl-1") });
+
+    expect(res.statusCode).toBe(HTTP.created);
+    const [created] = (res.json() as { conditionalOrders: { id: string; symbol: string; status: string; expiresOn: string; ocoGroupId: string | null }[] }).conditionalOrders;
+    expect(created).toMatchObject({ symbol: SYMBOL, status: "active", ocoGroupId: null, expiresOn: "2030-04-15" });
+    const list = await call("GET", `/accounts/${user.baseId}/conditional-orders?status=active`, { cookie: user.cookie });
+    expect((list.json() as { conditionalOrders: { id: string }[] }).conditionalOrders.map((row) => row.id)).toEqual([created!.id]);
+  });
+
+  it("creates an OCO pair sharing one oco_group_id", async () => {
+    const user = await signedInHolder("c2", QTY);
+    const res = await call("POST", `/accounts/${user.baseId}/conditional-orders`, {
+      cookie: user.cookie,
+      body: stopLossBody("oco-1", { takeProfit: { triggerPrice: 50_000, orderType: "MKT" } }),
+    });
+
+    expect(res.statusCode).toBe(HTTP.created);
+    const rows = (res.json() as { conditionalOrders: { kind: string; ocoGroupId: string | null }[] }).conditionalOrders;
+    expect(rows.map((row) => row.kind)).toEqual(["stop_loss", "take_profit"]);
+    expect(rows[0]!.ocoGroupId).not.toBeNull();
+    expect(rows[0]!.ocoGroupId).toBe(rows[1]!.ocoGroupId);
+  });
+
+  it.each([
+    { name: "derivatives account → CONDITIONAL_ACCOUNT_KIND", code: "CONDITIONAL_ACCOUNT_KIND", derivatives: true, body: {} },
+    { name: "position too small → CONDITIONAL_POSITION_INSUFFICIENT", code: "CONDITIONAL_POSITION_INSUFFICIENT", derivatives: false, body: { quantity: QTY + QTY } },
+    { name: "trigger 44.010 off the tick → CONDITIONAL_TICK_SIZE", code: "CONDITIONAL_TICK_SIZE", derivatives: false, body: { stopLoss: { triggerPrice: 44_010, orderType: "MKT" } } },
+    { name: "OCO stop ≥ take-profit → CONDITIONAL_OCO_ORDER", code: "CONDITIONAL_OCO_ORDER", derivatives: false, body: { takeProfit: { triggerPrice: 43_000, orderType: "MKT" } } },
+  ])("rejects with 422 when $name", async ({ code, derivatives, body }) => {
+    const user = await signedInHolder(`r-${code.toLowerCase()}`, QTY);
+    const accountId = derivatives ? user.derivativesId : user.baseId;
+    const res = await call("POST", `/accounts/${accountId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody("r-1", body) });
+
+    expect(res.statusCode).toBe(HTTP.unprocessable);
+    expect(res.json()).toMatchObject({ code });
+    expect(await activeCount(accountId)).toBe(0);
+  });
+});
+
+describe("POST /accounts/:id/conditional-orders: idempotency and the 50 cap", () => {
+  it("replays the same clientRequestId with 200 and the same ids, and refuses a different body with 409", async () => {
+    const user = await signedInHolder("c3", QTY);
+    const first = await call("POST", `/accounts/${user.baseId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody("same-1") });
+    const replay = await call("POST", `/accounts/${user.baseId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody("same-1") });
+    const reused = await call("POST", `/accounts/${user.baseId}/conditional-orders`, {
+      cookie: user.cookie,
+      body: stopLossBody("same-1", { stopLoss: { triggerPrice: 43_500, orderType: "MKT" } }),
+    });
+
+    expect([first.statusCode, replay.statusCode, reused.statusCode]).toEqual([HTTP.created, HTTP.ok, HTTP.conflict]);
+    expect(replay.json()).toEqual(first.json());
+    expect(reused.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
+  });
+
+  it("holds the 50-active cap under 5 concurrent POSTs when 48 are active (RF6)", async () => {
+    const user = await signedInHolder("cap", QTY);
+    await db.transaction().execute((trx) =>
+      insertConditionalOrders(
+        trx,
+        Array.from({ length: PRE_EXISTING_ACTIVE }, (_unused, index) => ({
+          account_id: user.baseId,
+          client_request_id: `pre-${String(index)}`,
+          symbol: SYMBOL,
+          kind: "stop_loss",
+          trigger_price: 44_000,
+          order_type: "MKT",
+          qty: QTY,
+          created_at: clock.now(),
+          eligible_from: clock.now(),
+          expires_on: "2030-04-15",
+        })),
+      ),
+    );
+
+    const responses = await Promise.all(
+      Array.from({ length: CONCURRENT_POSTS }, (_unused, index) =>
+        call("POST", `/accounts/${user.baseId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody(`race-${String(index)}`) }),
+      ),
+    );
+
+    const statuses = responses.map((res) => res.statusCode);
+    expect(statuses.filter((status) => status === HTTP.created)).toHaveLength(FREE_SLOTS);
+    expect(statuses.filter((status) => status === HTTP.unprocessable)).toHaveLength(CONCURRENT_POSTS - FREE_SLOTS);
+    expect(responses.filter((res) => res.statusCode === HTTP.unprocessable).map((res) => (res.json() as { code: string }).code)).toEqual(
+      Array.from({ length: CONCURRENT_POSTS - FREE_SLOTS }, () => "CONDITIONAL_LIMIT_REACHED"),
+    );
+    expect(await activeCount(user.baseId)).toBe(CONDITIONAL_ORDERS_ACTIVE_MAX);
+  });
+});
+
+describe("DELETE /accounts/:id/conditional-orders/:id", () => {
+  it("cancels an active OCO leg and its sibling (200), then answers 409 CONDITIONAL_NOT_ACTIVE", async () => {
+    const user = await signedInHolder("d1", QTY);
+    const created = await call("POST", `/accounts/${user.baseId}/conditional-orders`, {
+      cookie: user.cookie,
+      body: stopLossBody("del-1", { takeProfit: { triggerPrice: 50_000, orderType: "MKT" } }),
+    });
+    const [stop] = (created.json() as { conditionalOrders: { id: string }[] }).conditionalOrders;
+
+    const first = await call("DELETE", `/accounts/${user.baseId}/conditional-orders/${stop!.id}`, { cookie: user.cookie });
+    const second = await call("DELETE", `/accounts/${user.baseId}/conditional-orders/${stop!.id}`, { cookie: user.cookie });
+
+    expect(first.statusCode).toBe(HTTP.ok);
+    expect(first.json()).toMatchObject({ status: "cancelled", cancelReason: "user" });
+    expect(await activeCount(user.baseId)).toBe(0);
+    expect(second.statusCode).toBe(HTTP.conflict);
+    expect(second.json()).toMatchObject({ code: "CONDITIONAL_NOT_ACTIVE" });
+  });
+
+  it("answers 404 for another user's account", async () => {
+    const owner = await signedInHolder("d2", QTY);
+    const stranger = await signedInHolder("d3", 0);
+    const res = await call("DELETE", `/accounts/${owner.baseId}/conditional-orders/00000000-0000-4000-8000-000000000000`, {
+      cookie: stranger.cookie,
+    });
+    expect(res.statusCode).toBe(HTTP.notFound);
+  });
+});
+
+describe("POST /accounts/:id/orders with exits (R3)", () => {
+  function buyWithExits(clientOrderId: string, exits: object) {
+    return { clientOrderId, symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY, limitPrice: 44_500, exits };
+  }
+
+  it("creates the parent buy and two OCO children with parent_order_id, and a replay returns the same exit ids", async () => {
+    const user = await signedInHolder("e1", 0);
+    const firstBody = buyWithExits("buy-exits-1", {
+      stopLoss: { triggerPrice: 42_000, orderType: "MKT" },
+      takeProfit: { triggerPrice: 47_000, orderType: "LO", limitPrice: 47_000 },
+    });
+    const res = await call("POST", `/accounts/${user.baseId}/orders`, { cookie: user.cookie, body: firstBody });
+
+    expect(res.statusCode).toBe(HTTP.created);
+    const order = res.json() as { id: string; exitConditionalOrderIds: string[] };
+    expect(order.exitConditionalOrderIds).toHaveLength(OCO_LEGS);
+    const children = await db
+      .selectFrom("conditional_orders")
+      .select(["parent_order_id", "qty", "oco_group_id"])
+      .where("account_id", "=", user.baseId)
+      .execute();
+    expect(children).toHaveLength(OCO_LEGS);
+    expect(children.every((child) => child.parent_order_id === order.id && child.qty === QTY)).toBe(true);
+    expect(children[0]!.oco_group_id).toBe(children[1]!.oco_group_id);
+    const replay = await call("POST", `/accounts/${user.baseId}/orders`, { cookie: user.cookie, body: firstBody });
+    expect(replay.statusCode).toBe(HTTP.ok);
+    expect((replay.json() as { exitConditionalOrderIds: string[] }).exitConditionalOrderIds.toSorted()).toEqual(
+      order.exitConditionalOrderIds.toSorted(),
+    );
+  });
+
+  it("rolls back the parent when a child is invalid (off-tick trigger): 422 and no order", async () => {
+    const user = await signedInHolder("e2", 0);
+    const res = await call("POST", `/accounts/${user.baseId}/orders`, {
+      cookie: user.cookie,
+      body: buyWithExits("buy-exits-2", { stopLoss: { triggerPrice: 42_010, orderType: "MKT" } }),
+    });
+
+    expect(res.statusCode).toBe(HTTP.unprocessable);
+    expect(res.json()).toMatchObject({ code: "CONDITIONAL_TICK_SIZE" });
+    const orders = await db.selectFrom("orders").select("id").where("account_id", "=", user.baseId).execute();
+    expect(orders).toHaveLength(0);
+  });
+
+  it("refuses exits on a sell order with CONDITIONAL_ACCOUNT_KIND", async () => {
+    const user = await signedInHolder("e3", QTY);
+    const res = await call("POST", `/accounts/${user.baseId}/orders`, {
+      cookie: user.cookie,
+      body: { ...buyWithExits("sell-exits-1", { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } }), side: "sell" },
+    });
+
+    expect(res.statusCode).toBe(HTTP.unprocessable);
+    expect(res.json()).toMatchObject({ code: "CONDITIONAL_ACCOUNT_KIND" });
+  });
+});

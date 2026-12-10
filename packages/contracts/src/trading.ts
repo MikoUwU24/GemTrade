@@ -104,6 +104,8 @@ export const orderSchema = z.object({
   status: orderStatusSchema,
   placedAt: z.iso.datetime(),
   eligibleFrom: z.iso.datetime(),
+  /** Ids of the conditional exits created with this buy (`exits` on POST /orders); absent otherwise. */
+  exitConditionalOrderIds: z.array(z.uuid()).optional(),
   tradingDate: z.iso.date(),
 });
 

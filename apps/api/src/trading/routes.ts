@@ -23,6 +23,7 @@ import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
+import { registerConditionalRoutes } from "./conditional-routes.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
 import { RulesCache } from "./rules-cache.js";
@@ -177,4 +178,5 @@ export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
   });
   registerOrderRoutes(typed, options, rulesCache);
   registerOrderDetailAndCancelRoutes(typed, options, rulesCache);
+  registerConditionalRoutes(app, { db: options.db, redis: options.redis, marketClock: options.marketClock, rulesCache });
 };
