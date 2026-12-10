@@ -13,6 +13,7 @@ import { parseJsonMessage } from "../safe-json.js";
 import { SETTLEMENT_CHECK_INTERVAL_MS, SettlementTrigger } from "../settlement.js";
 import { startSettlementTimer } from "../settlement-timer.js";
 import { applyBarFill } from "./apply-bar-fill.js";
+import { triggerConditionalsOnBar } from "./conditional-trigger.js";
 import type { MatcherDeps } from "./matcher-deps.js";
 import {
   type BarEntry,
@@ -25,7 +26,7 @@ import {
 import { EXPIRY_GRACE_MS, expireOpenOrders, expireStaleOrders } from "./expiry.js";
 import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
-import { PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
+import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
@@ -62,6 +63,8 @@ interface LoopContext {
   readonly ack: (ids: readonly string[]) => Promise<void>;
   readonly orderFailures: OrderFailureTracker;
   readonly timeline: PhaseTimeline;
+  /** `${market}:${tradingDate}` already warned about an unknown phase (one warning per market and day). */
+  readonly unknownPhaseWarned: Set<string>;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -78,6 +81,21 @@ async function fillOrderOnBar(context: LoopContext, input: { readonly orderId: s
   }
 }
 
+/** Fail-safe: without a known phase no conditional order triggers; say so once per market and day. */
+function warnIfPhaseUnknown(
+  context: LoopContext,
+  input: { readonly market: string; readonly barStartMs: number; readonly tradingDate: string },
+): void {
+  if (context.timeline.phaseAt(input.market, input.barStartMs) !== null) return;
+  const key = `${input.market}:${input.tradingDate}`;
+  if (context.unknownPhaseWarned.has(key)) return;
+  context.unknownPhaseWarned.add(key);
+  context.runtime.log.warn(
+    { market: input.market, tradingDate: input.tradingDate },
+    "session phase unknown for this bar; conditional orders are not evaluated until a sys:session event arrives",
+  );
+}
+
 async function processBarEntry(context: LoopContext, entry: BarEntry): Promise<void> {
   const { bar } = entry;
   if (bar === null) return;
@@ -89,6 +107,22 @@ async function processBarEntry(context: LoopContext, entry: BarEntry): Promise<v
     await fillOrderOnBar(context, { orderId, bar });
   }
   const instrument = await loadTradableInstrument(context.runtime.db, entry.symbol);
+  const conditionalMarket =
+    instrument === undefined || instrument.kind === "future" || instrument.exchange === "INDEX" ? null : instrument.exchange;
+  if (conditionalMarket !== null) warnIfPhaseUnknown(context, { market: conditionalMarket, barStartMs: bar.startMs, tradingDate });
+  // R2: base instruments only; BR-136: continuous-session bars only.
+  if (
+    conditionalMarket !== null &&
+    isContinuousBar({ timeline: context.timeline, market: conditionalMarket, barStartMs: bar.startMs, tradingDate })
+  ) {
+    await triggerConditionalsOnBar(context.runtime, {
+      symbol: entry.symbol,
+      bar,
+      timeline: context.timeline,
+      market: conditionalMarket,
+      failures: context.orderFailures,
+    });
+  }
   if (instrument?.kind === "future") {
     context.marks.update(entry.symbol, bar.close);
     const phase = await readDerivativesPhase(context.runtime.redis, context.runtime.log);
@@ -278,6 +312,7 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
     ack,
     orderFailures: new OrderFailureTracker(runtime.log),
     timeline: new PhaseTimeline(),
+    unknownPhaseWarned: new Set(),
   };
 
   await ensureBarGroup(runtime.redis, streamOptions);
