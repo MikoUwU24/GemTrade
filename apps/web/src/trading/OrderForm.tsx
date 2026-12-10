@@ -287,7 +287,7 @@ function useOrderSubmission(input: {
     setClientErrors(errors);
     if (errors.length > 0) return;
 
-    const ticketKey = ticketKeyFor({ symbol, ticket });
+    const ticketKey = ticketKeyFor({ symbol, ticket, exits: attached });
     const identity = identityForAttempt(identityReference.current, ticketKey);
     identityReference.current = identity;
     try {

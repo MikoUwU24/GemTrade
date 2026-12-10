@@ -255,11 +255,11 @@ describe("DELETE /accounts/:id/conditional-orders/:id", () => {
   });
 });
 
-describe("POST /accounts/:id/orders with exits (R3)", () => {
-  function buyWithExits(clientOrderId: string, exits: object) {
-    return { clientOrderId, symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY, limitPrice: 44_500, exits };
-  }
+function buyWithExits(clientOrderId: string, exits: object) {
+  return { clientOrderId, symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY, limitPrice: 44_500, exits };
+}
 
+describe("POST /accounts/:id/orders with exits (R3)", () => {
   it("creates the parent buy and two OCO children with parent_order_id, and a replay returns the same exit ids", async () => {
     const user = await signedInHolder("e1", 0);
     const firstBody = buyWithExits("buy-exits-1", {
@@ -308,5 +308,33 @@ describe("POST /accounts/:id/orders with exits (R3)", () => {
 
     expect(res.statusCode).toBe(HTTP.unprocessable);
     expect(res.json()).toMatchObject({ code: "CONDITIONAL_ACCOUNT_KIND" });
+  });
+});
+
+describe("POST /accounts/:id/orders exits replay (R3)", () => {
+  it("a replay of the same clientOrderId with different exits answers 409 ORDER_IDEMPOTENCY_KEY_REUSED", async () => {
+    const user = await signedInHolder("e4", 0);
+    const plain = { clientOrderId: "buy-exits-4", symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY, limitPrice: 44_500 };
+    const first = await call("POST", `/accounts/${user.baseId}/orders`, { cookie: user.cookie, body: plain });
+    const withStop = await call("POST", `/accounts/${user.baseId}/orders`, {
+      cookie: user.cookie,
+      body: buyWithExits("buy-exits-4", { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } }),
+    });
+    const second = await call("POST", `/accounts/${user.baseId}/orders`, {
+      cookie: user.cookie,
+      body: buyWithExits("buy-exits-5", { stopLoss: { triggerPrice: 42_000, orderType: "MKT" } }),
+    });
+    const otherStop = await call("POST", `/accounts/${user.baseId}/orders`, {
+      cookie: user.cookie,
+      body: buyWithExits("buy-exits-5", { stopLoss: { triggerPrice: 41_000, orderType: "MKT" } }),
+    });
+
+    expect(first.statusCode).toBe(HTTP.created);
+    expect(withStop.statusCode).toBe(HTTP.conflict);
+    expect(withStop.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
+    expect(second.statusCode).toBe(HTTP.created);
+    expect(otherStop.statusCode).toBe(HTTP.conflict);
+    expect(otherStop.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
+    expect(await activeCount(user.baseId)).toBe(1);
   });
 });

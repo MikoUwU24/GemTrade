@@ -4,6 +4,7 @@ import { basePolicy, derivativesPolicy, orderRequestFingerprint, tradingDateOf }
 import {
   AccountLockTimeout,
   checkAccountCanTrade,
+  type ConditionalOrderRow,
   findConditionalOrdersByRequest,
   findOrderByClientId,
   insertConditionalOrders,
@@ -224,10 +225,38 @@ async function findReplayedOrder(
       `clientOrderId ${body.clientOrderId} was already used for a different order (${existing.request_fingerprint}); send a new clientOrderId.`,
     );
   }
+  const stored = await findConditionalOrdersByRequest(trx, { accountId, clientRequestId: body.clientOrderId });
+  const exits = stored.filter((row) => row.parent_order_id === existing.id);
+  if (!sameExits(exits, body.exits === undefined ? [] : legsOf(body.exits))) {
+    throw new ProblemError(
+      HTTP_CONFLICT,
+      "ORDER_IDEMPOTENCY_KEY_REUSED",
+      `clientOrderId ${body.clientOrderId} was already used with different stop-loss / take-profit exits; send a new clientOrderId.`,
+    );
+  }
   const order = toOrderDto(existing);
   if (body.exits === undefined) return order;
-  const exits = await findConditionalOrdersByRequest(trx, { accountId, clientRequestId: body.clientOrderId });
   return { ...order, exitConditionalOrderIds: exits.map((row) => row.id) };
+}
+
+/** The exits of a replay must match what the first request stored (both sorted stop_loss first). */
+function sameExits(
+  stored: readonly Pick<ConditionalOrderRow, "kind" | "trigger_price" | "order_type" | "limit_price">[],
+  legs: ReturnType<typeof legsOf>,
+): boolean {
+  return (
+    stored.length === legs.length &&
+    stored.every((row, index) => {
+      const draft = legs[index];
+      return (
+        draft !== undefined &&
+        row.kind === draft.kind &&
+        row.trigger_price === draft.leg.triggerPrice &&
+        row.order_type === draft.leg.orderType &&
+        row.limit_price === (draft.leg.limitPrice ?? null)
+      );
+    })
+  );
 }
 
 async function executePlaceOrderTx(

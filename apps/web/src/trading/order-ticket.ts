@@ -1,4 +1,4 @@
-import type { OrderSide, OrderType, Position, TradingInfo } from "@gemtrade/contracts";
+import type { OrderExits, OrderSide, OrderType, Position, TradingInfo } from "@gemtrade/contracts";
 import {
   estimateBuyHold,
   futuresFee,
@@ -44,10 +44,15 @@ function formatVnDate(isoDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
-/** Identifies what a clientOrderId was minted for; any change (symbol included) needs a new id. */
-export function ticketKeyFor(input: { readonly symbol: string; readonly ticket: OrderTicket }): string {
-  const { symbol, ticket } = input;
-  return `${symbol}|${ticket.side}|${ticket.type}|${ticket.quantity}|${ticket.price ?? "MKT"}`;
+/** Identifies what a clientOrderId was minted for; any change (symbol and attached exits included) needs a new id. */
+export function ticketKeyFor(input: {
+  readonly symbol: string;
+  readonly ticket: OrderTicket;
+  readonly exits?: OrderExits | null;
+}): string {
+  const { symbol, ticket, exits } = input;
+  const exitsKey = exits === undefined || exits === null ? "" : `|${JSON.stringify(exits)}`;
+  return `${symbol}|${ticket.side}|${ticket.type}|${ticket.quantity}|${ticket.price ?? "MKT"}${exitsKey}`;
 }
 
 /** A fresh id: the first attempt, after a success, or after the server refused the key (409). */
