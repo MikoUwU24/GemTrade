@@ -2,14 +2,28 @@ import type { TradingInfo } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 import { buildConditionalBody, buildExits, EMPTY_EXIT_LEG, EMPTY_EXITS } from "./conditional-form";
 
-const STOCK_INFO: Pick<TradingInfo, "priceScale" | "tickSizes"> = {
+const STOCK_INFO: Pick<TradingInfo, "priceScale" | "tickSizes" | "lotSize"> = {
   priceScale: 0,
+  lotSize: 100,
   tickSizes: [
     { minPrice: 0, tick: 10 },
     { minPrice: 10_000, tick: 50 },
     { minPrice: 50_000, tick: 100 },
   ],
 };
+
+describe("buildConditionalBody board lot (F-26)", () => {
+  it("rejects 1.050 shares when the board lot is 100", () => {
+    const result = buildConditionalBody({
+      clientRequestId: "req-lot",
+      symbol: "FPT",
+      quantityText: "1.050",
+      exits: { ...EMPTY_EXITS, stopLoss: { enabled: true, triggerText: "44.500", orderType: "MKT", limitText: "" } },
+      info: STOCK_INFO,
+    });
+    expect(result).toEqual({ ok: false, errors: ["Khối lượng phải là bội số của 100."] });
+  });
+});
 
 describe("buildConditionalBody (F-26)", () => {
   it("reads vi-VN prices and quantities: 44.500 → 44500, 1.000 → 1000", () => {

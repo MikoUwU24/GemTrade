@@ -14,6 +14,7 @@ import type { DB } from "@gemtrade/db";
 import {
   basePolicy,
   eligibleFromMs,
+  instrumentRules,
   type RuleSet,
   type TradableInstrument,
   tradingDateOf,
@@ -92,6 +93,22 @@ export function assertValidDraft(input: {
     rules: input.rules,
   });
   if (!result.ok) throw new ProblemError(HTTP_UNPROCESSABLE, result.code, result.detail);
+}
+
+/** Board lots are checked at creation, so a stop never fails on ORDER_QUANTITY_LOT_INVALID when it fires. */
+export function assertBoardLot(input: {
+  readonly quantity: number;
+  readonly instrument: TradableInstrument;
+  readonly rules: RuleSet;
+}): void {
+  const { lotSize } = instrumentRules(input.instrument, input.rules);
+  if (input.quantity % lotSize !== 0) {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "ORDER_QUANTITY_LOT_INVALID",
+      `Quantity ${String(input.quantity)} must be a multiple of the ${String(lotSize)}-share board lot; round it down.`,
+    );
+  }
 }
 
 /** Counted under the account lock, so concurrent creates cannot pass the cap together (RF6). */
@@ -210,6 +227,7 @@ export async function createConditionalOrders(
       return { conditionalOrders: existing.map(toConditionalOrderDto), created: false };
     }
     assertValidDraft({ legs, instrument, rules });
+    assertBoardLot({ quantity: body.quantity, instrument, rules });
     // BR-135: shares owned now or settling (T+2); no hold is placed.
     const sellable = await readSellableShares(trx, { accountId, symbol: instrument.symbol });
     if (body.quantity > sellable) {

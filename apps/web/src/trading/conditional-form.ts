@@ -9,6 +9,7 @@ import type {
 } from "@gemtrade/contracts";
 import { checkConditionalLegs, type ConditionalKind } from "@gemtrade/trading-core";
 import { messageForProblemCode } from "../auth/error-messages";
+import { formatNumber } from "../lib/format-number";
 import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
 
 /** What the user typed for one exit leg; prices stay text until submit (vi-VN input). */
@@ -74,17 +75,22 @@ export function buildExits(draft: ExitsDraft, info: PriceInfo): BuildResult<Orde
   return { ok: true, value: exits };
 }
 
+function quantityErrors(quantity: number | null, lotSize: number): readonly string[] {
+  if (quantity === null) return [QUANTITY_MESSAGE];
+  return quantity % lotSize === 0 ? [] : [`Khối lượng phải là bội số của ${formatNumber(lotSize)}.`];
+}
+
 export function buildConditionalBody(input: {
   readonly clientRequestId: string;
   readonly symbol: string;
   readonly quantityText: string;
   readonly exits: ExitsDraft;
-  readonly info: PriceInfo;
+  readonly info: PriceInfo & Pick<TradingInfo, "lotSize">;
 }): BuildResult<ConditionalOrderCreateBody> {
   const quantity = parseQuantityInput(input.quantityText);
   const exits = buildExits(input.exits, input.info);
-  const errors = [...(quantity === null ? [QUANTITY_MESSAGE] : []), ...(exits.ok ? [] : exits.errors)];
-  if (quantity === null || !exits.ok) return { ok: false, errors };
+  const errors = [...quantityErrors(quantity, input.info.lotSize), ...(exits.ok ? [] : exits.errors)];
+  if (quantity === null || errors.length > 0 || !exits.ok) return { ok: false, errors };
   return { ok: true, value: { clientRequestId: input.clientRequestId, symbol: input.symbol, quantity, ...exits.value } };
 }
 

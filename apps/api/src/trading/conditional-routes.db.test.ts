@@ -163,6 +163,7 @@ describe("POST /accounts/:id/conditional-orders", () => {
     { name: "derivatives account → CONDITIONAL_ACCOUNT_KIND", code: "CONDITIONAL_ACCOUNT_KIND", derivatives: true, body: {} },
     { name: "position too small → CONDITIONAL_POSITION_INSUFFICIENT", code: "CONDITIONAL_POSITION_INSUFFICIENT", derivatives: false, body: { quantity: QTY + QTY } },
     { name: "trigger 44.010 off the tick → CONDITIONAL_TICK_SIZE", code: "CONDITIONAL_TICK_SIZE", derivatives: false, body: { stopLoss: { triggerPrice: 44_010, orderType: "MKT" } } },
+    { name: "odd lot 1.050 → ORDER_QUANTITY_LOT_INVALID", code: "ORDER_QUANTITY_LOT_INVALID", derivatives: false, body: { quantity: 1_050 } },
     { name: "OCO stop ≥ take-profit → CONDITIONAL_OCO_ORDER", code: "CONDITIONAL_OCO_ORDER", derivatives: false, body: { takeProfit: { triggerPrice: 43_000, orderType: "MKT" } } },
   ])("rejects with 422 when $name", async ({ code, derivatives, body }) => {
     const user = await signedInHolder(`r-${code.toLowerCase()}`, QTY);

@@ -33,7 +33,7 @@ Implementation rulings (cost if wrong in brackets):
 - The `cond-` client-order-id prefix is reserved with a zod refine (pydantic has no lookahead), so the generated JSON Schema does not carry it. (Python never places user orders.)
 - A rejection also cancels the OCO sibling. (The user must re-place the other leg.)
 - `conditional_*` notifications use `dedupe_key = cond:{id}`; `calendar_event` notifications use no dedupe key, `calendar_reminders_sent` is the only guard so RF10 can fail when it is removed.
-- The 50-active cap is counted after locking the account row (RF6). Lot size of a conditional is enforced at trigger time and by the API body, not by `validateConditionalDraft`. (An odd lot is rejected only when it triggers.)
+- The 50-active cap is counted after locking the account row (RF6). Board lots are checked when a conditional is created (`assertBoardLot`, `422 ORDER_QUANTITY_LOT_INVALID`; the web form shows "Khối lượng phải là bội số của 100."). Attached exits inherit the lot-checked parent quantity, and partial fills are whole lots, so `min(qty, filled_qty)` stays a lot multiple. A retried buy whose exits differ from the stored ones answers `409 ORDER_IDEMPOTENCY_KEY_REUSED`; the web ticket key includes the exits.
 - `addTradingSessions` walks weekdays and `trading_calendar` holidays like `loadSettlementDate`; a missing holiday row makes expiry one session early.
 - `send.ts` re-checks default-off categories at send time, so a revert to default stops queued external deliveries.
 - Reminder copy is "Lịch sự kiện dd/mm/yyyy: <title>", not "Ngày mai …", because the next session is often not tomorrow. Titles are shared by API and worker (`packages/trading-store/src/calendar-titles.ts`).
