@@ -30,8 +30,8 @@
 | S9 | 22/03 – 04/04 | P6 → P7 | Dashboard hiệu suất; backtest |
 | S10 | 05/04 – 18/04 | P7 → P8 | Thi đấu; rate limit, metrics, backup (P8.1, P8.3, P8.5). Triển khai dời sang S18 |
 | S11 | 19/04 – 02/05 | P5 bổ sung | Lệnh điều kiện, lịch sự kiện, PWA (F-26, F-24, F-28) |
-| S12 | 03/05 – 16/05 | P6 bổ sung | Biểu đồ nâng cao, lệnh và sự kiện trên biểu đồ (F-21, F-20) |
-| S13 | 17/05 – 30/05 | P6 bổ sung | Trang chủ, tổng quan thị trường, tin tức VN, nhật ký giao dịch (F-22, F-29, F-27) |
+| S12 | 03/05 – 16/05 | P6 bổ sung | Trang chủ, tổng quan thị trường, tin tức VN (F-22, F-29) |
+| S13 | 17/05 – 30/05 | P6 bổ sung | Biểu đồ nâng cao, lệnh và sự kiện trên biểu đồ, nhật ký giao dịch (F-21, F-20, F-27) |
 | S14 | 31/05 – 13/06 | P7–P8 bổ sung | Blog; spike rồi khối ngoại, phân tích cơ bản; phần còn lại của F-28 (F-30, F-23, F-25, F-28) |
 | S15 | 14/06 – 27/06 | P9 | Spike nguồn quốc tế; Mỹ, tài khoản quốc tế, ví, đổi tiền (F-31: P9.0, P9.1) |
 | S16 | 28/06 – 11/07 | P9 | XETRA, LSE, Euronext Paris, TSE (F-31: P9.2) |
@@ -286,25 +286,27 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 - `apps/web/e2e/calendar.spec.ts` kiểm lịch hiện GDKHQ của mã trong watchlist và mã đang giữ.
 Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superpowers/archive/conditional-orders-calendar-pwa.md).
 
-## S12 — Biểu đồ nâng cao (P6 bổ sung)
+## S12 — Trang chủ, tin tức (P6 bổ sung)
+
+Đổi chỗ với nhóm biểu đồ của S13 (quyết định 2026-12-11): đưa tin tức lên trước. F-22 đi cùng F-29, vì khối tin nằm trên trang chủ mới và cả hai route công khai dùng chung quyết định prerender/SSR.
+
+| Backlog | Liên kết |
+|---|---|
+| Chốt cách prerender/SSR cho route công khai (`/`, `/news`, `/blog`) trong technical-design — **làm đầu sprint** | business-spec §14, BR-159 |
+| F-29 Tin tức: bảng nguồn/tin/gắn mã, job RSS 15 phút, `/news` có tab khu vực, khối tin trên trang chủ và chi tiết mã. Code đủ 4 khu vực, **chỉ bật `vn`** | §17.10, BR-150…154, BR-160…166 |
+| F-22 Trang chủ `/` thay `LandingPage`, trang `/market`: độ rộng, top mã, mã ảnh hưởng chỉ số, heatmap | §17.3, BR-118…122 |
+
+**Demo:** khách mở `/` thấy chỉ số, tổng quan, tin mới VN; tin gắn đúng mã HOSE.
+
+## S13 — Biểu đồ nâng cao, nhật ký (P6 bổ sung)
 
 | Backlog | Liên kết |
 |---|---|
 | F-21 Đường giá vốn, lệnh chờ (hủy nhanh, kéo đổi giá = hủy + đặt lại), điểm khớp, mốc sự kiện, giá thanh lý HĐTL | §17.2, BR-115…117 |
 | F-20 Công cụ vẽ, loại biểu đồ (nến, đường, vùng, Heikin-Ashi), so sánh tối đa 3 mã, lưu cấu hình theo tài khoản và đồng bộ | §17.1, BR-110…114 |
+| F-27 Nhật ký giao dịch, thống kê theo lệnh, xuất CSV — **cắt sang S14 đầu tiên nếu trễ** | §17.8, BR-140…142 |
 
-**Demo:** vẽ đường xu hướng ở 1D, mở lại ở 1h trên thiết bị khác vẫn thấy; kéo đường lệnh chờ có bước xác nhận.
-
-## S13 — Trang chủ, tin tức, nhật ký (P6 bổ sung)
-
-| Backlog | Liên kết |
-|---|---|
-| Chốt cách prerender/SSR cho route công khai (`/`, `/news`, `/blog`) trong technical-design — **làm đầu sprint** | business-spec §14, BR-159 |
-| F-22 Trang chủ `/` thay `LandingPage`, trang `/market`: độ rộng, top mã, mã ảnh hưởng chỉ số, heatmap | §17.3, BR-118…122 |
-| F-29 Tin tức: bảng nguồn/tin/gắn mã, job RSS 15 phút, `/news` có tab khu vực, khối tin trên trang chủ và chi tiết mã. Code đủ 4 khu vực, **chỉ bật `vn`** | §17.10, BR-150…154, BR-160…166 |
-| F-27 Nhật ký giao dịch, thống kê theo lệnh, xuất CSV | §17.8, BR-140…142 |
-
-**Demo:** khách mở `/` thấy chỉ số, tổng quan, tin mới VN; tin gắn đúng mã HOSE; xuất CSV nhật ký.
+**Demo:** vẽ đường xu hướng ở 1D, mở lại ở 1h trên thiết bị khác vẫn thấy; kéo đường lệnh chờ có bước xác nhận; xuất CSV nhật ký.
 
 ## S14 — Blog, spike nguồn, phần còn lại của F-28 (P7–P8 bổ sung)
 
@@ -372,7 +374,8 @@ Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superp
 | S3: RAM laptop đủ cho cả stack + Dagster? | Tắt bớt service khi dev; đo lại trước khi chọn VPS ở P8 |
 | S5: còn chậm > 1 tuần? | Cắt F-18 (thi đấu) ngay, không đợi cuối kỳ |
 | S7: còn chậm > 1 tuần? | Cắt thêm Web Push, rồi phái sinh |
-| S13: chưa chốt prerender/SSR cho route công khai? | Ra mắt `/`, `/news` dạng SPA trước, SEO (BR-159) để S14 |
+| S12: chưa chốt prerender/SSR cho route công khai? | Ra mắt `/`, `/news` dạng SPA trước, SEO (BR-159) để S14 |
+| S13: biểu đồ (F-20, F-21) chậm? | Dời F-27 sang S14 trước, rồi phần so sánh 3 mã của F-20 |
 | S14: spike F-23/F-25 không có nguồn? | Bỏ chức năng đó (BR-125, BR-130), dồn thời gian cho F-28 |
 | S15: Yahoo hoặc Alpaca chặn truy cập, hay yêu cầu gỡ? | Rủi ro điều khoản đã chấp nhận (business-spec §18.11); tạm dừng thị trường mất nguồn, giữ các thị trường còn lại |
 | S15: còn chậm > 1 tuần? | Cắt P9.3, rồi P9.2 |
