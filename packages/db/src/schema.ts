@@ -105,6 +105,7 @@ export interface CashBalances {
 
 export interface ChartLayouts {
   drawing_count: number;
+  instrument_symbol: string;
   layout: Json;
   symbol: string;
   updated_at: Generated<Timestamp>;

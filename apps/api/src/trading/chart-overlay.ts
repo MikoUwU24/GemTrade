@@ -3,7 +3,7 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { estimateLiquidationPrice, tickSizeAt, tradingDateOf } from "@gemtrade/trading-core";
-import { loadRuleSet, type LockedAccount, readFuturesAccountState } from "@gemtrade/trading-store";
+import { loadRuleSet, type LockedAccount, readFuturesAccountState, resolveFuturesAlias } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import type { Redis } from "ioredis";
@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
 import { listCalendarEvents } from "../calendar/queries.js";
+import { InstrumentNotFound } from "../problem.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { requireOwnedAccount } from "./owned-account.js";
 
@@ -128,6 +129,10 @@ export function registerChartOverlayRoute(app: FastifyInstance, deps: OverlayDep
     schema: { params: accountParamsSchema, querystring: overlayQuerySchema, response: { [HTTP_OK]: chartOverlaySchema, [HTTP_NOT_FOUND]: problemSchema } },
   }, async (request) => {
     const account = await requireOwnedAccount(deps.db, request.params.accountId, request.auth!.userId);
-    return loadChartOverlay(deps, { account, symbol: request.query.symbol, now: deps.marketClock() });
+    const now = deps.marketClock();
+    const { symbol } = request.query;
+    const resolved = await resolveFuturesAlias(deps.db, { symbol, tradingDate: tradingDateOf(now) });
+    if (!resolved) throw new InstrumentNotFound(symbol);
+    return loadChartOverlay(deps, { account, symbol: resolved.contract, now });
   });
 }

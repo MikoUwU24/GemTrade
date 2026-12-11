@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { CHART_DRAWING_SYMBOLS_MAX, DEFAULT_CHART_LAYOUT, type ChartLayout, type Drawing } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
-import { createTestInstrument, createVerifiedTestUser, deleteTestInstruments, deleteTestUsers } from "@gemtrade/trading-store";
+import { createTestFutureContract, createTestInstrument, createVerifiedTestUser, deleteTestInstruments, deleteTestUsers } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { sql } from "kysely";
@@ -18,12 +18,17 @@ const DOMAIN = "s13-layout.example";
 const PREFIX = "S13CL";
 const SYMBOL = `${PREFIX}A`;
 const EXTRA_SYMBOL = `${PREFIX}B`;
+const ALIAS = "VN30F1M";
+const EARLY_FUTURE = `${PREFIX}F1`;
+const LATER_FUTURE = `${PREFIX}F2`;
 const NOW = new Date("2030-03-04T03:05:30.000Z");
+const ROLLOVER_MS = 172_800_000;
+const clock = new FakeClock(NOW);
 const db = createDb(DATABASE_URL);
 const redis = new Redis(VALKEY_URL);
 const SEEDED_SYMBOLS = Array.from({ length: CHART_DRAWING_SYMBOLS_MAX }, (_, index) => `${PREFIX}${index}`);
 const CONTENDING_WRITES = 2;
-const HTTP = { ok: 200, created: 201, badRequest: 400, unauthorized: 401, notFound: 404, stale: 412, unprocessable: 422 };
+const HTTP = { ok: 200, created: 201, badRequest: 400, unauthorized: 401, forbidden: 403, notFound: 404, stale: 412, unprocessable: 422 };
 let app: FastifyInstance;
 
 function drawing(drawnAt = "2030-01-10T02:05:00.000Z"): Drawing {
@@ -45,14 +50,15 @@ function get(symbol: string, cookie?: string) {
   return app.inject({ method: "GET", url: `${API_PREFIX}/chart-layouts/${symbol}`, headers: cookie === undefined ? {} : { cookie } });
 }
 
-function put(symbol: string, layout: ChartLayout, auth: { cookie?: string; version?: number } = {}) {
-  const { cookie, version } = auth;
+function put(symbol: string, layout: ChartLayout, auth: { cookie?: string; version?: number; expectedUser?: string } = {}) {
+  const { cookie, version, expectedUser } = auth;
   return app.inject({ method: "PUT", url: `${API_PREFIX}/chart-layouts/${symbol}`, payload: layout,
-    headers: { origin: ORIGIN, ...(cookie === undefined ? {} : { cookie }), ...(version === undefined ? {} : { "if-match": `"${version}"` }) } });
+    headers: { origin: ORIGIN, ...(cookie === undefined ? {} : { cookie }), ...(version === undefined ? {} : { "if-match": `"${version}"` }),
+      ...(expectedUser === undefined ? {} : { "x-expected-user": expectedUser }) } });
 }
 
 async function seedLayouts(userId: string, symbols: readonly string[]) {
-  await db.insertInto("chart_layouts").values(symbols.map((symbol) => ({ user_id: userId, symbol, layout: JSON.stringify(withDrawings()), drawing_count: 1 }))).execute();
+  await db.insertInto("chart_layouts").values(symbols.map((symbol) => ({ user_id: userId, symbol, instrument_symbol: symbol, layout: JSON.stringify(withDrawings()), drawing_count: 1 }))).execute();
 }
 
 async function waitForContendingWrites() {
@@ -70,7 +76,6 @@ beforeAll(async () => {
   for (const symbol of [SYMBOL, EXTRA_SYMBOL, ...SEEDED_SYMBOLS]) {
     await createTestInstrument(db, { symbol, exchange: "HOSE", kind: "stock" });
   }
-  const clock = new FakeClock(NOW);
   app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: () => clock.now(), marketClock: () => clock.now(), appOrigin: ORIGIN });
   await app.ready();
 });
@@ -97,6 +102,30 @@ it("creates then reads a private layout with the same ETag", async () => {
   expect(found.headers.etag).toBe('"1"');
   expect(found.json()).toMatchObject({ symbol: SYMBOL, version: 1, layout });
   expect((await get(SYMBOL, other.cookie)).statusCode).toBe(HTTP.notFound);
+});
+
+it("rejects a stale tab using the current cookie for another user at the same version", async () => {
+  const previous = await user("previous-signin");
+  const current = await user("current-signin");
+  await put(SYMBOL, DEFAULT_CHART_LAYOUT, { cookie: current.cookie });
+  const wrong = await put(SYMBOL, withDrawings(), { cookie: current.cookie, version: 1, expectedUser: previous.id });
+  expect(wrong.statusCode).toBe(HTTP.forbidden);
+  expect((await get(SYMBOL, current.cookie)).json()).toMatchObject({ version: 1, layout: DEFAULT_CHART_LAYOUT });
+});
+
+it("keeps an alias layout separate from its contract through rollover", async () => {
+  const { cookie } = await user("future-alias");
+  await createTestFutureContract(db, { symbol: EARLY_FUTURE, lastTradingDate: "2030-03-05" });
+  await createTestFutureContract(db, { symbol: LATER_FUTURE, lastTradingDate: "2030-03-20" });
+  const aliasLayout = withDrawings();
+  expect((await put(ALIAS, aliasLayout, { cookie })).statusCode).toBe(HTTP.created);
+  expect((await put(EARLY_FUTURE, DEFAULT_CHART_LAYOUT, { cookie })).statusCode).toBe(HTTP.created);
+  clock.advance(ROLLOVER_MS);
+  try {
+    expect((await get(ALIAS, cookie)).json()).toMatchObject({ symbol: ALIAS, version: 1, layout: aliasLayout });
+  } finally {
+    clock.advance(-ROLLOVER_MS);
+  }
 });
 
 it("RF1 rejects a stale version and create-only PUT, preserving the saved layout", async () => {

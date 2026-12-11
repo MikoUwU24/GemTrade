@@ -5,7 +5,12 @@ import type { Kysely, Selectable, Transaction } from "kysely";
 
 type LayoutRow = Selectable<DB["chart_layouts"]>;
 interface LayoutKey { readonly userId: string; readonly symbol: string }
-interface LayoutWrite extends LayoutKey { readonly expectedVersion: number | null; readonly layout: ChartLayout; readonly now: Date }
+interface LayoutWrite extends LayoutKey {
+  readonly instrumentSymbol: string;
+  readonly expectedVersion: number | null;
+  readonly layout: ChartLayout;
+  readonly now: Date;
+}
 type SaveResult =
   | { readonly kind: "saved"; readonly row: LayoutRow }
   | { readonly kind: "conflict"; readonly row: LayoutRow | undefined }
@@ -33,7 +38,7 @@ export function saveChartLayout(db: Kysely<DB>, input: LayoutWrite): Promise<Sav
     const row = await layoutQuery(trx, input).forUpdate().executeTakeFirst();
     if ((row?.version ?? null) !== input.expectedVersion) return { kind: "conflict", row };
     if (await reachedDrawingLimit(trx, input, row)) return { kind: "symbol_limit" };
-    const changes = { version: (row?.version ?? 0) + 1, drawing_count: input.layout.drawings.length,
+    const changes = { instrument_symbol: input.instrumentSymbol, version: (row?.version ?? 0) + 1, drawing_count: input.layout.drawings.length,
       layout: JSON.stringify(input.layout), updated_at: input.now };
     const saved = await trx.insertInto("chart_layouts").values({ user_id: input.userId, symbol: input.symbol, ...changes })
       .onConflict((conflict) => conflict.columns(["user_id", "symbol"]).doUpdateSet(changes)).returningAll().executeTakeFirstOrThrow();
@@ -41,15 +46,15 @@ export function saveChartLayout(db: Kysely<DB>, input: LayoutWrite): Promise<Sav
   });
 }
 
-export async function layoutResponse(db: Kysely<DB>, row: LayoutRow, requestedSymbol: string): Promise<ChartLayoutResponse> {
+export async function layoutResponse(db: Kysely<DB>, row: LayoutRow, instrumentSymbol: string): Promise<ChartLayoutResponse> {
   const layout = chartLayoutSchema.parse(row.layout);
   const latest = layout.drawings.length === 0 ? undefined : await db.selectFrom("adjustment_events").select("ref_date")
-    .where("symbol", "=", row.symbol).orderBy("ref_date", "desc").executeTakeFirst();
+    .where("symbol", "=", instrumentSymbol).orderBy("ref_date", "desc").executeTakeFirst();
   const adjustedSince: Record<string, string> = {};
   if (latest) {
     for (const drawing of layout.drawings) {
       if (latest.ref_date > tradingDateOf(new Date(drawing.drawnAt))) adjustedSince[drawing.id] = latest.ref_date;
     }
   }
-  return { symbol: requestedSymbol, version: row.version, layout, adjustedSince };
+  return { symbol: row.symbol, version: row.version, layout, adjustedSince };
 }

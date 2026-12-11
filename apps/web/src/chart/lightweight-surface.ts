@@ -256,6 +256,8 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       mainSeries.setData(mainData(candles));
       drawnCandles = candles;
       volumeSeries.setData(volumeBars(candles, palette));
+      drawingLayer?.refreshProjection();
+      notifyViewport();
     },
     setIndicators(series: IndicatorSeries[]) {
       for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
@@ -266,13 +268,19 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       paintOverlay();
     },
     priceToY(price: number) { return mainSeries.priceToCoordinate(price); },
+    timeToX(time: string) {
+      const position = chart.timeScale().timeToCoordinate(toChartTime(time));
+      return position === null ? null : position + chart.priceScale("left", PRICE_PANE_INDEX).width();
+    },
     yToPrice(y: number) { return mainSeries.coordinateToPrice(y); },
     onViewportChange(listener) {
       viewportListeners.add(listener);
       return () => { viewportListeners.delete(listener); };
     },
     attachDrawingLayer(create = createLcdDrawingLayer) {
-      drawingLayer ??= createAttachedDrawingLayer(chart, mainSeries, create);
+      drawingLayer ??= createAttachedDrawingLayer({
+        chart, series: mainSeries, candleKeys: () => drawnCandles.map((candle) => candle.time),
+      }, create);
       return drawingLayer.port;
     },
     onCrosshair(listener) {

@@ -3,7 +3,7 @@ import { closeDb, createDb } from "@gemtrade/db";
 import { estimateLiquidationPrice, tickSizeAt } from "@gemtrade/trading-core";
 import {
   createTestFutureContract, createTestInstrument, createVerifiedTestUser, deleteTestInstruments,
-  deleteTestUsers, ensurePersonalAccounts, loadRuleSet, readFuturesAccountState,
+  deleteTestUsers, ensurePersonalAccounts, loadRuleSet, readFuturesAccountState, resolveFuturesAlias,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
@@ -142,5 +142,20 @@ describe("chart overlay period and futures", () => {
     const response = await app.inject({ method: "GET", url: `${API_PREFIX}/accounts/${user.derivatives.id}/chart-overlay?symbol=${FUTURE}`, headers: { cookie: user.cookie } });
     expect(response.statusCode).toBe(HTTP_OK);
     expect(chartOverlaySchema.parse(response.json()).liquidationPrice).toBe(expected);
+  });
+
+  it("serves the open position behind the continuous futures chart alias", async () => {
+    const user = await holder("future-alias");
+    const alias = "VN30F1M";
+    const front = await resolveFuturesAlias(db, { symbol: alias, tradingDate: DATE });
+    expect(front).not.toBeNull();
+    await db.insertInto("futures_positions").values({
+      account_id: user.derivatives.id, symbol: front!.contract, net_qty: 1, avg_price: FUTURE_MARK, last_settle_price: FUTURE_MARK,
+    }).execute();
+    const response = await app.inject({
+      method: "GET", url: `${API_PREFIX}/accounts/${user.derivatives.id}/chart-overlay?symbol=${alias}`, headers: { cookie: user.cookie },
+    });
+    expect(response.statusCode).toBe(HTTP_OK);
+    expect(chartOverlaySchema.parse(response.json()).position).toEqual({ quantity: 1, avgPrice: FUTURE_MARK });
   });
 });

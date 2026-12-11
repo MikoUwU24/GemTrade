@@ -21,7 +21,6 @@ import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { LayerToggles } from "./overlay/LayerToggles";
 import { useChartLayout } from "./layout/use-chart-layout";
-import { AdjustedDrawingBadges } from "./layout/AdjustedDrawingBadges";
 import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
@@ -112,11 +111,19 @@ function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | un
   ];
 }
 
+function ChartLayoutControls({ chartLayout }: { readonly chartLayout: ReturnType<typeof useChartLayout> }) {
+  const { layout, loadFailed, ready, retry, update } = chartLayout;
+  const setLayers = useCallback((next: ChartLayout["layers"]) => update((previous) => ({ ...previous, layers: next })), [update]);
+  const retryLayout = useCallback(() => { void retry(); }, [retry]);
+  if (ready) return <LayerToggles layers={layout.layers} onChange={setLayers} />;
+  if (loadFailed) return <p role="status" className="text-xs">Không tải được bố cục. <button type="button" className="underline" onClick={retryLayout}>Thử lại</button></p>;
+  return <p role="status" className="text-xs">Đang tải bố cục…</p>;
+}
+
 function ChartPanel({ symbol, kind, priced, series, chartLayout, comparison }: ChartPanelProperties) {
   const [hoveredTime, setHoveredTime] = useState<string | null>(null);
-  const { layout, update, adjustedSince } = chartLayout;
+  const { layout, update, adjustedSince, ready } = chartLayout;
   const { layers, drawings } = layout;
-  const setLayers = useCallback((next: ChartLayout["layers"]) => update((previous) => ({ ...previous, layers: next })), [update]);
   const { overlay, accountId } = useChartOverlay(symbol, kind);
   const cancelOrder = useCancelOrder(accountId ?? "");
   const cancelConditional = useCancelConditionalOrder(accountId ?? "");
@@ -145,10 +152,10 @@ function ChartPanel({ symbol, kind, priced, series, chartLayout, comparison }: C
   return (
     <div className="flex min-w-0 flex-col gap-2 p-2">
       <Legend candles={candles} series={series} time={hoveredTime} priceScale={priceScale} />
-      <LayerToggles layers={layers} onChange={setLayers} />
-      <AdjustedDrawingBadges adjustedSince={adjustedSince} />
+      <ChartLayoutControls chartLayout={chartLayout} />
       <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime}
-        drawings={drawings} updateLayout={update} chartType={layout.chartType}
+        drawings={drawings} updateLayout={update} chartType={layout.chartType} layoutReady={ready}
+        adjustedSince={adjustedSince}
         symbol={symbol} comparison={comparison}
         overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
         conditionalOrders={overlay?.conditionalOrders ?? []}
@@ -216,14 +223,14 @@ export function SymbolPage() {
         <section aria-label="Biểu đồ" className="panel min-w-0 flex-1">
           <div className="flex flex-wrap gap-2 overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
-            <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />
-            <ComparePicker mainSymbol={symbol} symbols={chartLayout.layout.compare} onChange={changeCompare} />
+            {chartLayout.ready && <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />}
+            {chartLayout.ready && <ComparePicker mainSymbol={symbol} symbols={chartLayout.layout.compare} onChange={changeCompare} />}
           </div>
           <ChartPanel key={symbol} symbol={symbol} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} comparison={comparison} />
         </section>
         <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
           <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />
-          <IndicatorPicker active={indicators} onChange={changeIndicators} />
+          {chartLayout.ready && <IndicatorPicker active={indicators} onChange={changeIndicators} />}
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>

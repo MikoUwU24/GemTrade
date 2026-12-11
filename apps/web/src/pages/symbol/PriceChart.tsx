@@ -7,6 +7,7 @@ import type { ChartType, Drawing, TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
 import { OrderLineHandles } from "./overlay/OrderLineHandles";
 import { DrawingToolbar } from "./layout/DrawingToolbar";
+import { AdjustedDrawingBadges } from "./layout/AdjustedDrawingBadges";
 import { useDrawingControls } from "./layout/use-drawing-controls";
 import type { LayoutUpdate } from "./layout/use-chart-layout";
 import type { CompareCandles } from "../../chart-data/compare";
@@ -47,17 +48,19 @@ interface PriceChartProperties {
   readonly drawings: readonly Drawing[];
   readonly chartType: ChartType;
   readonly updateLayout: LayoutUpdate;
+  readonly layoutReady: boolean;
+  readonly adjustedSince: Readonly<Record<string, string>>;
   readonly symbol: string;
   readonly comparison: readonly CompareCandles[];
 }
 
 export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders,
   onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional,
-  drawings, updateLayout, chartType, symbol, comparison }: PriceChartProperties) {
+  drawings, updateLayout, chartType, symbol, comparison, layoutReady, adjustedSince }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
-  const drawingLayer = useDrawingControls(surface, drawings, updateLayout);
+  const drawingLayer = useDrawingControls(surface, { drawings, update: updateLayout, ready: layoutReady });
 
   useEffect(() => {
     surface?.setPalette(readChartPalette(document.documentElement));
@@ -78,9 +81,10 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
   useCompareRendering(surface, { symbol, candles }, comparison);
 
   return <>
-    {drawingLayer && <DrawingToolbar layer={drawingLayer} />}
+    {drawingLayer && layoutReady && <DrawingToolbar layer={drawingLayer} />}
     <div className="relative">
       <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
+      {surface && <AdjustedDrawingBadges surface={surface} candles={candles} drawings={drawings} adjustedSince={adjustedSince} />}
       {surface && <OrderLineHandles surface={surface} lines={overlay.lines} pendingIds={pendingIds} conditionalOrders={conditionalOrders}
         onCancelOrder={onCancelOrder} onCancelConditional={onCancelConditional} replaceableIds={replaceableIds}
         tickTable={tickTable} priceScale={priceScale} onReplaceOrder={onReplaceOrder} onReplaceConditional={onReplaceConditional} />}

@@ -2,10 +2,16 @@ import type { Drawing } from "@gemtrade/contracts";
 
 import type { DrawingLayer, DrawingLayerFactory } from "./drawing-layer";
 
-export function createAttachedDrawingLayer(chart: unknown, series: unknown, create: DrawingLayerFactory) {
+interface Attachment {
+  readonly chart: unknown;
+  readonly series: unknown;
+  readonly candleKeys?: () => readonly string[];
+}
+
+export function createAttachedDrawingLayer({ chart, series, candleKeys }: Attachment, create: DrawingLayerFactory) {
   let drawings: readonly Drawing[] = [];
   let locked = false;
-  let inner = create(chart, series);
+  let inner = create(chart, series, candleKeys);
   const callbacks = new Set<(drawings: readonly Drawing[]) => void>();
   const record = (next: readonly Drawing[]) => {
     drawings = next;
@@ -23,10 +29,11 @@ export function createAttachedDrawingLayer(chart: unknown, series: unknown, crea
   };
   return {
     port,
+    refreshProjection() { if (drawings.length > 0) inner.setDrawings(drawings); },
     reattach(nextSeries: unknown) {
       unsubscribe();
       inner.dispose();
-      inner = create(chart, nextSeries);
+      inner = create(chart, nextSeries, candleKeys);
       inner.setDrawings(drawings);
       inner.setLocked(locked);
       unsubscribe = inner.onChange(record);

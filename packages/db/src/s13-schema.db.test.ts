@@ -43,8 +43,8 @@ afterAll(async () => {
 
 describe("S13 chart layout and journal constraints", () => {
   it("rejects 201 drawings by a database check", async () => {
-    await expect(sql`INSERT INTO chart_layouts (user_id, symbol, layout, drawing_count)
-      VALUES (${userId}, ${TEST_SYMBOL}, '{}'::jsonb, ${OVER_LIMIT})`.execute(db)).rejects.toMatchObject({ code: "23514" });
+    await expect(sql`INSERT INTO chart_layouts (user_id, symbol, instrument_symbol, layout, drawing_count)
+      VALUES (${userId}, ${TEST_SYMBOL}, ${TEST_SYMBOL}, '{}'::jsonb, ${OVER_LIMIT})`.execute(db)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("rejects an empty note tag", async () => {

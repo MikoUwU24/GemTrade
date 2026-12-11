@@ -83,6 +83,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
     setIndicators: (series) => recorder.indicatorCalls.push(series),
     setOverlay: () => undefined,
     priceToY: () => null,
+    timeToX: () => null,
     yToPrice: () => null,
     onViewportChange: () => () => undefined,
     attachDrawingLayer: createFakeDrawingLayer,

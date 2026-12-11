@@ -10,7 +10,8 @@ it("reattaches edited drawings, lock and subscriptions to a replacement series",
   const factory = vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(replacement);
   const chart = {};
   const nextSeries = {};
-  const layer = createAttachedDrawingLayer(chart, {}, factory);
+  const candleKeys = () => [];
+  const layer = createAttachedDrawingLayer({ chart, series: {}, candleKeys }, factory);
   const change = vi.fn();
   layer.port.onChange(change);
   const now = "2030-03-04T02:10:00.000Z";
@@ -22,7 +23,7 @@ it("reattaches edited drawings, lock and subscriptions to a replacement series",
   change.mockClear();
   layer.port.setLocked(true);
   layer.reattach(nextSeries);
-  expect(factory).toHaveBeenLastCalledWith(chart, nextSeries);
+  expect(factory).toHaveBeenLastCalledWith(chart, nextSeries, candleKeys);
   expect(replacement.setDrawings).toHaveBeenCalledExactlyOnceWith([drawn]);
   expect(replacement.setLocked).toHaveBeenCalledExactlyOnceWith(true);
   old.emitChange([]);

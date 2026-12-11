@@ -20,13 +20,15 @@ interface LibraryDrawing {
   readonly text?: string;
   readonly drawnAt?: string;
   readonly sourceTimes?: readonly string[];
+  readonly projectedTimes?: readonly unknown[];
 }
 
 function encodeTime(iso: string): number {
   return (Date.parse(iso) + VN_OFFSET_MS) / SECOND_MS;
 }
 
-function decodeTime(time: unknown, original: string | undefined): string | undefined {
+function decodeTime(time: unknown, original: string | undefined, projected?: unknown): string | undefined {
+  if (original && time === projected) return original;
   if (typeof time === "number" && Number.isFinite(time)) {
     if (original && encodeTime(original) === time) return original;
     const date = new Date(time * SECOND_MS - VN_OFFSET_MS);
@@ -36,14 +38,18 @@ function decodeTime(time: unknown, original: string | undefined): string | undef
   return decodeTime(Date.parse(time) / SECOND_MS, original);
 }
 
-export function encodeDrawings(drawings: readonly Drawing[]): LibraryDrawing[] {
-  return drawings.map(({ id, kind, points, style, drawnAt }) => ({
-    id, kind: DRAWING_TOOL_IDS[kind], drawnAt,
-    points: points.map(({ time, price }) => ({ time: encodeTime(time), price })),
-    sourceTimes: points.map(({ time }) => time),
-    style: { color: style.color, width: style.width, lineStyle: "solid" },
-    ...(style.text === undefined ? {} : { text: style.text }),
-  }));
+export function encodeDrawings(drawings: readonly Drawing[], project?: (iso: string) => unknown): LibraryDrawing[] {
+  return drawings.map(({ id, kind, points, style, drawnAt }) => {
+    const projected = points.map(({ time, price }) => ({ time: project?.(time) ?? encodeTime(time), price }));
+    return {
+      id, kind: DRAWING_TOOL_IDS[kind], drawnAt,
+      points: projected,
+      sourceTimes: points.map(({ time }) => time),
+      projectedTimes: projected.map(({ time }) => time),
+      style: { color: style.color, width: style.width, lineStyle: "solid" },
+      ...(style.text === undefined ? {} : { text: style.text }),
+    };
+  });
 }
 
 interface DecodeOptions {
@@ -67,7 +73,9 @@ export function decodeDrawings(value: unknown, options: DecodeOptions = {}): Dra
     const identity = options.identity?.(entry.id);
     const result = drawingSchema.safeParse({
       id: identity?.id ?? entry.id, kind, drawnAt: entry.drawnAt ?? identity?.drawnAt,
-      points: entry.points.map((point, index) => ({ time: decodeTime(point?.time, entry.sourceTimes?.[index]), price: point?.price })),
+      points: entry.points.map((point, index) => ({
+        time: decodeTime(point?.time, entry.sourceTimes?.[index], entry.projectedTimes?.[index]), price: point?.price,
+      })),
       style: decodeStyle(entry, kind),
     });
     if (!result.success) return [];

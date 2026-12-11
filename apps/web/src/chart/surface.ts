@@ -38,6 +38,7 @@ export interface ChartSurface {
   setIndicators(series: IndicatorSeries[]): void;
   setOverlay(overlay: OverlayDrawing): void;
   priceToY(price: number): number | null;
+  timeToX(time: string): number | null;
   yToPrice(y: number): number | null;
   onViewportChange(listener: () => void): () => void;
   attachDrawingLayer(create?: DrawingLayerFactory): DrawingLayer;

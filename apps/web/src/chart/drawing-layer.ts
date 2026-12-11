@@ -10,4 +10,4 @@ export interface DrawingLayer {
   dispose(): void;
 }
 
-export type DrawingLayerFactory = (chart: unknown, series: unknown) => DrawingLayer;
+export type DrawingLayerFactory = (chart: unknown, series: unknown, candleKeys?: () => readonly string[]) => DrawingLayer;

@@ -58,7 +58,7 @@ it("debounces three local edits to one versioned PUT", async () => {
   expect(result.current.layout.chartType).toBe("line");
   expect(put).not.toHaveBeenCalled();
   await advance(DEBOUNCE_MS);
-  expect(put).toHaveBeenCalledExactlyOnceWith({ headers: { "If-Match": '"1"' }, body: guest });
+  expect(put).toHaveBeenCalledExactlyOnceWith({ headers: { "X-Expected-User": SAMPLE_ME.id, "If-Match": '"1"' }, body: guest });
 });
 
 it("reloads the server copy from a 412 response", async () => {
@@ -88,6 +88,44 @@ it("uploads the guest layout once on 404 and removes it after success", async ()
   const put = vi.fn().mockReturnValue({ ...saved, layout: guest });
   setup(() => new ApiError({ status: 404, code: "CHART_LAYOUT_NOT_FOUND" }), put);
   await advance(DEBOUNCE_MS);
-  expect(put).toHaveBeenCalledExactlyOnceWith({ body: guest });
+  expect(put).toHaveBeenCalledExactlyOnceWith({ body: guest, headers: { "X-Expected-User": SAMPLE_ME.id } });
+  expect(readGuestLayout(symbol)).toBeNull();
+});
+
+it("blocks editing until the first GET resolves and refetches a version announced during that GET", async () => {
+  let resolveInitial!: (value: unknown) => void;
+  const response = new Promise((resolve) => { resolveInitial = resolve; });
+  const read = vi.fn().mockReturnValueOnce(response).mockReturnValue(remote);
+  const put = vi.fn();
+  const { result } = setup(read, put);
+  expect(result.current.ready).toBe(false);
+  act(() => { scope.callback?.(symbol, remote.version); });
+  resolveInitial(saved);
+  await advance(TICK_MS);
+  expect(result.current.ready).toBe(true);
+  expect(result.current.layout.chartType).toBe("area");
+  expect(put).not.toHaveBeenCalled();
+});
+
+it("flushes the queued versioned write when the chart unmounts", async () => {
+  const put = vi.fn().mockReturnValue({ ...saved, version: remote.version, layout: guest });
+  const { result, unmount } = setup(() => saved, put);
+  await advance(0);
+  act(() => result.current.update(() => guest));
+  expect(put).not.toHaveBeenCalled();
+  await act(async () => unmount());
+  expect(put).toHaveBeenCalledExactlyOnceWith({ headers: { "X-Expected-User": SAMPLE_ME.id, "If-Match": '"1"' }, body: guest });
+});
+
+it("removes the uploaded guest draft even if the chart unmounts during migration", async () => {
+  writeGuestLayout(symbol, guest);
+  let resolveUpload!: (value: unknown) => void;
+  const upload = new Promise((resolve) => { resolveUpload = resolve; });
+  const put = vi.fn().mockReturnValue(upload);
+  const { unmount } = setup(() => new ApiError({ status: 404, code: "CHART_LAYOUT_NOT_FOUND" }), put);
+  await advance(TICK_MS);
+  expect(put).toHaveBeenCalledOnce();
+  unmount();
+  await act(async () => resolveUpload({ ...saved, layout: guest }));
   expect(readGuestLayout(symbol)).toBeNull();
 });
