@@ -23,7 +23,7 @@ function accountPath(accountId: string): string {
   return `/accounts/${encodeURIComponent(accountId)}`;
 }
 
-export function createJournalApi(client: ApiClient): JournalApi {
+function createJournalApi(client: ApiClient): JournalApi {
   return {
     getJournal: async (accountId) => journalResponseSchema.parse(await client.send("GET", `${accountPath(accountId)}/journal`)),
     saveNote: async ({ accountId, orderId, body }) =>

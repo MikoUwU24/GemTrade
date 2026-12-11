@@ -19,7 +19,7 @@ export function escapeCsvCell(value: CsvCellValue): string {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-export function formatCsvLine(cells: readonly CsvCellValue[]): string {
+function formatCsvLine(cells: readonly CsvCellValue[]): string {
   return `${cells.map(escapeCsvCell).join(",")}${CSV_LINE_ENDING}`;
 }
 

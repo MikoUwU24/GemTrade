@@ -13,7 +13,7 @@ interface LineDragInput {
 }
 const DECIMAL_BASE = 10;
 
-export function snapToTick(price: number, tickTable: TickTable): number {
+function snapToTick(price: number, tickTable: TickTable): number {
   const raw = Math.max(1, Math.round(price));
   const tick = tickSizeAt(raw, tickTable);
   return Math.max(tick, Math.round(raw / tick) * tick);

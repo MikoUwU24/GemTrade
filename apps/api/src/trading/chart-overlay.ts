@@ -108,7 +108,7 @@ async function loadDerivativesPositionAndLiquidation(
   };
 }
 
-export async function loadChartOverlay(
+async function loadChartOverlay(
   deps: OverlayDeps, input: { readonly account: LockedAccount; readonly symbol: string; readonly now: Date },
 ): Promise<ChartOverlay> {
   const { account, symbol, now } = input;

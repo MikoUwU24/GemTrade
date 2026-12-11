@@ -14,7 +14,7 @@ const STATUS_LABELS: Readonly<Record<string, string>> = {
 };
 
 /** `YYYY-MM-DD HH:mm:ss` in Vietnam time; spreadsheets read it as a local date-time. */
-export function formatVnTime(instant: Date): string {
+function formatVnTime(instant: Date): string {
   return new Date(instant.getTime() + VN_OFFSET_MS).toISOString().slice(0, VN_TIME_LENGTH).replace("T", " ");
 }
 
