@@ -10,6 +10,7 @@ import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { InstrumentInfo } from "./InstrumentInfo";
+import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { QuoteHeader } from "./QuoteHeader";
@@ -143,6 +144,7 @@ export function SymbolPage() {
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>
+      <RelatedNews symbol={symbol} />
     </main>
   );
 }

@@ -22,7 +22,7 @@ const INVALID_WIDGET_CASES = [
 ];
 
 describe("dashboard contracts", () => {
-  it("validates DEFAULT_DASHBOARD_LAYOUT with all 8 widgets inside the 12-col grid", () => {
+  it("validates DEFAULT_DASHBOARD_LAYOUT with all 9 widgets inside the 12-col grid", () => {
     const parsed = dashboardLayoutSchema.parse(DEFAULT_DASHBOARD_LAYOUT);
     expect(parsed.widgets).toHaveLength(DASHBOARD_WIDGET_IDS.length);
     const ids = new Set(parsed.widgets.map((widget) => widget.id));

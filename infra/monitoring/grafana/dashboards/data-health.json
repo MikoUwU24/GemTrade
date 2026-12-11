@@ -122,6 +122,22 @@
           "rawSql": "SELECT job, status, COUNT(*)::bigint AS runs, MAX(started_at) AS last_started_at\nFROM public.job_runs\nWHERE started_at >= NOW() - INTERVAL '7 days'\nGROUP BY job, status\nORDER BY last_started_at DESC, job;"
         }
       ]
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Nguồn tin lỗi ≥ 4 lần liên tiếp (BR-166)",
+      "datasource": { "type": "postgres", "uid": "postgres" },
+      "gridPos": { "x": 0, "y": 26, "w": 24, "h": 6 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT id, name, region, enabled, consecutive_failures, last_fetched_at, last_error\nFROM public.news_sources\nWHERE consecutive_failures >= 4\nORDER BY consecutive_failures DESC;"
+        }
+      ]
     }
   ]
 }

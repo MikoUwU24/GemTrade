@@ -27,10 +27,11 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { CalendarPage, type CalendarSearch } from "./pages/calendar/CalendarPage";
 import { monthOf, weekOf } from "./pages/calendar/calendar-grid";
-import { calendarScopeSchema } from "@gemtrade/contracts";
+import { calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
-import { HomePage } from "./pages/home/HomePage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
+import { MarketPage } from "./pages/market/MarketPage";
+import { NewsPage } from "./pages/news/NewsPage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { ScreenerPage } from "./pages/screener/ScreenerPage";
@@ -50,6 +51,11 @@ import type { ScreenQuery } from "@gemtrade/contracts";
 const LazyAdminSeasonsPage = lazy(async () => {
   const adminModule = await import("./pages/admin/seasons/AdminSeasonsPage");
   return { default: adminModule.AdminSeasonsPage };
+});
+
+const LazyAdminNewsPage = lazy(async () => {
+  const adminModule = await import("./pages/admin/news/AdminNewsPage");
+  return { default: adminModule.AdminNewsPage };
 });
 
 function AppLayout() {
@@ -79,7 +85,7 @@ const indexRoute = createRoute({
 const marketRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/market",
-  component: HomePage,
+  component: MarketPage,
 });
 
 const dashboardRoute = createRoute({
@@ -303,6 +309,20 @@ const adminSeasonsRoute = createRoute({
   },
 });
 
+const adminNewsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/news",
+  component: function AdminNewsRoute() {
+    return (
+      <RequireAuth>
+        <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Đang tải...</p>}>
+          <LazyAdminNewsPage />
+        </Suspense>
+      </RequireAuth>
+    );
+  },
+});
+
 const VN_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 const isoMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
@@ -339,8 +359,31 @@ const calendarRoute = createRoute({
   },
 });
 
+const newsSearchSchema = z.object({
+  region: newsRegionSchema.optional().catch(undefined),
+  source: z.string().min(1).optional().catch(undefined),
+  symbol: z.string().min(1).optional().catch(undefined),
+  watchlist: z.boolean().optional().catch(undefined),
+});
+
+const newsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/news",
+  validateSearch: newsSearchSchema,
+  component: function NewsRoute() {
+    const search = newsRoute.useSearch();
+    const navigate = newsRoute.useNavigate();
+    const handleSearchChange = useCallback(
+      (next: z.infer<typeof newsSearchSchema>) => void navigate({ search: next, replace: true }),
+      [navigate],
+    );
+    return <NewsPage search={search} onSearchChange={handleSearchChange} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
+  newsRoute,
   marketRoute,
   dashboardRoute,
   boardRoute,
@@ -352,6 +395,7 @@ const routeTree = rootRoute.addChildren([
   leaderboardRoute,
   calendarRoute,
   adminSeasonsRoute,
+  adminNewsRoute,
   symbolRoute,
   tradeRoute,
   alertsRoute,

@@ -41,11 +41,17 @@ from gemtrade_data.jobs.financials_sync import (
     JOB_NAME as FINANCIALS_JOB_NAME,
 )
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
+from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
+from gemtrade_data.jobs.news_fetch import fetch_news
+from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
+from gemtrade_data.jobs.news_retention import purge_news
 from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import seed_reference
+from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
+from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.orchestration.resources import EodServices
 from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
 
@@ -54,6 +60,9 @@ PREOPEN_GROUP = "preopen"
 CORPORATE_GROUP = "corporate"
 FUNDAMENTALS_GROUP = "fundamentals"
 SCREENER_GROUP = "screener"
+NEWS_GROUP = "news"
+NEWS_METADATA_KEYS = ("sources", "inserted", "failed", "alerting")
+VOLUME_PROFILE_METADATA_KEYS = ("sessions", "symbols")
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
 DERIVATIVES_METADATA_KEYS = ("warrants", "futures", "delisted", "expired")
 GROUPS_METADATA_KEYS = ("vn30", "cw_groups", "cw_members")
@@ -319,6 +328,20 @@ def season_standings(context: AssetExecutionContext, gemtrade: Gemtrade) -> None
     context.add_output_metadata(outcome_metadata(outcome, SEASON_STANDINGS_METADATA_KEYS))
 
 
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+def volume_profiles(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """F-22 volume spike baseline from the previous 20 sessions of ohlcv_1m (S12 R8)."""
+    trading_date = gemtrade.now().date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            VOLUME_PROFILE_JOB_NAME,
+            trading_date.isoformat(),
+            lambda: compute_volume_profiles(conn, trading_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, VOLUME_PROFILE_METADATA_KEYS))
+
+
 EOD_ASSETS = [
     instruments,
     derivatives_catalog,
@@ -336,7 +359,36 @@ EOD_ASSETS = [
     trading_calendar_reminders,
     portfolio_nav,
     season_standings,
+    volume_profiles,
 ]
+
+
+@asset(group_name=NEWS_GROUP)
+def news_items(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """F-29: every enabled RSS source; a failing source does not fail the asset (BR-166)."""
+    now = gemtrade.now()
+    with gemtrade.connect() as conn, httpx.Client() as client:
+        outcome = run_recorded(
+            conn,
+            NEWS_FETCH_JOB_NAME,
+            now.isoformat(timespec="minutes"),
+            lambda: fetch_news(conn, client=client, now=now),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, NEWS_METADATA_KEYS))
+
+
+@asset(group_name=NEWS_GROUP)
+def news_retention(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """F-29 BR-152: delete news older than 90 days."""
+    now = gemtrade.now()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn, NEWS_RETENTION_JOB_NAME, now.date().isoformat(), lambda: purge_news(conn, now=now)
+        )
+    context.add_output_metadata(outcome_metadata(outcome))
+
+
+NEWS_ASSETS = [news_items, news_retention]
 
 
 @asset(group_name=CORPORATE_GROUP)

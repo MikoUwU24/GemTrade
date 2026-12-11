@@ -205,12 +205,15 @@ describe("season, settings, and competition account schemas", () => {
       disqualifyRequestSchema.safeParse({ userId: SAMPLE_USER_ID, reason: "   " }).success,
     ).toBe(false);
 
-    expect(userSettingsSchema.parse({ publicPerformance: false })).toEqual({
+    expect(userSettingsSchema.parse({ publicPerformance: false, startPage: "dashboard" })).toEqual({
       publicPerformance: false,
+      startPage: "dashboard",
     });
     expect(updateUserSettingsSchema.parse({ publicPerformance: true })).toEqual({
       publicPerformance: true,
     });
+    expect(updateUserSettingsSchema.parse({ publicPerformance: true, startPage: "home" }).startPage).toBe("home");
+    expect(updateUserSettingsSchema.safeParse({ publicPerformance: true, startPage: "board" }).success).toBe(false);
   });
 });
 

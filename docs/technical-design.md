@@ -370,7 +370,7 @@ Nghiệp vụ: `business-spec.md` §18. Mã quốc tế giữ `instruments.symbo
 
 | Hạng mục | Lựa chọn ✅ | Phương án bị loại |
 |---|---|---|
-| Khung | React 19 + Vite + TypeScript, **SPA** | Next.js — không cần SEO/SSR; SPA host tĩnh, đơn giản hơn |
+| Khung | React 19 + Vite + TypeScript, **SPA**; route công khai `/`, `/news`, `/market` (sau này `/blog`) được API chèn thẻ SEO và đoạn HTML tĩnh vào `index.html` (S12 R1, BR-159) | Next.js / SSR đầy đủ — đổi kiến trúc lớn; prerender lúc build — tin tức đổi 15 phút/lần nên HTML nhanh cũ |
 | Router | TanStack Router (route có type, search params có type) | React Router |
 | Dữ liệu server | TanStack Query; dữ liệu realtime đi qua `marketStore` riêng (§4.2) | Redux |
 | UI | Tailwind CSS v4 + shadcn/ui (Radix) | MUI (nặng) |
@@ -467,7 +467,7 @@ Quy tắc phụ thuộc: `trading-core`, `indicators-ts` **không** import IO (k
 - Không snapshot state chỉ báo (§4.3).
 - Không event sourcing toàn hệ thống — chỉ sổ cái giao dịch là bất biến.
 - Không message broker thứ hai, không Kubernetes, không service mesh.
-- Không SSR/SEO.
+- Không SSR đầy đủ: chỉ các route công khai có thẻ SEO và đoạn HTML tĩnh do API chèn (S12 R1).
 - Không đa tiền tệ (chỉ VND).
 
 ---

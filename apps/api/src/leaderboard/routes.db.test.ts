@@ -287,7 +287,7 @@ describe("opt-in visibility and settings preservation (BR-96)", () => {
     });
     const customLayout: DashboardLayout = { widgets: [{ id: "performance", x: 0, y: 0, w: 8, h: 5 }] };
     expect((await call("PUT", LAYOUT_PATH, { cookie: trader.cookie, body: customLayout })).statusCode).toBe(HTTP.ok);
-    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: false });
+    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: false, startPage: "dashboard" });
     expect(leaderboardResponseSchema.parse((await call("GET", `${LEADERBOARD_PATH}?range=1m&kind=base`)).json()).rows).toEqual([]);
 
     const optInResponse = await call("PUT", SETTINGS_PATH, {
@@ -295,8 +295,8 @@ describe("opt-in visibility and settings preservation (BR-96)", () => {
       body: { publicPerformance: true },
     });
     expect(optInResponse.statusCode).toBe(HTTP.ok);
-    expect(optInResponse.json<UserSettings>()).toEqual({ publicPerformance: true });
-    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: true });
+    expect(optInResponse.json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "dashboard" });
+    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "dashboard" });
     expect((await call("GET", LAYOUT_PATH, { cookie: trader.cookie })).json<DashboardLayout>()).toEqual(customLayout);
 
     const parsed = leaderboardResponseSchema.parse(
@@ -311,6 +311,20 @@ describe("opt-in visibility and settings preservation (BR-96)", () => {
     expect(row.maxDrawdown).toBeCloseTo(EXPECTED.optInDrawdown, FLOAT_PRECISION);
     expect("userId" in row).toBe(false);
     expect("email" in row).toBe(false);
+  });
+});
+
+describe("start page setting (BR-118)", () => {
+  it("defaults to the dashboard, stores home, and keeps it when a PUT omits startPage", async () => {
+    const user = await seedUser("lb-start-page");
+    expect((await call("GET", SETTINGS_PATH, { cookie: user.cookie })).json<UserSettings>().startPage).toBe("dashboard");
+
+    const toHome = await call("PUT", SETTINGS_PATH, { cookie: user.cookie, body: { publicPerformance: false, startPage: "home" } });
+    expect(toHome.json<UserSettings>()).toEqual({ publicPerformance: false, startPage: "home" });
+
+    const keep = await call("PUT", SETTINGS_PATH, { cookie: user.cookie, body: { publicPerformance: true } });
+    expect(keep.json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "home" });
+    expect((await call("GET", SETTINGS_PATH, { cookie: user.cookie })).json<UserSettings>().startPage).toBe("home");
   });
 });
 

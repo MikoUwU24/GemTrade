@@ -63,6 +63,8 @@ const envSchema = z.object({
   // Exact scheme://host[:port] the browser sends as Origin; normalised so a trailing slash still matches.
   APP_ORIGIN: z.url().default("http://localhost:5173").transform((url) => new URL(url).origin),
   SMTP_URL: z.url().default("smtp://127.0.0.1:1025"),
+  // Built web index.html; when set, GET /page/{home,news,market} serves it with SEO head tags (BR-159).
+  WEB_INDEX_HTML: z.string().min(1).optional(),
   MAIL_FROM: z.string().min(1).default("GemTrade <no-reply@gemtrade.local>"),
   // Off by default. A list of proxy peers whose forwarding headers are believed; `true` is refused.
   TRUST_PROXY: z.string().default("false").transform(trustProxyFromEnvironment),
@@ -117,6 +119,7 @@ export interface ApiConfig {
   readonly notifyLinkSecret: string;
   readonly telegramBotUsername?: string;
   readonly vapidPublicKey?: string;
+  readonly webIndexHtmlPath?: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -146,5 +149,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       ? {}
       : { telegramBotUsername: values.TELEGRAM_BOT_USERNAME }),
     ...(vapidPublicKey === undefined ? {} : { vapidPublicKey }),
+    ...(values.WEB_INDEX_HTML === undefined ? {} : { webIndexHtmlPath: values.WEB_INDEX_HTML }),
   };
 }

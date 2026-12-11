@@ -5,6 +5,7 @@ import { NicknameForm } from "./NicknameForm";
 import { NotificationSettings } from "./NotificationSettings";
 import { PublicPerformanceToggle } from "./PublicPerformanceToggle";
 import { SessionList } from "./SessionList";
+import { StartPageSetting } from "./StartPageSetting";
 
 function AccountContent() {
   const { me } = useMe();
@@ -15,6 +16,7 @@ function AccountContent() {
       <p className="text-sm text-muted-foreground">{me.email}</p>
       <NicknameForm nickname={me.nickname} />
       <PublicPerformanceToggle emailVerified={me.emailVerified} />
+      <StartPageSetting emailVerified={me.emailVerified} />
       <NotificationSettings />
       <SessionList />
       <DeleteAccountForm />

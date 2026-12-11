@@ -103,7 +103,7 @@ async function resolveWatchlistSymbols(
   return items.map((item) => item.symbol);
 }
 
-async function resolveGroupSymbols(
+export async function resolveGroupSymbols(
   db: Kysely<DB>,
   group: string,
   userId: string | undefined,
@@ -162,7 +162,7 @@ function parseRequestedSymbols(raw: string): string[] {
   return [...unique];
 }
 
-async function readValkeyQuotes(
+export async function readValkeyQuotes(
   redis: Redis,
   symbols: readonly string[],
   log: WarnLogger,

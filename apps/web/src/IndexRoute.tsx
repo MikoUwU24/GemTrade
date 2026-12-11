@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { useMe } from "./auth/use-me";
+import { useUserSettings } from "./pages/account/use-user-settings";
 import { HomePage } from "./pages/home/HomePage";
 
 function IndexSkeleton() {
@@ -22,17 +23,21 @@ function IndexSkeleton() {
   );
 }
 
+/** BR-118: signed-in users land on /dashboard unless they chose the home page in their settings. */
 export function IndexRoute() {
   const { me, isLoading } = useMe();
+  const settings = useUserSettings(me !== null);
   const navigate = useNavigate();
   const hasRedirected = useRef(false);
+  const settingsPending = me !== null && settings.isLoading;
+  const wantsHome = me !== null && settings.data?.startPage === "home";
 
   useEffect(() => {
-    if (isLoading || me === null || hasRedirected.current) return;
+    if (isLoading || me === null || settingsPending || wantsHome || hasRedirected.current) return;
     hasRedirected.current = true;
     void navigate({ to: "/dashboard", replace: true });
-  }, [isLoading, me, navigate]);
+  }, [isLoading, me, settingsPending, wantsHome, navigate]);
 
-  if (isLoading || me !== null) return <IndexSkeleton />;
-  return <HomePage />;
+  if (isLoading || settingsPending || (me !== null && !wantsHome)) return <IndexSkeleton />;
+  return <HomePage isGuest={me === null} />;
 }

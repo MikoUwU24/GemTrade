@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Kinh doanh - VnExpress RSS</title>
+    <item>
+      <title>Giá vàng biến động mạnh (bài mẫu)</title>
+      <link>https://vnexpress.net/gia-vang-mau-100.html</link>
+      <description><![CDATA[<a href="https://vnexpress.net/gia-vang-mau-100.html"><img src="https://i.vnecdn.net/x.jpg" ></a></br>Tóm tắt mẫu về giá vàng.]]></description>
+      <pubDate>Wed, 06 Mar 2030 11:02:00 +0700</pubDate>
+    </item>
+    <item>
+      <title>Tin không có ngày đăng (bài mẫu)</title>
+      <link>https://vnexpress.net/khong-ngay-mau-101.html</link>
+      <description>Không có pubDate.</description>
+    </item>
+  </channel>
+</rss>

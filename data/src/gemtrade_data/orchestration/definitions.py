@@ -19,15 +19,25 @@ from gemtrade_data.orchestration.assets import (
     EOD_GROUP,
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
+    NEWS_ASSETS,
     PREOPEN_ASSETS,
     PREOPEN_GROUP,
     SCREENER_ASSETS,
     SCREENER_GROUP,
+    news_items,
+    news_retention,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
-ASSETS = [*EOD_ASSETS, *PREOPEN_ASSETS, *CORPORATE_ASSETS, *FUNDAMENTALS_ASSETS, *SCREENER_ASSETS]
+ASSETS = [
+    *EOD_ASSETS,
+    *PREOPEN_ASSETS,
+    *CORPORATE_ASSETS,
+    *FUNDAMENTALS_ASSETS,
+    *SCREENER_ASSETS,
+    *NEWS_ASSETS,
+]
 CHECKS = EOD_CHECKS
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
@@ -87,16 +97,46 @@ screener_build_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
+news_fetch = define_asset_job("news_fetch", selection=AssetSelection.assets(news_items))
+
+# F-29 BR-151: every 15 minutes, all day (sources publish outside market hours too).
+news_fetch_schedule = ScheduleDefinition(
+    name="news_fetch_schedule",
+    job=news_fetch,
+    cron_schedule="*/15 * * * *",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
+news_purge = define_asset_job("news_purge", selection=AssetSelection.assets(news_retention))
+
+# 03:00 VN: quiet hour, clear of the fetch schedule's heavy windows and the 05:30 preopen jobs.
+news_purge_schedule = ScheduleDefinition(
+    name="news_purge_schedule",
+    job=news_purge,
+    cron_schedule="0 3 * * *",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
-    jobs=[nightly_eod, preopen_reference, corporate_actions_job, financials_sync, screener_build],
+    jobs=[
+        nightly_eod,
+        preopen_reference,
+        corporate_actions_job,
+        financials_sync,
+        screener_build,
+        news_fetch,
+        news_purge,
+    ],
     schedules=[
         nightly_eod_schedule,
         preopen_reference_schedule,
         corporate_actions_sync_schedule,
         financials_sync_schedule,
         screener_build_schedule,
+        news_fetch_schedule,
+        news_purge_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(

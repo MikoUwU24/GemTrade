@@ -19,7 +19,7 @@
 | `prometheus` | `prom/prometheus:v3.2.1` | `127.0.0.1:9090`; thu thập `localhost:9090`, `host.docker.internal:9464` (`gemtrade-api`), `host.docker.internal:9465` (`gemtrade-worker`) mỗi 15 s (`infra/monitoring/prometheus.yml`), lưu TSDB 30 ngày | Compose profile `monitoring` |
 | `grafana` | `grafana/grafana-oss:11.5.2` | `127.0.0.1:3300` → `3000`; datasource `Prometheus` và `Postgres` (chỉ đọc), dashboard `API & realtime` (`api-realtime.json`) và `Sức khỏe dữ liệu` (`data-health.json`) | Compose profile `monitoring` |
 | `uptime-kuma` | `louislam/uptime-kuma:1.23.16` | `127.0.0.1:3301` | Compose profile `monitoring` |
-| `caddy` | `caddy:2.8.4-alpine`, `infra/Caddyfile` | `127.0.0.1:8443` → `443` (chứng chỉ `local_certs`); `/api/*`, `/ws*` → `host.docker.internal:${EDGE_API_PORT:-3007}`, còn lại phục vụ tĩnh `apps/web/dist`; dòng `header_up CF-Connecting-IP {X-Test-Client-IP}` chỉ dùng cho test cục bộ | Compose profile `edge` |
+| `caddy` | `caddy:2.8.4-alpine`, `infra/Caddyfile` | `127.0.0.1:8443` → `443` (chứng chỉ `local_certs`); `/`, `/news`, `/market` → `GET /api/v1/page/{home,news,market}` (thẻ SEO + đoạn HTML tĩnh, BR-159), `/api/*`, `/ws*` → `host.docker.internal:${EDGE_API_PORT:-3007}`, còn lại phục vụ tĩnh `apps/web/dist`; dòng `header_up CF-Connecting-IP {X-Test-Client-IP}` chỉ dùng cho test cục bộ | Compose profile `edge` |
 
 Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image Dagster (`gemtrade-data:local`, `infra/dagster/Dockerfile`), có `init: true`; `archiver` có `stop_grace_period: 30s`; cả ba `restart: unless-stopped`. Postgres tạo thêm database `dagster` lúc khởi tạo (`db/init/01-dagster-db.sql`).
 

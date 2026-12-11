@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { SegmentedTabs } from "../../../components/SegmentedTabs";
 import { MoverList } from "../../../market/MoverList";
-import { topMovers, type MoverKind } from "../../../market/movers";
+import { liquidQuotes, topMovers, type MoverKind } from "../../../market/movers";
 import { useGroupQuotes } from "../../../market/use-group-quotes";
 
 const MOVER_OPTIONS = [
@@ -15,7 +15,8 @@ const MOVER_COUNT = 6;
 export function TopMoversWidget() {
   const [kind, setKind] = useState<MoverKind>("gainers");
   const { quotes, priceScaleOf, isLoading, error } = useGroupQuotes("HOSE");
-  const movers = useMemo(() => topMovers(quotes, kind, MOVER_COUNT), [quotes, kind]);
+  // BR-121: the widget reads the same overview as /market, so the 1 tỷ đ threshold applies here too.
+  const movers = useMemo(() => topMovers(liquidQuotes(quotes, priceScaleOf), kind, MOVER_COUNT), [quotes, priceScaleOf, kind]);
 
   return (
     <div className="flex flex-col gap-2 text-xs">

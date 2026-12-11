@@ -3,6 +3,7 @@ import {
   problemSchema,
   updateUserSettingsSchema,
   userSettingsSchema,
+  type StartPage,
   type UserSettings,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -22,6 +23,8 @@ export interface SettingsRoutesOptions {
 interface SaveUserSettingsInput {
   readonly userId: string;
   readonly publicPerformance: boolean;
+  /** Undefined keeps the stored value (clients written before S12 do not send it). */
+  readonly startPage?: StartPage;
   readonly now: Date;
 }
 
@@ -36,10 +39,14 @@ const PROBLEMS = {
 async function findUserSettings(db: Kysely<DB>, userId: string): Promise<UserSettings> {
   const row = await db
     .selectFrom("user_settings")
-    .select("public_performance")
+    .select(["public_performance", "start_page"])
     .where("user_id", "=", userId)
     .executeTakeFirst();
-  return { publicPerformance: row?.public_performance ?? false };
+  return toUserSettings(row ?? { public_performance: false, start_page: "dashboard" });
+}
+
+function toUserSettings(row: { readonly public_performance: boolean; readonly start_page: string }): UserSettings {
+  return { publicPerformance: row.public_performance, startPage: row.start_page === "home" ? "home" : "dashboard" };
 }
 
 async function saveUserSettings(
@@ -52,17 +59,19 @@ async function saveUserSettings(
       user_id: input.userId,
       dashboard_layout: JSON.stringify(DEFAULT_DASHBOARD_LAYOUT),
       public_performance: input.publicPerformance,
+      ...(input.startPage === undefined ? {} : { start_page: input.startPage }),
       updated_at: input.now,
     })
     .onConflict((oc) =>
       oc.column("user_id").doUpdateSet({
         public_performance: input.publicPerformance,
+        ...(input.startPage === undefined ? {} : { start_page: input.startPage }),
         updated_at: input.now,
       }),
     )
-    .returning("public_performance")
+    .returning(["public_performance", "start_page"])
     .executeTakeFirstOrThrow();
-  return { publicPerformance: saved.public_performance };
+  return toUserSettings(saved);
 }
 
 export const settingsRoutes: FastifyPluginAsyncZod<SettingsRoutesOptions> = async (
@@ -94,6 +103,7 @@ export const settingsRoutes: FastifyPluginAsyncZod<SettingsRoutesOptions> = asyn
       const result = await saveUserSettings(db, {
         userId: requireAuth(request).userId,
         publicPerformance: request.body.publicPerformance,
+        startPage: request.body.startPage,
         now: clock(),
       });
       await bumpLeaderboardGeneration(redis);

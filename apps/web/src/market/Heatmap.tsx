@@ -15,7 +15,7 @@ const BASE_MIX_PERCENT = 18;
 const MIX_PER_PERCENT = 7;
 const MAX_MIX_PERCENT = 56;
 
-interface HeatmapTileProperties {
+export interface HeatmapTileProperties {
   readonly tile: TreemapTile;
   readonly quote: Quote;
   readonly priceScale: number;
@@ -26,7 +26,7 @@ function tileColor(quote: Quote): string {
   return `color-mix(in oklab, ${priceColorVariable(priceColor(quote.px, quote))} ${strength}%, var(--panel))`;
 }
 
-function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) {
+export function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) {
   const texts = quoteTexts(quote, priceScale);
   const style = useMemo(
     () => ({ left: tile.left, top: tile.top, width: tile.width, height: tile.height, "--tile": tileColor(quote) }),
@@ -56,10 +56,14 @@ function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) {
 interface HeatmapProperties {
   readonly quotes: readonly Quote[];
   readonly priceScaleOf: (symbol: string) => number;
+  /** Height classes of the map; the default fills the viewport on large screens. */
+  readonly heightClass?: string;
 }
 
+export const HEATMAP_FULL_HEIGHT = "h-[420px] lg:h-[calc(100vh-240px)] lg:min-h-[420px]";
+
 /** Tile size is traded value, colour is the exchange state, colour strength is the size of the move. */
-export function Heatmap({ quotes, priceScaleOf }: HeatmapProperties) {
+export function Heatmap({ quotes, priceScaleOf, heightClass = HEATMAP_FULL_HEIGHT }: HeatmapProperties) {
   const container = useRef<HTMLDivElement>(null);
   const size = useElementSize(container);
   const bySymbol = useMemo(() => new Map(quotes.map((quote) => [quote.sym, quote])), [quotes]);
@@ -71,7 +75,7 @@ export function Heatmap({ quotes, priceScaleOf }: HeatmapProperties) {
     return layoutTreemap(heaviest, size);
   }, [quotes, size]);
   return (
-    <div ref={container} className="relative h-[420px] w-full lg:h-[calc(100vh-240px)] lg:min-h-[420px]">
+    <div ref={container} className={`relative w-full ${heightClass}`}>
       {tiles.map((tile) => {
         const quote = bySymbol.get(tile.key);
         return quote ? <HeatmapTile key={tile.key} tile={tile} quote={quote} priceScale={priceScaleOf(tile.key)} /> : null;

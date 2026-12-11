@@ -147,14 +147,22 @@ export const leaderboardResponseSchema = z.object({
   rows: z.array(leaderboardRowSchema),
 });
 
+/** BR-118: where a signed-in user lands on `/`. */
+export const START_PAGES = ["dashboard", "home"] as const;
+export const startPageSchema = z.enum(START_PAGES);
+
 export const userSettingsSchema = z.object({
   publicPerformance: z.boolean(),
+  startPage: startPageSchema,
 });
 
 export const updateUserSettingsSchema = z.object({
   publicPerformance: z.boolean(),
+  /** Optional so clients written before S12 keep working; omitted keeps the stored value. */
+  startPage: startPageSchema.optional(),
 });
 
+export type StartPage = z.infer<typeof startPageSchema>;
 export type SeasonMarket = z.infer<typeof seasonMarketSchema>;
 export type SeasonAccountKind = z.infer<typeof seasonAccountKindSchema>;
 export type SeasonStatus = z.infer<typeof seasonStatusSchema>;
