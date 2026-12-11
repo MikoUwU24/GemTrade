@@ -1,0 +1,7 @@
+{
+  "dialect": "postgres",
+  "url": "env(DATABASE_URL)",
+  "includePattern": "public.*",
+  "typeMapping": { "int8": "number", "date": "string" },
+  "outFile": "packages/db/src/schema.ts"
+}

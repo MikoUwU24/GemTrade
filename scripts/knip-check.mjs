@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { collectIssueKeys, compareWithBaseline } from "./knip-baseline.mjs";
+import { pnpmCommand } from "./pnpm-command.mjs";
 
 const BASELINE_PATH = resolve(process.cwd(), "knip-baseline.json");
 const UPDATE_MODE = process.argv.includes("--update");
@@ -10,7 +11,8 @@ const MAX_BUFFER = 32 * 1024 * 1024;
 
 function runKnipJson() {
   try {
-    return execFileSync("pnpm", ["exec", "knip", "--reporter", "json"], {
+    const [file, args] = pnpmCommand(["exec", "knip", "--reporter", "json"]);
+    return execFileSync(file, args, {
       encoding: "utf8",
       maxBuffer: MAX_BUFFER,
       stdio: ["ignore", "pipe", "pipe"],

@@ -16,7 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "lint": "eslint --max-warnings 0 .",
     "type-check": "tsc --noEmit",
-    "test": "vitest run --passWithNoTests --exclude '**/node_modules/**' --exclude '**/*.db.test.ts'"
+    "test": "vitest run --passWithNoTests --exclude \"**/node_modules/**\" --exclude \"**/*.db.test.ts\""
   },
   "dependencies": {
     "@gemtrade/contracts": "workspace:*",
