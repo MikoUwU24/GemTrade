@@ -148,6 +148,10 @@ def _vn_date(ts_ms: int) -> datetime.date:
 
 def _fsync_directory(directory: Path) -> None:
     # Makes the rename itself durable; without it a power cut can lose a file we acked.
+    # Windows cannot open a directory as a file and NTFS journals the rename itself;
+    # production runs Linux.
+    if os.name == "nt":
+        return
     fd = os.open(directory, os.O_RDONLY)
     try:
         os.fsync(fd)

@@ -1,6 +1,7 @@
 import {
   conditionalOrderSchema,
   conditionalOrdersResponseSchema,
+  type ConditionalReplaceBody,
   type ConditionalOrder,
   type ConditionalOrderCreateBody,
 } from "@gemtrade/contracts";
@@ -12,6 +13,7 @@ export interface ConditionalApi {
   list(accountId: string): Promise<ConditionalOrder[]>;
   create(input: { readonly accountId: string; readonly body: ConditionalOrderCreateBody }): Promise<ConditionalOrder[]>;
   cancel(input: { readonly accountId: string; readonly conditionalOrderId: string }): Promise<ConditionalOrder>;
+  replace(input: { readonly accountId: string; readonly conditionalOrderId: string; readonly body: ConditionalReplaceBody }): Promise<ConditionalOrder>;
 }
 
 function basePath(accountId: string): string {
@@ -28,6 +30,8 @@ function createConditionalApi(client: ApiClient): ConditionalApi {
       conditionalOrderSchema.parse(
         await client.send("DELETE", `${basePath(accountId)}/${encodeURIComponent(conditionalOrderId)}`),
       ),
+    replace: async ({ accountId, conditionalOrderId, body }) =>
+      conditionalOrderSchema.parse(await client.send("POST", `${basePath(accountId)}/${encodeURIComponent(conditionalOrderId)}/replace`, { body })),
   };
 }
 

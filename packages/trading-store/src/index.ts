@@ -28,6 +28,8 @@ export {
   listConditionalOrders,
   markConditionalRejected,
   markConditionalTriggered,
+  reparentConditionalOrders,
+  updateConditionalPrices,
   type CancelConditionalInput,
   type ConditionalOrderRow,
   type NewConditionalOrder,

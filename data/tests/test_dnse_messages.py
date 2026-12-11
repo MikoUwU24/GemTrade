@@ -13,9 +13,13 @@ from gemtrade_data.realtime.dnse_messages import (
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dnse_stream"
-STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text())
-REST_TRADES: list[dict[str, Any]] = json.loads((FIXTURES / "rest_trades.json").read_text())
-CONTROL: list[dict[str, Any]] = json.loads((FIXTURES / "control_messages.json").read_text())
+STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text(encoding="utf-8"))
+REST_TRADES: list[dict[str, Any]] = json.loads(
+    (FIXTURES / "rest_trades.json").read_text(encoding="utf-8")
+)
+CONTROL: list[dict[str, Any]] = json.loads(
+    (FIXTURES / "control_messages.json").read_text(encoding="utf-8")
+)
 
 INSTRUMENTS = {
     "FPT": InstrumentMeta("FPT", "stock", "HOSE", 0),

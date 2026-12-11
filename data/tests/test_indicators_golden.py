@@ -16,7 +16,7 @@ def _load_cases() -> list[tuple[str, dict[str, Any]]]:
     return [
         (path.stem, case)
         for path in sorted(FIXTURE_DIR.glob("*.json"))
-        for case in json.loads(path.read_text())["cases"]
+        for case in json.loads(path.read_text(encoding="utf-8"))["cases"]
     ]
 
 

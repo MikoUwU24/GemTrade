@@ -139,6 +139,29 @@ export async function cancelConditionalOrders(trx: Transaction<DB>, input: Cance
   return Number(result.numUpdatedRows);
 }
 
+/** Updates an active leg under the caller's account lock; a raced trigger yields no row. */
+export async function updateConditionalPrices(
+  trx: Transaction<DB>,
+  input: { readonly id: string; readonly accountId: string; readonly triggerPrice: number; readonly limitPrice: number | null; readonly now: Date },
+): Promise<ConditionalOrderRow | undefined> {
+  return trx.updateTable("conditional_orders")
+    .set({ trigger_price: input.triggerPrice, limit_price: input.limitPrice, updated_at: input.now })
+    .where("id", "=", input.id).where("account_id", "=", input.accountId).where("status", "=", ACTIVE)
+    .returningAll().executeTakeFirst();
+}
+
+/** Moves active exits to a replacement parent so the orphan sweep does not cancel them (BR-116). */
+export async function reparentConditionalOrders(
+  trx: Transaction<DB>,
+  input: { readonly fromOrderId: string; readonly toOrderId: string; readonly now: Date },
+): Promise<number> {
+  const result = await trx.updateTable("conditional_orders")
+    .set({ parent_order_id: input.toOrderId, updated_at: input.now })
+    .where("parent_order_id", "=", input.fromOrderId).where("status", "=", ACTIVE)
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows);
+}
+
 /** BR-137: active rows whose last session is before `tradingDate` become `expired`. Idempotent. */
 export async function expireConditionalOrders(
   db: Kysely<DB>,

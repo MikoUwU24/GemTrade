@@ -40,7 +40,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("snap"), ch: channelSchema, d: z.unknown() }),
   z.object({ t: z.literal("q"), ts: z.int().nonnegative(), d: z.array(quoteRowSchema) }),
   z.object({ t: z.literal("bar"), ch: channelSchema, b: bar1mSchema, closed: z.boolean() }),
-  z.object({ t: z.literal("evt"), kind: z.string(), id: z.string() }),
+  z.object({ t: z.literal("evt"), kind: z.string(), id: z.string(), version: z.int().positive().optional() }),
   z.object({
     t: z.literal("sys"),
     session: sessionPhaseSchema.optional(),
@@ -53,6 +53,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
 /** Published on `user:{id}`; later phases add members. */
 export const userEventSchema = z.discriminatedUnion("evt", [
   z.object({ evt: z.literal("watchlist_changed"), id: z.uuid(), version: z.int().positive() }),
+  z.object({ evt: z.literal("chart_layout_changed"), id: z.string().regex(/^[A-Z0-9]{1,20}$/), version: z.int().positive() }),
   z.object({ evt: z.literal("order_changed"), id: z.uuid(), status: orderStatusSchema }),
   z.object({ evt: z.literal("notification"), id: z.uuid(), type: notificationTypeSchema }),
 ]);

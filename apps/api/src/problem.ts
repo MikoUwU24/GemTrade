@@ -1,6 +1,6 @@
 import { STATUS_CODES } from "node:http";
 
-import type { AlertIssue, Problem, ProblemCode } from "@gemtrade/contracts";
+import type { AlertIssue, ChartLayoutResponse, Problem, ProblemCode } from "@gemtrade/contracts";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -23,6 +23,7 @@ export class ProblemError extends Error {
   /** Extra problem+json members; subclasses override it. */
   readonly extensions: {
     readonly currentVersion?: number;
+    readonly current?: ChartLayoutResponse | null;
     readonly issues?: AlertIssue[];
   } = {};
 
@@ -125,6 +126,15 @@ export class VersionConflictError extends ProblemError {
   constructor(currentVersion: number) {
     super(PRECONDITION_FAILED, "WATCHLIST_VERSION_CONFLICT", "The watchlist changed elsewhere; reload it and retry.");
     this.extensions = { currentVersion };
+  }
+}
+
+export class ChartLayoutConflictError extends ProblemError {
+  override readonly extensions: { readonly current: ChartLayoutResponse | null };
+
+  constructor(current: ChartLayoutResponse | null) {
+    super(PRECONDITION_FAILED, "CHART_LAYOUT_VERSION_CONFLICT", "The chart layout changed elsewhere; reload it and retry.");
+    this.extensions = { current };
   }
 }
 

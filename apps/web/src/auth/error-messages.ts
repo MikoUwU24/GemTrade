@@ -1,4 +1,4 @@
-import { BACKTEST_DAILY_RUNS, type ProblemCode } from "@gemtrade/contracts";
+import { BACKTEST_DAILY_RUNS, CSV_EXPORTS_PER_DAY, type ProblemCode } from "@gemtrade/contracts";
 import { ApiError } from "../api/client";
 
 export const GENERIC_ERROR_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử lại.";
@@ -73,6 +73,12 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   CONDITIONAL_POSITION_INSUFFICIENT: "Số cổ phiếu đang giữ (kể cả chờ về) ít hơn khối lượng lệnh điều kiện.",
   CONDITIONAL_OCO_ORDER: "Giá cắt lỗ phải thấp hơn giá chốt lời.",
   CONDITIONAL_NOT_ACTIVE: "Lệnh điều kiện không còn ở trạng thái chờ.",
+  CHART_LAYOUT_NOT_FOUND: "Chưa có bố cục biểu đồ được lưu cho mã này.",
+  CHART_LAYOUT_VERSION_CONFLICT: "Bố cục biểu đồ đã được thay đổi trên thiết bị khác.",
+  CHART_DRAWING_SYMBOL_LIMIT: "Bạn đã có hình vẽ trên tối đa 50 mã.",
+  ORDER_NOT_REPLACEABLE: "Lệnh đã khớp một phần hoặc không còn ở trạng thái chờ.",
+  ORDER_REPLACE_UNSUPPORTED: "Chưa hỗ trợ đổi giá lệnh phái sinh bằng cách kéo.",
+  EXPORT_DAILY_LIMIT: `Bạn đã dùng hết ${String(CSV_EXPORTS_PER_DAY)} lượt xuất CSV hôm nay.`,
   CONDITIONAL_TICK_SIZE: "Giá kích hoạt hoặc giá đặt không đúng bước giá.",
   CALENDAR_RANGE_INVALID: "Khoảng ngày không hợp lệ (tối đa 62 ngày).",
   NEWS_CURSOR_INVALID: "Danh sách tin đã thay đổi, vui lòng tải lại trang.",

@@ -1,14 +1,17 @@
 import type { Bar, BarsQuery, BarsResponse, InstrumentsResponse, Timeframe } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DEFAULT_CHART_LAYOUT } from "@gemtrade/contracts";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../../api/client";
 import { ApiProvider } from "../../api/context";
 import type { ChartSurface } from "../../chart/surface";
+import { createFakeDrawingLayer } from "../../chart/fake-drawing-layer";
 import { ChartSurfaceProvider } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { createAppRouter } from "../../router";
+import { readGuestLayout, writeGuestLayout } from "./layout/layout-storage";
 
 const SYMBOL = "FPT";
 const DAILY_BARS = 60;
@@ -73,8 +76,17 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   return (): ChartSurface => ({
     setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
+    setChartType: () => undefined,
+    setCompare: () => undefined,
+    firstVisibleTime: () => null,
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),
+    setOverlay: () => undefined,
+    priceToY: () => null,
+    timeToX: () => null,
+    yToPrice: () => null,
+    onViewportChange: () => () => undefined,
+    attachDrawingLayer: createFakeDrawingLayer,
     onCrosshair: () => () => undefined,
     dispose: () => undefined,
   });
@@ -111,9 +123,12 @@ const lastIndicatorIds = (recorder: SurfaceRecorder) =>
 // jsdom has no scrollTo; the router calls it for scroll restoration on every navigation.
 beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (name: string) => storage.get(name) ?? null, setItem: (name: string, value: string) => storage.set(name, value) });
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -156,6 +171,34 @@ it("adding RSI 14 updates url and surface", async () => {
   await waitFor(() => expect(router.state.location.search).toMatchObject({ ind: "rsi:14" }));
   await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi"]));
   expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ limit: RSI_LIMIT }));
+  expect(readGuestLayout(SYMBOL)?.indicators).toBe("rsi:14");
+});
+
+it("restores a guest indicator when the URL has no ind", async () => {
+  writeGuestLayout(SYMBOL, { ...DEFAULT_CHART_LAYOUT, indicators: "rsi:14" });
+  const { client } = createFakeClient();
+  const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi"]));
+  expect(router.state.location.search).toMatchObject({ ind: "rsi:14" });
+});
+
+it("RF11 Heikin-Ashi changes candles while indicators and the legend retain real prices", async () => {
+  const swing = 1_000;
+  const { client } = createFakeClient(async (query) => {
+    const response = barsResponse(query);
+    return { ...response, bars: response.bars.map((bar, index) => ({
+      ...bar, high: bar.close + swing, low: bar.close - swing, close: bar.close + (index % swing === 0 ? swing : 0),
+    })) };
+  });
+  const { recorder } = renderAt(`/symbol/${SYMBOL}?ind=rsi:14,sma:20`, client);
+  await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi", "sma"]));
+  const original = structuredClone(lastCandles(recorder));
+  const indicators = structuredClone(recorder.indicatorCalls.at(-1));
+  const legend = screen.getByLabelText("Chú giải").textContent;
+  fireEvent.click(screen.getByRole("radio", { name: "Heikin-Ashi" }));
+  await waitFor(() => expect(lastCandles(recorder)).not.toEqual(original));
+  expect(recorder.indicatorCalls.at(-1)).toEqual(indicators);
+  expect(screen.getByLabelText("Chú giải").textContent).toBe(legend);
 });
 
 it("shows a validation error under the field for out-of-range params", async () => {

@@ -1,0 +1,9 @@
+{
+  "trips": [
+    { "symbol": "FPT", "pnl": -30000 },
+    { "symbol": "SSI", "pnl": -10000 },
+    { "symbol": "VNM", "pnl": -30000 },
+    { "symbol": "HPG", "pnl": -10000 }
+  ],
+  "expected": { "tradeCount": 4, "winRate": 0, "averagePnl": -20000 }
+}

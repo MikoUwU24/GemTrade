@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
 
 const SYMBOL_MAX_LENGTH = 20;
@@ -198,6 +199,12 @@ export const problemCodeSchema = z.enum([
   "CONDITIONAL_POSITION_INSUFFICIENT",
   "CONDITIONAL_OCO_ORDER",
   "CONDITIONAL_NOT_ACTIVE",
+  "CHART_LAYOUT_NOT_FOUND",
+  "CHART_LAYOUT_VERSION_CONFLICT",
+  "CHART_DRAWING_SYMBOL_LIMIT",
+  "ORDER_NOT_REPLACEABLE",
+  "ORDER_REPLACE_UNSUPPORTED",
+  "EXPORT_DAILY_LIMIT",
   "CONDITIONAL_TICK_SIZE",
   "CALENDAR_RANGE_INVALID",
   "NEWS_CURSOR_INVALID",
@@ -214,6 +221,8 @@ export const problemSchema = z.object({
   code: problemCodeSchema,
   /** Only on 412 WATCHLIST_VERSION_CONFLICT: the version the client must reload. */
   currentVersion: z.int().positive().optional(),
+  /** Only on 412 CHART_LAYOUT_VERSION_CONFLICT. */
+  current: chartLayoutResponseSchema.nullable().optional(),
   /** Only on 400 ALERT_CONDITION_INVALID: semantic validation issues in the condition. */
   issues: z.array(z.object({ path: z.string(), code: z.string() })).optional(),
 });

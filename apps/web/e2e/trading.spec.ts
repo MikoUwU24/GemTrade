@@ -1,10 +1,12 @@
 // Users `e2e-trade+*@example.test`, their 2030 orders, and the published 2030 `sys:session` clock stay in dev DB/process state (same pattern as realtime.spec.ts).
 import { expect, test } from "@playwright/test";
 import pg from "pg";
+import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { foreignSubscribers } from "./support/subscribers";
 import { valkeyCommands } from "./support/valkey";
 
+const SPEC_CLIENT_ID = 13;
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 const API_ORIGIN = "http://127.0.0.1:3006";
 const WEB_ORIGIN = "http://localhost:5176";
@@ -23,6 +25,8 @@ const BAR_VOL = 50_000;
 // 100 × 44.000 + 0,15% fee (6.600), held by the LO buy until it fills or is cancelled.
 const HOLD_100_AT_44000 = "4.406.600 đ";
 
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 let insertedReferencePrice = false;
 
 async function waitForSessionSubscribers(): Promise<void> {
@@ -119,7 +123,7 @@ test.afterAll(async () => {
 });
 
 test("buy fills live in the order book; selling at once shows the T+2 message", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
 
@@ -158,7 +162,7 @@ test("buy fills live in the order book; selling at once shows the T+2 message", 
 });
 
 test("cancel releases the hold", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
 
@@ -177,7 +181,7 @@ test("cancel releases the hold", async ({ page }) => {
 });
 
 test("reset starts period 2 with 1.000.000.000 đ and keeps period 1 readable", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
 
@@ -206,7 +210,7 @@ test("reset starts period 2 with 1.000.000.000 đ and keeps period 1 readable", 
 });
 
 test("order entry is blocked while the browser is offline (BR-145, RF11)", async ({ page, context }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-trade", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
   const submit = page.getByRole("button", { name: "Đặt lệnh", exact: true });

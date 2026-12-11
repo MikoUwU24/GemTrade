@@ -4,6 +4,7 @@ import {
   problemSchema,
   type BarsQuery,
   type BarsResponse,
+  type ChartLayoutResponse,
   type InstrumentsQuery,
   type InstrumentsResponse,
   type ProblemCode,
@@ -25,12 +26,14 @@ export class ApiError extends Error {
   readonly code: ProblemCode;
   readonly detail?: string;
   readonly issues?: readonly ApiIssue[];
+  readonly current?: ChartLayoutResponse | null;
 
   constructor(fields: {
     status: number;
     code: ProblemCode;
     detail?: string;
     issues?: readonly ApiIssue[];
+    current?: ChartLayoutResponse | null;
   }) {
     super(`API error ${fields.status} ${fields.code}${fields.detail ? `: ${fields.detail}` : ""}`);
     this.name = "ApiError";
@@ -38,6 +41,7 @@ export class ApiError extends Error {
     this.code = fields.code;
     this.detail = fields.detail;
     this.issues = fields.issues;
+    this.current = fields.current;
   }
 }
 
@@ -81,6 +85,7 @@ const readApiError = async (response: Response): Promise<ApiError> => {
     code: problem.data.code,
     detail: problem.data.detail,
     issues: problem.data.issues,
+    current: problem.data.current,
   });
 };
 

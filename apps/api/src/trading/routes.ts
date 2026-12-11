@@ -2,6 +2,7 @@ import {
   type AccountKind,
   orderDetailSchema,
   orderPlaceBodySchema,
+  orderReplaceBodySchema,
   orderSchema,
   ordersQuerySchema,
   ordersResponseSchema,
@@ -23,9 +24,11 @@ import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
 import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
+import { registerChartOverlayRoute } from "./chart-overlay.js";
 import { registerConditionalRoutes } from "./conditional-routes.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
+import { replaceOrder } from "./replace-order.js";
 import { RulesCache } from "./rules-cache.js";
 import { toOrderDetail, toOrderDto } from "./views.js";
 
@@ -161,6 +164,37 @@ function registerOrderDetailAndCancelRoutes(
       );
     },
   );
+
+}
+
+function registerReplaceOrderRoute(
+  typed: TypedFastify,
+  options: TradingRoutesOptions,
+  rulesCache: RulesCache,
+): void {
+  typed.post(
+    "/accounts/:accountId/orders/:orderId/replace",
+    {
+      preValidation: requireVerifiedUser,
+      schema: {
+        params: orderParamsSchema,
+        body: orderReplaceBodySchema,
+        response: {
+          [HTTP_OK]: orderSchema, [HTTP_CREATED]: orderSchema,
+          [HTTP_NOT_FOUND]: problemSchema, [HTTP_CONFLICT]: problemSchema,
+          [HTTP_UNPROCESSABLE]: problemSchema, [HTTP_SERVICE_UNAVAILABLE]: problemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
+      const outcome = await replaceOrder(
+        { db: options.db, redis: options.redis, marketClock: options.marketClock, rules: rulesCache, log: request.log },
+        { accountId: account.id, userId: request.auth!.userId, orderId: request.params.orderId, body: request.body },
+      );
+      return reply.code(outcome.created ? HTTP_CREATED : HTTP_OK).send(outcome.order);
+    },
+  );
 }
 
 export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
@@ -178,5 +212,7 @@ export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
   });
   registerOrderRoutes(typed, options, rulesCache);
   registerOrderDetailAndCancelRoutes(typed, options, rulesCache);
+  registerReplaceOrderRoute(typed, options, rulesCache);
+  registerChartOverlayRoute(app, options);
   registerConditionalRoutes(app, { db: options.db, redis: options.redis, marketClock: options.marketClock, rulesCache });
 };

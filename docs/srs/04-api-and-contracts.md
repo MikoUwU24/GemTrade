@@ -111,7 +111,21 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /accounts/:accountId/orders` | V | `?tradingDate=YYYY-MM-DD` (mặc định hôm nay VN) | 200 `{orders[]}` | 404 |
 | `GET /accounts/:accountId/orders/:orderId` | V | | 200 `OrderDetail` (`fills[]`) | 404 |
 | `POST /accounts/:accountId/orders/:orderId/cancel` | V | | 200 `Order` (idempotent nếu đã `cancelled`) | 404, 409 `ORDER_STATUS_NOT_CANCELLABLE`, 503 |
+| `POST /accounts/:accountId/orders/:orderId/replace` | V | `OrderReplaceBody` (`limitPrice`, `clientOrderId` mới) | 201 `Order` mới (lệnh cũ `cancelled`; chân thoát `active` chuyển sang lệnh mới) | 404, 409 `ORDER_NOT_REPLACEABLE` (không phải LO đang chờ, hoặc đã khớp một phần), 422 `ORDER_REPLACE_UNSUPPORTED` (tài khoản phái sinh) / `ORDER_*` của lệnh mới (lệnh cũ giữ nguyên), 503 |
+| `GET /accounts/:accountId/chart-overlay?symbol=` | V | | 200 `ChartOverlay` (`position`, `pendingOrders[]` kèm `replaceable`, `conditionalOrders[]`, `fills[]` của giai đoạn đang xem, `events[]`, `liquidationPrice`) | 404 (tài khoản của người khác), 422 `UNKNOWN_SYMBOL` |
+| `GET /accounts/:accountId/journal` | V | | 200 `JournalResponse` (`trips[]`, `openTrips[]`, `summary`, `notes[]`, `exportsLeftToday`) | 404 |
+| `PUT /accounts/:accountId/orders/:orderId/note` | V | `OrderNoteBody` (`reason`, `exitPlan` ≤ 2.000 ký tự, `tag` 1–40 hoặc `null`) | 200 `OrderNote` | 400, 404 |
+| `GET /accounts/:accountId/exports/:file` | V | `file` = `orders.csv` \| `fills.csv` \| `ledger.csv` | 200 `text/csv` UTF-8 BOM, `content-disposition: attachment; filename="gemtrade-<kind>-<id8>-p<periodNo>.csv"` | 404 (không trừ lượt), 429 `EXPORT_DAILY_LIMIT` (10/ngày VN) |
 | `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
+
+### Cấu hình biểu đồ (`apps/api/src/chart-layouts/routes.ts`, `queries.ts`, hook `requireVerifiedUser`, F-20)
+
+| Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|---|
+| `GET /chart-layouts/:symbol` | V | header `X-Expected-User` (tuỳ chọn, phải bằng người dùng của cookie) | 200 `ChartLayoutResponse` + `ETag: "<version>"` | 403 (lệch `X-Expected-User`), 404 `CHART_LAYOUT_NOT_FOUND` |
+| `PUT /chart-layouts/:symbol` | V | `ChartLayout` (`chartType`, `indicators`, `compare` ≤ 3, `layers`, `drawings` ≤ 200); `If-Match: "<version>"` khi đã có bản lưu | 201 (bản đầu) / 200 + `ETag`, phát `chart_layout_changed` | 412 `CHART_LAYOUT_VERSION_CONFLICT` (kèm `current` hoặc `null`), 422 `CHART_DRAWING_SYMBOL_LIMIT` (mã thứ 51 có hình vẽ), 400 |
+
+Mã alias `VN30F1M`/`VN30F2M` giữ khoá riêng theo mã route và cột `instrument_symbol` trỏ hợp đồng thật (migration `20270524000003`).
 
 ### Lệnh điều kiện (`apps/api/src/trading/conditional-routes.ts`, `conditional-orders.ts`, hook `requireVerifiedUser`, F-26)
 
@@ -119,6 +133,7 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 |---|---|---|---|---|
 | `GET /accounts/:accountId/conditional-orders` | V | | 200 `{conditionalOrders[]}` (mới nhất trước) | 404 |
 | `POST /accounts/:accountId/conditional-orders` | V | `ConditionalOrderCreateBody` (`clientRequestId`, `symbol`, `quantity`, `stopLoss?`, `takeProfit?`; mỗi chân `triggerPrice`, `orderType` `LO`\|`MKT`, `limitPrice` bắt buộc với `LO`; hai chân = OCO) | 201 `{conditionalOrders[]}`; lặp lại cùng `clientRequestId` + nội dung → 200 cùng hàng | 404, 409 `ORDER_IDEMPOTENCY_KEY_REUSED`/`ACCOUNT_STATUS_INACTIVE`, 422 `CONDITIONAL_ACCOUNT_KIND`/`CONDITIONAL_LIMIT_REACHED`/`CONDITIONAL_POSITION_INSUFFICIENT`/`CONDITIONAL_TICK_SIZE`/`CONDITIONAL_OCO_ORDER`/`ORDER_QUANTITY_LOT_INVALID` (không chẵn lô)/`UNKNOWN_SYMBOL`, 503 `ACCOUNT_LOCK_TIMEOUT` |
+| `POST /accounts/:accountId/conditional-orders/:conditionalOrderId/replace` | V | `ConditionalReplaceBody` (`triggerPrice`, `limitPrice?`) | 200 lệnh điều kiện đã đổi giá | 404, 409 `CONDITIONAL_NOT_ACTIVE`, 422 `CONDITIONAL_TICK_SIZE`/`CONDITIONAL_OCO_ORDER` |
 | `DELETE /accounts/:accountId/conditional-orders/:conditionalOrderId` | V | | 200 `{conditionalOrders[]}` (lệnh và chân OCO cùng nhóm, `cancel_reason = 'user'`) | 404, 409 `CONDITIONAL_NOT_ACTIVE` |
 
 `POST` dùng tầng giới hạn `orders` (10/giây/người dùng) như đặt lệnh thường (`apps/api/src/rate-limit/plugin.ts`). Giới hạn 50 lệnh đang chờ (`CONDITIONAL_ORDERS_ACTIVE_MAX`) được đếm sau khi khóa hàng tài khoản; hạn `expiresOn` = 30 phiên giao dịch (`CONDITIONAL_ORDER_TTL_SESSIONS`).
@@ -257,6 +272,12 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `UNKNOWN_SYMBOL` | 422 | ghi watchlist |
 | `PRECONDITION_REQUIRED` | 428 | thiếu `If-Match` |
 | `WATCHLIST_VERSION_CONFLICT` | 412 | `VersionConflictError`, kèm `currentVersion` |
+| `CHART_LAYOUT_NOT_FOUND` | 404 | `GET /chart-layouts/:symbol` chưa có bản lưu |
+| `CHART_LAYOUT_VERSION_CONFLICT` | 412 | `PUT /chart-layouts/:symbol` với `If-Match` cũ |
+| `CHART_DRAWING_SYMBOL_LIMIT` | 422 | quá 50 mã có hình vẽ (BR-111) |
+| `ORDER_NOT_REPLACEABLE` | 409 | đổi giá lệnh không phải LO đang chờ hoặc đã khớp một phần |
+| `ORDER_REPLACE_UNSUPPORTED` | 422 | đổi giá trên tài khoản phái sinh (hoãn) |
+| `EXPORT_DAILY_LIMIT` | 429 | quá 10 lượt xuất CSV / ngày VN (BR-142) |
 | `ORDER_SESSION_CLOSED`, `ORDER_TYPE_PHASE_MISMATCH`, `ORDER_PRICE_TICK_INVALID`, `ORDER_PRICE_OUT_OF_BAND`, `ORDER_QUANTITY_LOT_INVALID`, `ORDER_CASH_INSUFFICIENT`, `ORDER_POSITION_INSUFFICIENT`, `ORDER_MARGIN_INSUFFICIENT`, `ORDER_TYPE_NOT_SUPPORTED`, `ORDER_CONTRACT_UNRESOLVED`, `ORDER_INSTRUMENT_NOT_TRADABLE`, `ORDER_PRICE_LIMITS_UNAVAILABLE` | 422 | kiểm tra đặt lệnh (`placeOrder`) |
 | `ACCOUNT_RESET_TOO_SOON` | 429 | đặt lại tài khoản trong vòng 7 ngày |
 | `JOB_ALREADY_RUNNING` | 409 | job EOD trùng lịch trên worker (`POST /internal/jobs/:name`) |
@@ -323,7 +344,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id}` (`watchlist_changed`, `order_changed`, `notification`) |
+| `evt` | `{kind, id, version?}` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` kèm `version`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
@@ -345,7 +366,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `idx:{CODE}`, `
 | Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
 | JSON hỏng | `err bad_channel` "Malformed JSON" |
 
-Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`).
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` với `id` = mã và `version`).
 
 ## 6. Package contracts
 
@@ -404,5 +425,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data (news job) / API, tin tức | `news_sources` (cấu hình nguồn RSS: `region`, `feed_url` duy nhất `https://`, `language`, `enabled`, `consecutive_failures`, `last_fetched_at`, `last_error`; seed `vietstock-chung-khoan`, `vnexpress-kinh-doanh`), `news_items` (`url` duy nhất, `title_key` cho luật trùng 24 giờ, index `(region, published_at DESC, id DESC)`), `news_item_symbols` (`removed_at` khi admin gỡ), `news_tag_exclusions` (seed `VND`) | `20270517000001_news.sql` |
 | Data (EOD) / API, tổng quan | `volume_profiles` (`PK (symbol, minute_of_session)`, mốc 5 phút từ 09:00 VN, `avg_cum_volume`, `sessions`, `computed_for`); `user_settings.start_page` (`dashboard`\|`home`, mặc định `dashboard`, BR-118) | `20270517000002_market_overview.sql` |
 | API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
+| API, biểu đồ (S13) | `chart_layouts` (PK `(user_id, symbol)`, `version`, `layout` jsonb, `drawing_count` 0–200, `instrument_symbol` FK) | `20270524000001_chart_layouts.sql`, `20270524000003_chart_layout_aliases.sql` |
+| API, nhật ký (S13) | `order_journal_notes` (PK `order_id`, `reason`/`exit_plan` ≤ 2.000, `tag` ≤ 40) | `20270524000002_order_journal_notes.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

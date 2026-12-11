@@ -28,6 +28,8 @@ export default defineConfig({
         VALKEY_URL,
         SMTP_URL,
         APP_ORIGIN: WEB_ORIGIN,
+        // Trust loopback hops so each spec signs up from its own synthetic CF-Connecting-IP (auth tier is per IP).
+        TRUST_PROXY: "127.0.0.0/8,::1",
         MARKET_CLOCK: "replay",
         NOTIFY_LINK_SECRET:
           process.env.NOTIFY_LINK_SECRET ?? "e2e-test-notify-link-secret-32-chars",

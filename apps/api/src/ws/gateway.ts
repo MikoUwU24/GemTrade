@@ -285,7 +285,13 @@ class GatewayClientSession {
     }
     if (channel.startsWith("user:")) {
       const event = userEventSchema.safeParse(parsed);
-      if (event.success) this.send({ t: "evt", kind: event.data.evt, id: event.data.id });
+      if (event.success) {
+        const { data } = event;
+        this.send({
+          t: "evt", kind: data.evt, id: data.id,
+          ...(data.evt === "chart_layout_changed" ? { version: data.version } : {}),
+        });
+      }
     }
   }
 

@@ -59,7 +59,7 @@ export function legsOf(exits: OrderExits): readonly DraftLeg[] {
   return legs;
 }
 
-async function lockAccountForConditional(trx: Transaction<DB>, accountId: string): Promise<LockedAccount> {
+export async function lockAccountForConditional(trx: Transaction<DB>, accountId: string): Promise<LockedAccount> {
   try {
     return await lockAccount(trx, accountId);
   } catch (error) {

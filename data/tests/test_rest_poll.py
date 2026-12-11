@@ -17,7 +17,9 @@ from gemtrade_data.realtime.rest_poll import SESSION_SECONDS, RestPollSource, po
 from gemtrade_data.realtime.sources import DISCONNECTED, SourceItem
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dnse_stream"
-REST_TRADES: list[dict[str, Any]] = json.loads((FIXTURES / "rest_trades.json").read_text())
+REST_TRADES: list[dict[str, Any]] = json.loads(
+    (FIXTURES / "rest_trades.json").read_text(encoding="utf-8")
+)
 FPT_ROWS = [row for row in REST_TRADES if row["symbol"] == "FPT"][:3]  # seq 20, 50, 70
 NOW = datetime.datetime(2026, 11, 23, 3, 0, tzinfo=datetime.UTC)
 NOW_MS = int(NOW.timestamp() * 1000)

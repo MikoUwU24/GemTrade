@@ -16,6 +16,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    setupFiles: ["src/jsdom-storage.setup.ts"],
     // e2e/support holds node-side helpers for the Playwright specs; their unit tests run here.
     include: ["src/**/*.test.{ts,tsx}", "e2e/support/**/*.test.ts"],
     exclude: ["e2e/*.spec.ts", "node_modules/**"],

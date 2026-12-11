@@ -7,6 +7,7 @@ import { useAuthApi } from "./auth-api";
 export const ME_QUERY_KEY = ["me"] as const;
 const USER_DATA_QUERY_KEYS = [
   ["watchlists"],
+  ["chart-layout"],
   ["sessions"],
   ["trading"],
   ["notifications"],

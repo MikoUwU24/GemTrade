@@ -13,6 +13,8 @@ const NO_ACTIVE_ITEM = -1;
 
 interface SymbolSearchProperties {
   readonly className?: string;
+  readonly onSelectSymbol?: (symbol: string) => void;
+  readonly label?: string;
 }
 
 function useInstrumentSearch(query: string): Instrument[] | undefined {
@@ -36,7 +38,7 @@ function pickEnterTarget(
   return instruments.find((instrument) => instrument.symbol.toLowerCase() === typed) ?? instruments[0];
 }
 
-function useSymbolSearch() {
+function useSymbolSearch(onSelectSymbol: SymbolSearchProperties["onSelectSymbol"]) {
   const navigate = useNavigate();
   const [text, setText] = useState("");
   const [activeIndex, setActiveIndex] = useState(NO_ACTIVE_ITEM);
@@ -47,9 +49,15 @@ function useSymbolSearch() {
   const select = useCallback(
     (instrument: Instrument) => {
       setDismissed(true);
-      void navigate({ to: "/symbol/$symbol", params: { symbol: instrument.symbol } }); // fire-and-forget: navigation errors surface in the router
+      if (onSelectSymbol) {
+        onSelectSymbol(instrument.symbol);
+        setText("");
+        setActiveIndex(NO_ACTIVE_ITEM);
+      } else {
+        void navigate({ to: "/symbol/$symbol", params: { symbol: instrument.symbol } });
+      }
     },
-    [navigate],
+    [navigate, onSelectSymbol],
   );
 
   const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
@@ -105,11 +113,11 @@ function ResultItem({ id, instrument, isActive, onSelect }: ResultItemProperties
   );
 }
 
-export function SymbolSearch({ className }: SymbolSearchProperties) {
+export function SymbolSearch({ className, onSelectSymbol, label = "Tìm mã" }: SymbolSearchProperties) {
   const input = useRef<HTMLInputElement>(null);
-  useSlashFocus(input);
+  useSlashFocus(input, !onSelectSymbol);
   const listId = useId();
-  const { text, activeIndex, results, isOpen, select, handleChange, handleKeyDown } = useSymbolSearch();
+  const { text, activeIndex, results, isOpen, select, handleChange, handleKeyDown } = useSymbolSearch(onSelectSymbol);
   const activeId = isOpen && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
 
   return (
@@ -117,11 +125,11 @@ export function SymbolSearch({ className }: SymbolSearchProperties) {
       <Input
         ref={input}
         role="combobox"
-        aria-label="Tìm mã"
+        aria-label={label}
         aria-expanded={isOpen}
         aria-controls={listId}
         aria-activedescendant={activeId}
-        placeholder="Tìm mã, gõ / để nhập"
+        placeholder={onSelectSymbol ? label : "Tìm mã, gõ / để nhập"}
         value={text}
         onChange={handleChange}
         onKeyDown={handleKeyDown}

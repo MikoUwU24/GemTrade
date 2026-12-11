@@ -7,9 +7,23 @@ const DIGITS_PATTERN = /^\d+$/;
 // Lightweight Charts renders UTCTimestamp as UTC; shifting by UTC+7 (no DST in Vietnam) shows
 // HOSE wall-clock time on the axis and crosshair without a custom formatter.
 const VN_OFFSET_SECONDS = 25_200;
+const ISO_DATE_WIDTH = 10;
 
 export function isIntradayTime(time: string): boolean {
   return DIGITS_PATTERN.test(time);
+}
+
+/** Convert chart bar keys to comparable instants, using VN midnight for daily bars. */
+export function candleTimeMillis(time: string): number {
+  return isIntradayTime(time)
+    ? Number(time)
+    : Date.parse(`${time}T00:00:00+07:00`);
+}
+
+export function vnDateOfCandle(time: string): string {
+  return isIntradayTime(time)
+    ? new Date(Number(time) + VN_OFFSET_SECONDS * MILLISECONDS_PER_SECOND).toISOString().slice(0, ISO_DATE_WIDTH)
+    : time.slice(0, ISO_DATE_WIDTH);
 }
 
 /** Epoch-ms strings become VN wall-clock UTCTimestamps; `YYYY-MM-DD` passes through. */

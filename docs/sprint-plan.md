@@ -280,7 +280,7 @@ Trạng thái cập nhật 2026-12-01 (nhánh `feat/p4-s7` → `feat/p5-s7`). Qu
 
 **Demo:** đặt cắt lỗ cho mã đang giữ, replay giá xuyên ngưỡng → lệnh kích hoạt đúng một lần, kể cả khi restart `matcher`; lịch hiện GDKHQ của mã trong watchlist.
 
-**Trạng thái (2026-12-10, nhánh `feat/s11`, chưa push):** xong cả ba hạng mục, không cắt mục nào. F-26 🟡, vì lệnh điều kiện mới có cho tài khoản cơ sở; HĐTL hoãn theo R2. F-24 ✅. F-28 🟡, vì mới xong phần PWA. Phần demo đã chạy:
+**Trạng thái (2026-12-10, nhánh `feat/s11`, đã merge qua PR #37):** xong cả ba hạng mục, không cắt mục nào. F-26 🟡, vì lệnh điều kiện mới có cho tài khoản cơ sở; HĐTL hoãn theo R2. F-24 ✅. F-28 🟡, vì mới xong phần PWA. Phần demo đã chạy:
 - `apps/web/e2e/conditional.spec.ts` đặt cắt lỗ trên replay, cho giá xuyên ngưỡng và kiểm lệnh chuyển "Đã kích hoạt".
 - `apps/worker/src/replay-conditional.db.test.ts` và RF1 kiểm lệnh chỉ kích hoạt một lần, kể cả khi replay lại hoặc khởi động lại.
 - `apps/web/e2e/calendar.spec.ts` kiểm lịch hiện GDKHQ của mã trong watchlist và mã đang giữ.
@@ -298,7 +298,7 @@ Chi tiết ở [`superpowers/archive/conditional-orders-calendar-pwa.md`](superp
 
 **Demo:** khách mở `/` thấy chỉ số, tổng quan, tin mới VN; tin gắn đúng mã HOSE.
 
-**Trạng thái (2026-12-11, nhánh `feat/s12`, chưa push):** xong ba hạng mục, không cắt mục nào. F-22 ✅; riêng mục mã ảnh hưởng chỉ số bị ẩn theo BR-122 vì thiếu free-float. F-29 🟡: code đủ 4 khu vực nhưng mới seed 2 nguồn `vn` (Vietstock, VnExpress), nguồn quốc tế chờ S14. SEO chọn cách server chèn thẻ head và đoạn HTML tĩnh cho `/`, `/news`, `/market` (BR-159 🟡, phần blog chờ F-30). Demo đã chạy:
+**Trạng thái (2026-12-11, nhánh `feat/s12`, đã merge qua PR #38):** xong ba hạng mục, không cắt mục nào. F-22 ✅; riêng mục mã ảnh hưởng chỉ số bị ẩn theo BR-122 vì thiếu free-float. F-29 🟡: code đủ 4 khu vực nhưng mới seed 2 nguồn `vn` (Vietstock, VnExpress), nguồn quốc tế chờ S14. SEO chọn cách server chèn thẻ head và đoạn HTML tĩnh cho `/`, `/news`, `/market` (BR-159 🟡, phần blog chờ F-30). Demo đã chạy:
 - `apps/web/e2e/news.spec.ts`: khách thấy "Tin mới" trên `/`, lọc `/news?symbol=FPT`, khối "Tin liên quan" trên trang mã.
 - `data/tests/test_news_store.py` và `test_news_tagging.py`: tin gắn đúng mã HOSE, bỏ từ trong danh sách loại trừ.
 - `apps/web/e2e/edge.spec.ts`: `curl` qua Caddy nhận `og:title` và tiêu đề tin đã escape.
@@ -313,6 +313,14 @@ Chi tiết ở [`superpowers/archive/news-home-seo.md`](superpowers/archive/news
 | F-27 Nhật ký giao dịch, thống kê theo lệnh, xuất CSV — **cắt sang S14 đầu tiên nếu trễ** | §17.8, BR-140…142 |
 
 **Demo:** vẽ đường xu hướng ở 1D, mở lại ở 1h trên thiết bị khác vẫn thấy; kéo đường lệnh chờ có bước xác nhận; xuất CSV nhật ký.
+
+**Trạng thái (2026-12-11, nhánh `feat/s13`, chưa push):** xong ba hạng mục, không cắt mục nào (F-27 không phải dời sang S14). F-20 ✅. F-21 🟡: kéo đổi giá trên tài khoản phái sinh hoãn vì đặt lệnh HĐTL chưa nằm trong `trading-store`, và mốc sự kiện vẽ trong nến thay vì trên trục thời gian. F-27 ✅. Demo đã chạy:
+- `apps/web/e2e/chart-tools.spec.ts`: vẽ đường ngang ở 1D, mở 1h vẫn thấy; phiên trình duyệt thứ hai nhận hình vẽ mới trong 2 s (RF13; bỏ sự kiện `chart_layout_changed` thì test đỏ).
+- `apps/web/e2e/chart-trading.spec.ts`: kéo đường lệnh LO chờ, hộp xác nhận "Đổi giá … thành …?", bấm "Xác nhận" thì lệnh cũ "Đã hủy" và có lệnh chờ mới.
+- `apps/web/e2e/journal.spec.ts`: `/journal` có một giao dịch khép kín, lưu ghi chú, tải `orders.csv` có BOM và tiêu đề tiếng Việt.
+- `apps/web/e2e/edge.spec.ts` qua Caddy: `PUT`/`GET /chart-layouts` kèm `ETag`, CSV giữ `content-disposition` và BOM; `pnpm e2e:edge` 9/9.
+- Chưa đo lại RAM toàn stack: máy dev chỉ còn 2,6 GiB trống trên 15,6 GiB, và S13 không thêm service, container hay tiến trình mới (chỉ thêm route API và trang web). Container lúc chạy edge: valkey 117 MiB, postgres 65 MiB, mailpit 54 MiB, caddy 50 MiB. Phép đo replay 100 mã theo retro S12 dời sang sprint sau.
+Chi tiết ở [`superpowers/archive/chart-overlays-journal.md`](superpowers/archive/chart-overlays-journal.md).
 
 ## S14 — Blog, spike nguồn, phần còn lại của F-28 (P7–P8 bổ sung)
 
@@ -391,6 +399,12 @@ Chi tiết ở [`superpowers/archive/news-home-seo.md`](superpowers/archive/news
 ## Retro
 
 _(ghi sau mỗi sprint)_
+
+### S13 (2026-12-11)
+
+- **Tốt:** thư viện vẽ `lightweight-charts-drawing@0.11.1` chỉ được gọi qua lớp `DrawingLayer`, nên test web chạy với bản giả và có thể thay thư viện mà không sửa trang. Sửa lệnh dùng lại `placeBaseOrderInTx` đã đưa vào `trading-store` từ S11, nên lệnh mới qua đủ kiểm tra BR-36/BR-37 mà không phải viết lại. Đủ bằng chứng RED cho RF1–RF13. Review giữa sprint bắt được một lỗi thật: đổi giá lệnh mua làm mồ côi chân cắt lỗ/chốt lời gắn kèm; đã sửa và có test.
+- **Chưa tốt:** bán cơ sở phải chờ T+2 nên E2E nhật ký phải gieo lệnh khớp thẳng vào DB. Nến FPT trong DB dev (2024, ~100.000 đ) cách xa giá replay (~44.000 đ), nên E2E kéo đường lệnh phải kéo từng pixel. Chạy toàn bộ test web song song trên máy dev bị chập chờn do tải (file lỗi chạy riêng thì xanh). Test `trading.spec.ts` "reset starts period 2" đỏ trên máy dev: đồng hồ Postgres trong Docker nhanh hơn máy 2,3 s, giai đoạn 1 chỉ mở đặt lại từ `createdAt` (giờ DB), còn `ResetAccountDialog` so với `Date.now()` một lần lúc render nên nút khoá mãi; đã sửa bằng `useUnlocked` (tự render lại đúng giờ mở khoá). Thêm `chart-trading` làm config trading vượt tier `auth` 5 lượt/phút/IP (mọi spec cùng `127.0.0.1`, bucket giữ qua các lần chạy trong Valkey db 13); đã cho mỗi spec một IP giả riêng như config default.
+- **Thay đổi:** dời đặt lệnh HĐTL vào `trading-store` để mở kéo đổi giá phái sinh. Gieo nến 2030 cho FPT trong E2E giao dịch để biểu đồ và replay cùng thang giá. Đo RAM replay 100 mã khi máy dev đủ trống. Đã sửa trong S13 các lỗi Windows ghi ở retro S11: script `test:db`, `test` (loại DB test), `data` pytest, `contracts:check`, `knip:check`, `licenses:check`, `db:codegen`, build api chạy được cả `cmd` lẫn `sh`; `.gitattributes` giữ LF cho `.husky`, `*.sh` và file sinh của `contracts:gen`; pytest chạy đủ trên Windows; test web không còn cần `NODE_OPTIONS` trên Node ≥ 25.
 
 ### S12 (2026-12-11)
 

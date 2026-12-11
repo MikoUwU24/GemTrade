@@ -55,6 +55,12 @@
   },
   {
     "ecosystem": "pypi",
+    "package": "pywin32",
+    "license": "PSF-2.0",
+    "reason": "Python Software Foundation License (permissive) transitive dependency of dagster, installed only on Windows (marker sys_platform == 'win32'); absent from the Linux images and CI."
+  },
+  {
+    "ecosystem": "pypi",
     "package": "psycopg",
     "license": "LGPL-3.0-only",
     "reason": "LGPL-3.0 dynamically linked Postgres driver used by data/."

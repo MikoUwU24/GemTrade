@@ -1,4 +1,3 @@
-import os
 import signal
 from collections.abc import Callable
 from pathlib import Path
@@ -74,7 +73,7 @@ def test_archive_sigterm_requests_a_clean_stop(
         should_stop: Callable[[], bool],
     ) -> None:
         stops.append(should_stop())
-        os.kill(os.getpid(), signal.SIGTERM)
+        signal.raise_signal(signal.SIGTERM)
         stops.append(should_stop())
 
     monkeypatch.setattr(cli, "run_archiver", fake_run)

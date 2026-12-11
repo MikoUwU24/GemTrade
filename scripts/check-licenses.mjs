@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { checkPackage } from "./license-policy.mjs";
+import { pnpmCommand } from "./pnpm-command.mjs";
 
 const EXCEPTIONS_PATH = resolve(process.cwd(), "license-exceptions.json");
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -23,7 +24,8 @@ function loadExceptions() {
 }
 
 function checkNpm(exceptions, errors) {
-  const raw = execFileSync("pnpm", ["licenses", "list", "--prod", "--filter=!@gemtrade/eslint-config", "--json"], {
+  const [file, args] = pnpmCommand(["licenses", "list", "--prod", "--filter=!@gemtrade/eslint-config", "--json"]);
+  const raw = execFileSync(file, args, {
     encoding: "utf8",
     maxBuffer: MAX_BUFFER,
     stdio: ["ignore", "pipe", "pipe"],
