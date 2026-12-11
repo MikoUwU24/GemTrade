@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
 
 const SYMBOL_MAX_LENGTH = 20;
@@ -220,6 +221,8 @@ export const problemSchema = z.object({
   code: problemCodeSchema,
   /** Only on 412 WATCHLIST_VERSION_CONFLICT: the version the client must reload. */
   currentVersion: z.int().positive().optional(),
+  /** Only on 412 CHART_LAYOUT_VERSION_CONFLICT. */
+  current: chartLayoutResponseSchema.nullable().optional(),
   /** Only on 400 ALERT_CONDITION_INVALID: semantic validation issues in the condition. */
   issues: z.array(z.object({ path: z.string(), code: z.string() })).optional(),
 });
