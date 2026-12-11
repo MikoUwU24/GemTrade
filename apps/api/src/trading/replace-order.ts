@@ -3,7 +3,7 @@ import type { DB } from "@gemtrade/db";
 import { orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout, closeOrder, findOrderByClientId, lockAccount, lockAccountOrder,
-  placeBaseOrderInTx, type OrderRow,
+  placeBaseOrderInTx, reparentConditionalOrders, type OrderRow,
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
@@ -85,6 +85,7 @@ export async function replaceOrder(
       }, context, fingerprint, now, tradingDate, origin: "user",
     });
     if (!placed.ok) throw new ProblemError(placed.status, placed.code, placed.detail);
+    await reparentConditionalOrders(trx, { fromOrderId: old.id, toOrderId: placed.order.id, now });
     return { order: toOrderDto(placed.order), created: true, cancelledId: cancelled.id };
   });
   if (outcome.created) {

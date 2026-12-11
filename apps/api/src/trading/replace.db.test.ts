@@ -28,6 +28,8 @@ const BAD_TICK_PRICE = 44_910;
 const PARTIAL_QTY = 50;
 const ORIGINAL_TRIGGER = 44_000;
 const TWO_ORDERS = 2;
+const EXIT_STOP = 42_000;
+const EXIT_TAKE = 47_000;
 const HTTP = { ok: 200, created: 201, notFound: 404, conflict: 409, unprocessable: 422 } as const;
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -134,7 +136,25 @@ describe("POST order replace", () => {
     expect(await orderState(oldId)).toMatchObject({ status: "partially_filled", filled_qty: PARTIAL_QTY });
     expect(await balance(owner.base.id)).toEqual(before);
   });
+});
 
+describe("POST order replace with attached exits", () => {
+  it("keeps attached exits active and moves them to the replacement order", async () => {
+    const owner = await user("exits");
+    const placed = await call(`/accounts/${owner.base.id}/orders`, owner.cookie, {
+      clientOrderId: "exits-old", symbol: SYMBOL, side: "buy", type: "LO", quantity: QTY, limitPrice: ORIGINAL_PRICE,
+      exits: { stopLoss: { triggerPrice: EXIT_STOP, orderType: "MKT" }, takeProfit: { triggerPrice: EXIT_TAKE, orderType: "LO", limitPrice: EXIT_TAKE } },
+    });
+    expect(placed.statusCode).toBe(HTTP.created);
+    const oldId = (placed.json() as { id: string }).id;
+    const response = await replace(owner.base.id, oldId, { cookie: owner.cookie, limitPrice: LOWER_PRICE, clientOrderId: "exits-new" });
+    expect(response.statusCode).toBe(HTTP.created);
+    const newId = (response.json() as { id: string }).id;
+    const exits = await db.selectFrom("conditional_orders").select(["status", "parent_order_id"])
+      .where("account_id", "=", owner.base.id).execute();
+    expect(exits).toHaveLength(TWO_ORDERS);
+    expect(exits.every((exit) => exit.status === "active" && exit.parent_order_id === newId)).toBe(true);
+  });
 });
 
 describe("POST order replace replay and access", () => {
