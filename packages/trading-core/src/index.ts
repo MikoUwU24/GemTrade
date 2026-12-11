@@ -100,6 +100,7 @@ export {
   floorRatioBps,
 } from "./money.js";
 export { computePriceLimits, isWithinLimits, type PriceLimits } from "./price-limits.js";
+export { estimateLiquidationPrice } from "./liquidation.js";
 export {
   assessMarginRisk,
   marginUtilizationBps,
