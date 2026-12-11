@@ -1,5 +1,6 @@
 import type { Candle, IndicatorSeries } from "../chart-data";
 import type { ChartPalette } from "./chart-palette";
+import type { DrawingLayer, DrawingLayerFactory } from "./drawing-layer";
 
 export interface OverlayLine {
   readonly id: string;
@@ -34,6 +35,7 @@ export interface ChartSurface {
   priceToY(price: number): number | null;
   yToPrice(y: number): number | null;
   onViewportChange(listener: () => void): () => void;
+  attachDrawingLayer(create?: DrawingLayerFactory): DrawingLayer;
   /** Reports the hovered bar time (`YYYY-MM-DD`) or null when the cursor leaves; returns an unsubscribe. */
   onCrosshair(listener: (time: string | null) => void): () => void;
   dispose(): void;

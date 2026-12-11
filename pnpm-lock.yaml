@@ -161,6 +161,9 @@ importers:
       lightweight-charts:
         specifier: ^5
         version: 5.3.0
+      lightweight-charts-drawing:
+        specifier: 0.11.1
+        version: 0.11.1(lightweight-charts@5.3.0)
       lucide-react:
         specifier: ^1.78.0
         version: 1.78.0(@types/react@19.3.0)(react@19.3.1)
@@ -4223,6 +4226,11 @@ packages:
   lightningcss@1.33.0:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
+
+  lightweight-charts-drawing@0.11.1:
+    resolution: {integrity: sha512-swl0xLtKPAHpdQskSc5ky5dhHQKHXxJ2tiFgyRHp3IQuFddea/RUtkMAOdfh5gnEFzjN1wjOWORbf21+BcQmyw==}
+    peerDependencies:
+      lightweight-charts: ^5.0.0
 
   lightweight-charts@5.3.0:
     resolution: {integrity: sha512-w16fu2/FteUkIJdgc9G2tOCKs1fwFSqnqF8+kMgHGv0uGIfcfpEJhziSaQbML1yrkbeg4nQXV3msjmhBzhLNhw==}
@@ -9265,6 +9273,10 @@ snapshots:
       lightningcss-linux-x64-musl: 1.33.0
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
+
+  lightweight-charts-drawing@0.11.1(lightweight-charts@5.3.0):
+    dependencies:
+      lightweight-charts: 5.3.0
 
   lightweight-charts@5.3.0:
     dependencies:

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, type ApiClient } from "../../api/client";
 import { ApiProvider } from "../../api/context";
 import type { ChartSurface } from "../../chart/surface";
+import { createFakeDrawingLayer } from "../../chart/fake-drawing-layer";
 import { ChartSurfaceProvider } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { createAppRouter } from "../../router";
@@ -79,6 +80,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
     priceToY: () => null,
     yToPrice: () => null,
     onViewportChange: () => () => undefined,
+    attachDrawingLayer: createFakeDrawingLayer,
     onCrosshair: () => () => undefined,
     dispose: () => undefined,
   });

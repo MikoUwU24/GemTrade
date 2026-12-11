@@ -17,6 +17,8 @@ import { createPriceFormatter, formatNumber } from "../lib/format-number";
 import type { ChartPalette } from "./chart-palette";
 import { fromChartTime, isIntradayTime, toChartTime } from "./chart-time";
 import type { ChartSurface, OverlayDrawing, OverlayLine } from "./surface";
+import type { DrawingLayer } from "./drawing-layer";
+import { createLcdDrawingLayer } from "./lcd-drawing-layer";
 
 const PRICE_PANE_INDEX = 0;
 const VOLUME_PANE_INDEX = 1;
@@ -152,6 +154,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
   let drawnOverlay: OverlayDrawing = { lines: [], markers: [] };
+  let drawingLayer: DrawingLayer | undefined;
   const priceLines = new Map<string, IPriceLine>();
   const seriesMarkers = createSeriesMarkers(candleSeries);
   const viewportListeners = new Set<() => void>();
@@ -201,6 +204,10 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       viewportListeners.add(listener);
       return () => { viewportListeners.delete(listener); };
     },
+    attachDrawingLayer(create = createLcdDrawingLayer) {
+      drawingLayer ??= create(chart, candleSeries);
+      return drawingLayer;
+    },
     onCrosshair(listener) {
       const handleMove = (event: MouseEventParams) =>
         listener(event.time === undefined ? null : fromChartTime(event.time));
@@ -208,6 +215,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       return () => chart.unsubscribeCrosshairMove(handleMove);
     },
     dispose() {
+      drawingLayer?.dispose();
       resizeObserver.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(notifyViewport);
       chart.remove();
