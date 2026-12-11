@@ -23,6 +23,7 @@ const SYSTEM_ACCOUNT_ID = "00000000-0000-0000-0000-000000000000";
 const FORMULA_REF = "=cmd|' /C calc'!A0";
 const HTTP = { ok: 200, notFound: 404, tooMany: 429 } as const;
 const BOM = "\uFEFF";
+const ACCOUNT_SHORT_LENGTH = 8;
 const db = createDb(DATABASE_URL);
 const redis = new Redis(VALKEY_URL);
 const clock = new FakeClock(LATE_EVENING);
