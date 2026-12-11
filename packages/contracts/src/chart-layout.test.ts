@@ -7,6 +7,8 @@ const base = { id: "7d1f0b2e-1111-4a4a-9a9a-000000000001", style: { color: "#245
 const point = { time, price: 25.3 };
 const TWO_POINTS = 2;
 const THREE_POINTS = 3;
+const EXPECTED_DRAWING_LIMIT = 200;
+const OVER_DRAWING_LIMIT = 201;
 const UUID_SUFFIX_LENGTH = 12;
 const layout = { chartType: "candle", indicators: "", compare: [], layers: { cost: true, orders: true, fills: true, events: true, liquidation: true }, drawings: [] };
 
@@ -18,6 +20,9 @@ describe("drawingSchema", () => {
     const extra = kind === "text" ? { style: { ...base.style, text: "Ghi chú" } } : {};
     expect(drawingSchema.safeParse({ ...base, ...extra, kind, points: Array.from({ length: count }, () => point) }).success).toBe(true);
     expect(drawingSchema.safeParse({ ...base, ...extra, kind, points: Array.from({ length: count + 1 }, () => point) }).success).toBe(false);
+    if (kind === "parallel_channel") {
+      expect(drawingSchema.safeParse({ ...base, kind, points: [point, point] }).success).toBe(false);
+    }
   });
 
   it("rejects missing text, non-positive price and invalid colour", () => {
@@ -29,7 +34,8 @@ describe("drawingSchema", () => {
 
 describe("chartLayoutSchema", () => {
   it("caps drawings at 200", () => {
-    const drawings = Array.from({ length: CHART_DRAWINGS_PER_SYMBOL_MAX + 1 }, (_, index) => ({
+    expect(CHART_DRAWINGS_PER_SYMBOL_MAX).toBe(EXPECTED_DRAWING_LIMIT);
+    const drawings = Array.from({ length: OVER_DRAWING_LIMIT }, (_, index) => ({
       ...base, id: `7d1f0b2e-1111-4a4a-9a9a-${String(index).padStart(UUID_SUFFIX_LENGTH, "0")}`, kind: "horizontal_line", points: [point],
     }));
     expect(chartLayoutSchema.safeParse({ ...layout, drawings }).success).toBe(false);

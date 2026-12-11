@@ -44,17 +44,17 @@ afterAll(async () => {
 describe("S13 chart layout and journal constraints", () => {
   it("rejects 201 drawings by a database check", async () => {
     await expect(sql`INSERT INTO chart_layouts (user_id, symbol, layout, drawing_count)
-      VALUES (${userId}, ${TEST_SYMBOL}, '{}'::jsonb, ${OVER_LIMIT})`.execute(db)).rejects.toThrow(/check constraint/);
+      VALUES (${userId}, ${TEST_SYMBOL}, '{}'::jsonb, ${OVER_LIMIT})`.execute(db)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("rejects an empty note tag", async () => {
     await expect(sql`INSERT INTO order_journal_notes (order_id, account_id, tag)
-      VALUES (${orderId}, ${accountId}, '')`.execute(db)).rejects.toThrow(/check constraint/);
+      VALUES (${orderId}, ${accountId}, '')`.execute(db)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("rejects a reason longer than 2000 characters", async () => {
     await expect(sql`INSERT INTO order_journal_notes (order_id, account_id, reason)
-      VALUES (${orderId}, ${accountId}, ${"x".repeat(OVER_NOTE)})`.execute(db)).rejects.toThrow(/check constraint/);
+      VALUES (${orderId}, ${accountId}, ${"x".repeat(OVER_NOTE)})`.execute(db)).rejects.toMatchObject({ code: "23514" });
   });
 
   it("deleting an order cascades its note", async () => {
