@@ -26,7 +26,7 @@ DAY = 86400
 
 
 def _load(name: str) -> dict[str, object]:
-    loaded: dict[str, object] = json.loads((FIXTURES / name).read_text())
+    loaded: dict[str, object] = json.loads((FIXTURES / name).read_text(encoding="utf-8"))
     return loaded
 
 

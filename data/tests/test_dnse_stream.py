@@ -29,8 +29,10 @@ from gemtrade_data.realtime.reference_prices import InstrumentMeta
 from gemtrade_data.realtime.sources import DISCONNECTED, HEARTBEAT, SourceItem
 
 FIXTURES = Path(__file__).parent / "fixtures" / "dnse_stream"
-STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text())
-REST_TRADES: list[dict[str, Any]] = json.loads((FIXTURES / "rest_trades.json").read_text())
+STREAM: dict[str, Any] = json.loads((FIXTURES / "stream_messages.json").read_text(encoding="utf-8"))
+REST_TRADES: list[dict[str, Any]] = json.loads(
+    (FIXTURES / "rest_trades.json").read_text(encoding="utf-8")
+)
 FPT_ROWS = [row for row in REST_TRADES if row["symbol"] == "FPT"][:3]  # seq 20, 50, 70
 NOW = datetime.datetime(2026, 11, 23, 3, 0, tzinfo=datetime.UTC)
 CREDENTIALS = DnseCredentials(api_key="test-key", api_secret="test-secret")

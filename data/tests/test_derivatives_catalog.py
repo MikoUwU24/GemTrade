@@ -42,7 +42,9 @@ def _catalog() -> DnseCatalog:
             if params.get("indexName") == "VN30"
             else {"EW": "ew", "FU": "fu"}[params["securityGroupId"]]
         )
-        return httpx.Response(200, json=json.loads((FIXTURES / f"{name}.json").read_text()))
+        return httpx.Response(
+            200, json=json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+        )
 
     config = DnseClientConfig("https://dnse.test", "k", "s")
     return DnseCatalog(DnseClient(config, transport=httpx.MockTransport(handler)))

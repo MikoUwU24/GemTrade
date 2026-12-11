@@ -78,7 +78,7 @@ def _reply(*rows: dict[str, str]) -> dict[str, object]:
 
 
 def test_real_reply_fixture_unwraps_to_closed_hose() -> None:
-    payload = json.loads((FIXTURES / "rest_trading_session_sto.json").read_text())
+    payload = json.loads((FIXTURES / "rest_trading_session_sto.json").read_text(encoding="utf-8"))
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.params["tscProdGrpId"] != "STO":

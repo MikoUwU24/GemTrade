@@ -21,7 +21,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "binance_trades.jsonl"
 
 
 def _messages() -> list[dict[str, object]]:
-    return [json.loads(line) for line in FIXTURE.read_text().splitlines() if line]
+    return [json.loads(line) for line in FIXTURE.read_text(encoding="utf-8").splitlines() if line]
 
 
 def test_fixture_messages_map_to_valid_ticks() -> None:
@@ -99,7 +99,7 @@ class _Socket:
 
 
 def test_stream_reconnects_after_drop_without_raising() -> None:
-    frame = FIXTURE.read_text().splitlines()[0]
+    frame = FIXTURE.read_text(encoding="utf-8").splitlines()[0]
     sockets = [
         _Socket([frame], ConnectionResetError("boom")),
         _Socket([frame], None),
@@ -127,7 +127,7 @@ def test_stream_reconnects_after_drop_without_raising() -> None:
 
 
 def test_malformed_frame_is_skipped() -> None:
-    frame = FIXTURE.read_text().splitlines()[0]
+    frame = FIXTURE.read_text(encoding="utf-8").splitlines()[0]
     sockets = [_Socket(["{not json", '{"s": "BTCUSDT"}', frame], None)]
     ticks: list[Tick] = []
 
@@ -146,7 +146,7 @@ def test_malformed_frame_is_skipped() -> None:
 
 @pytest.mark.parametrize("payload", ["[1, 2]", '"x"', "123", "null"])
 def test_non_object_json_frame_is_skipped(payload: str) -> None:
-    frame = FIXTURE.read_text().splitlines()[0]
+    frame = FIXTURE.read_text(encoding="utf-8").splitlines()[0]
     sockets = [_Socket([payload, frame], None)]
     ticks: list[Tick] = []
 
@@ -164,7 +164,7 @@ def test_non_object_json_frame_is_skipped(payload: str) -> None:
 
 
 def test_on_tick_oserror_propagates_without_reconnect() -> None:
-    frame = FIXTURE.read_text().splitlines()[0]
+    frame = FIXTURE.read_text(encoding="utf-8").splitlines()[0]
     sockets = [_Socket([frame], None)]
 
     def failing(_: Tick) -> None:
