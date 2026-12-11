@@ -41,6 +41,10 @@ export function isContinuousFuturesAlias(symbol: string): boolean {
 export const CLIENT_ORDER_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 /** Orders placed by a triggered conditional use `cond-<conditionalId>`; users may not take that namespace. */
 export const CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-";
+export const clientOrderIdSchema = z.string().regex(CLIENT_ORDER_ID_PATTERN)
+  .refine((clientOrderId) => !clientOrderId.startsWith(CONDITIONAL_CLIENT_ORDER_PREFIX), {
+    message: `clientOrderId must not start with "${CONDITIONAL_CLIENT_ORDER_PREFIX}" (reserved for conditional orders); choose another id`,
+  });
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
 const SYMBOL_MAX_LENGTH = 20;
@@ -73,7 +77,7 @@ export const orderExitsSchema = z.object({
 
 export const orderPlaceBodySchema = z
   .object({
-    clientOrderId: z.string().regex(CLIENT_ORDER_ID_PATTERN),
+    clientOrderId: clientOrderIdSchema,
     symbol: normalizedSymbolSchema,
     side: orderSideSchema,
     type: orderTypeSchema,
@@ -84,10 +88,6 @@ export const orderPlaceBodySchema = z
   .refine((body) => (body.type === "LO") === (body.limitPrice !== undefined), {
     message: "limitPrice is required for LO orders and forbidden for other order types",
     path: ["limitPrice"],
-  })
-  .refine((body) => !body.clientOrderId.startsWith(CONDITIONAL_CLIENT_ORDER_PREFIX), {
-    message: `clientOrderId must not start with "${CONDITIONAL_CLIENT_ORDER_PREFIX}" (reserved for conditional orders); choose another id`,
-    path: ["clientOrderId"],
   });
 
 export const orderSchema = z.object({

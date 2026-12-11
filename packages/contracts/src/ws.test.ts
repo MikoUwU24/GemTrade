@@ -87,6 +87,11 @@ describe("userEventSchema", () => {
   const WATCHLIST_VERSION = 3;
   const WATCHLIST_ID = "3f6c1c52-8a58-4a42-9c1e-2f4f0c1d9a11";
 
+  it("parses chart_layout_changed with a symbol id", () => {
+    const event = { evt: "chart_layout_changed", id: "FPT", version: 2 };
+    expect(userEventSchema.parse(event)).toEqual(event);
+  });
+
   it("parses watchlist_changed", () => {
     const event = { evt: "watchlist_changed", id: WATCHLIST_ID, version: WATCHLIST_VERSION };
     expect(userEventSchema.parse(event)).toEqual(event);
