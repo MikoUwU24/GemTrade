@@ -81,7 +81,14 @@ Implementation rulings (cost if wrong in brackets):
 - Price-line labels are drawn on the canvas; E2E asserts through the DOM handles (`Kéo …`, `Hủy …`) and the overlay response.
 - The dev DB holds 2024 FPT candles near 100,000 đ while the replay trades near 44,000 đ, so order lines sit outside the visible range; `chart-trading.spec.ts` drags pixel by pixel until the snapped price moves one tick.
 - `playwright.trading.config.ts` `testMatch` is an unanchored regex, so `chart-trading.spec.ts` matches it; the default config ignores it for the same reason.
-- Web unit tests on Node 26 / Windows need `NODE_OPTIONS=--localstorage-file=<absolute path>`; the full web suite is flaky under parallel load on the dev machine (failing files pass alone).
+- Node 25+ defines a global `localStorage` that shadows jsdom's; `apps/web/src/jsdom-storage.setup.ts` points it back, so web tests need no `NODE_OPTIONS`.
+- The trading Playwright config trusts loopback proxies (`TRUST_PROXY`) and each spec sends its own synthetic `CF-Connecting-IP` (ids 10–13): with all specs on `127.0.0.1` the per-IP `auth` tier (5 a minute) ran out once `chart-trading` added a sixth sign-up, and buckets in Valkey db 13 survive between runs.
+- Package scripts must run under both `sh` and Windows `cmd`: no single-quoted args, no `cp`, no `(! grep .)`; pnpm is started through `scripts/pnpm-command.mjs`. `.gitattributes` keeps `.husky/**`, `*.sh` and `contracts:gen` output in LF.
+
+## Follow-ups done in S13
+
+- `ResetAccountDialog` unlocks at `resetAvailableAt` through `useUnlocked` (`apps/web/src/trading/use-unlocked.ts`); it used to compare the server time with the browser clock once at render, so a server running ahead kept the button disabled (BR-31).
+- Windows: package scripts, quality gates and the Python suite run on Windows (see Key Gotchas); `pywin32` has a license exception (Windows-only dagster dependency).
 
 ## Deferred
 
