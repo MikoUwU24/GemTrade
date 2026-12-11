@@ -81,7 +81,7 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
   useCompareRendering(surface, { symbol, candles }, comparison);
 
   return <>
-    {drawingLayer && layoutReady && <DrawingToolbar layer={drawingLayer} />}
+    {drawingLayer && layoutReady && <DrawingToolbar layer={drawingLayer} drawingCount={drawings.length} />}
     <div className="relative">
       <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
       {surface && <AdjustedDrawingBadges surface={surface} candles={candles} drawings={drawings} adjustedSince={adjustedSince} />}

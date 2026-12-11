@@ -8,7 +8,12 @@ const LABELS: Record<DrawingKind, string> = {
   parallel_channel: "Kênh song song", rectangle: "Hình chữ nhật", fib_retracement: "Fibonacci thoái lui", text: "Ghi chú",
 };
 
-export function DrawingToolbar({ layer }: { readonly layer: DrawingLayer }) {
+interface DrawingToolbarProperties {
+  readonly layer: DrawingLayer;
+  readonly drawingCount: number;
+}
+
+export function DrawingToolbar({ layer, drawingCount }: DrawingToolbarProperties) {
   const [locked, setLocked] = useState(false);
   const start = useCallback((event: MouseEvent<HTMLButtonElement>) => {
     const kind = DRAWING_KINDS.find((tool) => tool === event.currentTarget.value);
@@ -28,6 +33,7 @@ export function DrawingToolbar({ layer }: { readonly layer: DrawingLayer }) {
       <button type="button" className="rounded border px-2 py-1" onClick={cancel}>Dừng vẽ</button>
       <button type="button" className="rounded border px-2 py-1 disabled:opacity-50" onClick={remove} disabled={locked}>Xóa hình đã chọn</button>
       <button type="button" className="rounded border px-2 py-1" onClick={lock} aria-pressed={locked}>{locked ? "Mở khóa hình vẽ" : "Khóa hình vẽ"}</button>
+      <span className="self-center text-muted-foreground" data-testid="drawing-count" data-count={drawingCount}>{`${String(drawingCount)} hình vẽ`}</span>
     </div>
   );
 }

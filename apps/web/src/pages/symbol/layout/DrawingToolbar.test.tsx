@@ -9,7 +9,8 @@ afterEach(cleanup);
 
 it("starts a tool, removes selected drawings, and locks editing", () => {
   const layer = createFakeDrawingLayer();
-  render(<DrawingToolbar layer={layer} />);
+  render(<DrawingToolbar layer={layer} drawingCount={3} />);
+  expect(screen.getByTestId("drawing-count").textContent).toBe("3 hình vẽ");
   fireEvent.click(screen.getByRole("button", { name: "Đường xu hướng" }));
   expect(layer.startTool).toHaveBeenCalledExactlyOnceWith("trend_line");
   fireEvent.click(screen.getByRole("button", { name: "Xóa hình đã chọn" }));
