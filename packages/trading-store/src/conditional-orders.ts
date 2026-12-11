@@ -139,6 +139,17 @@ export async function cancelConditionalOrders(trx: Transaction<DB>, input: Cance
   return Number(result.numUpdatedRows);
 }
 
+/** Updates an active leg under the caller's account lock; a raced trigger yields no row. */
+export async function updateConditionalPrices(
+  trx: Transaction<DB>,
+  input: { readonly id: string; readonly accountId: string; readonly triggerPrice: number; readonly limitPrice: number | null; readonly now: Date },
+): Promise<ConditionalOrderRow | undefined> {
+  return trx.updateTable("conditional_orders")
+    .set({ trigger_price: input.triggerPrice, limit_price: input.limitPrice, updated_at: input.now })
+    .where("id", "=", input.id).where("account_id", "=", input.accountId).where("status", "=", ACTIVE)
+    .returningAll().executeTakeFirst();
+}
+
 /** BR-137: active rows whose last session is before `tradingDate` become `expired`. Idempotent. */
 export async function expireConditionalOrders(
   db: Kysely<DB>,

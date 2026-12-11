@@ -1,5 +1,6 @@
 import {
   conditionalOrderCreateBodySchema,
+  conditionalReplaceBodySchema,
   conditionalOrderSchema,
   conditionalOrdersResponseSchema,
   conditionalStatusSchema,
@@ -15,6 +16,7 @@ import { z } from "zod";
 import { requireVerifiedUser } from "../auth/session.js";
 import { cancelConditionalOrder, createConditionalOrders, listAccountConditionalOrders } from "./conditional-orders.js";
 import { requireOwnedAccount } from "./owned-account.js";
+import { replaceConditionalOrder } from "./replace-conditional.js";
 import type { RulesCache } from "./rules-cache.js";
 
 const HTTP_OK = 200;
@@ -46,6 +48,31 @@ export function registerConditionalRoutes(app: FastifyInstance, options: Conditi
   registerListRoute(typed, options);
   registerCreateRoute(typed, options);
   registerCancelRoute(typed, options);
+  registerReplaceRoute(typed, options);
+}
+
+function registerReplaceRoute(typed: TypedFastify, options: ConditionalRoutesOptions): void {
+  typed.post(
+    "/accounts/:accountId/conditional-orders/:conditionalOrderId/replace",
+    {
+      preValidation: requireVerifiedUser,
+      schema: {
+        params: conditionalParamsSchema, body: conditionalReplaceBodySchema,
+        response: {
+          [HTTP_OK]: conditionalOrderSchema, [HTTP_NOT_FOUND]: problemSchema,
+          [HTTP_CONFLICT]: problemSchema, [HTTP_UNPROCESSABLE]: problemSchema,
+          [HTTP_SERVICE_UNAVAILABLE]: problemSchema,
+        },
+      },
+    },
+    async (request) => {
+      const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
+      return replaceConditionalOrder(
+        { db: options.db, redis: options.redis, marketClock: options.marketClock, rules: options.rulesCache, log: request.log },
+        { accountId: account.id, userId: request.auth!.userId, conditionalOrderId: request.params.conditionalOrderId, body: request.body },
+      );
+    },
+  );
 }
 
 function registerListRoute(typed: TypedFastify, options: ConditionalRoutesOptions): void {

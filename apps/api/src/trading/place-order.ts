@@ -60,7 +60,7 @@ async function lockAccountOrThrow(trx: Transaction<DB>, accountId: string) {
   }
 }
 
-async function loadOrderContext(
+export async function loadOrderContext(
   deps: TradingDeps,
   input: { readonly symbol: string; readonly tradingDate: string; readonly accountKind: AccountKind; readonly unresolvedAlias: boolean },
 ) {
