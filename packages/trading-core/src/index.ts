@@ -137,3 +137,4 @@ export {
   warrantSettlementPrice,
   type WarrantHoldings,
 } from "./warrant-expiry.js";
+export { buildRoundTrips, summarizeTrades, type FillForTrip } from "./round-trips.js";

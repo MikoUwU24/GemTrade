@@ -1,0 +1,8 @@
+{
+  "trips": [
+    { "symbol": "AAA", "pnl": 120000 },
+    { "symbol": "BBB", "pnl": -50000 },
+    { "symbol": "AAA", "pnl": 0 }
+  ],
+  "expected": { "tradeCount": 3, "winRate": 0.3333333333333333, "averagePnl": 23333.333333333332 }
+}
