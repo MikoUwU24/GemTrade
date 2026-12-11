@@ -29,6 +29,7 @@ import { CalendarPage, type CalendarSearch } from "./pages/calendar/CalendarPage
 import { monthOf, weekOf } from "./pages/calendar/calendar-grid";
 import { calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
+import { JournalPage } from "./pages/journal/JournalPage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
 import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
@@ -197,6 +198,18 @@ const tradeRoute = createRoute({
     return (
       <RequireAuth>
         <TradePage initialSymbol={symbol} onBaseSymbolChange={handleBaseSymbolChange} />
+      </RequireAuth>
+    );
+  },
+});
+
+const journalRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/journal",
+  component: function JournalRoute() {
+    return (
+      <RequireAuth>
+        <JournalPage />
       </RequireAuth>
     );
   },
@@ -398,6 +411,7 @@ const routeTree = rootRoute.addChildren([
   adminNewsRoute,
   symbolRoute,
   tradeRoute,
+  journalRoute,
   alertsRoute,
   notificationsRoute,
   loginRoute,

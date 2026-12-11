@@ -15,6 +15,7 @@ const NAV_LINKS = [
   { to: "/news", label: "Tin tức" },
   { to: "/screener", label: "Bộ lọc" },
   { to: "/trade", label: "Giao dịch" },
+  { to: "/journal", label: "Nhật ký" },
   { to: "/calendar", label: "Lịch sự kiện" },
   { to: "/alerts", label: "Cảnh báo" },
   { to: "/backtest", label: "Backtest" },
