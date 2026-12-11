@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type { ChartSurface } from "../../chart/surface";
+import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { useTheme } from "../../theme/theme-context";
+import { OrderLineHandles } from "./overlay/OrderLineHandles";
 
 function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSurface | null {
   const createSurface = useChartSurfaceFactory();
@@ -28,9 +29,14 @@ interface PriceChartProperties {
   readonly series: IndicatorSeries[];
   readonly priceScale: number;
   readonly onCrosshair: (time: string | null) => void;
+  readonly overlay: OverlayDrawing;
+  readonly pendingIds: readonly string[];
+  readonly conditionalOrders: readonly { readonly id: string; readonly ocoGroupId: string | null }[];
+  readonly onCancelOrder: (id: string) => void;
+  readonly onCancelConditional: (id: string) => void;
 }
 
-export function PriceChart({ candles, series, priceScale, onCrosshair }: PriceChartProperties) {
+export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders, onCancelOrder, onCancelConditional }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
@@ -49,6 +55,10 @@ export function PriceChart({ candles, series, priceScale, onCrosshair }: PriceCh
     surface?.setIndicators(series);
   }, [surface, series]);
   useEffect(() => surface?.onCrosshair(onCrosshair), [surface, onCrosshair]);
+  useEffect(() => surface?.setOverlay(overlay), [surface, overlay]);
 
-  return <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />;
+  return <div className="relative">
+    <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
+    {surface && <OrderLineHandles surface={surface} lines={overlay.lines} pendingIds={pendingIds} conditionalOrders={conditionalOrders} onCancelOrder={onCancelOrder} onCancelConditional={onCancelConditional} />}
+  </div>;
 }

@@ -4,7 +4,10 @@ import {
   createChart,
   HistogramSeries,
   LineSeries,
+  LineStyle,
+  createSeriesMarkers,
   type IChartApi,
+  type IPriceLine,
   type ISeriesApi,
   type MouseEventParams,
   type SeriesType,
@@ -13,7 +16,7 @@ import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-
 import { createPriceFormatter, formatNumber } from "../lib/format-number";
 import type { ChartPalette } from "./chart-palette";
 import { fromChartTime, isIntradayTime, toChartTime } from "./chart-time";
-import type { ChartSurface } from "./surface";
+import type { ChartSurface, OverlayDrawing, OverlayLine } from "./surface";
 
 const PRICE_PANE_INDEX = 0;
 const VOLUME_PANE_INDEX = 1;
@@ -31,6 +34,10 @@ const LINE_COLORS = [FALLBACK_LINE_COLOR, "#f59e0b", "#9333ea", "#0891b2", "#db2
 const DECIMAL_BASE = 10;
 // Indicators and volume share the ≤2-decimal format; only candles follow the instrument's priceScale.
 const VALUE_FORMAT = { type: "custom", formatter: formatNumber } as const;
+const OVERLAY_COLORS: Record<OverlayLine["tone"], string> = {
+  cost: "#2563eb", buy: "#0a7a48", sell: "#c5222f",
+  stop: "#ea580c", take: "#0891b2", liquidation: "#9333ea",
+};
 
 function candlePriceFormat(priceScale: number) {
   return { type: "custom", formatter: createPriceFormatter(priceScale), minMove: DECIMAL_BASE ** -priceScale } as const;
@@ -121,6 +128,7 @@ function addPriceSeries(chart: IChartApi) {
 }
 
 /** Lightweight Charts v5 implementation of ChartSurface: candles in pane 0, volume in pane 1. */
+// eslint-disable-next-line max-lines-per-function -- This adapter owns one chart and its subscriptions through disposal.
 export function createLightweightSurface(container: HTMLElement): ChartSurface {
   // No chart-wide localization.priceFormatter: it would override every series' priceFormat.
   const chart = createChart(container, {
@@ -132,6 +140,13 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
+  const priceLines = new Map<string, IPriceLine>();
+  const seriesMarkers = createSeriesMarkers(candleSeries);
+  const viewportListeners = new Set<() => void>();
+  const notifyViewport = () => { for (const listener of viewportListeners) listener(); };
+  chart.timeScale().subscribeVisibleLogicalRangeChange(notifyViewport);
+  const resizeObserver = new ResizeObserver(notifyViewport);
+  resizeObserver.observe(container);
 
   return {
     setPalette(next: ChartPalette) {
@@ -153,6 +168,31 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
       indicatorSeries = drawIndicators(chart, series);
     },
+    setOverlay(overlay: OverlayDrawing) {
+      for (const priceLine of priceLines.values()) candleSeries.removePriceLine(priceLine);
+      priceLines.clear();
+      for (const line of overlay.lines) {
+        priceLines.set(line.id, candleSeries.createPriceLine({
+          price: line.price, color: OVERLAY_COLORS[line.tone],
+          lineStyle: line.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
+          axisLabelVisible: true, title: line.label,
+        }));
+      }
+      seriesMarkers.setMarkers(overlay.markers.map((marker) => ({
+        time: toChartTime(marker.time),
+        position: marker.position === "axis" ? "inBar" as const : marker.position === "above" ? "aboveBar" as const : "belowBar" as const,
+        shape: marker.shape,
+        color: marker.shape === "arrowUp" ? palette.up : marker.shape === "arrowDown" ? palette.down : palette.text,
+        text: marker.text,
+      })));
+      notifyViewport();
+    },
+    priceToY(price: number) { return candleSeries.priceToCoordinate(price); },
+    yToPrice(y: number) { return candleSeries.coordinateToPrice(y); },
+    onViewportChange(listener) {
+      viewportListeners.add(listener);
+      return () => { viewportListeners.delete(listener); };
+    },
     onCrosshair(listener) {
       const handleMove = (event: MouseEventParams) =>
         listener(event.time === undefined ? null : fromChartTime(event.time));
@@ -160,6 +200,8 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       return () => chart.unsubscribeCrosshairMove(handleMove);
     },
     dispose() {
+      resizeObserver.disconnect();
+      chart.timeScale().unsubscribeVisibleLogicalRangeChange(notifyViewport);
       chart.remove();
     },
   };

@@ -1,10 +1,11 @@
-import type { InstrumentDetail, Quote } from "@gemtrade/contracts";
+import { DEFAULT_CHART_LAYOUT, type InstrumentDetail, type Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { DepthLadder } from "../../market/DepthLadder";
+import { useCancelConditionalOrder, useCancelOrder } from "../../trading/use-trading";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
@@ -13,6 +14,9 @@ import { InstrumentInfo } from "./InstrumentInfo";
 import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
+import { LayerToggles } from "./overlay/LayerToggles";
+import { buildOverlayDrawing } from "./overlay/overlay-render";
+import { useChartOverlay } from "./overlay/use-chart-overlay";
 import { QuoteHeader } from "./QuoteHeader";
 import { TimeframeToggle } from "./TimeframeToggle";
 import { useChartData } from "./useChartData";
@@ -82,18 +86,34 @@ function DepthPanel({ quote, priceScale }: { readonly quote: Quote | undefined; 
 }
 
 interface ChartPanelProperties {
+  readonly symbol: string;
+  readonly kind: string | undefined;
   readonly priced: { readonly candles: Candle[]; readonly priceScale: number } | undefined;
   readonly series: IndicatorSeries[];
 }
 
-function ChartPanel({ priced, series }: ChartPanelProperties) {
+function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
   const [hoveredTime, setHoveredTime] = useState<string | null>(null);
+  const [layers, setLayers] = useState(DEFAULT_CHART_LAYOUT.layers);
+  const { overlay, accountId } = useChartOverlay(symbol, kind);
+  const cancelOrder = useCancelOrder(accountId ?? "");
+  const cancelConditional = useCancelConditionalOrder(accountId ?? "");
+  const { mutate: cancelBaseOrder } = cancelOrder;
+  const { mutate: cancelConditionalOrder } = cancelConditional;
+  const handleCancelOrder = useCallback((id: string) => { if (accountId) cancelBaseOrder(id); }, [accountId, cancelBaseOrder]);
+  const handleCancelConditional = useCallback((id: string) => { if (accountId) cancelConditionalOrder(id); }, [accountId, cancelConditionalOrder]);
   if (!priced) return <p className="p-4 text-sm text-muted-foreground">Đang tải…</p>;
   const { candles, priceScale } = priced;
+  const drawing = overlay ? buildOverlayDrawing({ overlay, layers, candles, priceScale }) : { lines: [], markers: [] };
   return (
     <div className="flex min-w-0 flex-col gap-2 p-2">
       <Legend candles={candles} series={series} time={hoveredTime} priceScale={priceScale} />
-      <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime} />
+      <LayerToggles layers={layers} onChange={setLayers} />
+      <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime}
+        overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
+        conditionalOrders={overlay?.conditionalOrders ?? []}
+        onCancelOrder={handleCancelOrder}
+        onCancelConditional={handleCancelConditional} />
     </div>
   );
 }
@@ -136,7 +156,7 @@ export function SymbolPage() {
           <div className="overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
           </div>
-          <ChartPanel priced={priced} series={series} />
+          <ChartPanel symbol={symbol} kind={instrument?.kind} priced={priced} series={series} />
         </section>
         <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
           <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />

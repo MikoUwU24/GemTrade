@@ -21,11 +21,12 @@ const TRADING_QUERY_KEYS = {
   conditional: (id: string) => ["trading", "conditional", id],
 } as const;
 
-export function useAccounts() {
+export function useAccounts(enabled = true) {
   const api = useTradingApi();
   return useQuery({
     queryKey: TRADING_QUERY_KEYS.accounts,
     queryFn: api.listAccounts,
+    enabled,
   });
 }
 

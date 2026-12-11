@@ -1,12 +1,14 @@
 import {
   accountDetailSchema,
   accountResetResponseSchema,
+  chartOverlaySchema,
   accountsResponseSchema,
   orderSchema,
   ordersResponseSchema,
   tradingInfoSchema,
   type AccountDetail,
   type AccountSummary,
+  type ChartOverlay,
   type Order,
   type OrderPlaceBody,
   type TradingInfo,
@@ -23,6 +25,7 @@ export interface TradingApi {
   cancelOrder(input: { readonly accountId: string; readonly orderId: string }): Promise<Order>;
   resetAccount(accountId: string): Promise<AccountSummary>;
   getTradingInfo(symbol: string): Promise<TradingInfo>;
+  getChartOverlay(input: { readonly accountId: string; readonly symbol: string }): Promise<ChartOverlay>;
 }
 
 function createTradingApi(client: ApiClient): TradingApi {
@@ -56,6 +59,8 @@ function createTradingApi(client: ApiClient): TradingApi {
       tradingInfoSchema.parse(
         await client.send("GET", `/instruments/${encodeURIComponent(symbol)}/trading-info`),
       ),
+    getChartOverlay: async ({ accountId, symbol }) =>
+      chartOverlaySchema.parse(await client.send("GET", `/accounts/${encodeURIComponent(accountId)}/chart-overlay?symbol=${encodeURIComponent(symbol)}`)),
   };
 }
 
