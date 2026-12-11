@@ -4,9 +4,11 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { foreignSubscribers } from "./support/subscribers";
+import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { valkeyCommands } from "./support/valkey";
 
+const SPEC_CLIENT_ID = 12;
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 const API_ORIGIN = "http://127.0.0.1:3006";
 const WEB_ORIGIN = "http://localhost:5176";
@@ -26,6 +28,8 @@ const PUBSUB_POLL_MS = 100;
 const MIN_SESSION_SUBSCRIBERS = 2;
 const VOLUME = 50_000;
 
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 let insertedReferencePrice = false;
 
 async function waitForSessionSubscribers(): Promise<void> {
@@ -98,7 +102,7 @@ test.afterAll(async () => {
 });
 
 test("a stop-loss placed from the position triggers once on a crossing bar and notifies", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-cond", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-cond", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
 

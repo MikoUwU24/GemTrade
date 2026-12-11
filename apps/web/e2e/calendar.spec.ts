@@ -4,9 +4,11 @@
 import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { foreignSubscribers } from "./support/subscribers";
+import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { valkeyCommands } from "./support/valkey";
 
+const SPEC_CLIENT_ID = 10;
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 const API_ORIGIN = "http://127.0.0.1:3006";
 const WEB_ORIGIN = "http://localhost:5176";
@@ -25,6 +27,8 @@ const MIN_SESSION_SUBSCRIBERS = 2;
 const VOLUME = 50_000;
 const BUY_BAR = { open: 44_800, high: 44_900, low: 44_400, close: 44_500 };
 
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 let insertedReferencePrice = false;
 let insertedActionIds: string[] = [];
 
@@ -97,7 +101,7 @@ test.afterAll(async () => {
 });
 
 test("month view lists seeded ex-dates; holdings scope keeps only the held symbol", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-cal", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-cal", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
 
   await page.goto("/trade?symbol=FPT");

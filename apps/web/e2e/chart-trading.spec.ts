@@ -5,9 +5,11 @@ import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 
 import { foreignSubscribers } from "./support/subscribers";
+import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";
 import { valkeyCommands } from "./support/valkey";
 
+const SPEC_CLIENT_ID = 11;
 const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@localhost:5433/gemtrade?sslmode=disable";
 const API_ORIGIN = "http://127.0.0.1:3006";
 const WEB_ORIGIN = "http://localhost:5176";
@@ -29,6 +31,8 @@ const PENDING_PRICE = 44_000;
 const HTTP_CREATED = 201;
 const HALF = 2;
 
+
+test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 let insertedReferencePrice = false;
 
 async function waitForSessionSubscribers(): Promise<void> {
@@ -115,7 +119,7 @@ test.afterAll(async () => {
 });
 
 test("the chart shows the position and a confirmed drag replaces the pending LO (F-21, BR-115, BR-116)", async ({ page }) => {
-  const { email } = await createVerifiedUser({ prefix: "e2e-chart", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN });
+  const { email } = await createVerifiedUser({ prefix: "e2e-chart", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
   await signInPage(page, email);
   await page.goto("/trade?symbol=FPT");
   await placeBuy(page, "44.500");
