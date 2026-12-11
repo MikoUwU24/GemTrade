@@ -1,6 +1,7 @@
-import type { BarsResponse, Timeframe } from "@gemtrade/contracts";
+import type { BarsQuery, BarsResponse, Timeframe } from "@gemtrade/contracts";
 import { keepPreviousData, useQuery, type Query } from "@tanstack/react-query";
 import { useApi } from "../../api/context";
+import type { ApiClient } from "../../api/client";
 
 type BarsKey = readonly ["bars", string, Timeframe, number];
 
@@ -16,12 +17,16 @@ function keepWhenOnlyLimitChanged(
   return isSameSeries ? keepPreviousData(previous) : undefined;
 }
 
-export function useBars(symbol: string, tf: Timeframe, limit: number) {
-  const api = useApi();
+export function barsQuery(api: ApiClient, { symbol, tf, limit }: BarsQuery) {
   const queryKey: BarsKey = ["bars", symbol, tf, limit];
-  return useQuery({
+  return {
     queryKey,
     queryFn: () => api.getBars({ symbol, tf, limit }),
-    placeholderData: (previous, previousQuery) => keepWhenOnlyLimitChanged(previous, previousQuery, { symbol, tf }),
-  });
+    placeholderData: (previous: BarsResponse | undefined, previousQuery: Query<BarsResponse, Error, BarsResponse, BarsKey> | undefined) =>
+      keepWhenOnlyLimitChanged(previous, previousQuery, { symbol, tf }),
+  };
+}
+
+export function useBars(symbol: string, tf: Timeframe, limit: number) {
+  return useQuery(barsQuery(useApi(), { symbol, tf, limit }));
 }

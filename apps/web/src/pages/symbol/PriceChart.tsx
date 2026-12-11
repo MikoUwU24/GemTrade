@@ -9,6 +9,8 @@ import { OrderLineHandles } from "./overlay/OrderLineHandles";
 import { DrawingToolbar } from "./layout/DrawingToolbar";
 import { useDrawingControls } from "./layout/use-drawing-controls";
 import type { LayoutUpdate } from "./layout/use-chart-layout";
+import type { CompareCandles } from "../../chart-data/compare";
+import { useCompareRendering } from "./use-compare-rendering";
 
 function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSurface | null {
   const createSurface = useChartSurfaceFactory();
@@ -45,10 +47,13 @@ interface PriceChartProperties {
   readonly drawings: readonly Drawing[];
   readonly chartType: ChartType;
   readonly updateLayout: LayoutUpdate;
+  readonly symbol: string;
+  readonly comparison: readonly CompareCandles[];
 }
 
 export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders,
-  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional, drawings, updateLayout, chartType }: PriceChartProperties) {
+  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional,
+  drawings, updateLayout, chartType, symbol, comparison }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
@@ -70,6 +75,7 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
   }, [surface, series]);
   useEffect(() => surface?.onCrosshair(onCrosshair), [surface, onCrosshair]);
   useEffect(() => surface?.setOverlay(overlay), [surface, overlay]);
+  useCompareRendering(surface, { symbol, candles }, comparison);
 
   return <>
     {drawingLayer && <DrawingToolbar layer={drawingLayer} />}

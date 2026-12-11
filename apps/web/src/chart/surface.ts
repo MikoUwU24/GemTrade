@@ -1,4 +1,6 @@
+import type { ChartType } from "@gemtrade/contracts";
 import type { Candle, IndicatorSeries } from "../chart-data";
+import type { CompareSeries } from "../chart-data/compare";
 import type { ChartPalette } from "./chart-palette";
 import type { DrawingLayer, DrawingLayerFactory } from "./drawing-layer";
 
@@ -30,6 +32,8 @@ export interface ChartSurface {
   /** Number of decimals prices are shown with on the price axis (the instrument's priceScale). */
   setPriceScale(priceScale: number): void;
   setChartType(type: ChartType): void;
+  setCompare(series: readonly CompareSeries[]): void;
+  firstVisibleTime(): string | null;
   setCandles(candles: Candle[]): void;
   setIndicators(series: IndicatorSeries[]): void;
   setOverlay(overlay: OverlayDrawing): void;
@@ -43,4 +47,3 @@ export interface ChartSurface {
 }
 
 export type ChartSurfaceFactory = (container: HTMLElement) => ChartSurface;
-import type { ChartType } from "@gemtrade/contracts";

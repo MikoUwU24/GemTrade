@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
 import type { OverlayDrawing } from "../../chart/surface";
-import { formatInd, type Candle, type IndicatorSeries } from "../../chart-data";
+import { barsLimit, formatInd, type Candle, type IndicatorSeries } from "../../chart-data";
+import type { CompareCandles } from "../../chart-data/compare";
 import { DepthLadder } from "../../market/DepthLadder";
 import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
 import { replacementBody } from "../../trading/trading-api";
@@ -13,6 +14,7 @@ import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
 import { ChartTypeToggle } from "./ChartTypeToggle";
+import { ComparePicker } from "./ComparePicker";
 import { InstrumentInfo } from "./InstrumentInfo";
 import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
@@ -26,6 +28,7 @@ import { useChartOverlay } from "./overlay/use-chart-overlay";
 import { QuoteHeader } from "./QuoteHeader";
 import { TimeframeToggle } from "./TimeframeToggle";
 import { useChartData } from "./useChartData";
+import { useCompareBars } from "./useCompareBars";
 import { useInstrument } from "./useInstrument";
 import { useSymbolRoute } from "./useSymbolRoute";
 
@@ -98,6 +101,7 @@ interface ChartPanelProperties {
   readonly priced: { readonly candles: Candle[]; readonly priceScale: number } | undefined;
   readonly series: IndicatorSeries[];
   readonly chartLayout: ReturnType<typeof useChartLayout>;
+  readonly comparison: readonly CompareCandles[];
 }
 
 function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | undefined): string[] {
@@ -108,7 +112,7 @@ function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | un
   ];
 }
 
-function ChartPanel({ symbol, kind, priced, series, chartLayout }: ChartPanelProperties) {
+function ChartPanel({ symbol, kind, priced, series, chartLayout, comparison }: ChartPanelProperties) {
   const [hoveredTime, setHoveredTime] = useState<string | null>(null);
   const { layout, update, adjustedSince } = chartLayout;
   const { layers, drawings } = layout;
@@ -145,6 +149,7 @@ function ChartPanel({ symbol, kind, priced, series, chartLayout }: ChartPanelPro
       <AdjustedDrawingBadges adjustedSince={adjustedSince} />
       <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime}
         drawings={drawings} updateLayout={update} chartType={layout.chartType}
+        symbol={symbol} comparison={comparison}
         overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
         conditionalOrders={overlay?.conditionalOrders ?? []}
         onCancelOrder={handleCancelOrder}
@@ -169,11 +174,12 @@ function useSymbolLayoutRoute() {
     void setIndicators(next);
   }, [setIndicators, update]);
   const changeChartType = useCallback((chartType: ChartType) => update((previous) => ({ ...previous, chartType })), [update]);
-  return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType };
+  const changeCompare = useCallback((compare: string[]) => update((previous) => ({ ...previous, compare })), [update]);
+  return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare };
 }
 
 export function SymbolPage() {
-  const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType } = useSymbolLayoutRoute();
+  const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
   const liveSymbol = instrument?.liveSymbol ?? "";
   const { priced, series, error } = useChartData({
@@ -182,6 +188,7 @@ export function SymbolPage() {
     tf,
     indicators,
   });
+  const comparison = useCompareBars(chartLayout.layout.compare, tf, barsLimit(indicators));
 
   useSeedQuotes(liveSymbol);
   const quote = useQuote(liveSymbol);
@@ -210,8 +217,9 @@ export function SymbolPage() {
           <div className="flex flex-wrap gap-2 overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
             <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />
+            <ComparePicker mainSymbol={symbol} symbols={chartLayout.layout.compare} onChange={changeCompare} />
           </div>
-          <ChartPanel key={symbol} symbol={symbol} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} />
+          <ChartPanel key={symbol} symbol={symbol} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} comparison={comparison} />
         </section>
         <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
           <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />

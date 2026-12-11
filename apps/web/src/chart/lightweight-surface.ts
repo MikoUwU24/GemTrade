@@ -15,6 +15,7 @@ import {
   type SeriesType,
 } from "lightweight-charts";
 import { paneFor, type Candle, type IndicatorSeries, type Pane } from "../chart-data";
+import type { CompareSeries } from "../chart-data/compare";
 import { createPriceFormatter, formatNumber } from "../lib/format-number";
 import type { ChartPalette } from "./chart-palette";
 import { fromChartTime, isIntradayTime, toChartTime } from "./chart-time";
@@ -43,6 +44,8 @@ const OVERLAY_COLORS: Record<OverlayLine["tone"], string> = {
   stop: "#ea580c", take: "#0891b2", liquidation: "#c5222f",
 };
 const OCO_COLOR = "#0d9488";
+const COMPARE_COLORS = ["#64748b", "#2563eb", "#9333ea", "#ea580c"];
+const PERCENT_FORMAT = new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 2 });
 
 function candlePriceFormat(priceScale: number) {
   return { type: "custom", formatter: createPriceFormatter(priceScale), minMove: DECIMAL_BASE ** -priceScale } as const;
@@ -150,6 +153,32 @@ function mainData(candles: readonly Candle[]) {
   return candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close, value: close }));
 }
 
+function createCompareRenderer(chart: IChartApi) {
+  const current = new Map<string, ISeriesApi<"Line">>();
+  return (series: readonly CompareSeries[]) => {
+    const next = new Set(series.map(({ symbol }) => symbol));
+    for (const [symbol, line] of current) {
+      if (next.has(symbol)) continue;
+      chart.removeSeries(line);
+      current.delete(symbol);
+    }
+    const visible = series.length > 0;
+    if (chart.priceScale("left", PRICE_PANE_INDEX).options().visible !== visible) {
+      chart.priceScale("left", PRICE_PANE_INDEX).applyOptions({ visible });
+    }
+    for (const [index, { symbol, points }] of series.entries()) {
+      const color = COMPARE_COLORS[index] ?? FALLBACK_LINE_COLOR;
+      const line = current.get(symbol) ?? chart.addSeries(LineSeries, {
+        priceScaleId: "left", title: symbol, priceLineVisible: false, lineWidth: 1,
+        priceFormat: { type: "custom", formatter: PERCENT_FORMAT.format },
+      }, PRICE_PANE_INDEX);
+      line.applyOptions({ color });
+      line.setData(points.map(({ time, value }) => ({ time: toChartTime(time), value })));
+      current.set(symbol, line);
+    }
+  };
+}
+
 /** Lightweight Charts v5 implementation of ChartSurface: candles in pane 0, volume in pane 1. */
 // eslint-disable-next-line max-lines-per-function -- This adapter owns one chart and its subscriptions through disposal.
 export function createLightweightSurface(container: HTMLElement): ChartSurface {
@@ -163,6 +192,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   let priceFormat = candlePriceFormat(0);
   let mainSeries = addMainSeries(chart, chartType, priceFormat);
   const volumeSeries = addVolumeSeries(chart);
+  const renderCompare = createCompareRenderer(chart);
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
@@ -191,6 +221,11 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   }
 
   return {
+    setCompare: renderCompare,
+    firstVisibleTime() {
+      const visible = chart.timeScale().getVisibleRange();
+      return visible ? fromChartTime(visible.from) : null;
+    },
     setPalette(next: ChartPalette) {
       palette = next;
       chart.applyOptions(chartColors(next));

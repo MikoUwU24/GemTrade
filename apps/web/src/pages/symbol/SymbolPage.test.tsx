@@ -77,6 +77,8 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
     setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
     setChartType: () => undefined,
+    setCompare: () => undefined,
+    firstVisibleTime: () => null,
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),
     setOverlay: () => undefined,
