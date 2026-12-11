@@ -20,4 +20,17 @@ describe("bucketFills", () => {
   it("drops a fill before the first candle", () => {
     expect(bucketFills([{ barTs: "2030-03-03T03:05:00.000Z", side: "buy", quantity: 100, avgPrice: 2_500 }], candles, PRICE_SCALE)).toEqual([]);
   });
+
+  it("buckets intraday fills by epoch-ms candle boundaries", () => {
+    const first = String(Date.parse("2030-03-04T02:00:00.000Z"));
+    const second = String(Date.parse("2030-03-04T02:05:00.000Z"));
+    const intraday = candles.map((candle, index) => ({ ...candle, time: index === 0 ? first : second }));
+    const markers = bucketFills([
+      { barTs: "2030-03-04T01:59:00.000Z", side: "buy", quantity: 100, avgPrice: 2_500 },
+      { barTs: "2030-03-04T02:01:00.000Z", side: "buy", quantity: 100, avgPrice: 2_500 },
+      { barTs: "2030-03-04T02:06:00.000Z", side: "sell", quantity: 100, avgPrice: 2_515 },
+    ], intraday, PRICE_SCALE);
+    expect(markers.map((marker) => marker.time)).toEqual([first, second]);
+    expect(markers.map((marker) => marker.shape)).toEqual(["arrowUp", "arrowDown"]);
+  });
 });

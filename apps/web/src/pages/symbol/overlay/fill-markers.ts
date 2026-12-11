@@ -2,6 +2,7 @@ import type { ChartOverlay } from "@gemtrade/contracts";
 
 import type { OverlayMarker } from "../../../chart/surface";
 import type { Candle } from "../../../chart-data";
+import { candleTimeMillis } from "../../../chart/chart-time";
 import { createPriceFormatter, formatNumber } from "../../../lib/format-number";
 
 const DECIMAL_BASE = 10;
@@ -14,10 +15,11 @@ interface FillBucket {
   totalQuantity: number;
 }
 
-function candleForFill(candles: readonly Candle[], barTs: string): Candle | undefined {
+export function candleForFill(candles: readonly Candle[], barTs: string): Candle | undefined {
+  const fillMillis = Date.parse(barTs);
   for (let index = candles.length - 1; index >= 0; index -= 1) {
     const candle = candles[index]!;
-    if (barTs >= candle.time) return candle;
+    if (fillMillis >= candleTimeMillis(candle.time)) return candle;
   }
   return undefined;
 }

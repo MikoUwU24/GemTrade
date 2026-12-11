@@ -3,9 +3,11 @@ import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
+import type { OverlayDrawing } from "../../chart/surface";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { DepthLadder } from "../../market/DepthLadder";
 import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
+import { replacementBody } from "../../trading/trading-api";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
@@ -15,6 +17,7 @@ import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { LayerToggles } from "./overlay/LayerToggles";
+import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
 import { QuoteHeader } from "./QuoteHeader";
@@ -24,6 +27,7 @@ import { useInstrument } from "./useInstrument";
 import { useSymbolRoute } from "./useSymbolRoute";
 
 const STALE_DATA_NOTICE = "Không cập nhật được dữ liệu mới, đang hiển thị dữ liệu cũ.";
+const EMPTY_OVERLAY: OverlayDrawing = { lines: [], markers: [] };
 
 function errorMessage(error: Error, symbol: string): string {
   const isUnknownSymbol = error instanceof ApiError && error.code === "INSTRUMENT_NOT_FOUND";
@@ -92,13 +96,6 @@ interface ChartPanelProperties {
   readonly series: IndicatorSeries[];
 }
 
-function conditionalReplaceBody(overlay: ChartOverlay | undefined, id: string, price: number) {
-  const order = overlay?.conditionalOrders.find((candidate) => candidate.id === id);
-  if (!order) return null;
-  return order.limitPrice === null ? { triggerPrice: price } :
-    { triggerPrice: price, limitPrice: price + order.limitPrice - order.triggerPrice };
-}
-
 function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | undefined): string[] {
   if (kind === "future" || !overlay) return [];
   return [
@@ -123,16 +120,18 @@ function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
   const { mutateAsync: replaceBaseAsync } = replaceBase;
   const { mutateAsync: replaceConditionalAsync } = replaceConditional;
   const handleReplaceOrder = useCallback(async (id: string, price: number) => {
-    await replaceBaseAsync({ orderId: id, body: { limitPrice: price, clientOrderId: crypto.randomUUID() } });
+    await replaceBaseAsync({ orderId: id, body: replacementBody(price) });
   }, [replaceBaseAsync]);
   const handleReplaceConditional = useCallback(async (id: string, price: number) => {
     const body = conditionalReplaceBody(overlay, id, price);
-    if (!body) return;
     await replaceConditionalAsync({ conditionalOrderId: id, body });
   }, [overlay, replaceConditionalAsync]);
+  const drawing = useMemo(
+    () => overlay && priced ? buildOverlayDrawing({ overlay, layers, candles: priced.candles, priceScale: priced.priceScale }) : EMPTY_OVERLAY,
+    [overlay, layers, priced],
+  );
   if (!priced) return <p className="p-4 text-sm text-muted-foreground">Đang tải…</p>;
   const { candles, priceScale } = priced;
-  const drawing = overlay ? buildOverlayDrawing({ overlay, layers, candles, priceScale }) : { lines: [], markers: [] };
   return (
     <div className="flex min-w-0 flex-col gap-2 p-2">
       <Legend candles={candles} series={series} time={hoveredTime} priceScale={priceScale} />

@@ -38,4 +38,20 @@ describe("buildOverlayDrawing", () => {
     expect(drawing.lines.map((line) => line.id)).not.toContain(STOP_ID);
     expect(drawing.lines.map((line) => line.id)).not.toContain(TAKE_ID);
   });
+
+  it("places events on the first VN intraday candle and sorts markers before drawing", () => {
+    const first = String(Date.parse("2030-03-04T02:00:00.000Z"));
+    const second = String(Date.parse("2030-03-04T02:05:00.000Z"));
+    const intraday = [{ ...candles[0]!, time: first }, { ...candles[0]!, time: second }];
+    const drawing = buildOverlayDrawing({
+      overlay: {
+        ...overlay,
+        fills: [{ barTs: "2030-03-04T02:06:00.000Z", side: "buy", quantity: 100, avgPrice: 13_100 }],
+        events: [{ date: "2030-03-04", kind: "ex_date", title: "Ngày giao dịch không hưởng quyền" }],
+      },
+      layers, candles: intraday, priceScale: 1,
+    });
+    expect(drawing.markers.map((marker) => marker.time)).toEqual([first, second]);
+    expect(drawing.markers[0]?.text).toBe("Ngày giao dịch không hưởng quyền");
+  });
 });

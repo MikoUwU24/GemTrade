@@ -2,8 +2,9 @@ import type { ChartLayout, ChartOverlay } from "@gemtrade/contracts";
 
 import type { OverlayDrawing, OverlayLine, OverlayMarker } from "../../../chart/surface";
 import type { Candle } from "../../../chart-data";
+import { candleTimeMillis, isIntradayTime, vnDateOfCandle } from "../../../chart/chart-time";
 import { formatNumber } from "../../../lib/format-number";
-import { bucketFills } from "./fill-markers";
+import { bucketFills, candleForFill } from "./fill-markers";
 
 const DECIMAL_BASE = 10;
 
@@ -30,7 +31,9 @@ function orderLines(overlay: ChartOverlay, divisor: number): OverlayLine[] {
 
 function eventMarkers(overlay: ChartOverlay, candles: readonly Candle[]): OverlayMarker[] {
   return overlay.events.flatMap((event) => {
-    const candle = candles.find((candidate) => candidate.time.startsWith(event.date));
+    const sameDay = candles.find((candidate) => vnDateOfCandle(candidate.time) === event.date);
+    const candle = sameDay ?? (isIntradayTime(candles[0]?.time ?? "")
+      ? undefined : candleForFill(candles, `${event.date}T05:00:00.000Z`));
     return candle === undefined ? [] : [{ time: candle.time, position: "axis" as const, shape: "circle" as const, text: event.title }];
   });
 }
@@ -51,6 +54,6 @@ export function buildOverlayDrawing(input: OverlayRenderInput): OverlayDrawing {
     markers: [
       ...(layers.fills ? bucketFills(overlay.fills, candles, priceScale) : []),
       ...(layers.events ? eventMarkers(overlay, candles) : []),
-    ],
+    ].sort((left, right) => candleTimeMillis(left.time) - candleTimeMillis(right.time)),
   };
 }

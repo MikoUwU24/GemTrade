@@ -36,8 +36,9 @@ const DECIMAL_BASE = 10;
 const VALUE_FORMAT = { type: "custom", formatter: formatNumber } as const;
 const OVERLAY_COLORS: Record<OverlayLine["tone"], string> = {
   cost: "#2563eb", buy: "#0a7a48", sell: "#c5222f",
-  stop: "#ea580c", take: "#0891b2", liquidation: "#9333ea",
+  stop: "#ea580c", take: "#0891b2", liquidation: "#c5222f",
 };
+const OCO_COLOR = "#0d9488";
 
 function candlePriceFormat(priceScale: number) {
   return { type: "custom", formatter: createPriceFormatter(priceScale), minMove: DECIMAL_BASE ** -priceScale } as const;
@@ -109,6 +110,16 @@ function volumeBars(candles: readonly Candle[], palette: ChartPalette) {
   }));
 }
 
+function overlayMarkers(overlay: OverlayDrawing, palette: ChartPalette) {
+  return overlay.markers.map((marker) => ({
+    time: toChartTime(marker.time),
+    position: marker.position === "axis" ? "inBar" as const : marker.position === "above" ? "aboveBar" as const : "belowBar" as const,
+    shape: marker.shape,
+    color: marker.shape === "arrowUp" ? palette.up : marker.shape === "arrowDown" ? palette.down : palette.text,
+    text: marker.text,
+  }));
+}
+
 function addPriceSeries(chart: IChartApi) {
   const candleSeries = chart.addSeries(
     CandlestickSeries,
@@ -140,6 +151,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
+  let drawnOverlay: OverlayDrawing = { lines: [], markers: [] };
   const priceLines = new Map<string, IPriceLine>();
   const seriesMarkers = createSeriesMarkers(candleSeries);
   const viewportListeners = new Set<() => void>();
@@ -154,6 +166,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       chart.applyOptions(chartColors(next));
       candleSeries.applyOptions(candleColors(next));
       volumeSeries.setData(volumeBars(drawnCandles, next));
+      seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, next));
     },
     setPriceScale(priceScale: number) {
       candleSeries.applyOptions({ priceFormat: candlePriceFormat(priceScale) });
@@ -169,22 +182,17 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       indicatorSeries = drawIndicators(chart, series);
     },
     setOverlay(overlay: OverlayDrawing) {
+      drawnOverlay = overlay;
       for (const priceLine of priceLines.values()) candleSeries.removePriceLine(priceLine);
       priceLines.clear();
       for (const line of overlay.lines) {
         priceLines.set(line.id, candleSeries.createPriceLine({
-          price: line.price, color: OVERLAY_COLORS[line.tone],
+          price: line.price, color: line.ocoGroupId ? OCO_COLOR : OVERLAY_COLORS[line.tone],
           lineStyle: line.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
           axisLabelVisible: true, title: line.label,
         }));
       }
-      seriesMarkers.setMarkers(overlay.markers.map((marker) => ({
-        time: toChartTime(marker.time),
-        position: marker.position === "axis" ? "inBar" as const : marker.position === "above" ? "aboveBar" as const : "belowBar" as const,
-        shape: marker.shape,
-        color: marker.shape === "arrowUp" ? palette.up : marker.shape === "arrowDown" ? palette.down : palette.text,
-        text: marker.text,
-      })));
+      seriesMarkers.setMarkers(overlayMarkers(overlay, palette));
       notifyViewport();
     },
     priceToY(price: number) { return candleSeries.priceToCoordinate(price); },

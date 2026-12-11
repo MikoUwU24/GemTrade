@@ -1,6 +1,6 @@
 import type { ConditionalOrderCreateBody, ConditionalReplaceBody, OrderPlaceBody, OrderReplaceBody, TradingInfo } from "@gemtrade/contracts";
 import { phaseRejection } from "@gemtrade/trading-core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { messageForError } from "../auth/error-messages";
 import { useToast } from "../components/Toaster";
@@ -20,6 +20,14 @@ const TRADING_QUERY_KEYS = {
   conditionalRoot: ["trading", "conditional"],
   conditional: (id: string) => ["trading", "conditional", id],
 } as const;
+const OVERLAY_QUERY_KEY = ["chart-overlay"] as const;
+
+function invalidateAfterTradingWrite(queryClient: QueryClient, tradingKey: readonly string[]) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: tradingKey }),
+    queryClient.invalidateQueries({ queryKey: OVERLAY_QUERY_KEY }),
+  ]);
+}
 
 export function useAccounts(enabled = true) {
   const api = useTradingApi();
@@ -98,7 +106,7 @@ export function usePlaceOrder(accountId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: OrderPlaceBody) => api.placeOrder({ accountId, body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
   });
 }
 
@@ -108,7 +116,7 @@ export function useCancelOrder(accountId: string) {
   const toast = useToast();
   return useMutation({
     mutationFn: (orderId: string) => api.cancelOrder({ accountId, orderId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
     onError: (error) => toast(messageForError(error)),
   });
 }
@@ -118,7 +126,7 @@ export function useReplaceOrder(accountId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ orderId, body }: { readonly orderId: string; readonly body: OrderReplaceBody }) => api.replaceOrder({ accountId, orderId, body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
   });
 }
 
@@ -136,7 +144,7 @@ export function useCreateConditionalOrder(accountId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (body: ConditionalOrderCreateBody) => api.create({ accountId, body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.conditionalRoot),
   });
 }
 
@@ -146,7 +154,7 @@ export function useCancelConditionalOrder(accountId: string) {
   const toast = useToast();
   return useMutation({
     mutationFn: (conditionalOrderId: string) => api.cancel({ accountId, conditionalOrderId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.conditionalRoot),
     onError: (error) => toast(messageForError(error)),
   });
 }
@@ -157,7 +165,7 @@ export function useReplaceConditional(accountId: string) {
   return useMutation({
     mutationFn: ({ conditionalOrderId, body }: { readonly conditionalOrderId: string; readonly body: ConditionalReplaceBody }) =>
       api.replace({ accountId, conditionalOrderId, body }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.conditionalRoot),
   });
 }
 
@@ -167,7 +175,7 @@ export function useResetAccount(accountId: string) {
   const toast = useToast();
   return useMutation({
     mutationFn: () => api.resetAccount(accountId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
     onError: (error) => toast(messageForError(error)),
   });
 }

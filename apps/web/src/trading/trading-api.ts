@@ -30,7 +30,11 @@ export interface TradingApi {
   replaceOrder(input: { readonly accountId: string; readonly orderId: string; readonly body: OrderReplaceBody }): Promise<Order>;
 }
 
-function createTradingApi(client: ApiClient): TradingApi {
+export function replacementBody(limitPrice: number): OrderReplaceBody {
+  return { limitPrice, clientOrderId: crypto.randomUUID() };
+}
+
+export function createTradingApi(client: ApiClient): TradingApi {
   return {
     listAccounts: async () =>
       accountsResponseSchema.parse(await client.send("GET", "/accounts")).accounts,
