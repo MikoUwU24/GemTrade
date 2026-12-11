@@ -12,6 +12,7 @@ import {
 import { useToast } from "../components/Toaster";
 import { formatNumber } from "../lib/format-number";
 import { useResetAccount } from "./use-trading";
+import { useUnlocked } from "./use-unlocked";
 
 const RESET_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Ho_Chi_Minh",
@@ -33,16 +34,11 @@ export interface ResetAccountDialogProperties {
   readonly onResetSuccess?: (newAccountId: string) => void;
 }
 
-function isResetLocked(resetAvailableAt: string | null): boolean {
-  if (!resetAvailableAt) return false;
-  return new Date(resetAvailableAt).getTime() > Date.now();
-}
-
 export function ResetAccountDialog({ account, onResetSuccess }: ResetAccountDialogProperties) {
   const [open, setOpen] = useState(false);
   const resetMutation = useResetAccount(account.id);
   const toast = useToast();
-  const locked = isResetLocked(account.resetAvailableAt);
+  const locked = !useUnlocked(account.resetAvailableAt);
   const disabled = account.status !== "active" || locked || resetMutation.isPending;
 
   const handleOpen = useCallback(() => setOpen(true), []);
