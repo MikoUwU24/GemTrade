@@ -76,6 +76,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   return (): ChartSurface => ({
     setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
+    setChartType: () => undefined,
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),
     setOverlay: () => undefined,
@@ -176,6 +177,25 @@ it("restores a guest indicator when the URL has no ind", async () => {
   const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);
   await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi"]));
   expect(router.state.location.search).toMatchObject({ ind: "rsi:14" });
+});
+
+it("RF11 Heikin-Ashi changes candles while indicators and the legend retain real prices", async () => {
+  const swing = 1_000;
+  const { client } = createFakeClient(async (query) => {
+    const response = barsResponse(query);
+    return { ...response, bars: response.bars.map((bar, index) => ({
+      ...bar, high: bar.close + swing, low: bar.close - swing, close: bar.close + (index % swing === 0 ? swing : 0),
+    })) };
+  });
+  const { recorder } = renderAt(`/symbol/${SYMBOL}?ind=rsi:14,sma:20`, client);
+  await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi", "sma"]));
+  const original = structuredClone(lastCandles(recorder));
+  const indicators = structuredClone(recorder.indicatorCalls.at(-1));
+  const legend = screen.getByLabelText("Chú giải").textContent;
+  fireEvent.click(screen.getByRole("radio", { name: "Heikin-Ashi" }));
+  await waitFor(() => expect(lastCandles(recorder)).not.toEqual(original));
+  expect(recorder.indicatorCalls.at(-1)).toEqual(indicators);
+  expect(screen.getByLabelText("Chú giải").textContent).toBe(legend);
 });
 
 it("shows a validation error under the field for out-of-range params", async () => {

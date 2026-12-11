@@ -1,4 +1,4 @@
-import type { ChartLayout, ChartOverlay, IndicatorParams, InstrumentDetail, Quote } from "@gemtrade/contracts";
+import type { ChartLayout, ChartOverlay, ChartType, IndicatorParams, InstrumentDetail, Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
 import { IndicatorPicker } from "./IndicatorPicker";
+import { ChartTypeToggle } from "./ChartTypeToggle";
 import { InstrumentInfo } from "./InstrumentInfo";
 import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
@@ -143,7 +144,7 @@ function ChartPanel({ symbol, kind, priced, series, chartLayout }: ChartPanelPro
       <LayerToggles layers={layers} onChange={setLayers} />
       <AdjustedDrawingBadges adjustedSince={adjustedSince} />
       <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime}
-        drawings={drawings} updateLayout={update}
+        drawings={drawings} updateLayout={update} chartType={layout.chartType}
         overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
         conditionalOrders={overlay?.conditionalOrders ?? []}
         onCancelOrder={handleCancelOrder}
@@ -167,11 +168,12 @@ function useSymbolLayoutRoute() {
     update((previous) => ({ ...previous, indicators: formatInd(next) }));
     void setIndicators(next);
   }, [setIndicators, update]);
-  return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout };
+  const changeChartType = useCallback((chartType: ChartType) => update((previous) => ({ ...previous, chartType })), [update]);
+  return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType };
 }
 
 export function SymbolPage() {
-  const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout } = useSymbolLayoutRoute();
+  const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
   const liveSymbol = instrument?.liveSymbol ?? "";
   const { priced, series, error } = useChartData({
@@ -205,8 +207,9 @@ export function SymbolPage() {
       )}
       <div className="flex flex-col gap-3 lg:flex-row">
         <section aria-label="Biểu đồ" className="panel min-w-0 flex-1">
-          <div className="overflow-x-auto border-b p-2">
+          <div className="flex flex-wrap gap-2 overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
+            <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />
           </div>
           <ChartPanel key={symbol} symbol={symbol} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} />
         </section>

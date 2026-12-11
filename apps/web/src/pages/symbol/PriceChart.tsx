@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
-import type { Candle, IndicatorSeries } from "../../chart-data";
-import type { Drawing, TickTable } from "@gemtrade/contracts";
+import { toHeikinAshi, type Candle, type IndicatorSeries } from "../../chart-data";
+import type { ChartType, Drawing, TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
 import { OrderLineHandles } from "./overlay/OrderLineHandles";
 import { DrawingToolbar } from "./layout/DrawingToolbar";
@@ -43,11 +43,12 @@ interface PriceChartProperties {
   readonly onReplaceOrder: (id: string, price: number) => Promise<void>;
   readonly onReplaceConditional: (id: string, price: number) => Promise<void>;
   readonly drawings: readonly Drawing[];
+  readonly chartType: ChartType;
   readonly updateLayout: LayoutUpdate;
 }
 
 export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders,
-  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional, drawings, updateLayout }: PriceChartProperties) {
+  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional, drawings, updateLayout, chartType }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
@@ -61,8 +62,9 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
     surface?.setPriceScale(priceScale);
   }, [surface, priceScale]);
   useEffect(() => {
-    surface?.setCandles(candles);
-  }, [surface, candles]);
+    surface?.setChartType(chartType);
+    surface?.setCandles(chartType === "heikin_ashi" ? toHeikinAshi(candles) : candles);
+  }, [surface, candles, chartType]);
   useEffect(() => {
     surface?.setIndicators(series);
   }, [surface, series]);

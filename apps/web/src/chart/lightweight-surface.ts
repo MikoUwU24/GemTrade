@@ -1,4 +1,6 @@
+import type { ChartType } from "@gemtrade/contracts";
 import {
+  AreaSeries,
   CandlestickSeries,
   ColorType,
   createChart,
@@ -17,7 +19,7 @@ import { createPriceFormatter, formatNumber } from "../lib/format-number";
 import type { ChartPalette } from "./chart-palette";
 import { fromChartTime, isIntradayTime, toChartTime } from "./chart-time";
 import type { ChartSurface, OverlayDrawing, OverlayLine } from "./surface";
-import type { DrawingLayer } from "./drawing-layer";
+import { createAttachedDrawingLayer } from "./attached-drawing-layer";
 import { createLcdDrawingLayer } from "./lcd-drawing-layer";
 
 const PRICE_PANE_INDEX = 0;
@@ -122,22 +124,30 @@ function overlayMarkers(overlay: OverlayDrawing, palette: ChartPalette) {
   }));
 }
 
-function addPriceSeries(chart: IChartApi) {
-  const candleSeries = chart.addSeries(
-    CandlestickSeries,
-    {
-      ...candleColors(DEFAULT_PALETTE),
-      borderVisible: false,
-      priceFormat: candlePriceFormat(0),
-    },
-    PRICE_PANE_INDEX,
-  );
-  const volumeSeries = chart.addSeries(
+function addVolumeSeries(chart: IChartApi) {
+  return chart.addSeries(
     HistogramSeries,
     { priceLineVisible: false, priceFormat: VALUE_FORMAT },
     VOLUME_PANE_INDEX,
   );
-  return { candleSeries, volumeSeries };
+}
+
+function mainColors(palette: ChartPalette) {
+  return {
+    ...candleColors(palette),
+    lineColor: palette.up, color: palette.up,
+    topColor: `${palette.up}55`, bottomColor: `${palette.up}00`,
+  };
+}
+
+function addMainSeries(chart: IChartApi, type: ChartType, priceFormat: ReturnType<typeof candlePriceFormat>) {
+  if (type === "line") return chart.addSeries(LineSeries, { priceFormat }, PRICE_PANE_INDEX);
+  if (type === "area") return chart.addSeries(AreaSeries, { priceFormat }, PRICE_PANE_INDEX);
+  return chart.addSeries(CandlestickSeries, { priceFormat, borderVisible: false }, PRICE_PANE_INDEX);
+}
+
+function mainData(candles: readonly Candle[]) {
+  return candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close, value: close }));
 }
 
 /** Lightweight Charts v5 implementation of ChartSurface: candles in pane 0, volume in pane 1. */
@@ -149,34 +159,66 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     localization: { locale: "vi-VN" },
     ...chartColors(DEFAULT_PALETTE),
   });
-  const { candleSeries, volumeSeries } = addPriceSeries(chart);
+  let chartType: ChartType = "candle";
+  let priceFormat = candlePriceFormat(0);
+  let mainSeries = addMainSeries(chart, chartType, priceFormat);
+  const volumeSeries = addVolumeSeries(chart);
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
   let drawnOverlay: OverlayDrawing = { lines: [], markers: [] };
-  let drawingLayer: DrawingLayer | undefined;
+  let drawingLayer: ReturnType<typeof createAttachedDrawingLayer> | undefined;
   const priceLines = new Map<string, IPriceLine>();
-  const seriesMarkers = createSeriesMarkers(candleSeries);
+  let seriesMarkers = createSeriesMarkers(mainSeries);
   const viewportListeners = new Set<() => void>();
   const notifyViewport = () => { for (const listener of viewportListeners) listener(); };
   chart.timeScale().subscribeVisibleLogicalRangeChange(notifyViewport);
   const resizeObserver = new ResizeObserver(notifyViewport);
   resizeObserver.observe(container);
 
+  function paintOverlay() {
+    for (const priceLine of priceLines.values()) mainSeries.removePriceLine(priceLine);
+    priceLines.clear();
+    for (const line of drawnOverlay.lines) {
+      priceLines.set(line.id, mainSeries.createPriceLine({
+        price: line.price, color: line.ocoGroupId ? OCO_COLOR : OVERLAY_COLORS[line.tone],
+        lineStyle: line.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
+        axisLabelVisible: true, title: line.label,
+      }));
+    }
+    seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, palette));
+    notifyViewport();
+  }
+
   return {
     setPalette(next: ChartPalette) {
       palette = next;
       chart.applyOptions(chartColors(next));
-      candleSeries.applyOptions(candleColors(next));
+      mainSeries.applyOptions(mainColors(next));
       volumeSeries.setData(volumeBars(drawnCandles, next));
       seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, next));
     },
     setPriceScale(priceScale: number) {
-      candleSeries.applyOptions({ priceFormat: candlePriceFormat(priceScale) });
+      priceFormat = candlePriceFormat(priceScale);
+      mainSeries.applyOptions({ priceFormat });
+    },
+    setChartType(next: ChartType) {
+      if (chartType === next) return;
+      chartType = next;
+      const old = mainSeries;
+      mainSeries = addMainSeries(chart, next, priceFormat);
+      mainSeries.applyOptions(mainColors(palette));
+      mainSeries.setData(mainData(drawnCandles));
+      drawingLayer?.reattach(mainSeries);
+      seriesMarkers.detach();
+      chart.removeSeries(old);
+      priceLines.clear();
+      seriesMarkers = createSeriesMarkers(mainSeries);
+      paintOverlay();
     },
     setCandles(candles: Candle[]) {
       chart.applyOptions({ timeScale: { timeVisible: isIntradayTime(candles[0]?.time ?? ""), secondsVisible: false } });
-      candleSeries.setData(candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close })));
+      mainSeries.setData(mainData(candles));
       drawnCandles = candles;
       volumeSeries.setData(volumeBars(candles, palette));
     },
@@ -186,27 +228,17 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     },
     setOverlay(overlay: OverlayDrawing) {
       drawnOverlay = overlay;
-      for (const priceLine of priceLines.values()) candleSeries.removePriceLine(priceLine);
-      priceLines.clear();
-      for (const line of overlay.lines) {
-        priceLines.set(line.id, candleSeries.createPriceLine({
-          price: line.price, color: line.ocoGroupId ? OCO_COLOR : OVERLAY_COLORS[line.tone],
-          lineStyle: line.style === "dashed" ? LineStyle.Dashed : LineStyle.Solid,
-          axisLabelVisible: true, title: line.label,
-        }));
-      }
-      seriesMarkers.setMarkers(overlayMarkers(overlay, palette));
-      notifyViewport();
+      paintOverlay();
     },
-    priceToY(price: number) { return candleSeries.priceToCoordinate(price); },
-    yToPrice(y: number) { return candleSeries.coordinateToPrice(y); },
+    priceToY(price: number) { return mainSeries.priceToCoordinate(price); },
+    yToPrice(y: number) { return mainSeries.coordinateToPrice(y); },
     onViewportChange(listener) {
       viewportListeners.add(listener);
       return () => { viewportListeners.delete(listener); };
     },
     attachDrawingLayer(create = createLcdDrawingLayer) {
-      drawingLayer ??= create(chart, candleSeries);
-      return drawingLayer;
+      drawingLayer ??= createAttachedDrawingLayer(chart, mainSeries, create);
+      return drawingLayer.port;
     },
     onCrosshair(listener) {
       const handleMove = (event: MouseEventParams) =>
@@ -215,7 +247,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       return () => chart.unsubscribeCrosshairMove(handleMove);
     },
     dispose() {
-      drawingLayer?.dispose();
+      drawingLayer?.port.dispose();
       resizeObserver.disconnect();
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(notifyViewport);
       chart.remove();

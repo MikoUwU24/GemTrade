@@ -29,6 +29,7 @@ export interface ChartSurface {
   setPalette(palette: ChartPalette): void;
   /** Number of decimals prices are shown with on the price axis (the instrument's priceScale). */
   setPriceScale(priceScale: number): void;
+  setChartType(type: ChartType): void;
   setCandles(candles: Candle[]): void;
   setIndicators(series: IndicatorSeries[]): void;
   setOverlay(overlay: OverlayDrawing): void;
@@ -42,3 +43,4 @@ export interface ChartSurface {
 }
 
 export type ChartSurfaceFactory = (container: HTMLElement) => ChartSurface;
+import type { ChartType } from "@gemtrade/contracts";
