@@ -39,6 +39,7 @@ import { settingsRoutes } from "./settings/routes.js";
 import { tradingRoutes } from "./trading/routes.js";
 import { watchlistRoutes } from "./watchlist/routes.js";
 import { chartLayoutRoutes } from "./chart-layouts/routes.js";
+import { journalRoutes } from "./journal/routes.js";
 import { registerGateway, type GatewayOptions } from "./ws/gateway.js";
 import type { SubscriberConnection } from "./ws/market-subscriber.js";
 
@@ -149,6 +150,7 @@ function registerHttpRoutes(
   app.register(notificationsRoutes, buildNotificationsOptions(deps));
   app.register(watchlistRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(chartLayoutRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(journalRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(seasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(calendarRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(newsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
