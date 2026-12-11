@@ -1,10 +1,10 @@
-import { DEFAULT_CHART_LAYOUT, type ChartOverlay, type InstrumentDetail, type Quote } from "@gemtrade/contracts";
+import type { ChartLayout, ChartOverlay, IndicatorParams, InstrumentDetail, Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
 import type { OverlayDrawing } from "../../chart/surface";
-import type { Candle, IndicatorSeries } from "../../chart-data";
+import { formatInd, type Candle, type IndicatorSeries } from "../../chart-data";
 import { DepthLadder } from "../../market/DepthLadder";
 import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
 import { replacementBody } from "../../trading/trading-api";
@@ -17,6 +17,8 @@ import { RelatedNews } from "./RelatedNews";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { LayerToggles } from "./overlay/LayerToggles";
+import { useChartLayout } from "./layout/use-chart-layout";
+import { AdjustedDrawingBadges } from "./layout/AdjustedDrawingBadges";
 import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
@@ -94,6 +96,7 @@ interface ChartPanelProperties {
   readonly kind: string | undefined;
   readonly priced: { readonly candles: Candle[]; readonly priceScale: number } | undefined;
   readonly series: IndicatorSeries[];
+  readonly chartLayout: ReturnType<typeof useChartLayout>;
 }
 
 function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | undefined): string[] {
@@ -104,9 +107,11 @@ function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | un
   ];
 }
 
-function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
+function ChartPanel({ symbol, kind, priced, series, chartLayout }: ChartPanelProperties) {
   const [hoveredTime, setHoveredTime] = useState<string | null>(null);
-  const [layers, setLayers] = useState(DEFAULT_CHART_LAYOUT.layers);
+  const { layout, update, adjustedSince } = chartLayout;
+  const { layers, drawings } = layout;
+  const setLayers = useCallback((next: ChartLayout["layers"]) => update((previous) => ({ ...previous, layers: next })), [update]);
   const { overlay, accountId } = useChartOverlay(symbol, kind);
   const cancelOrder = useCancelOrder(accountId ?? "");
   const cancelConditional = useCancelConditionalOrder(accountId ?? "");
@@ -136,7 +141,9 @@ function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
     <div className="flex min-w-0 flex-col gap-2 p-2">
       <Legend candles={candles} series={series} time={hoveredTime} priceScale={priceScale} />
       <LayerToggles layers={layers} onChange={setLayers} />
+      <AdjustedDrawingBadges adjustedSince={adjustedSince} />
       <PriceChart candles={candles} series={series} priceScale={priceScale} onCrosshair={setHoveredTime}
+        drawings={drawings} updateLayout={update}
         overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
         conditionalOrders={overlay?.conditionalOrders ?? []}
         onCancelOrder={handleCancelOrder}
@@ -149,8 +156,22 @@ function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
   );
 }
 
+function useSymbolLayoutRoute() {
+  const { symbol, tf, indicators, setTimeframe, setIndicators, hasIndicators, restoreIndicators } = useSymbolRoute();
+  const chartLayout = useChartLayout(symbol);
+  const { layout, update } = chartLayout;
+  useEffect(() => {
+    if (!hasIndicators && layout.indicators) void restoreIndicators(layout.indicators);
+  }, [hasIndicators, layout.indicators, restoreIndicators]);
+  const changeIndicators = useCallback((next: readonly IndicatorParams[]) => {
+    update((previous) => ({ ...previous, indicators: formatInd(next) }));
+    void setIndicators(next);
+  }, [setIndicators, update]);
+  return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout };
+}
+
 export function SymbolPage() {
-  const { symbol, tf, indicators, setTimeframe, setIndicators } = useSymbolRoute();
+  const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
   const liveSymbol = instrument?.liveSymbol ?? "";
   const { priced, series, error } = useChartData({
@@ -187,11 +208,11 @@ export function SymbolPage() {
           <div className="overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
           </div>
-          <ChartPanel symbol={symbol} kind={instrument?.kind} priced={priced} series={series} />
+          <ChartPanel key={symbol} symbol={symbol} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} />
         </section>
         <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
           <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />
-          <IndicatorPicker active={indicators} onChange={setIndicators} />
+          <IndicatorPicker active={indicators} onChange={changeIndicators} />
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>

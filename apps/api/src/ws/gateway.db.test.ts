@@ -1,7 +1,7 @@
 import { closeDb, createDb } from "@gemtrade/db";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { buildApp } from "../app.js";
@@ -360,6 +360,21 @@ describe("WS gateway concurrent sub/unsub and close race", () => {
     c2.socket.close();
     await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS));
     expect(await redis.pubsub("CHANNELS", "q:RACE2")).toEqual([]);
+  });
+});
+
+describe("WS gateway chart layout events", () => {
+  it("forwards the chart layout version on the owner's event frame", async () => {
+    const { cookie, userId } = await createVerifiedUser("chart-layout");
+    const client = await connectClient({ cookie });
+    await client.nextMessage("layout-owner-hello", (message) => message["t"] === "hello");
+    const channel = `user:${userId}`;
+    client.send({ op: "sub", ch: [channel] });
+    await vi.waitFor(async () => { expect((await redis.pubsub("NUMSUB", channel))[1]).toBe(1); });
+    const version = 2;
+    await redis.publish(channel, JSON.stringify({ evt: "chart_layout_changed", id: "FPT", version }));
+    expect(await client.nextMessage("layout-changed", (message) => message["t"] === "evt"))
+      .toEqual({ t: "evt", kind: "chart_layout_changed", id: "FPT", version });
   });
 });
 

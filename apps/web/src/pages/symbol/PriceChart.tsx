@@ -3,9 +3,12 @@ import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
-import type { TickTable } from "@gemtrade/contracts";
+import type { Drawing, TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
 import { OrderLineHandles } from "./overlay/OrderLineHandles";
+import { DrawingToolbar } from "./layout/DrawingToolbar";
+import { useDrawingControls } from "./layout/use-drawing-controls";
+import type { LayoutUpdate } from "./layout/use-chart-layout";
 
 function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSurface | null {
   const createSurface = useChartSurfaceFactory();
@@ -39,13 +42,16 @@ interface PriceChartProperties {
   readonly tickTable: TickTable | undefined;
   readonly onReplaceOrder: (id: string, price: number) => Promise<void>;
   readonly onReplaceConditional: (id: string, price: number) => Promise<void>;
+  readonly drawings: readonly Drawing[];
+  readonly updateLayout: LayoutUpdate;
 }
 
 export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders,
-  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional }: PriceChartProperties) {
+  onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional, drawings, updateLayout }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
+  const drawingLayer = useDrawingControls(surface, drawings, updateLayout);
 
   useEffect(() => {
     surface?.setPalette(readChartPalette(document.documentElement));
@@ -63,10 +69,13 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
   useEffect(() => surface?.onCrosshair(onCrosshair), [surface, onCrosshair]);
   useEffect(() => surface?.setOverlay(overlay), [surface, overlay]);
 
-  return <div className="relative">
-    <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
-    {surface && <OrderLineHandles surface={surface} lines={overlay.lines} pendingIds={pendingIds} conditionalOrders={conditionalOrders}
-      onCancelOrder={onCancelOrder} onCancelConditional={onCancelConditional} replaceableIds={replaceableIds}
-      tickTable={tickTable} priceScale={priceScale} onReplaceOrder={onReplaceOrder} onReplaceConditional={onReplaceConditional} />}
-  </div>;
+  return <>
+    {drawingLayer && <DrawingToolbar layer={drawingLayer} />}
+    <div className="relative">
+      <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
+      {surface && <OrderLineHandles surface={surface} lines={overlay.lines} pendingIds={pendingIds} conditionalOrders={conditionalOrders}
+        onCancelOrder={onCancelOrder} onCancelConditional={onCancelConditional} replaceableIds={replaceableIds}
+        tickTable={tickTable} priceScale={priceScale} onReplaceOrder={onReplaceOrder} onReplaceConditional={onReplaceConditional} />}
+    </div>
+  </>;
 }

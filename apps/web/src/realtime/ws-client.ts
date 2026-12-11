@@ -49,7 +49,7 @@ export interface WsClientOptions {
 export interface WsClient {
   readonly status: WsStatus;
   subscribe(channels: readonly string[]): () => void;
-  onEvent(kind: string, callback: (id: string) => void): () => void;
+  onEvent(kind: string, callback: (id: string, version?: number) => void): () => void;
   onReconnect(callback: () => void): () => void;
   onStatusChange(callback: () => void): () => void;
   reconnect(): void;
@@ -68,7 +68,7 @@ interface SentCommand {
 
 interface FrameHandlers {
   readonly store: MarketStore;
-  readonly eventListeners: Map<string, Set<(id: string) => void>>;
+  readonly eventListeners: Map<string, Set<(id: string, version?: number) => void>>;
   readonly onHello: (maxChannels: number) => void;
   readonly onError: (code: WsErrorCode, message: string | undefined) => void;
 }
@@ -139,7 +139,10 @@ function dispatchServerFrame(rawData: string, handlers: FrameHandlers): void {
       return;
     }
     case "evt": {
-      for (const listener of handlers.eventListeners.get(frame.kind) ?? []) listener(frame.id);
+      for (const listener of handlers.eventListeners.get(frame.kind) ?? []) {
+        if (frame.version === undefined) listener(frame.id);
+        else listener(frame.id, frame.version);
+      }
       return;
     }
     case "err": {
@@ -189,7 +192,7 @@ class ManagedWsClient implements WsClient {
   private readonly evictedChannels = new Set<string>();
   private recentCommands: SentCommand[] = [];
   private readonly bucket = new CommandBucket();
-  private readonly eventListeners = new Map<string, Set<(id: string) => void>>();
+  private readonly eventListeners = new Map<string, Set<(id: string, version?: number) => void>>();
   private readonly reconnectListeners = new Set<() => void>();
   private readonly statusListeners = new Set<() => void>();
   private readonly frameHandlers: FrameHandlers;
@@ -244,7 +247,7 @@ class ManagedWsClient implements WsClient {
     };
   }
 
-  onEvent(kind: string, callback: (id: string) => void): () => void {
+  onEvent(kind: string, callback: (id: string, version?: number) => void): () => void {
     let set = this.eventListeners.get(kind);
     if (!set) {
       set = new Set();

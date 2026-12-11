@@ -40,7 +40,7 @@ export const serverMessageSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("snap"), ch: channelSchema, d: z.unknown() }),
   z.object({ t: z.literal("q"), ts: z.int().nonnegative(), d: z.array(quoteRowSchema) }),
   z.object({ t: z.literal("bar"), ch: channelSchema, b: bar1mSchema, closed: z.boolean() }),
-  z.object({ t: z.literal("evt"), kind: z.string(), id: z.string() }),
+  z.object({ t: z.literal("evt"), kind: z.string(), id: z.string(), version: z.int().positive().optional() }),
   z.object({
     t: z.literal("sys"),
     session: sessionPhaseSchema.optional(),

@@ -1,5 +1,6 @@
 import type { Bar, BarsQuery, BarsResponse, InstrumentsResponse, Timeframe } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { DEFAULT_CHART_LAYOUT } from "@gemtrade/contracts";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import { createFakeDrawingLayer } from "../../chart/fake-drawing-layer";
 import { ChartSurfaceProvider } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { createAppRouter } from "../../router";
+import { readGuestLayout, writeGuestLayout } from "./layout/layout-storage";
 
 const SYMBOL = "FPT";
 const DAILY_BARS = 60;
@@ -117,9 +119,12 @@ const lastIndicatorIds = (recorder: SurfaceRecorder) =>
 // jsdom has no scrollTo; the router calls it for scroll restoration on every navigation.
 beforeEach(() => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", { getItem: (name: string) => storage.get(name) ?? null, setItem: (name: string, value: string) => storage.set(name, value) });
 });
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -162,6 +167,15 @@ it("adding RSI 14 updates url and surface", async () => {
   await waitFor(() => expect(router.state.location.search).toMatchObject({ ind: "rsi:14" }));
   await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi"]));
   expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ limit: RSI_LIMIT }));
+  expect(readGuestLayout(SYMBOL)?.indicators).toBe("rsi:14");
+});
+
+it("restores a guest indicator when the URL has no ind", async () => {
+  writeGuestLayout(SYMBOL, { ...DEFAULT_CHART_LAYOUT, indicators: "rsi:14" });
+  const { client } = createFakeClient();
+  const { router, recorder } = renderAt(`/symbol/${SYMBOL}`, client);
+  await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["rsi"]));
+  expect(router.state.location.search).toMatchObject({ ind: "rsi:14" });
 });
 
 it("shows a validation error under the field for out-of-range params", async () => {
