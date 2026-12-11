@@ -103,6 +103,15 @@ export interface CashBalances {
   updated_at: Generated<Timestamp>;
 }
 
+export interface ChartLayouts {
+  drawing_count: number;
+  layout: Json;
+  symbol: string;
+  updated_at: Generated<Timestamp>;
+  user_id: string;
+  version: Generated<number>;
+}
+
 export interface CompanyProfiles {
   company_type: string;
   industry: string | null;
@@ -489,6 +498,15 @@ export interface Ohlcv5m {
   volume: number | null;
 }
 
+export interface OrderJournalNotes {
+  account_id: string;
+  exit_plan: Generated<string>;
+  order_id: string;
+  reason: Generated<string>;
+  tag: string | null;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Orders {
   account_id: string;
   client_order_id: string;
@@ -697,6 +715,7 @@ export interface DB {
   backtest_runs: BacktestRuns;
   calendar_reminders_sent: CalendarRemindersSent;
   cash_balances: CashBalances;
+  chart_layouts: ChartLayouts;
   company_profiles: CompanyProfiles;
   conditional_orders: ConditionalOrders;
   continuous_futures: ContinuousFutures;
@@ -733,6 +752,7 @@ export interface DB {
   ohlcv_1h: Ohlcv1h;
   ohlcv_1m: Ohlcv1m;
   ohlcv_5m: Ohlcv5m;
+  order_journal_notes: OrderJournalNotes;
   orders: Orders;
   paper_accounts: PaperAccounts;
   portfolio_nav_daily: PortfolioNavDaily;
