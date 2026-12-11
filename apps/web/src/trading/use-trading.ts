@@ -1,4 +1,4 @@
-import type { ConditionalOrderCreateBody, OrderPlaceBody, TradingInfo } from "@gemtrade/contracts";
+import type { ConditionalOrderCreateBody, ConditionalReplaceBody, OrderPlaceBody, OrderReplaceBody, TradingInfo } from "@gemtrade/contracts";
 import { phaseRejection } from "@gemtrade/trading-core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -113,6 +113,15 @@ export function useCancelOrder(accountId: string) {
   });
 }
 
+export function useReplaceOrder(accountId: string) {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ orderId, body }: { readonly orderId: string; readonly body: OrderReplaceBody }) => api.replaceOrder({ accountId, orderId, body }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.all }),
+  });
+}
+
 export function useConditionalOrders(accountId: string | undefined) {
   const api = useConditionalApi();
   return useQuery({
@@ -139,6 +148,16 @@ export function useCancelConditionalOrder(accountId: string) {
     mutationFn: (conditionalOrderId: string) => api.cancel({ accountId, conditionalOrderId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
     onError: (error) => toast(messageForError(error)),
+  });
+}
+
+export function useReplaceConditional(accountId: string) {
+  const api = useConditionalApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conditionalOrderId, body }: { readonly conditionalOrderId: string; readonly body: ConditionalReplaceBody }) =>
+      api.replace({ accountId, conditionalOrderId, body }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot }),
   });
 }
 

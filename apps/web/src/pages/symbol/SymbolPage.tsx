@@ -1,11 +1,11 @@
-import { DEFAULT_CHART_LAYOUT, type InstrumentDetail, type Quote } from "@gemtrade/contracts";
+import { DEFAULT_CHART_LAYOUT, type ChartOverlay, type InstrumentDetail, type Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "../../api/client";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { DepthLadder } from "../../market/DepthLadder";
-import { useCancelConditionalOrder, useCancelOrder } from "../../trading/use-trading";
+import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
@@ -92,16 +92,44 @@ interface ChartPanelProperties {
   readonly series: IndicatorSeries[];
 }
 
+function conditionalReplaceBody(overlay: ChartOverlay | undefined, id: string, price: number) {
+  const order = overlay?.conditionalOrders.find((candidate) => candidate.id === id);
+  if (!order) return null;
+  return order.limitPrice === null ? { triggerPrice: price } :
+    { triggerPrice: price, limitPrice: price + order.limitPrice - order.triggerPrice };
+}
+
+function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | undefined): string[] {
+  if (kind === "future" || !overlay) return [];
+  return [
+    ...overlay.pendingOrders.filter((order) => order.replaceable).map((order) => order.id),
+    ...overlay.conditionalOrders.map((order) => order.id),
+  ];
+}
+
 function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
   const [hoveredTime, setHoveredTime] = useState<string | null>(null);
   const [layers, setLayers] = useState(DEFAULT_CHART_LAYOUT.layers);
   const { overlay, accountId } = useChartOverlay(symbol, kind);
   const cancelOrder = useCancelOrder(accountId ?? "");
   const cancelConditional = useCancelConditionalOrder(accountId ?? "");
+  const replaceBase = useReplaceOrder(accountId ?? "");
+  const replaceConditional = useReplaceConditional(accountId ?? "");
+  const tradingInfo = useTradingInfo(accountId ? symbol : undefined);
   const { mutate: cancelBaseOrder } = cancelOrder;
   const { mutate: cancelConditionalOrder } = cancelConditional;
   const handleCancelOrder = useCallback((id: string) => { if (accountId) cancelBaseOrder(id); }, [accountId, cancelBaseOrder]);
   const handleCancelConditional = useCallback((id: string) => { if (accountId) cancelConditionalOrder(id); }, [accountId, cancelConditionalOrder]);
+  const { mutateAsync: replaceBaseAsync } = replaceBase;
+  const { mutateAsync: replaceConditionalAsync } = replaceConditional;
+  const handleReplaceOrder = useCallback(async (id: string, price: number) => {
+    await replaceBaseAsync({ orderId: id, body: { limitPrice: price, clientOrderId: crypto.randomUUID() } });
+  }, [replaceBaseAsync]);
+  const handleReplaceConditional = useCallback(async (id: string, price: number) => {
+    const body = conditionalReplaceBody(overlay, id, price);
+    if (!body) return;
+    await replaceConditionalAsync({ conditionalOrderId: id, body });
+  }, [overlay, replaceConditionalAsync]);
   if (!priced) return <p className="p-4 text-sm text-muted-foreground">Đang tải…</p>;
   const { candles, priceScale } = priced;
   const drawing = overlay ? buildOverlayDrawing({ overlay, layers, candles, priceScale }) : { lines: [], markers: [] };
@@ -113,7 +141,11 @@ function ChartPanel({ symbol, kind, priced, series }: ChartPanelProperties) {
         overlay={drawing} pendingIds={overlay?.pendingOrders.map((order) => order.id) ?? []}
         conditionalOrders={overlay?.conditionalOrders ?? []}
         onCancelOrder={handleCancelOrder}
-        onCancelConditional={handleCancelConditional} />
+        onCancelConditional={handleCancelConditional}
+        replaceableIds={replaceableLineIds(overlay, kind)}
+        tickTable={tradingInfo.data?.tickSizes}
+        onReplaceOrder={handleReplaceOrder}
+        onReplaceConditional={handleReplaceConditional} />
     </div>
   );
 }
