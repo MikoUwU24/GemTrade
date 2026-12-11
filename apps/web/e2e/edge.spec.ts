@@ -1,5 +1,6 @@
 // Production-like path (P8.4 prep): browser → Caddy (HTTPS, local CA) → API on the host.
 // Users `e2e-edge+*@example.test` stay in the dev DB like the other E2E suites.
+import { DEFAULT_CHART_LAYOUT } from "@gemtrade/contracts";
 import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 import { createVerifiedUser, signInPage } from "./support/users";
@@ -11,6 +12,8 @@ const VALKEY_DB = 13;
 const SYMBOL = "FPT";
 const SNAP_TIMEOUT_MS = 10_000;
 const AUTH_BUCKET_CAPACITY = 5;
+const HTTP_OK = 200;
+const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const IP_HALF_RANGE = 125;
@@ -59,6 +62,25 @@ test("login through the proxy sets a Secure session cookie", async ({ page, cont
   const session = (await context.cookies(EDGE_ORIGIN)).find((cookie) => cookie.name === "gt_session");
   expect(session?.secure).toBe(true);
   expect(session?.httpOnly).toBe(true);
+});
+
+test("chart layouts and CSV exports pass through the proxy with their headers (F-20, F-27, BR-142)", async ({ page }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-edge", apiOrigin: DIRECT_API_ORIGIN, webOrigin: EDGE_ORIGIN });
+  await signInPage(page, email);
+  const api = page.request;
+  const headers = { origin: EDGE_ORIGIN, "content-type": "application/json" };
+  const saved = await api.put(`${EDGE_ORIGIN}/api/v1/chart-layouts/${SYMBOL}`, { headers, data: DEFAULT_CHART_LAYOUT });
+  expect(saved.status()).toBe(HTTP_CREATED);
+  const read = await api.get(`${EDGE_ORIGIN}/api/v1/chart-layouts/${SYMBOL}`, { headers: { origin: EDGE_ORIGIN } });
+  expect(read.status()).toBe(HTTP_OK);
+  expect(read.headers()["etag"]).toBe('"1"');
+
+  const accounts = (await (await api.get(`${EDGE_ORIGIN}/api/v1/accounts`, { headers: { origin: EDGE_ORIGIN } })).json()) as { accounts: { id: string; kind: string }[] };
+  const baseId = accounts.accounts.find((account) => account.kind === "base")!.id;
+  const csv = await api.get(`${EDGE_ORIGIN}/api/v1/accounts/${baseId}/exports/orders.csv`, { headers: { origin: EDGE_ORIGIN } });
+  expect(csv.status()).toBe(HTTP_OK);
+  expect(csv.headers()["content-disposition"]).toMatch(/^attachment; filename="gemtrade-orders-/);
+  expect((await csv.text()).startsWith("﻿")).toBe(true);
 });
 
 test("the price WebSocket upgrades through the proxy and delivers a quote", async ({ page }) => {
