@@ -62,6 +62,7 @@ const DEFAULT_TIER: RateLimitTier = {
 const ROUTE_TIERS: ReadonlyMap<string, RateLimitTier> = new Map([
   [`POST ${API_PREFIX}/screener/run`, SCREENER_TIER],
   [`POST ${API_PREFIX}/screener/export.csv`, SCREENER_TIER],
+  [`POST ${API_PREFIX}/admin/blog/images`, SCREENER_TIER],
   [`POST ${API_PREFIX}/accounts/:accountId/orders`, ORDERS_TIER],
   [`POST ${API_PREFIX}/accounts/:accountId/conditional-orders`, ORDERS_TIER],
   [`POST ${API_PREFIX}/auth/login`, LOGIN_TIER],
