@@ -9,6 +9,7 @@ import { useApi } from "../../api/context";
 
 const BLOG_PAGE_SIZE = 20;
 const RELATED_POSTS_COUNT = 5;
+const HOME_POSTS_COUNT = 3;
 
 interface BlogListFilter {
   readonly category?: BlogCategory;
@@ -45,6 +46,15 @@ export function useRelatedPosts(symbol: string) {
     queryKey: ["blog", "related", symbol],
     queryFn: async () =>
       blogListResponseSchema.parse(await api.send("GET", blogListPath({ symbol }, { limit: RELATED_POSTS_COUNT }))).items,
+  });
+}
+
+/** The newest published posts of every category, for the home page block. */
+export function useLatestPosts() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["blog", "latest"],
+    queryFn: async () => blogListResponseSchema.parse(await api.send("GET", blogListPath({}, { limit: HOME_POSTS_COUNT }))).items,
   });
 }
 

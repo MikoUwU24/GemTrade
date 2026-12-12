@@ -10,6 +10,7 @@ import { liquidQuotes, topMovers, type MoverKind } from "../../market/movers";
 import { useGroupQuotes } from "../../market/use-group-quotes";
 import { priceColor, type PriceColor } from "../board/price-color";
 import { GROUP_OPTIONS } from "../market/MarketPage";
+import { HomeBlogBlock } from "./HomeBlogBlock";
 import { HomeNewsBlock } from "./HomeNewsBlock";
 import { SignUpInvite } from "./SignUpInvite";
 
@@ -86,8 +87,8 @@ function HomeMovers({ quotes, priceScaleOf, isLoading }: Pick<OverviewProperties
 }
 
 /**
- * F-22 `/` (§17.3): indices (header strip) → overview → latest VN news → blog (hidden until F-30,
- * BR-119) → sign-up invitation for guests. `/market` holds the full overview.
+ * F-22 `/` (§17.3): indices (header strip) → overview → latest VN news → latest blog posts (hidden
+ * while there is none, BR-119) → sign-up invitation for guests. `/market` holds the full overview.
  * IndexRoute passes `isGuest`: a second useMe observer here would refetch a failed /auth/me on every
  * mount, flip IndexRoute back to its skeleton and remount this page in a loop.
  */
@@ -110,6 +111,7 @@ export function HomePage({ isGuest }: { readonly isGuest: boolean }) {
           onStateChange={setState}
         />
         <HomeNewsBlock />
+        <HomeBlogBlock />
       </div>
       <aside className="flex min-w-0 flex-col gap-3">
         <HomeMovers quotes={quotes} priceScaleOf={priceScaleOf} isLoading={isLoading} />
