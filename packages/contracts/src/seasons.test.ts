@@ -208,6 +208,8 @@ describe("season, settings, and competition account schemas", () => {
     expect(userSettingsSchema.parse({ publicPerformance: false, startPage: "dashboard" })).toEqual({
       publicPerformance: false,
       startPage: "dashboard",
+      boardColumns: null,
+      onboardingDone: false,
     });
     expect(updateUserSettingsSchema.parse({ publicPerformance: true })).toEqual({
       publicPerformance: true,

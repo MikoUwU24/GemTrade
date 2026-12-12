@@ -1842,6 +1842,312 @@
       ],
       "additionalProperties": false,
       "title": "BacktestResult"
+    },
+    "ForeignFlow": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "buyVolume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "buyValue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sellVolume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sellValue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netVolume": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "netValue": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "roomRemaining": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "symbol",
+        "ts",
+        "buyVolume",
+        "buyValue",
+        "sellVolume",
+        "sellValue",
+        "netVolume",
+        "netValue",
+        "roomRemaining"
+      ],
+      "additionalProperties": false,
+      "title": "ForeignFlow"
+    },
+    "ForeignDaily": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "buyVolume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "buyValue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sellVolume": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "sellValue": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "netVolume": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "netValue": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "roomRemaining": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        }
+      },
+      "required": [
+        "symbol",
+        "buyVolume",
+        "buyValue",
+        "sellVolume",
+        "sellValue",
+        "netVolume",
+        "netValue",
+        "roomRemaining",
+        "date"
+      ],
+      "additionalProperties": false,
+      "title": "ForeignDaily"
+    },
+    "ForeignLatestResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForeignFlow"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false,
+      "title": "ForeignLatestResponse"
+    },
+    "ForeignHistoryResponse": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "intraday": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForeignFlow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForeignDaily"
+          }
+        }
+      },
+      "required": [
+        "symbol",
+        "intraday",
+        "days"
+      ],
+      "additionalProperties": false,
+      "title": "ForeignHistoryResponse"
+    },
+    "ForeignTopResponse": {
+      "type": "object",
+      "properties": {
+        "asOf": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "intraday",
+            "daily"
+          ]
+        },
+        "buy": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForeignFlow"
+          }
+        },
+        "sell": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ForeignFlow"
+          }
+        }
+      },
+      "required": [
+        "asOf",
+        "source",
+        "buy",
+        "sell"
+      ],
+      "additionalProperties": false,
+      "title": "ForeignTopResponse"
+    },
+    "TimeSalesRow": {
+      "type": "object",
+      "properties": {
+        "ts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "price": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "volume": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "B",
+            "S",
+            "U"
+          ]
+        }
+      },
+      "required": [
+        "ts",
+        "price",
+        "volume",
+        "side"
+      ],
+      "additionalProperties": false,
+      "title": "TimeSalesRow"
+    },
+    "TimeSalesResponse": {
+      "type": "object",
+      "properties": {
+        "symbol": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "session": {
+          "type": "string",
+          "enum": [
+            "current",
+            "previous"
+          ]
+        },
+        "date": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "rows": {
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TimeSalesRow"
+          }
+        }
+      },
+      "required": [
+        "symbol",
+        "session",
+        "date",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "title": "TimeSalesResponse"
     }
   }
 }

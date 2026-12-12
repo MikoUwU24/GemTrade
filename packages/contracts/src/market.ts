@@ -210,6 +210,15 @@ export const problemCodeSchema = z.enum([
   "NEWS_CURSOR_INVALID",
   "NEWS_SOURCE_NOT_FOUND",
   "NEWS_TAG_NOT_FOUND",
+  "BLOG_POST_NOT_FOUND",
+  "BLOG_SLUG_TAKEN",
+  "BLOG_POST_NOT_DRAFT",
+  "BLOG_UNKNOWN_SYMBOL",
+  "BLOG_IMAGE_TYPE",
+  "BLOG_IMAGE_TOO_LARGE",
+  "BLOG_IMAGE_NOT_FOUND",
+  "FOREIGN_TOO_MANY_SYMBOLS",
+  "FUNDAMENTALS_NOT_FOUND",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

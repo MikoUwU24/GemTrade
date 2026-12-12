@@ -46,7 +46,7 @@ async function findUserSettings(db: Kysely<DB>, userId: string): Promise<UserSet
 }
 
 function toUserSettings(row: { readonly public_performance: boolean; readonly start_page: string }): UserSettings {
-  return { publicPerformance: row.public_performance, startPage: row.start_page === "home" ? "home" : "dashboard" };
+  return userSettingsSchema.parse({ publicPerformance: row.public_performance, startPage: row.start_page });
 }
 
 async function saveUserSettings(

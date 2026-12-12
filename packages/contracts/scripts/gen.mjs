@@ -30,6 +30,13 @@ import {
   derivativeScreenQuerySchema,
   derivativeScreenResultSchema,
   derivativeScreenRowSchema,
+  foreignFlowSchema,
+  foreignDailySchema,
+  foreignLatestResponseSchema,
+  foreignHistoryResponseSchema,
+  foreignTopResponseSchema,
+  timeSalesRowSchema,
+  timeSalesResponseSchema,
   INDICATOR_CATALOG,
   indicatorParamsSchema,
   internalJobRequestSchema,
@@ -129,6 +136,13 @@ const SCHEMA_BUNDLE_MEMBERS = {
   BacktestTrade: backtestTradeSchema,
   BacktestMetrics: backtestMetricsSchema,
   BacktestResult: backtestResultSchema,
+  ForeignFlow: foreignFlowSchema,
+  ForeignDaily: foreignDailySchema,
+  ForeignLatestResponse: foreignLatestResponseSchema,
+  ForeignHistoryResponse: foreignHistoryResponseSchema,
+  ForeignTopResponse: foreignTopResponseSchema,
+  TimeSalesRow: timeSalesRowSchema,
+  TimeSalesResponse: timeSalesResponseSchema,
 };
 
 const BUNDLE_MEMBER_NAMES = new Set(Object.keys(SCHEMA_BUNDLE_MEMBERS));
