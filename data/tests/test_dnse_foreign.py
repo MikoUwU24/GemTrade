@@ -6,7 +6,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.dnse_client import DnseClient, DnseClientConfig
 from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.dnse_budget import foreign_budget
@@ -100,6 +100,21 @@ def test_range_error_is_unavailable_but_denied_credentials_still_abort() -> None
         fetch_foreign_day(_client(lambda _: httpx.Response(400, json=body)), "FPT", DAY)
     with pytest.raises(SourceAuthError):
         fetch_foreign_day(_client(lambda _: httpx.Response(403, json={})), "FPT", DAY)
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [(404, {}), (400, {"errorCode": "400", "message": "board not found"})],
+)
+def test_other_client_errors_fail_only_that_symbol(status: int, body: object) -> None:
+    # A delisted symbol's 404 must not stop the nightly job or the poller round.
+    with pytest.raises(SourceSymbolError, match="HTTP"):
+        fetch_foreign_day(_client(lambda _: httpx.Response(status, json=body)), "OLD", DAY)
+
+
+def test_unauthorized_still_aborts() -> None:
+    with pytest.raises(SourceAuthError):
+        fetch_foreign_day(_client(lambda _: httpx.Response(401, json={})), "FPT", DAY)
 
 
 def test_foreign_budget_has_one_thousand_calls_per_vn_hour() -> None:

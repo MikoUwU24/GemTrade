@@ -1,12 +1,13 @@
 """DNSE's daily cumulative foreign totals. Amounts already use VND, unlike trade prices."""
 
+import re
 from collections.abc import Mapping
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
 
 from pydantic import ValidationError
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.dnse_client import DnseClient
 from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
@@ -70,6 +71,9 @@ def _first_snapshot(rows: object, symbol: str, day: date) -> ForeignFlow | None:
     raise SourceUnavailable(f"DNSE foreign snapshot does not match {symbol} {day}")
 
 
+_CREDENTIAL_ERROR = re.compile(r"HTTP 40[13]\b")
+
+
 def fetch_foreign_day(client: DnseClient, symbol: str, day: date) -> ForeignFlow | None:
     """Request exactly one Vietnam day, inclusive. The first DESC row is already cumulative."""
     start = int(datetime.combine(day, time.min, tzinfo=VIETNAM_TZ).timestamp())
@@ -88,5 +92,8 @@ def fetch_foreign_day(client: DnseClient, symbol: str, day: date) -> ForeignFlow
         # The shared client classifies non-symbol 400s as auth errors.
         if "HTTP 400" in str(exc) and "range exceeds maximum time range" in str(exc).lower():
             raise SourceUnavailable(f"DNSE rejected foreign date range for {symbol} {day}") from exc
-        raise
+        if _CREDENTIAL_ERROR.search(str(exc)):
+            raise
+        # 404 and other 400s concern this symbol (delisted, renamed, no board); the run goes on.
+        raise SourceSymbolError(f"DNSE refused foreign data for {symbol} {day}: {exc}") from exc
     return _first_snapshot(body.get("foreigners"), symbol, day)
