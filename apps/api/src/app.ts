@@ -33,6 +33,7 @@ import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { calendarRoutes } from "./calendar/routes.js";
 import { adminBlogRoutes } from "./blog/admin-routes.js";
 import { blogRoutes } from "./blog/routes.js";
+import { fundamentalsRoutes } from "./fundamentals/routes.js";
 import { foreignRoutes } from "./market/foreign-routes.js";
 import { tradesRoutes } from "./market/trades-routes.js";
 import { adminNewsRoutes } from "./news/admin-routes.js";
@@ -146,6 +147,7 @@ function registerHttpRoutes(
   });
   app.register(foreignRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(tradesRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(fundamentalsRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
