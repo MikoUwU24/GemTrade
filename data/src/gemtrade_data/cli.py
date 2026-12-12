@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import logging
 import os
 import signal
 import sys
@@ -144,6 +145,8 @@ from gemtrade_data.realtime.universe import (
     load_universe,
     validate_exchanges,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 FILE_URI_PREFIX = "file://"
 EXIT_SUCCESS = 0
@@ -641,6 +644,11 @@ def _prepare_ingest(
             foreign = _fit_foreign(
                 foreign_plan(market.symbols, market.instruments, args.foreign_exchanges),
                 market.symbols,
+            )
+        elif args.foreign_exchanges.strip():
+            _LOGGER.warning(
+                "foreign flows are off: --foreign-exchanges needs --primary dnse (got %s)",
+                args.primary,
             )
         runtime = _VnRuntime(
             market=market,

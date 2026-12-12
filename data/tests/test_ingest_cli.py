@@ -116,6 +116,21 @@ def test_prepares_hnx_and_upcom_poll_even_outside_standby_priority() -> None:
         assert foreign.poll == expected
 
 
+def test_foreign_flows_off_with_another_primary_says_so(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path
+) -> None:
+    command = ["ingest", "--primary", "replay", "--replay-file", str(tmp_path / "r.parquet")]
+    command += ["--standby", "rest_poll", "--symbols", "FPT,CEO"]
+    args = _parse_args(command)
+    _, foreign = _prepare_ingest(args, _ingest_specs(args), VN, LiveClock())
+    assert (foreign.stream, foreign.poll) == ((), {})
+    assert "foreign flows are off" in caplog.text
+    caplog.clear()
+    args = _parse_args([*command, "--foreign-exchanges", ""])
+    _prepare_ingest(args, _ingest_specs(args), VN, LiveClock())
+    assert "foreign flows are off" not in caplog.text
+
+
 def test_dnse_needs_symbols() -> None:
     args = _parse_args(["ingest", "--primary", "dnse"])
     with pytest.raises(ValueError, match="--symbols"):
