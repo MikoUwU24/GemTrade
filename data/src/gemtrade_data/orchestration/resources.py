@@ -19,6 +19,7 @@ from gemtrade_data.jobs.alerts_daily import (
     build_alert_change_publisher,
     build_user_notifier,
 )
+from gemtrade_data.jobs.foreign_flows import ForeignFetch, build_foreign_fetch
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
 from gemtrade_data.jobs.seed_reference import SecurityDefinitions, build_secdefs
 from gemtrade_data.orchestration.trading_jobs import (
@@ -40,6 +41,8 @@ class EodServices(Protocol):
     def catalog(self) -> DerivativesCatalogSource: ...
 
     def now(self) -> datetime: ...
+
+    def foreign_fetch(self) -> ForeignFetch: ...
 
     def secdefs(self) -> SecurityDefinitions: ...
 
@@ -72,6 +75,9 @@ class GemtradeResource(ConfigurableResource["GemtradeResource"]):
 
     def now(self) -> datetime:
         return datetime.now(VN_TIMEZONE)
+
+    def foreign_fetch(self) -> ForeignFetch:
+        return build_foreign_fetch(self.settings())
 
     def secdefs(self) -> SecurityDefinitions:
         return build_secdefs(self.settings())

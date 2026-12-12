@@ -56,6 +56,12 @@ from gemtrade_data.jobs.financials_sync import (
     open_ssi_shares_lookup,
     sync_financials,
 )
+from gemtrade_data.jobs.foreign_flows import JOB_NAME as FOREIGN_JOB_NAME
+from gemtrade_data.jobs.foreign_flows import (
+    backfill_foreign_flows,
+    build_foreign_fetch,
+    sync_foreign_flows,
+)
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import (
     VN_TIMEZONE,
@@ -325,6 +331,11 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     corp_sync = corp_actions.add_parser("sync")
     corp_sync.add_argument("--since", type=date.fromisoformat, default=None)
     corp_actions.add_parser("postcheck")
+
+    foreign = commands.add_parser("sync-foreign-flows", help="sync daily foreign trading totals")
+    foreign.add_argument("--date", type=date.fromisoformat, default=None)
+    foreign.add_argument("--backfill-from", type=date.fromisoformat, default=None)
+    foreign.add_argument("--symbols", type=_parse_symbols, default=None)
 
     financials = commands.add_parser(
         "sync-financials",
@@ -1127,6 +1138,26 @@ def _corporate_actions(
     )
 
 
+def _sync_foreign_flows(
+    conn: psycopg.Connection, settings: Settings, args: argparse.Namespace
+) -> JobOutcome:
+    day = args.date or vn_today()
+    start = args.backfill_from
+
+    def sync() -> JobOutcome:
+        fetch = build_foreign_fetch(settings)
+        if start is not None:
+            return backfill_foreign_flows(
+                conn, fetch=fetch, start=start, end=day, symbols=args.symbols
+            )
+        return sync_foreign_flows(conn, fetch=fetch, day=day, symbols=args.symbols)
+
+    partition = f"{start}..{day}" if start is not None else day.isoformat()
+    outcome = run_job(conn, FOREIGN_JOB_NAME, partition, sync)
+    print(f"sync-foreign-flows: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _sync_financials(
     conn: psycopg.Connection,
     settings: Settings,
@@ -1178,6 +1209,8 @@ def _run(
         return outcome
     conn = connect(settings)
     try:
+        if args.command == "sync-foreign-flows":
+            return _sync_foreign_flows(conn, settings, args)
         if args.command == "sync-financials":
             return _sync_financials(conn, settings, args, run_id)
         if args.command == "import-corporate-actions":
