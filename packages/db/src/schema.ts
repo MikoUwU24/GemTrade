@@ -89,6 +89,33 @@ export interface BacktestRuns {
   warnings: Generated<string[]>;
 }
 
+export interface BlogImages {
+  bytes: Buffer;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  mime: string;
+  sha256: string;
+  size_bytes: number;
+  uploaded_by: string | null;
+}
+
+export interface BlogPosts {
+  author_id: string | null;
+  body_md: string;
+  category: string;
+  content_updated_at: Timestamp | null;
+  cover_image_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  publish_at: Timestamp | null;
+  slug: string;
+  status: string;
+  summary: string;
+  symbols: Generated<string[]>;
+  title: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface CalendarRemindersSent {
   created_at: Generated<Timestamp>;
   event_key: string;
@@ -121,6 +148,18 @@ export interface CompanyProfiles {
   source: string;
   symbol: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface CompanyShareholders {
+  ingested_at: Generated<Timestamp>;
+  owner_code: string | null;
+  owner_name: string;
+  owner_type: string | null;
+  percentage: Numeric;
+  position: string | null;
+  public_date: string;
+  quantity: number;
+  symbol: string;
 }
 
 export interface ConditionalOrders {
@@ -239,6 +278,18 @@ export interface FinancialStatements {
   statement: string;
   symbol: string;
   value: Numeric;
+}
+
+export interface ForeignFlowsDaily {
+  buy_value: number;
+  buy_volume: number;
+  date: string;
+  ingested_at: Generated<Timestamp>;
+  room_remaining: number | null;
+  sell_value: number;
+  sell_volume: number;
+  source: Generated<string>;
+  symbol: string;
 }
 
 export interface FutureDetails {
@@ -677,7 +728,9 @@ export interface Users {
 }
 
 export interface UserSettings {
+  board_columns: Json | null;
   dashboard_layout: Json;
+  onboarding_done: Generated<boolean>;
   public_performance: Generated<boolean>;
   start_page: Generated<string>;
   updated_at: Generated<Timestamp>;
@@ -714,10 +767,13 @@ export interface DB {
   auth_tokens: AuthTokens;
   backtest_results: BacktestResults;
   backtest_runs: BacktestRuns;
+  blog_images: BlogImages;
+  blog_posts: BlogPosts;
   calendar_reminders_sent: CalendarRemindersSent;
   cash_balances: CashBalances;
   chart_layouts: ChartLayouts;
   company_profiles: CompanyProfiles;
+  company_shareholders: CompanyShareholders;
   conditional_orders: ConditionalOrders;
   continuous_futures: ContinuousFutures;
   corporate_action_observations: CorporateActionObservations;
@@ -727,6 +783,7 @@ export interface DB {
   financial_fetch_state: FinancialFetchState;
   financial_items: FinancialItems;
   financial_statements: FinancialStatements;
+  foreign_flows_daily: ForeignFlowsDaily;
   future_details: FutureDetails;
   futures_balances: FuturesBalances;
   futures_positions: FuturesPositions;
