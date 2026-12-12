@@ -206,7 +206,7 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 ## 6j. Trang chủ `/` và tin tức (`src/pages/home/`, `src/news/`, F-22, F-29)
 
 - `IndexRoute`: người đã đăng nhập chuyển `/dashboard` trừ khi `user_settings.startPage = "home"` (`useUserSettings`, BR-118; chọn ở `/account` → `StartPageSetting`); khách và người chọn trang chủ thấy `HomePage`. `IndexRoute` truyền `isGuest` xuống: `HomePage` không tự gọi `useMe` (một observer thứ hai sẽ refetch `/auth/me` lỗi ở mỗi lần mount và tạo vòng lặp skeleton ↔ trang).
-- `HomePage` theo thứ tự §17.3: chỉ số chính (dải `IndexStrip` trên header) → `Toàn cảnh` (tab nhóm, `BreadthBar`, `Heatmap` thu gọn, link `Xem toàn cảnh thị trường →`) → `HomeNewsBlock` (6 tin `vn`, ẩn khi rỗng, BR-119) → blog (chưa có F-30, ẩn) → cột phải top 5 mã (≥ 1 tỷ đ) và `SignUpInvite` cho khách.
+- `HomePage` theo thứ tự §17.3: chỉ số chính (dải `IndexStrip` trên header) → `Toàn cảnh` (tab nhóm, `BreadthBar`, `Heatmap` thu gọn, link `Xem toàn cảnh thị trường →`) → `HomeNewsBlock` (6 tin `vn`, ẩn khi rỗng, BR-119) → `HomeBlogBlock` ("Bài viết mới", 3 bài mới nhất qua `GET /blog/posts?limit=3`, link "Xem blog →", ẩn khi chưa có bài) → cột phải top 5 mã (≥ 1 tỷ đ) và `SignUpInvite` cho khách.
 - Trang mã: `RelatedNews` (5 tin của mã, ẩn khi không có; link `/news?symbol=`).
 - Dashboard: widget `news` (`NewsWidget`, chọn khu vực, lưu trong `localStorage` `gemtrade:news-widget-region`); `TopMoversWidget` cũng áp ngưỡng 1 tỷ đ.
 - Khi đi qua Caddy, `/`, `/news`, `/market` đến từ `GET /api/v1/page/*` với thẻ SEO và đoạn HTML tĩnh; React thay đoạn đó khi mount (BR-159, `04-api-and-contracts.md`).

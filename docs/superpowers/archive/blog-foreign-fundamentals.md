@@ -102,9 +102,16 @@ Each was proven by mutating the code, watching the named test fail, and restorin
 
 ## Deferred
 
-- The home page "latest blog posts" block (business spec §17.3, BR-119) is still hidden: it was not in the S14 plan.
 - Live check of `foreign.G1` on a trading day; one-time `sync-foreign-flows --backfill-from 2026-05-01`; one real `sync-financials` run to compare shareholder fields.
-- Final review minors: the poller fires each round back to back with no pacing (about 66 min per HNX/UPCoM symbol, not 15); `ForeignStore.write` is a blocking Valkey call inside the ingestor event loop; "Đăng ngay" on an already published post resets `publish_at`; a stored `board_columns` that no longer parses (a removed column id) makes `GET`/`PUT /me/settings` answer 500.
-- Part B minors: holiday weekday run spends quota, manual same-day run before 15:30 stores a partial day, an empty calendar range is silent, foreign silently off when `--primary` ≠ `dnse`, duplicate shareholder rows keep the old list.
+- Final review minor left: `ForeignStore.write` is a blocking Valkey call inside the ingestor event loop (one local round trip per HOSE foreign frame). Each HNX/UPCoM symbol is still refreshed only about every 66 min: that is the 1,000/h budget, not a bug.
+- Part B minors left: a manual same-day run before 15:30 stores a partial day, an empty calendar range is silent, duplicate shareholder rows keep the old list.
 - Part C minors: no extra rate-limit tier for admin post writes; `/blog/` and deep `/blog/a/b` show the API 404.
-- Part D minors: focus management and Esc for the column panel and tour, tab `aria-controls`; negative bars clipped to zero in `TrendChart`; `BoardTable` default column list vs the panel default (identical today); `ForeignTopBlock` plain `<a>`; draft delete without confirmation.
+- Part D minors left: focus management and Esc for the column panel and tour, tab `aria-controls`; `BoardTable` default column list vs the panel default (identical today); `ForeignTopBlock` plain `<a>`.
+
+## Follow-ups done after the final review
+
+- `sync-foreign-flows` skips a day the calendar marks as non-trading (no quota spent); the ingestor warns when `--foreign-exchanges` is set but `--primary` is not `dnse`.
+- The poller waits `FOREIGN_POLL_PACE_S = 3.6` s after each request instead of bursting the hourly budget.
+- "Đăng ngay" on an already published post keeps its `publish_at`; a stored `board_columns` that no longer parses reads as `null` (default) instead of a 500.
+- `TrendChart` draws losses below a zero line (`fill-down`); deleting a draft asks "Xóa hẳn?" first.
+- Home page block "Bài viết mới" (`HomeBlogBlock`, 3 newest posts, hidden while empty) completes business spec §17.3 / BR-119.
