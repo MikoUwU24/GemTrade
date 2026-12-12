@@ -3,7 +3,7 @@ import {
   problemSchema,
   updateUserSettingsSchema,
   userSettingsSchema,
-  type StartPage,
+  type UpdateUserSettings,
   type UserSettings,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -22,11 +22,21 @@ export interface SettingsRoutesOptions {
 
 interface SaveUserSettingsInput {
   readonly userId: string;
-  readonly publicPerformance: boolean;
-  /** Undefined keeps the stored value (clients written before S12 do not send it). */
-  readonly startPage?: StartPage;
+  /** Every undefined field keeps the stored value: older clients and single-purpose saves send a subset. */
+  readonly changes: UpdateUserSettings;
   readonly now: Date;
 }
+
+const SETTINGS_COLUMNS = ["public_performance", "start_page", "board_columns", "onboarding_done"] as const;
+
+interface SettingsRow {
+  readonly public_performance: boolean;
+  readonly start_page: string;
+  readonly board_columns: unknown;
+  readonly onboarding_done: boolean;
+}
+
+const DEFAULT_ROW: SettingsRow = { public_performance: false, start_page: "dashboard", board_columns: null, onboarding_done: false };
 
 const HTTP_OK = 200;
 const PROBLEMS = {
@@ -39,37 +49,47 @@ const PROBLEMS = {
 async function findUserSettings(db: Kysely<DB>, userId: string): Promise<UserSettings> {
   const row = await db
     .selectFrom("user_settings")
-    .select(["public_performance", "start_page"])
+    .select(SETTINGS_COLUMNS)
     .where("user_id", "=", userId)
     .executeTakeFirst();
-  return toUserSettings(row ?? { public_performance: false, start_page: "dashboard" });
+  return toUserSettings(row ?? DEFAULT_ROW);
 }
 
-function toUserSettings(row: { readonly public_performance: boolean; readonly start_page: string }): UserSettings {
-  return userSettingsSchema.parse({ publicPerformance: row.public_performance, startPage: row.start_page });
+function toUserSettings(row: SettingsRow): UserSettings {
+  return userSettingsSchema.parse({
+    publicPerformance: row.public_performance,
+    startPage: row.start_page,
+    boardColumns: row.board_columns,
+    onboardingDone: row.onboarding_done,
+  });
+}
+
+function changedColumns(changes: UpdateUserSettings) {
+  return {
+    ...(changes.publicPerformance === undefined ? {} : { public_performance: changes.publicPerformance }),
+    ...(changes.startPage === undefined ? {} : { start_page: changes.startPage }),
+    ...(changes.boardColumns === undefined
+      ? {}
+      : { board_columns: changes.boardColumns === null ? null : JSON.stringify(changes.boardColumns) }),
+    ...(changes.onboardingDone === undefined ? {} : { onboarding_done: changes.onboardingDone }),
+  };
 }
 
 async function saveUserSettings(
   db: Kysely<DB>,
   input: SaveUserSettingsInput,
 ): Promise<UserSettings> {
+  const changes = changedColumns(input.changes);
   const saved = await db
     .insertInto("user_settings")
     .values({
       user_id: input.userId,
       dashboard_layout: JSON.stringify(DEFAULT_DASHBOARD_LAYOUT),
-      public_performance: input.publicPerformance,
-      ...(input.startPage === undefined ? {} : { start_page: input.startPage }),
+      ...changes,
       updated_at: input.now,
     })
-    .onConflict((oc) =>
-      oc.column("user_id").doUpdateSet({
-        public_performance: input.publicPerformance,
-        ...(input.startPage === undefined ? {} : { start_page: input.startPage }),
-        updated_at: input.now,
-      }),
-    )
-    .returning(["public_performance", "start_page"])
+    .onConflict((oc) => oc.column("user_id").doUpdateSet({ ...changes, updated_at: input.now }))
+    .returning(SETTINGS_COLUMNS)
     .executeTakeFirstOrThrow();
   return toUserSettings(saved);
 }
@@ -100,13 +120,9 @@ export const settingsRoutes: FastifyPluginAsyncZod<SettingsRoutesOptions> = asyn
       },
     },
     async (request) => {
-      const result = await saveUserSettings(db, {
-        userId: requireAuth(request).userId,
-        publicPerformance: request.body.publicPerformance,
-        startPage: request.body.startPage,
-        now: clock(),
-      });
-      await bumpLeaderboardGeneration(redis);
+      const result = await saveUserSettings(db, { userId: requireAuth(request).userId, changes: request.body, now: clock() });
+      // Only the opt-in changes leaderboard membership; layout and tour saves leave its cache alone.
+      if (request.body.publicPerformance !== undefined) await bumpLeaderboardGeneration(redis);
       return result;
     },
   );

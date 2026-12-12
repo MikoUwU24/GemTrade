@@ -161,7 +161,8 @@ export const userSettingsSchema = z.object({
 });
 
 export const updateUserSettingsSchema = z.object({
-  publicPerformance: z.boolean(),
+  /** Optional since S14 (a tour or board-layout save sends only its own field); omitted keeps the stored value. */
+  publicPerformance: z.boolean().optional(),
   /** Optional so clients written before S12 keep working; omitted keeps the stored value. */
   startPage: startPageSchema.optional(),
   boardColumns: boardColumnsSchema.nullable().optional(),
