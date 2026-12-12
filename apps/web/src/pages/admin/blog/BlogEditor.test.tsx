@@ -87,6 +87,15 @@ describe("BlogEditor actions and uploads (F-30, BR-155, BR-157)", () => {
     });
   });
 
+  it("refuses to schedule without a time and sends nothing (no orphan draft)", async () => {
+    const { send } = renderEditor([route("POST", "/admin/blog/posts", () => POST)]);
+    fireEvent.change(screen.getByLabelText("Tiêu đề"), { target: { value: "Bài mới" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lên lịch" }));
+    await advance(0);
+    expect(screen.getByRole("alert").textContent).toBe("Chọn thời điểm đăng trước khi lên lịch.");
+    expect(send).not.toHaveBeenCalledWith("POST", "/admin/blog/posts", expect.anything());
+  });
+
   it("creates a draft with the typed fields", async () => {
     const { send } = renderEditor([route("POST", "/admin/blog/posts", () => POST)]);
     fireEvent.change(screen.getByLabelText("Tiêu đề"), { target: { value: "Bài mới" } });

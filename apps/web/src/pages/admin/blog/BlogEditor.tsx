@@ -1,5 +1,5 @@
 import { BLOG_CATEGORIES, BLOG_IMAGE_MIME_TYPES, type BlogCategory, type BlogPostAdmin, type BlogPostUpdate } from "@gemtrade/contracts";
-import { useCallback, useRef, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { messageForError } from "../../../auth/error-messages";
 import { vnLocalToIso } from "../../../lib/vn-date";
 import { useDebounced } from "../../../search/useDebounced";
@@ -104,7 +104,7 @@ function MetaFields({ fields, change }: { readonly fields: EditorFields; readonl
       <TextInput label="Mã liên quan (cách nhau bởi dấu phẩy)" value={fields.symbolsText} onChange={handleSymbols} />
       <label className="flex flex-col gap-1 text-sm">
         Lịch đăng (giờ Việt Nam)
-        <input type="datetime-local" value={fields.publishAtLocal} onChange={handlePublishAt} className={INPUT_CLASS} />
+        <input type="datetime-local" step={1} value={fields.publishAtLocal} onChange={handlePublishAt} className={INPUT_CLASS} />
       </label>
     </>
   );
@@ -116,9 +116,13 @@ export function BlogEditor({ post, onSaved }: { readonly post: BlogPostAdmin | n
   const save = useSavePost();
   const upload = useUploadImage();
   const handleBody = useCallback((bodyMd: string) => change({ bodyMd }), [change]);
+  const [missingSchedule, setMissingSchedule] = useState(false);
   const handleAction = useCallback(
     (action: Action) => {
       const publishAt = action === "schedule" ? vnLocalToIso(fields.publishAtLocal) ?? undefined : undefined;
+      // Checked here: a new post would otherwise be created as a draft before the schedule is refused.
+      setMissingSchedule(action === "schedule" && publishAt === undefined);
+      if (action === "schedule" && publishAt === undefined) return;
       save.mutate({ id: post?.id ?? null, fields: toPostFields(fields), action, ...(publishAt === undefined ? {} : { publishAt }) }, { onSuccess: onSaved });
     },
     [fields, onSaved, post?.id, save],
@@ -133,6 +137,7 @@ export function BlogEditor({ post, onSaved }: { readonly post: BlogPostAdmin | n
   return (
     <form className="flex flex-col gap-3" onSubmit={preventSubmit}>
       {error && <p role="alert" className="text-sm text-destructive">{messageForError(error)}</p>}
+      {missingSchedule && <p role="alert" className="text-sm text-destructive">Chọn thời điểm đăng trước khi lên lịch.</p>}
       <TextInput label="Tiêu đề" value={fields.title} onChange={changeTitle} />
       <TextInput label="Đường dẫn" value={fields.slug} onChange={changeSlug} />
       <MetaFields fields={fields} change={change} />

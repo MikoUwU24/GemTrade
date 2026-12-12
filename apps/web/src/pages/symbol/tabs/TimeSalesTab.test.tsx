@@ -54,6 +54,20 @@ describe("TimeSalesTab (F-23, BR-126, BR-127)", () => {
     expect(screen.getByText("Mua/bán chủ động theo cờ của nguồn")).toBeTruthy();
   });
 
+  it("scales prices by priceScale and leaves the previous session uncoloured", async () => {
+    renderWithApi(<TimeSalesTab symbol="FPT" priceScale={2} limits={{ ref: 4_700_000, ceil: 5_025_000, floor: 4_375_000 }} />, [
+      route("GET", CURRENT, () => ({ ...TAPE, rows: [{ ts: TS, price: 4_760_000, volume: 100, side: "B" }] })),
+      route("GET", PREVIOUS, () => ({ ...TAPE, session: "previous", date: "2030-03-07", rows: [{ ts: TS, price: 4_760_000, volume: 100, side: "B" }] })),
+    ]);
+    await advance(0);
+    const priceCell = () => screen.getAllByRole("row")[1]?.querySelectorAll("td")[1];
+    expect(priceCell()?.textContent).toBe("47.600,00");
+    expect(priceCell()?.className).toContain("text-up");
+    fireEvent.click(screen.getByRole("tab", { name: "Phiên trước" }));
+    await advance(0);
+    expect(priceCell()?.className).not.toMatch(/text-(up|down|ceil|floor|ref)/);
+  });
+
   it("polls every 5 s for today only, and pauses while the browser tab is hidden", async () => {
     const { send } = renderWithApi(<TimeSalesTab symbol="FPT" priceScale={0} />, [
       route("GET", CURRENT, () => TAPE),

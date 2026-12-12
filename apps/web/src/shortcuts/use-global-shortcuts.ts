@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isTyping } from "./is-typing";
+import { isInDialog, isTyping } from "./is-typing";
 import type { ShortcutContextValue } from "./shortcut-context";
 import { TIMEFRAME_KEYS } from "./shortcut-map";
 
@@ -33,12 +33,12 @@ function dispatchKey(key: string, shortcuts: Dispatcher): boolean {
   return true;
 }
 
-/** F-28 single-key shortcuts (spec §6.1); ignored while typing or with Ctrl/Meta/Alt. */
+/** F-28 single-key shortcuts (spec §6.1); ignored while typing, inside or behind a dialog, or with Ctrl/Meta/Alt. */
 export function useGlobalShortcuts(shortcuts: Dispatcher | null): void {
   useEffect(() => {
     if (shortcuts === null) return undefined;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target)) return;
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isTyping(event.target) || isInDialog(event.target)) return;
       if (dispatchKey(event.key, shortcuts)) event.preventDefault();
     };
     document.addEventListener("keydown", handleKeyDown);

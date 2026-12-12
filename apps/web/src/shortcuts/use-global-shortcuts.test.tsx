@@ -43,6 +43,23 @@ describe("global shortcuts (F-28, RF10)", () => {
     expect(open).toHaveBeenCalledWith("F");
   });
 
+  it("ignores keys from inside a dialog", () => {
+    const open = vi.fn();
+    const timeframe = vi.fn();
+    renderWithShortcuts({ openSearch: open, page: { timeframe } }, <div role="dialog" aria-label="Hộp thoại"><button type="button">Nút</button></div>);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Nút" }), { key: "2" });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Nút" }), { key: "f" });
+    expect(timeframe).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("ignores keys on the page while a modal is open", () => {
+    const timeframe = vi.fn();
+    renderWithShortcuts({ page: { timeframe } }, <div role="dialog" aria-modal="true" aria-label="Tour" />);
+    fireEvent.keyDown(document.body, { key: "2" });
+    expect(timeframe).not.toHaveBeenCalled();
+  });
+
   it("B and S open the ticket on the symbol page instead of search", () => {
     const open = vi.fn();
     const buy = vi.fn();

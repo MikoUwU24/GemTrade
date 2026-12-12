@@ -6,6 +6,7 @@ import { useMe } from "../../auth/use-me";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
 import { BreadthBar } from "../../market/BreadthBar";
 import { useWatchlists } from "../../watchlist/use-watchlists";
+import { useDebounced } from "../../search/useDebounced";
 import { visibleColumns } from "./board-columns";
 import { boardFilterOptions } from "./board-filters";
 import { BoardColumnsPanel } from "./columns/BoardColumnsPanel";
@@ -30,10 +31,17 @@ function useFilterOptions() {
   return boardFilterOptions(isVerified ? (watchlistsQuery.data ?? []) : []);
 }
 
-/** F-23 foreign net for the rendered rows only, polled while the board is open. */
-function useWindowForeignNet() {
+const WINDOW_SETTLE_MS = 300;
+const NO_SYMBOLS: readonly string[] = [];
+
+/**
+ * F-23 foreign net for the rendered rows only, polled while the board is open. The window settles
+ * for 300 ms first, so scrolling does not fire one request per row; nothing is fetched while the column is hidden.
+ */
+function useWindowForeignNet(isShown: boolean) {
   const [windowSymbols, setWindowSymbols] = useState<readonly string[]>([]);
-  const foreign = useForeignLatest(windowSymbols);
+  const settled = useDebounced(windowSymbols, WINDOW_SETTLE_MS);
+  const foreign = useForeignLatest(isShown ? settled : NO_SYMBOLS);
   const foreignNetOf = useCallback((symbol: string) => foreign.get(symbol)?.netValue, [foreign]);
   return { foreignNetOf, setWindowSymbols };
 }
@@ -45,9 +53,9 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
   const [peeked, setPeeked] = useState<string | null>(null);
   const togglePeek = useCallback((symbol: string) => setPeeked((current) => (current === symbol ? null : symbol)), []);
   const closePeek = useCallback(() => setPeeked(null), []);
-  const { foreignNetOf, setWindowSymbols } = useWindowForeignNet();
   const boardColumns = useBoardColumns();
   const shownColumns = useMemo(() => visibleColumns(boardColumns.columns), [boardColumns.columns]);
+  const { foreignNetOf, setWindowSymbols } = useWindowForeignNet(shownColumns.includes("foreignNet"));
 
   return (
     <main className="flex flex-col gap-3 p-3">

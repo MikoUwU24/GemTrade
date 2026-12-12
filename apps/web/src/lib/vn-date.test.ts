@@ -10,6 +10,7 @@ describe("VN date helpers", () => {
   it("converts a VN wall-clock datetime-local value to ISO UTC and back", () => {
     expect(vnLocalToIso("2030-03-10T08:30")).toBe("2030-03-10T01:30:00.000Z");
     expect(isoToVnLocal("2030-03-10T01:30:00.000Z")).toBe("2030-03-10T08:30");
+    expect(vnLocalToIso("2030-03-10T08:30:15")).toBe("2030-03-10T01:30:15.000Z");
   });
 
   it("returns null for an empty or malformed local value", () => {

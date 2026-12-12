@@ -29,6 +29,8 @@ export function TimeSalesTab({ symbol, priceScale, limits }: TimeSalesTabPropert
   const tape = useTimeSales(symbol, session);
   const formatPrice = useMemo(() => createPriceFormatter(priceScale), [priceScale]);
   const rows = tape.data?.rows ?? [];
+  // Ref, ceiling and floor are today's; the previous session's tape is not coloured against them.
+  const colourLimits = session === "current" ? limits : undefined;
   return (
     <div className="flex flex-col">
       <SegmentedTabs label="Phiên khớp lệnh" options={SESSION_OPTIONS} value={session} onChange={setSession} />
@@ -45,7 +47,7 @@ export function TimeSalesTab({ symbol, priceScale, limits }: TimeSalesTabPropert
                 // Identical trades (same ms, price, volume) are legitimate and the tape has no trade id, so the position is part of the key.
                 <tr key={`${String(row.ts)}-${String(index)}`} className="border-t">
                   <td className="px-2 py-1 text-left">{formatVnTime(row.ts)}</td>
-                  <td className={`px-2 py-1 ${limits ? priceColorClass(priceColor(row.price, limits)) : ""}`}>{formatPrice(row.price / DECIMAL_BASE ** priceScale)}</td>
+                  <td className={`px-2 py-1 ${colourLimits ? priceColorClass(priceColor(row.price, colourLimits)) : ""}`}>{formatPrice(row.price / DECIMAL_BASE ** priceScale)}</td>
                   <td className="px-2 py-1">{formatNumber(row.volume)}</td>
                   <td className={`px-2 py-1 font-semibold ${SIDE_CLASSES[row.side]}`}>{SIDE_LABELS[row.side]}</td>
                 </tr>

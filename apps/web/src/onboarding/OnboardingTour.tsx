@@ -14,6 +14,11 @@ interface Box {
   readonly height: number;
 }
 
+function sameBox(first: Box | null, second: Box | null): boolean {
+  if (first === null || second === null) return first === second;
+  return first.top === second.top && first.left === second.left && first.width === second.width && first.height === second.height;
+}
+
 /** Tracks the anchor's box; pages load asynchronously, so it keeps measuring while the step is shown. */
 function useAnchorBox(anchor: string | null): Box | null {
   const [box, setBox] = useState<Box | null>(null);
@@ -22,7 +27,8 @@ function useAnchorBox(anchor: string | null): Box | null {
     const measure = () => {
       const element = document.querySelector(`[data-tour="${anchor}"]`);
       const rect = element?.getBoundingClientRect();
-      setBox(rect ? { top: rect.top - HIGHLIGHT_PAD, left: rect.left - HIGHLIGHT_PAD, width: rect.width + HIGHLIGHT_PAD * BOTH_SIDES, height: rect.height + HIGHLIGHT_PAD * BOTH_SIDES } : null);
+      const next = rect ? { top: rect.top - HIGHLIGHT_PAD, left: rect.left - HIGHLIGHT_PAD, width: rect.width + HIGHLIGHT_PAD * BOTH_SIDES, height: rect.height + HIGHLIGHT_PAD * BOTH_SIDES } : null;
+      setBox((current) => (sameBox(current, next) ? current : next));
     };
     measure();
     const timer = setInterval(measure, MEASURE_INTERVAL_MS);
