@@ -1,0 +1,29 @@
+{
+  "successful": true,
+  "data": [
+    {
+      "ownerName": "Quỹ Đầu tư Mẫu",
+      "ownerNameEn": "Sample Fund",
+      "ownerCode": "QMAU",
+      "positionName": "Cổ đông lớn",
+      "positionNameEn": "Major shareholder",
+      "quantity": 123456789,
+      "percentage": 0.081234,
+      "ownerType": "ORGANIZATION",
+      "updateDate": "2026-12-01",
+      "publicDate": "2026-11-20"
+    },
+    {
+      "ownerName": "Nguyễn Văn Mẫu",
+      "ownerNameEn": null,
+      "ownerCode": null,
+      "positionName": null,
+      "positionNameEn": null,
+      "quantity": "85000000",
+      "percentage": "0.055",
+      "ownerType": "INDIVIDUAL",
+      "updateDate": "2026-11-19",
+      "publicDate": "2026-11-18T17:00:00Z"
+    }
+  ]
+}

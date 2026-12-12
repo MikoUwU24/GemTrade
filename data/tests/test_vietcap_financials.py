@@ -12,6 +12,7 @@ from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.vietcap_financials import (
     DEFAULT_BASE_URL,
     FinancialsSource,
+    RawShareholder,
     VietcapFinancials,
 )
 
@@ -33,6 +34,8 @@ def _fixture_transport() -> httpx.MockTransport:
         path = request.url.path
         parts = path.removeprefix("/api/iq-insight-service/v1/company/").split("/")
         symbol = parts[0]
+        if parts == ["FPT", "shareholder"]:
+            return httpx.Response(200, content=_load_fixture_bytes("shareholder_fpt.json"))
         if path.endswith("/financial-statement/metrics"):
             fixture_name = "metrics.json" if symbol == "FPT" else f"{symbol}_metrics.json"
             return httpx.Response(
@@ -56,6 +59,63 @@ def _fixture_transport() -> httpx.MockTransport:
         return httpx.Response(404, text="not found")
 
     return httpx.MockTransport(handle)
+
+
+def test_shareholders_parse_fraction_public_date_and_respect_global_interval() -> None:
+    delays = []
+    source = VietcapFinancials(
+        _mock_client(_fixture_transport()), clock=lambda: 0.0, sleep=delays.append
+    )
+    source.profile("FPT")
+    assert source.shareholders("FPT") == [
+        RawShareholder(
+            owner_name="Quỹ Đầu tư Mẫu",
+            owner_code="QMAU",
+            position="Cổ đông lớn",
+            quantity=123_456_789,
+            percentage=Decimal("0.081234"),
+            owner_type="ORGANIZATION",
+            public_date=date(2026, 11, 20),
+        ),
+        RawShareholder(
+            owner_name="Nguyễn Văn Mẫu",
+            owner_code=None,
+            position=None,
+            quantity=85_000_000,
+            percentage=Decimal("0.055"),
+            owner_type="INDIVIDUAL",
+            public_date=date(2026, 11, 19),
+        ),
+    ]
+    source.statements("FPT", "INCOME_STATEMENT")
+    assert delays == [10.0, 10.0]
+    assert source.shareholders_skipped == 0
+
+
+def test_shareholders_count_and_skip_rows_with_missing_identity_or_invalid_amounts() -> None:
+    first = json.loads(_load_fixture_bytes("shareholder_fpt.json"))["data"][0]
+    bad = [
+        {"ownerName": " "},
+        {"publicDate": None},
+        {"quantity": -1},
+        {"percentage": "NaN"},
+        {"percentage": 1.01},
+        {"quantity": 3.5},
+    ]
+    payload = {"successful": True, "data": [first, *[{**first, **patch} for patch in bad]]}
+    handler = httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
+    source = VietcapFinancials(_mock_client(handler))
+    assert [row.owner_code for row in source.shareholders("FPT")] == ["QMAU"]
+    assert source.shareholders_skipped == 6
+
+
+@pytest.mark.parametrize("invalid", [[{"ownerName": "Missing date"}], {"rows": []}])
+def test_invalid_shareholders_snapshot_is_not_treated_as_empty(invalid: object) -> None:
+    handler = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"successful": True, "data": invalid})
+    )
+    with pytest.raises(SourceUnavailable):
+        VietcapFinancials(_mock_client(handler)).shareholders("FPT")
 
 
 def test_parses_years_and_quarters() -> None:

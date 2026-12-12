@@ -19,6 +19,7 @@ from gemtrade_data.adapters.vietcap_financials import (
     VN_TZ,
     FinancialItem,
     RawProfile,
+    RawShareholder,
     RawStatements,
     Section,
     VietcapFinancials,
@@ -49,6 +50,8 @@ def _fixture_adapter() -> VietcapFinancials:
         path = request.url.path
         parts = path.removeprefix("/api/iq-insight-service/v1/company/").split("/")
         symbol = parts[0]
+        if parts == ["FPT", "shareholder"]:
+            return httpx.Response(200, content=_load_fixture_bytes("shareholder_fpt.json"))
         if path.endswith("/financial-statement/metrics"):
             fixture_name = "metrics.json" if symbol == "FPT" else f"{symbol}_metrics.json"
             return httpx.Response(200, content=_load_fixture_bytes(fixture_name))
@@ -131,9 +134,14 @@ class FakeFinancialsSource:
         self._bundles = dict(bundles)
         self._items = items if items is not None else _fixture_adapter().metrics()
         self._fail_symbols = dict(fail_symbols or {})
+        self.holders: list[RawShareholder] = []
+        self.shareholders_skipped = 0
         self.metrics_calls = 0
         self.statement_calls: list[tuple[str, Section]] = []
         self.profile_calls: list[str] = []
+
+    def shareholders(self, symbol: str) -> list[RawShareholder]:
+        return self.holders
 
     def metrics(self) -> list[FinancialItem]:
         self.metrics_calls += 1
@@ -180,6 +188,95 @@ def fin_db(db_conn: psycopg.Connection) -> Iterator[psycopg.Connection]:
 
 def _make_bronze(tmp_path: Path) -> BronzeWriter:
     return BronzeWriter(f"file://{tmp_path}", now=lambda: BASE_NOW)
+
+
+@pytest.mark.db
+def test_shareholders_replace_the_previous_snapshot(
+    fin_db: psycopg.Connection, tmp_path: Path
+) -> None:
+    _seed_stocks(fin_db, ["FPT"])
+    source = FakeFinancialsSource({"FPT": _load_fixture_symbol("FPT")})
+    source.holders = _fixture_adapter().shareholders("FPT")
+    options = SyncOptions(symbols=["FPT"], now=lambda: BASE_NOW)
+    result = sync_financials(fin_db, source, _make_bronze(tmp_path), options)
+    assert result.detail["shareholders_failed"] == []
+    assert fin_db.execute("SELECT count(*) FROM company_shareholders").fetchone() == (2,)
+    source.holders = [replace(source.holders[0], quantity=123)]
+    source.shareholders_skipped = 2
+    again = sync_financials(fin_db, source, _make_bronze(tmp_path), options)
+    assert again.detail["shareholders_skipped"] == 2
+    rows = fin_db.execute(
+        "SELECT symbol,owner_name,owner_code,position,quantity,percentage,owner_type,public_date"
+        " FROM company_shareholders"
+    ).fetchall()
+    assert rows == [
+        (
+            "FPT",
+            "Quỹ Đầu tư Mẫu",
+            "QMAU",
+            "Cổ đông lớn",
+            123,
+            Decimal("0.081234"),
+            "ORGANIZATION",
+            datetime(2026, 11, 20).date(),
+        )
+    ]
+
+
+@pytest.mark.db
+def test_valid_empty_shareholders_clears_only_the_target_stock(
+    fin_db: psycopg.Connection, tmp_path: Path
+) -> None:
+    _seed_stocks(fin_db, ["FPT", "VCB"])
+    fin_db.execute(
+        "INSERT INTO company_shareholders(symbol,owner_name,quantity,percentage,public_date)"
+        " SELECT symbol,'Previous',1,0.01,'2025-12-31' FROM instruments"
+    )
+    source = FakeFinancialsSource({"FPT": _load_fixture_symbol("FPT")})
+    result = sync_financials(
+        fin_db, source, _make_bronze(tmp_path), SyncOptions(symbols=["FPT"], now=lambda: BASE_NOW)
+    )
+    assert result.status == "success"
+    assert fin_db.execute("SELECT symbol FROM company_shareholders").fetchall() == [("VCB",)]
+
+
+@pytest.mark.db
+@pytest.mark.parametrize("failure", ["offline", "duplicate"])
+def test_shareholders_failure_keeps_old_snapshot_and_committed_statements(
+    fin_db: psycopg.Connection, tmp_path: Path, failure: str
+) -> None:
+    _seed_stocks(fin_db, ["FPT"])
+    fin_db.execute(
+        "INSERT INTO company_shareholders(symbol,owner_name,quantity,percentage,public_date)"
+        " VALUES ('FPT','Previous',1,0.01,'2025-12-31')"
+    )
+    fin_db.commit()
+
+    class UnavailableHolders(FakeFinancialsSource):
+        def shareholders(self, symbol: str) -> list[RawShareholder]:
+            with psycopg.connect(
+                os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+            ) as other:
+                assert other.execute(
+                    "SELECT 1 FROM financial_statements WHERE symbol='FPT' LIMIT 1"
+                ).fetchone() == (1,)
+            if failure == "offline":
+                raise SourceUnavailable("no shareholder snapshot")
+            holder = _fixture_adapter().shareholders("FPT")[0]
+            return [holder, holder]
+
+    source = UnavailableHolders({"FPT": _load_fixture_symbol("FPT")})
+    outcome = sync_financials(
+        fin_db, source, _make_bronze(tmp_path), SyncOptions(symbols=["FPT"], now=lambda: BASE_NOW)
+    )
+    assert outcome.status == "partial"
+    assert outcome.detail["shareholders_failed"] == ["FPT"]
+    assert outcome.detail["symbols_failed"] == [] and outcome.detail["symbols_ok"] == 1
+    assert outcome.rows > 0
+    assert fin_db.execute("SELECT owner_name FROM company_shareholders").fetchall() == [
+        ("Previous",)
+    ]
+    assert fin_db.execute("SELECT status FROM financial_fetch_state").fetchall() == [("ok",)]
 
 
 @pytest.mark.db
