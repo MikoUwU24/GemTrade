@@ -2,6 +2,8 @@ import {
   BLOG_MARKET_VIEW_DISCLAIMER,
   type BlogCategory,
   type BlogPostAdmin,
+  type BlogPostPublic,
+  type BlogPostSummary,
   type BlogState,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -18,6 +20,8 @@ export interface BlogCursor {
   readonly id: string;
 }
 
+const SCHEDULED = "scheduled";
+const PUBLISH_AT = "blog_posts.publish_at";
 const PG_TIMESTAMPTZ_TEXT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2})?$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -45,12 +49,12 @@ export function postState(row: { readonly status: string; readonly publish_at: D
   if (row.publish_at === null) {
     throw new Error(`Blog post with status ${row.status} has no publish_at; the table CHECK should prevent this.`);
   }
-  return new Date(row.publish_at).getTime() <= now.getTime() ? "published" : "scheduled";
+  return new Date(row.publish_at).getTime() <= now.getTime() ? "published" : SCHEDULED;
 }
 
 /** The SQL twin of postState(...) === "published"; every public query goes through it (R5, BR-156). */
 export function publishedFilter(eb: ExpressionBuilder<DB, "blog_posts">, now: Date) {
-  return eb.and([eb("blog_posts.status", "=", "scheduled"), eb("blog_posts.publish_at", "<=", now)]);
+  return eb.and([eb("blog_posts.status", "=", SCHEDULED), eb(PUBLISH_AT, "<=", now)]);
 }
 
 export function disclaimerFor(category: string): typeof BLOG_MARKET_VIEW_DISCLAIMER | null {
@@ -115,8 +119,8 @@ export async function adminPostRows(
     .orderBy("blog_posts.id", "desc")
     .limit(filter.limit);
   if (state === "draft" || state === "hidden") query = query.where("blog_posts.status", "=", state);
-  if (state === "published") query = query.where("blog_posts.status", "=", "scheduled").where("blog_posts.publish_at", "<=", now);
-  if (state === "scheduled") query = query.where("blog_posts.status", "=", "scheduled").where("blog_posts.publish_at", ">", now);
+  if (state === "published") query = query.where("blog_posts.status", "=", SCHEDULED).where(PUBLISH_AT, "<=", now);
+  if (state === SCHEDULED) query = query.where("blog_posts.status", "=", SCHEDULED).where(PUBLISH_AT, ">", now);
   if (cursor !== null) query = query.where(beforeCursor("blog_posts.created_at", cursor));
   return query.execute();
 }
@@ -138,6 +142,64 @@ export async function imageExists(db: Kysely<DB>, id: string): Promise<boolean> 
 }
 
 /** Keyset condition over (timestamp column, id), newest first. */
-export function beforeCursor(column: "blog_posts.created_at" | "blog_posts.publish_at", cursor: BlogCursor) {
+export function beforeCursor(column: "blog_posts.created_at" | typeof PUBLISH_AT, cursor: BlogCursor) {
   return sql<boolean>`(${sql.ref(column)}, blog_posts.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`;
+}
+
+export interface PublicListFilter {
+  readonly category: BlogCategory | undefined;
+  readonly symbol: string | undefined;
+  readonly cursor: BlogCursor | null;
+  readonly limit: number;
+  readonly now: Date;
+}
+
+export type PublishedRow = BlogPostWithAuthor & { readonly sort_key: string };
+
+/** Published only (R5), newest publish_at first; `sort_key` is the publish_at text for the next cursor. */
+export async function publishedPostRows(db: Kysely<DB>, filter: PublicListFilter): Promise<PublishedRow[]> {
+  let query = postsWithAuthor(db)
+    .select((eb) => eb.cast<string>(PUBLISH_AT, "text").as("sort_key"))
+    .where((eb) => publishedFilter(eb, filter.now))
+    .orderBy(PUBLISH_AT, "desc")
+    .orderBy("blog_posts.id", "desc")
+    .limit(filter.limit);
+  if (filter.category !== undefined) query = query.where("blog_posts.category", "=", filter.category);
+  if (filter.symbol !== undefined) query = query.where(sql<boolean>`blog_posts.symbols @> ARRAY[${filter.symbol}]::text[]`);
+  if (filter.cursor !== null) query = query.where(beforeCursor(PUBLISH_AT, filter.cursor));
+  return query.execute();
+}
+
+export async function findPublishedPost(db: Kysely<DB>, slug: string, now: Date): Promise<BlogPostWithAuthor | undefined> {
+  return postsWithAuthor(db)
+    .where("blog_posts.slug", "=", slug)
+    .where((eb) => publishedFilter(eb, now))
+    .executeTakeFirst();
+}
+
+export function toPostSummary(row: BlogPostWithAuthor): BlogPostSummary {
+  if (row.publish_at === null) throw new Error(`Published post ${row.id} has no publish_at.`);
+  return {
+    id: row.id,
+    title: row.title,
+    slug: row.slug,
+    summary: row.summary,
+    category: row.category as BlogCategory,
+    symbols: row.symbols,
+    publishedAt: iso(row.publish_at),
+    cover: coverOf(row.cover_image_id),
+    author: row.author_name === null ? null : { displayName: row.author_name },
+    contentUpdatedAt: isoOrNull(row.content_updated_at),
+  };
+}
+
+export function toPublicPost(row: BlogPostWithAuthor, html: string): BlogPostPublic {
+  return { ...toPostSummary(row), html, disclaimer: disclaimerFor(row.category) };
+}
+
+export async function findImage(
+  db: Kysely<DB>,
+  id: string,
+): Promise<{ readonly mime: string; readonly bytes: Buffer } | undefined> {
+  return db.selectFrom("blog_images").select(["mime", "bytes"]).where("id", "=", id).executeTakeFirst();
 }

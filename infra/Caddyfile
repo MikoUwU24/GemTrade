@@ -15,7 +15,7 @@ localhost {
 		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007}
 	}
 
-	@publicPages path /news /market
+	@publicPages path /news /market /blog /blog/*
 	handle @publicPages {
 		rewrite * /api/v1/page{path}
 		reverse_proxy host.docker.internal:{$EDGE_API_PORT:3007}
