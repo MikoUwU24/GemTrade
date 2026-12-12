@@ -484,8 +484,14 @@ def _sync_shareholders(
         _replace_shareholders(conn, symbol, holders)
     except (SourceUnavailable, SourceSymbolError, psycopg.IntegrityError, psycopg.DataError) as exc:
         acc.shareholders_failed.append(symbol)
-        logger.warning("shareholders_failed for %s: %s", symbol, type(exc).__name__)
+        logger.warning("shareholders_failed for %s: %s: %s", symbol, type(exc).__name__, exc)
     finally:
+        if source.shareholders_skipped:
+            logger.warning(
+                "shareholders for %s: %d malformed rows skipped",
+                symbol,
+                source.shareholders_skipped,
+            )
         acc.shareholders_skipped += source.shareholders_skipped
 
 

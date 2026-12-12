@@ -9,7 +9,12 @@ from urllib.parse import quote
 
 import httpx
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
+from gemtrade_data.adapters.base import (
+    SourceAuthError,
+    SourceQuotaError,
+    SourceSymbolError,
+    SourceUnavailable,
+)
 
 REQUEST_TIMEOUT_SEC = 30.0
 HTTP_BAD_REQUEST = 400
@@ -135,13 +140,15 @@ class DnseClient:
     @staticmethod
     def _unwrap(path: str, params: Mapping[str, str | int], response: httpx.Response) -> object:
         status = response.status_code
-        if status == HTTP_TOO_MANY_REQUESTS or status >= HTTP_SERVER_ERROR:
+        if status == HTTP_TOO_MANY_REQUESTS:
+            raise SourceQuotaError(f"DNSE returned HTTP {status} for {path}; wait and retry")
+        if status >= HTTP_SERVER_ERROR:
             raise SourceUnavailable(f"DNSE returned HTTP {status} for {path}; wait and retry")
         if status >= HTTP_CLIENT_ERROR:
             detail = _error_detail(response)
             text = " ".join((detail.get("message", ""), detail.get("error", ""))).lower()
             if status == HTTP_FORBIDDEN and "quota" in text:
-                raise SourceUnavailable(
+                raise SourceQuotaError(
                     f"DNSE quota exceeded for {path}; rerun with --incremental after the quota "
                     "resets"
                 )

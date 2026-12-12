@@ -1,5 +1,6 @@
 """One cumulative snapshot per listed stock and Vietnam trading day (BR-125)."""
 
+import logging
 import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -7,7 +8,7 @@ from datetime import date
 
 import psycopg
 
-from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceQuotaError, SourceSymbolError, SourceUnavailable
 from gemtrade_data.adapters.dnse_source import build_dnse_client
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts import ForeignFlow
@@ -25,6 +26,7 @@ BATCH_SIZE = 200
 MAX_FAILURE_SAMPLES = 20
 REQUEST_INTERVAL_SECONDS = 3600 / FOREIGN_HOURLY_LIMIT
 JOB_NAME = "foreign_flows"
+logger = logging.getLogger(__name__)
 
 
 def build_foreign_fetch(
@@ -124,6 +126,19 @@ class _Progress:
         )
 
 
+def _resume_hint(
+    days: Sequence[date], day_index: int, rest: Sequence[str], requested: Sequence[str] | None
+) -> str:
+    """Every unserved (symbol, day): the rest of this day, then any later days in the range."""
+    hint = f"--date {days[day_index]} --symbols {','.join(rest)}"
+    later = days[day_index + 1 :]
+    if later:
+        hint += f"; then --backfill-from {later[0]} --date {later[-1]}"
+        if requested is not None:
+            hint += f" --symbols {','.join(dict.fromkeys(requested))}"
+    return hint
+
+
 def _sync_dates(
     conn: psycopg.Connection,
     *,
@@ -133,13 +148,14 @@ def _sync_dates(
 ) -> JobOutcome:
     stocks = _listed_stocks(conn, symbols)
     progress = _Progress()
-    for day in days:
+    for day_index, day in enumerate(days):
         batch: list[ForeignFlow] = []
         for index, symbol in enumerate(stocks):
             try:
                 row = fetch(symbol, day)
-            except BudgetExhaustedError:
-                progress.resume = f"--date {day} --symbols {','.join(stocks[index:])}"
+            except (BudgetExhaustedError, SourceQuotaError) as exc:
+                logger.warning("foreign flows stopped at %s %s: %s", day, symbol, exc)
+                progress.resume = _resume_hint(days, day_index, stocks[index:], symbols)
                 _save_batch(conn, day, batch)
                 return progress.outcome()
             except (SourceUnavailable, SourceSymbolError):

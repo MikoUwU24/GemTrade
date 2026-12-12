@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from gemtrade_data.adapters.base import SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceQuotaError, SourceUnavailable
 from gemtrade_data.contracts._generated import Phase, SessionEvent
 from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.dnse_budget import RequestBudget
@@ -78,3 +78,33 @@ def test_stale_phase_cannot_spend_tomorrows_quota() -> None:
     clock.advance_to(NOW + 86_400_000)
     asyncio.run(poller.run_once())
     client.get.assert_not_called()
+
+
+def test_client_error_on_one_stock_does_not_block_the_rest(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    poller, client, store, _ = _poller(Phase.CONT)
+    client.get.side_effect = [
+        SourceAuthError("DNSE returned HTTP 404"),
+        {"foreigners": [{**ROW, "symbol": "ACV"}]},
+    ]
+    asyncio.run(poller.run_once())
+    assert "SHS" in caplog.text and "404" in caplog.text
+    assert store.write.call_args.args[0].symbol == "ACV"
+
+
+def test_source_quota_refusal_ends_the_round_and_retries_the_same_stock(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    poller, client, store, clock = _poller(Phase.CONT)
+    client.get.side_effect = [
+        SourceQuotaError("DNSE returned HTTP 429"),
+        {"foreigners": [{**ROW, "symbol": "SHS"}]},
+        {"foreigners": [{**ROW, "symbol": "ACV"}]},
+    ]
+    asyncio.run(poller.run_once())
+    assert client.get.call_count == 1 and "quota" in caplog.text
+    store.write.assert_not_called()
+    clock.advance_to(NOW + 60_000)
+    asyncio.run(poller.run_once())
+    assert [call.args[0].symbol for call in store.write.call_args_list] == ["SHS", "ACV"]

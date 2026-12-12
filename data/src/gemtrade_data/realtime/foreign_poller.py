@@ -7,7 +7,12 @@ from typing import Protocol
 
 import redis
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
+from gemtrade_data.adapters.base import (
+    SourceAuthError,
+    SourceQuotaError,
+    SourceSymbolError,
+    SourceUnavailable,
+)
 from gemtrade_data.adapters.dnse_client import DnseClient
 from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.contracts._generated import Phase
@@ -61,7 +66,12 @@ class ForeignPoller:
                 if not self._budget.try_acquire():
                     logger.warning("foreign budget exhausted; next symbol %s", symbol)
                     return
-                await asyncio.to_thread(self._poll, symbol)
+                try:
+                    await asyncio.to_thread(self._poll, symbol)
+                except SourceQuotaError as exc:
+                    # Not served: the next round starts again with this symbol.
+                    logger.warning("foreign poll refused by source quota at %s: %s", symbol, exc)
+                    return
             self._next = (self._next + 1) % len(self._symbols)
 
     def _poll(self, symbol: str) -> None:
@@ -69,6 +79,12 @@ class ForeignPoller:
             flow = fetch_foreign_day(self._client, symbol, self._clock.trading_date())
             if flow is not None:
                 self._store.write(flow)
+        except SourceQuotaError:
+            raise
+        except SourceAuthError as exc:
+            # DNSE maps every unexpected 4xx (404, odd 400s) here; one symbol must not
+            # block every symbol after it on each round.
+            logger.error("foreign poll rejected for %s: %s", symbol, exc)
         except (SourceUnavailable, SourceSymbolError, redis.RedisError) as exc:
             logger.warning("foreign poll failed for %s: %s", symbol, exc)
 

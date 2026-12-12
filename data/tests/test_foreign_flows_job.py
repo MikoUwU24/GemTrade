@@ -9,7 +9,7 @@ import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, TRUNCATE_SQL
 
 from gemtrade_data import cli
-from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.adapters.base import SourceAuthError, SourceQuotaError, SourceUnavailable
 from gemtrade_data.config import Settings
 from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.jobs import foreign_flows
@@ -161,8 +161,55 @@ def test_budget_exhaustion_stops_backfill_and_names_resume_point(
     result = backfill_foreign_flows(seeded, fetch=exhausted, start=DAY, end=MONDAY)
     assert calls == [("ACV", DAY), ("FPT", DAY)]
     assert result.status == "partial" and result.rows == 1
-    assert result.detail["resume"] == "--date 2026-12-11 --symbols FPT,SHS"
+    assert result.detail["resume"] == (
+        "--date 2026-12-11 --symbols FPT,SHS; then --backfill-from 2026-12-14 --date 2026-12-14"
+    )
     assert seeded.execute("SELECT symbol FROM foreign_flows_daily").fetchall() == [("ACV",)]
+
+
+def test_resume_on_the_last_day_keeps_explicit_symbols_only_for_that_day(
+    seeded: psycopg.Connection,
+) -> None:
+    def exhausted(symbol: str, day: date) -> ForeignFlow:
+        if day == MONDAY and symbol == "SHS":
+            raise BudgetExhaustedError("hour spent")
+        return _snapshot(symbol, day)
+
+    result = backfill_foreign_flows(
+        seeded, fetch=exhausted, start=DAY, end=MONDAY, symbols=["FPT", "SHS"]
+    )
+    assert result.detail["resume"] == "--date 2026-12-14 --symbols SHS"
+
+
+def test_resume_for_later_days_repeats_explicit_symbols(seeded: psycopg.Connection) -> None:
+    def exhausted(symbol: str, day: date) -> ForeignFlow:
+        if day == DAY and symbol == "SHS":
+            raise BudgetExhaustedError("hour spent")
+        return _snapshot(symbol, day)
+
+    result = backfill_foreign_flows(
+        seeded, fetch=exhausted, start=DAY, end=MONDAY, symbols=["FPT", "SHS"]
+    )
+    assert result.detail["resume"] == (
+        "--date 2026-12-11 --symbols SHS; "
+        "then --backfill-from 2026-12-14 --date 2026-12-14 --symbols FPT,SHS"
+    )
+
+
+def test_source_quota_refusal_stops_like_the_local_budget(seeded: psycopg.Connection) -> None:
+    calls = []
+
+    def refused(symbol: str, day: date) -> ForeignFlow:
+        calls.append(symbol)
+        if symbol == "FPT":
+            raise SourceQuotaError("DNSE returned HTTP 429")
+        return _snapshot(symbol, day)
+
+    result = sync_foreign_flows(seeded, fetch=refused, day=DAY)
+    assert calls == ["ACV", "FPT"]
+    assert result.status == "partial" and result.rows == 1
+    assert result.detail["resume"] == "--date 2026-12-11 --symbols FPT,SHS"
+    assert result.detail["failed"] == 0
 
 
 def test_completed_batch_survives_auth_failure(seeded: psycopg.Connection) -> None:

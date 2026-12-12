@@ -357,7 +357,8 @@ class Processor:
             else:
                 self._replay_clock.advance_to(tick.ts)
         self._ensure_trading_date()
-        if self._meta(tick.sym) is None:
+        meta = self._meta(tick.sym)
+        if meta is None:
             self._log_unknown(tick.sym)
             return
         key = stream_id_key(entry_id)
@@ -367,7 +368,8 @@ class Processor:
         if self._replay_clock is not None:
             self._reset_if_rewound(tick.sym, tick.ts, batch)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
-        batch.record_trade(tick)
+        if meta.kind != "index":  # Index ticks carry a volume delta but are not trades (BR-127).
+            batch.record_trade(tick)
         updates = self._bars.add(tick)
         batch.bar_updates.extend(updates)
         if self._alerts is not None:

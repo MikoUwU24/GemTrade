@@ -47,7 +47,7 @@ def test_list_is_trimmed_newest_first_with_ttl(valkey: redis.Redis, processor: P
     assert valkey.xpending("md:ticks", "processor")["pending"] == 0
 
 
-def test_zero_volume_ticks_are_not_trades_and_unknown_side_is_preserved(
+def test_zero_volume_and_index_ticks_are_not_trades_and_unknown_side_is_preserved(
     valkey: redis.Redis, processor: Processor
 ) -> None:
     unknown = _tick("FPT", T0, 47_600).model_copy(update={"side": Side.U})
@@ -58,6 +58,7 @@ def test_zero_volume_ticks_are_not_trades_and_unknown_side_is_preserved(
         [
             unknown,
             _tick("VNINDEX", T0, 125_000, 0),
+            _tick("VNINDEX", T0 + 1, 125_100, 3_000),
             _tick("FPT", T0 + 1, 47_600, 0),
             sold,
         ],
