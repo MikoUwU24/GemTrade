@@ -48,6 +48,11 @@ describe("AdminBlogPage (/admin/blog, F-30)", () => {
     fireEvent.change(screen.getByLabelText("Lọc trạng thái"), { target: { value: "draft" } });
     await waitFor(() => expect(send).toHaveBeenCalledWith("GET", "/admin/blog/posts?state=draft"));
     fireEvent.click(await screen.findByRole("button", { name: "Xóa nháp Nháp thử" }));
+    // One click only asks; a stray click must not delete the draft.
+    expect(send).not.toHaveBeenCalledWith("DELETE", `/admin/blog/posts/${DRAFT_ID}`);
+    fireEvent.click(screen.getByRole("button", { name: "Hủy xóa nháp Nháp thử" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xóa nháp Nháp thử" }));
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận xóa nháp Nháp thử" }));
     await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", `/admin/blog/posts/${DRAFT_ID}`));
   });
 

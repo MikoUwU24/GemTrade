@@ -11,6 +11,21 @@ type ListedPost = Omit<BlogPostAdmin, "bodyMd">;
 const NEW_POST = "new";
 const STATE_LABELS: Readonly<Record<BlogState, string>> = { draft: "Nháp", scheduled: "Đã lên lịch", published: "Đã đăng", hidden: "Đã ẩn" };
 
+function DeleteDraftButton({ title, onConfirm }: { readonly title: string; readonly onConfirm: () => void }) {
+  const [isAsking, setIsAsking] = useState(false);
+  const ask = useCallback(() => setIsAsking(true), []);
+  const cancel = useCallback(() => setIsAsking(false), []);
+  if (!isAsking) {
+    return <button type="button" onClick={ask} aria-label={`Xóa nháp ${title}`} className="text-destructive">Xóa</button>;
+  }
+  return (
+    <span className="inline-flex gap-2">
+      <button type="button" onClick={onConfirm} aria-label={`Xác nhận xóa nháp ${title}`} className="font-medium text-destructive">Xóa hẳn?</button>
+      <button type="button" onClick={cancel} aria-label={`Hủy xóa nháp ${title}`} className="text-muted-foreground">Hủy</button>
+    </span>
+  );
+}
+
 function PostRow({ post, onOpen, onDelete }: { readonly post: ListedPost; readonly onOpen: (id: string) => void; readonly onDelete: (id: string) => void }) {
   const handleOpen = useCallback(() => onOpen(post.id), [onOpen, post.id]);
   const handleDelete = useCallback(() => onDelete(post.id), [onDelete, post.id]);
@@ -23,7 +38,7 @@ function PostRow({ post, onOpen, onDelete }: { readonly post: ListedPost; readon
       <td className="px-2 py-1.5"><span className="rounded bg-accent px-1.5 py-0.5 text-xs">{STATE_LABELS[post.state]}</span></td>
       <td className="px-2 py-1.5 tabular-nums">{post.publishAt === null ? "—" : formatVnDate(post.publishAt)}</td>
       <td className="px-2 py-1.5">
-        {post.state === "draft" && <button type="button" onClick={handleDelete} aria-label={`Xóa nháp ${post.title}`} className="text-destructive">Xóa</button>}
+        {post.state === "draft" && <DeleteDraftButton title={post.title} onConfirm={handleDelete} />}
       </td>
     </tr>
   );
