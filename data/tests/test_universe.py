@@ -8,6 +8,7 @@ import pytest
 from gemtrade_data.cli import EXIT_FAILED, EXIT_SUCCESS, main
 from gemtrade_data.realtime.dnse_messages import SESSION_MARKETS
 from gemtrade_data.realtime.dnse_stream import MAX_CONNECTIONS, MAX_PAIRS_PER_CONNECTION
+from gemtrade_data.realtime.reference_prices import InstrumentMeta
 from gemtrade_data.realtime.universe import EXCHANGES, check_budget, load_universe
 
 _INSERT_INSTRUMENT_SQL = """
@@ -191,6 +192,10 @@ def test_stdout_is_only_the_list(
         return ["VNINDEX", "41I1GC000", "FPT"]
 
     monkeypatch.setattr("gemtrade_data.cli.load_universe", fake_load)
+    monkeypatch.setattr(
+        "gemtrade_data.cli.load_instruments",
+        lambda _: {"FPT": InstrumentMeta("FPT", "stock", "HOSE", 0)},
+    )
 
     rc = main(["universe"])
 
@@ -198,6 +203,26 @@ def test_stdout_is_only_the_list(
     assert rc == EXIT_SUCCESS
     assert captured.out == "VN30F1M,VN30F2M,VNINDEX,41I1GC000,FPT\n"
     assert captured.err == "3 symbols, 1 connections\n"
+
+
+def test_cli_counts_foreign_stock_pairs_and_excludes_etfs(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgres://unused")
+    monkeypatch.setattr("gemtrade_data.cli.connect", lambda _: nullcontext(object()))
+    symbols = [f"S{i:03d}" for i in range(99)]
+    instruments = {sym: InstrumentMeta(sym, "stock", "HOSE", 0) for sym in symbols}
+    monkeypatch.setattr("gemtrade_data.cli.load_universe", lambda *_: symbols)
+    monkeypatch.setattr("gemtrade_data.cli.load_instruments", lambda _: instruments)
+    assert main(["universe"]) == EXIT_SUCCESS
+    assert capsys.readouterr().err == "99 symbols, 2 connections\n"
+    assert main(["universe", "--foreign-exchanges", ""]) == EXIT_SUCCESS
+    assert capsys.readouterr().err == "99 symbols, 1 connections\n"
+    for sym in symbols[:2]:
+        instruments[sym] = InstrumentMeta(sym, "etf", "HOSE", 0)
+    assert main(["universe"]) == EXIT_SUCCESS
+    assert capsys.readouterr().err == "99 symbols, 1 connections\n"
 
 
 def test_cli_exits_nonzero_on_budget_exceeded(
@@ -210,6 +235,7 @@ def test_cli_exits_nonzero_on_budget_exceeded(
         "gemtrade_data.cli.load_universe",
         lambda _conn, _exchanges: [f"SYM{idx:04d}" for idx in range(1997)],
     )
+    monkeypatch.setattr("gemtrade_data.cli.load_instruments", lambda _: {})
 
     rc = main(["universe"])
 

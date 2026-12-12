@@ -10,7 +10,7 @@ from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
 from gemtrade_data.adapters.dnse_client import DnseClient
 from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
-from gemtrade_data.realtime.dnse_messages import UnmappableMessageError, parse_dnse_time
+from gemtrade_data.realtime.dnse_fields import UnmappableMessageError, parse_dnse_time
 from gemtrade_data.realtime.seq_marks import vn_date
 
 FOREIGN_PATH = "/price/{symbol}/foreign-trading"

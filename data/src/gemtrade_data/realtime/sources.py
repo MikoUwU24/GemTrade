@@ -7,6 +7,7 @@ from typing import Protocol, runtime_checkable
 
 import websockets
 
+from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Tick
 from gemtrade_data.marketdata.binance import Connect, run_trade_stream
 from gemtrade_data.marketdata.replay import default_replay_market, load_replay_ticks, replay_waits
@@ -36,7 +37,7 @@ class Heartbeat:
 
 HEARTBEAT = Heartbeat()
 
-SourceItem = Tick | SessionEvent | Disconnected | Heartbeat
+SourceItem = Tick | SessionEvent | ForeignFlow | Disconnected | Heartbeat
 
 
 class TickSource(Protocol):
@@ -72,7 +73,7 @@ class QueueBridge:
         self._source = source
         self._overflowing = False
 
-    def offer(self, item: Tick | SessionEvent | Heartbeat) -> None:
+    def offer(self, item: Tick | SessionEvent | ForeignFlow | Heartbeat) -> None:
         try:
             self._queue.put_nowait(item)
         except asyncio.QueueFull:

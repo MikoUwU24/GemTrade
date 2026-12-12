@@ -11,6 +11,7 @@ from gemtrade_data.cli import (
     VnMarket,
     _ingest_specs,
     _parse_args,
+    _prepare_ingest,
     _source_market,
     build_ingest_sources,
     load_vn_market,
@@ -20,6 +21,7 @@ from gemtrade_data.cli import (
 from gemtrade_data.config import Settings
 from gemtrade_data.db.job_runs import JobOutcome
 from gemtrade_data.marketdata.binance import stream_url as binance_stream_url
+from gemtrade_data.marketdata.clock import LiveClock
 from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.dnse_stream import DnseStreamSource
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
@@ -75,6 +77,43 @@ def test_dnse_primary_with_rest_poll_standby_resolves_the_futures_alias() -> Non
         "FPT",
         "41I1GC000",
     ]
+
+
+def test_ingest_defaults_to_hose_stock_foreign_and_supports_explicit_disable() -> None:
+    command = ["ingest", "--primary", "dnse", "--symbols", "FPT,CEO,VN30F1M,VNINDEX"]
+    for extra, expected in [([], ["FPT"]), (["--foreign-exchanges", ""], [])]:
+        args = _parse_args(command + extra)
+        stream = build_ingest_sources(args, _ingest_specs(args), VN)[0]
+        assert isinstance(stream, DnseStreamSource)
+        assert [sym for shard in stream.shards for sym in shard.foreign_symbols] == expected
+
+
+def test_prepares_hnx_and_upcom_poll_even_outside_standby_priority() -> None:
+    command = [
+        "ingest",
+        "--primary",
+        "dnse",
+        "--standby",
+        "rest_poll",
+        "--symbols",
+        "FPT,CEO,ACV,VN30F1M,VNINDEX",
+        "--standby-symbols",
+        "FPT",
+    ]
+    instruments = {**INSTRUMENTS, "ACV": InstrumentMeta("ACV", "stock", "UPCOM", 0)}
+
+    def load(requested: Sequence[str], standby: Sequence[str] | None) -> VnMarket:
+        market = _load_market(requested, standby)
+        return VnMarket(market.symbols, instruments, market.standby_symbols)
+
+    for extra, expected in [
+        ([], {"CEO": "HNX", "ACV": "UPCOM"}),
+        (["--foreign-exchanges", ""], {}),
+    ]:
+        args = _parse_args(command + extra)
+        context = VnContext(load, VN.session)
+        _, foreign = _prepare_ingest(args, _ingest_specs(args), context, LiveClock())
+        assert foreign.poll == expected
 
 
 def test_dnse_needs_symbols() -> None:
@@ -244,6 +283,8 @@ def test_poll_interval_uses_subset() -> None:
             "rest_poll",
             "--symbols",
             ",".join(all_symbols),
+            "--foreign-exchanges",
+            "",
             "--standby-symbols",
             ",".join(subset),
         ]

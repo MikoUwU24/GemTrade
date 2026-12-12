@@ -6,7 +6,7 @@ import logging
 import threading
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from typing import Any, cast
 
 import msgpack
@@ -220,6 +220,34 @@ def _run_full_market_reconnect(history: TradeHistory) -> tuple[DnseStreamSource,
     )
     post_reconnect = _collect_post_reconnect_ticks(source, expected_shards=len(source.shards))
     return source, post_reconnect
+
+
+def test_universe_cli_with_full_market_foreign_pairs(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from gemtrade_data.cli import main
+
+    symbols, instruments = _build_full_market()
+    monkeypatch.setenv("DATABASE_URL", "postgres://unused")
+    monkeypatch.setattr("gemtrade_data.cli.connect", lambda _: nullcontext(object()))
+    monkeypatch.setattr("gemtrade_data.cli.load_universe", lambda *_: symbols)
+    monkeypatch.setattr("gemtrade_data.cli.load_instruments", lambda _: instruments)
+    assert main(["universe", "--exchanges", "HOSE,HNX,UPCOM"]) == 0
+    result = capsys.readouterr()
+    assert result.err == "1549 symbols, 10 connections\n"
+    assert result.out.strip().split(",")[2:] == symbols
+
+
+def test_full_market_with_hose_foreign_fits_ten_connections() -> None:
+    symbols, instruments = _build_full_market()
+    foreign = [sym for sym in symbols if instruments[sym].exchange == "HOSE"]
+    shards = plan_shards(
+        symbols, instruments, max_pairs=200, max_connections=10, foreign_symbols=foreign
+    )
+    assert len(shards) == 10
+    assert sum(shard.pairs for shard in shards) == 1_987
+    assert all(shard.pairs <= 200 for shard in shards)
+    assert [sym for shard in shards for sym in shard.foreign_symbols] == foreign
 
 
 def test_full_market_shards_pack_into_eight_connections_with_sessions_and_hose_first() -> None:

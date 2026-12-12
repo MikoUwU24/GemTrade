@@ -90,6 +90,7 @@ from gemtrade_data.realtime.archiver import ArchiverOptions, TickArchiver, run_a
 from gemtrade_data.realtime.dnse_budget import (
     POLL_SHARE,
     RequestBudget,
+    foreign_budget,
     session_budget,
     trades_budget,
 )
@@ -103,6 +104,8 @@ from gemtrade_data.realtime.dnse_stream import (
 )
 from gemtrade_data.realtime.dnse_trades import DnseTradeHistory
 from gemtrade_data.realtime.failover import FailoverController
+from gemtrade_data.realtime.foreign_poller import ForeignPoller
+from gemtrade_data.realtime.foreign_store import ForeignStore
 from gemtrade_data.realtime.ingestor import run_ingestor
 from gemtrade_data.realtime.processor import (
     PgProcessorStore,
@@ -128,7 +131,9 @@ from gemtrade_data.realtime.sources import BinanceSource, ReplaySource, TickSour
 from gemtrade_data.realtime.universe import (
     CONTINUOUS_FUTURES_ALIASES,
     EXCHANGES,
+    ForeignPlan,
     check_budget,
+    foreign_plan,
     load_universe,
     validate_exchanges,
 )
@@ -301,6 +306,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help=f"comma-separated exchanges (default: {','.join(EXCHANGES)})",
     )
 
+    for command in (universe, ingest_live):
+        command.add_argument(
+            "--foreign-exchanges",
+            default="HOSE",
+            help="HOSE foreign.G1 stream plus HNX/UPCOM REST; empty disables foreign data",
+        )
+
     corp_import = commands.add_parser(
         "import-corporate-actions",
         help="import manual corporate actions from CSV and reconcile into corporate_actions",
@@ -441,6 +453,7 @@ class _VnRuntime:
     trades: RequestBudget
     sessions: RequestBudget
     resume: BackfillResume
+    foreign: ForeignPlan
 
 
 def resolve_aliases(requested: Sequence[str], aliases: Mapping[str, str]) -> list[str]:
@@ -570,6 +583,7 @@ def _build_vn_source(kind: str, args: argparse.Namespace, vn: _VnRuntime) -> Tic
             clock=vn.clock,
             sessions=sessions,
             resume=vn.resume,
+            foreign_symbols=vn.foreign.stream,
             reload_instruments=reload_instruments,
         )
     return RestPollSource(
@@ -595,13 +609,27 @@ def _source_market(kind: str, replay_file: Path | None, replay_market: str | Non
 def build_ingest_sources(
     args: argparse.Namespace, specs: Sequence[tuple[str, str, Path | None]], vn: VnContext
 ) -> list[TickSource]:
+    sources, _ = _prepare_ingest(args, specs, vn, LiveClock())
+    return sources
+
+
+def _prepare_ingest(
+    args: argparse.Namespace,
+    specs: Sequence[tuple[str, str, Path | None]],
+    vn: VnContext,
+    clock: LiveClock,
+) -> tuple[list[TickSource], ForeignPlan]:
     runtime: _VnRuntime | None = None
+    foreign = ForeignPlan((), {})
     if any(kind in VN_SOURCES for kind, _, _ in specs):
         if not args.symbols:
             raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
-        clock = LiveClock()
+        market = vn.load_market(args.symbols, args.standby_symbols)
+        if args.primary == "dnse":
+            foreign = foreign_plan(market.symbols, market.instruments, args.foreign_exchanges)
         runtime = _VnRuntime(
-            market=vn.load_market(args.symbols, args.standby_symbols),
+            market=market,
+            foreign=foreign,
             session=vn.session,
             clock=clock,
             trades=trades_budget(clock),
@@ -611,7 +639,7 @@ def build_ingest_sources(
                 session_open_ms=earliest_open_ms(clock.trading_date()),
             ),
         )
-    return [_build_ingest_source(spec, args, runtime) for spec in specs]
+    return [_build_ingest_source(spec, args, runtime) for spec in specs], foreign
 
 
 def _ingest_specs(args: argparse.Namespace) -> list[tuple[str, str, Path | None]]:
@@ -682,7 +710,18 @@ def _run_ingest(args: argparse.Namespace) -> int:
         session,
         marks,
     )
-    sources = build_ingest_sources(args, specs, vn)
+    sources, foreign = _prepare_ingest(args, specs, vn, clock)
+    store = ForeignStore(client) if foreign.stream or foreign.poll else None
+    poller = None
+    if foreign.poll and store:
+        poller = ForeignPoller(
+            build_dnse_client(Settings.from_env()),
+            store,
+            foreign_budget(clock),
+            clock,
+            foreign.poll,
+            phases=phases,
+        )
     ingest = run_ingestor(
         sources,
         FailoverController(specs[0][1], standby),
@@ -691,6 +730,8 @@ def _run_ingest(args: argparse.Namespace) -> int:
         session=session,
         phases=phases,
         seq_marks=SeqHighWater({today: marks}),
+        foreign_store=store,
+        foreign_poller=poller,
         alias_resolver=alias_resolver,
     )
     try:
@@ -772,11 +813,13 @@ def _run_universe(args: argparse.Namespace) -> int:
     settings = Settings.from_env()
     with connect(settings) as conn:
         symbols = load_universe(conn, exchanges)
+        foreign = foreign_plan(symbols, load_instruments(conn), args.foreign_exchanges)
     connections = check_budget(
         symbols,
         max_pairs=MAX_PAIRS_PER_CONNECTION,
         max_connections=MAX_CONNECTIONS,
         session_channels=len(SESSION_MARKETS),
+        foreign_symbols=foreign.stream,
     )
     print(",".join((*CONTINUOUS_FUTURES_ALIASES, *symbols)))
     print(f"{len(symbols)} symbols, {connections} connections", file=sys.stderr)
