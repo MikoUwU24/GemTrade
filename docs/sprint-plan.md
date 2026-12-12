@@ -335,6 +335,15 @@ Chi tiết ở [`superpowers/archive/chart-overlays-journal.md`](superpowers/arc
 
 **Demo:** bài blog lên lịch tự đăng đúng giờ, có cảnh báo BR-158; khối ngoại hoặc ghi chép lý do bỏ.
 
+**Trạng thái (2026-12-12, nhánh `feat/s14`, chưa push):** spike đạt cả hai nguồn (`docs/superpowers/notes/s14-sources-spike.md`: DNSE `/price/{symbol}/foreign-trading` + kênh `foreign`, Vietcap `/shareholder`), nên làm cả F-23 và F-25; không cắt mục nào theo thứ tự R10 (tour, so sánh ngành, biểu đồ 30 phiên đều giữ). F-30 ✅, F-28 ✅, F-23 🟡 (khung `foreign.G1` chưa kiểm trên phiên live), F-25 🟡 (cổ đông lớn chưa đối chiếu dữ liệu thật). Spike RSS quốc tế (BR-166) nằm ngoài phạm vi plan S14, chủ dự án tự làm. Demo đã chạy:
+- `apps/web/e2e/blog.spec.ts`: admin lên lịch bài `market_view` trước 3 s theo giờ VN, khách thấy bài khi tới giờ (mỗi lần xem một context mới vì danh sách cache 60 s), trang bài có cảnh báo BR-158, ảnh bìa 3 MB báo "Ảnh không được vượt quá 2 MB.".
+- `apps/web/e2e/trading.spec.ts`: tab "Khớp lệnh" của FPT có dòng trong 10 s (list `trades:` được ghi thẳng vì stack trading không chạy processor). `shortcuts.spec.ts`, `board-columns.spec.ts`: phím tắt và ẩn cột còn sau khi tải lại.
+- `pnpm e2e:edge` 10/10: thêm `/blog` và `/blog/<slug>` qua Caddy trả 200 kèm `og:title`.
+- Toàn thị trường có khối ngoại HOSE: 1.549 mã khớp + 4 kênh phiên + 434 cổ phiếu HOSE = 1.987/2.000 cặp, 10 kết nối DNSE (fixture `test_stream_scale.py`). Processor ghi time & sales: −2,29% (16 mã) và −0,13% (1.541 mã) thông lượng, dưới ngưỡng dừng 10%. `sync-financials` thêm 1 request mỗi mã (4 → 5), khoảng +10 s mỗi mã. Job khối ngoại đêm khoảng 93 phút cho toàn thị trường (1.000 request/giờ).
+- Bundle web: `index` 1.723,68 kB (gzip 536,21) so với 1.673,06 kB (gzip 521,14) trước sprint, +50,62 kB; thêm `marked` 18.3.0, `sanitize-html` 2.18.2 (API) và seed luật thị trường cho `/learn`.
+- Chưa đo lại RAM toàn stack: S14 không thêm service hay container; ingestor thêm kết nối và poller trong cùng process.
+Chi tiết ở [`superpowers/archive/blog-foreign-fundamentals.md`](superpowers/archive/blog-foreign-fundamentals.md).
+
 ## S15 — Quốc tế: spike + Mỹ (P9.0, P9.1)
 
 | Backlog | Liên kết |
@@ -399,6 +408,12 @@ Chi tiết ở [`superpowers/archive/chart-overlays-journal.md`](superpowers/arc
 ## Retro
 
 _(ghi sau mỗi sprint)_
+
+### S14 (2026-12-12)
+
+- **Tốt:** spike nguồn ở đầu sprint giữ được cả F-23 lẫn F-25 mà không phải lấy nguồn khác. Một hàm render + lọc Markdown dùng chung cho preview, API và trang SEO, nên chỉ có một ranh giới XSS (review fuzz 21 payload, đều an toàn). Bài lên lịch đăng lúc đọc (`publish_at <= now()`), không cần job. Đủ bằng chứng RED cho RF1–RF12. Review cuối mỗi phần bắt được lỗi thật: poller kẹt vì một mã lỗi xác thực, quota DNSE thật không dừng job, phím tắt vẫn chạy sau hộp thoại, sửa cột bảng giá mất khi rời trang trong 500 ms.
+- **Chưa tốt:** ánh xạ `foreign.G1` chỉ dựa vào SDK và spike, chưa thấy khung thật. Tour người mới phủ lên mọi spec E2E tạo người dùng mới, phải sửa helper chung. Ảnh > 2 MiB: API trả 413 trước khi đọc hết thân nên proxy dev cắt kết nối, người dùng chỉ thấy lỗi chung; đã chặn trên trình duyệt. Máy dev bị một tiến trình `cygpath` ngoài phiên chiếm CPU nên test cuộn `BoardTable` (3,1 s → 6–15 s) và một test Dashboard quá thời gian khi chạy cả bộ; chạy riêng thì xanh. Commit `fd73531` ghi nhầm BR-145 cho cột "Mã" cố định (đã sửa trích dẫn ở `f079ff2`).
+- **Thay đổi:** kiểm `foreign.G1` trên một phiên live trước khi bật mặc định ở production; chạy một lần `sync-foreign-flows --backfill-from 2026-05-01`. Trang có lớp phủ toàn màn hình phải có cách tắt cho E2E ngay từ đầu. Test hiệu năng dựa trên thời gian nên đo thời gian thực hiện thay vì dùng timeout cố định.
 
 ### S13 (2026-12-11)
 
