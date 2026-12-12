@@ -82,7 +82,9 @@ describe("GET /market/foreign/latest (F-23, R6)", () => {
     await store(flow(BUYER, BILLION));
     await store(flow(SELLER, -BILLION));
     await redis.hset(`foreign:${QUIET}`, { ts: "1", json: "{not json" });
-    const res = await get(`/market/foreign/latest?symbols=${BUYER},${SELLER},${QUIET},${PREFIX}Z`);
+    // A key of the wrong type answers WRONGTYPE inside the pipeline; it must be skipped, not fail the request.
+    await redis.set(`foreign:${PREFIX}W`, "not-a-hash");
+    const res = await get(`/market/foreign/latest?symbols=${BUYER},${SELLER},${QUIET},${PREFIX}W,${PREFIX}Z`);
     expect(res.statusCode).toBe(HTTP.ok);
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.json<{ items: ForeignFlow[] }>().items.map((item) => item.symbol)).toEqual([BUYER, SELLER]);

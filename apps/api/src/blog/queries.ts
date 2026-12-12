@@ -9,6 +9,7 @@ import {
 import type { DB } from "@gemtrade/db";
 import { sql, type ExpressionBuilder, type Kysely, type Selectable } from "kysely";
 
+import { ProblemError } from "../problem.js";
 import { blogImageUrl } from "./images.js";
 
 type BlogPostRow = Selectable<DB["blog_posts"]>;
@@ -27,6 +28,18 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export function encodeBlogCursor(cursor: BlogCursor): string {
   return Buffer.from(JSON.stringify({ a: cursor.at, i: cursor.id })).toString("base64url");
+}
+
+const HTTP_BAD_REQUEST = 400;
+
+/** Absent cursor is the first page; a cursor this API did not issue is a 400 rather than a silent restart. */
+export function parseBlogCursor(raw: string | undefined): BlogCursor | null {
+  if (raw === undefined) return null;
+  const cursor = decodeBlogCursor(raw);
+  if (cursor === null) {
+    throw new ProblemError(HTTP_BAD_REQUEST, "VALIDATION_FAILED", "The cursor was not issued by this API; start again without `cursor`.");
+  }
+  return cursor;
 }
 
 /** null when the cursor is not one this API issued. */

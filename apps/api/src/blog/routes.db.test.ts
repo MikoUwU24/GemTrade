@@ -79,6 +79,7 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestInstrument(db, { symbol: `${PREFIX}A`, exchange: "HOSE", kind: "stock" });
+  await createTestInstrument(db, { symbol: `${PREFIX}B`, exchange: "HOSE", kind: "stock" });
   authorId = await createVerifiedTestUser(db, `author@${DOMAIN}`);
   app = buildApp({
     db,
@@ -153,6 +154,17 @@ describe("public blog list filters and paging", () => {
     ).json<{ items: BlogPostSummary[]; nextCursor: string | null }>();
     expect([...first.items, ...second.items].map((item) => item.slug)).toEqual(["wbpu-p1", "wbpu-p2", "wbpu-p3", "wbpu-p4"]);
     expect(second.nextCursor).toBeNull();
+  });
+
+  it("breaks publish-time ties by id across pages and refuses a foreign cursor", async () => {
+    const sameTime = new Date(NOW.getTime() - MINUTE_MS);
+    for (const name of ["t1", "t2", "t3"]) await post({ slug: `wbpu-${name}`, symbols: [`${PREFIX}B`], publishAt: sameTime });
+    const path = `/blog/posts?symbol=${PREFIX}B&limit=${String(PAGE_SIZE)}`;
+    const first = (await get(path)).json<{ items: BlogPostSummary[]; nextCursor: string }>();
+    const second = (await get(`${path}&cursor=${first.nextCursor}`)).json<{ items: BlogPostSummary[] }>();
+    const slugs = [...first.items, ...second.items].map((item) => item.slug);
+    expect(slugs.toSorted()).toEqual(["wbpu-t1", "wbpu-t2", "wbpu-t3"]);
+    expect((await get(`${path}&cursor=bm90LWEtY3Vyc29y`)).json()).toMatchObject({ code: "VALIDATION_FAILED" });
   });
 });
 

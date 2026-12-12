@@ -93,6 +93,8 @@ async function seedBlog(): Promise<void> {
     .values([
       { ...base, slug: "wseo-view", title: "Nhận định <b>tuần</b>", summary: "Tóm tắt & nhận định", category: "market_view", publish_at: new Date(NOW.getTime() - HOUR_MS), cover_image_id: coverId },
       { ...base, slug: "wseo-later", title: "Bài chưa đăng", summary: "", category: "guide", publish_at: new Date(NOW.getTime() + HOUR_MS) },
+      { ...base, slug: "wseo-hidden", title: "Bài đã ẩn", summary: "", category: "guide", status: "hidden", publish_at: new Date(NOW.getTime() - HOUR_MS) },
+      { ...base, slug: "wseo-draft", title: "Bài nháp", summary: "", category: "guide", status: "draft", publish_at: null },
     ])
     .execute();
 }
@@ -113,6 +115,8 @@ describe("GET /page/blog and /page/blog/:slug (BR-159, BR-158)", () => {
     expect(res.body).toContain("Nhận định &lt;b&gt;tuần&lt;/b&gt;");
     expect(res.body).toContain('href="/blog/wseo-view"');
     expect(res.body).not.toContain("Bài chưa đăng");
+    expect(res.body).not.toContain("Bài đã ẩn");
+    expect(res.body).not.toContain("Bài nháp");
   });
 
   it("renders the post head tags, the disclaimer and an escaped title", async () => {
@@ -133,6 +137,8 @@ describe("GET /page/blog and /page/blog/:slug (BR-159, BR-158)", () => {
   it("answers 404 for an unpublished or unknown slug", async () => {
     await seedBlog();
     expect((await page("/page/blog/wseo-later")).statusCode).toBe(HTTP.notFound);
+    expect((await page("/page/blog/wseo-hidden")).statusCode).toBe(HTTP.notFound);
+    expect((await page("/page/blog/wseo-draft")).statusCode).toBe(HTTP.notFound);
     expect((await page("/page/blog/wseo-none")).statusCode).toBe(HTTP.notFound);
   });
 });

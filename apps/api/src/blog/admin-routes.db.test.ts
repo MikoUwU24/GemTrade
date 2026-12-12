@@ -150,6 +150,9 @@ describe("admin blog routes (F-30, BR-155, BR-156)", () => {
     const user = await signedIn("plain");
     expect((await call(POSTS, user)).statusCode).toBe(HTTP.forbidden);
     expect((await call(POSTS, user, { method: "POST", body: draft("wbad-x") })).statusCode).toBe(HTTP.forbidden);
+    // The admin check runs before the body is read, so an oversized upload is refused as 403, not 413.
+    expect((await upload(user, pngOfLength(THREE_MB), "image/png")).statusCode).toBe(HTTP.forbidden);
+    expect((await call(`${POSTS}?cursor=not-a-cursor`, await signedIn("admin0", true))).statusCode).toBe(BAD_REQUEST);
   });
 
   it("creates a draft, refuses a taken slug and an unknown symbol", async () => {
@@ -212,6 +215,8 @@ describe("admin blog state changes (F-30, BR-156)", () => {
 
     const schedulingWithoutTime = await call(postUrl(id), admin, { method: "PATCH", body: { action: "schedule" } });
     expect(schedulingWithoutTime.statusCode).toBe(BAD_REQUEST);
+    const timeWithoutScheduling = await call(postUrl(id), admin, { method: "PATCH", body: { publishAt: NOW.toISOString() } });
+    expect(timeWithoutScheduling.statusCode).toBe(BAD_REQUEST);
   });
 
 });

@@ -36,7 +36,9 @@ export const blogPostCreateSchema = z.strictObject({
 export const blogPostUpdateSchema = blogPostCreateSchema.partial().extend({
   action: z.enum(["save", "schedule", "publish_now", "hide", "to_draft"]).optional(),
   publishAt: z.iso.datetime().optional(),
-}).refine((post) => post.action !== "schedule" || post.publishAt !== undefined, "Scheduling requires publishAt");
+})
+  .refine((post) => post.action !== "schedule" || post.publishAt !== undefined, "Scheduling requires publishAt")
+  .refine((post) => post.publishAt === undefined || post.action === "schedule", "publishAt is only accepted with action schedule");
 
 export const blogPreviewBodySchema = z.strictObject({ bodyMd, category: postFields.category });
 export const blogPreviewResponseSchema = z.object({ html: z.string() });

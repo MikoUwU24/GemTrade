@@ -11,8 +11,8 @@ import type { Kysely, Updateable } from "kysely";
 import { ProblemError } from "../problem.js";
 import {
   adminPostRows,
-  decodeBlogCursor,
   encodeBlogCursor,
+  parseBlogCursor,
   findAdminPost,
   imageExists,
   postState,
@@ -192,7 +192,7 @@ export async function listAdminPosts(
   input: { readonly state: BlogState | undefined; readonly cursor: string | undefined; readonly now: Date },
 ) {
   const { state, now } = input;
-  const cursor = input.cursor === undefined ? null : decodeBlogCursor(input.cursor);
+  const cursor = parseBlogCursor(input.cursor);
   const rows = await adminPostRows(db, { state, cursor, limit: BLOG_LIST_MAX + 1, now });
   const page = rows.slice(0, BLOG_LIST_MAX);
   const last = page.at(-1);

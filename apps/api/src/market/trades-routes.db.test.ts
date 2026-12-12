@@ -92,6 +92,17 @@ describe("GET /market/trades/:symbol (F-23, BR-126, BR-127)", () => {
     expect(body.rows).toEqual([SOLD]);
   });
 
+  it("previous is empty, not today's tape, when the calendar has no earlier trading day", async () => {
+    await push(TODAY, [entry(BOUGHT)]);
+    await db.deleteFrom("trading_calendar").where("date", "=", PREVIOUS).execute();
+    try {
+      const body = (await get(`/market/trades/${SYMBOL}?session=previous`)).json<{ session: string; rows: TimeSalesRow[] }>();
+      expect(body).toMatchObject({ session: "previous", rows: [] });
+    } finally {
+      await db.insertInto("trading_calendar").values(CALENDAR[0] ?? []).execute();
+    }
+  });
+
   it("answers an empty list, never 404, when nothing traded", async () => {
     const res = await get(`/market/trades/${SYMBOL}`);
     expect(res.statusCode).toBe(HTTP_OK);

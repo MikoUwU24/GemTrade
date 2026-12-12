@@ -13,14 +13,13 @@ import { z } from "zod";
 
 import { ProblemError } from "../problem.js";
 import {
-  decodeBlogCursor,
   encodeBlogCursor,
+  parseBlogCursor,
   findImage,
   findPublishedPost,
   publishedPostRows,
   toPostSummary,
   toPublicPost,
-  type BlogCursor,
 } from "./queries.js";
 import { renderPostHtml } from "./render.js";
 
@@ -45,14 +44,6 @@ const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(BLOG_LIST_MAX).default(DEFAULT_LIMIT),
 });
 
-function parseCursor(raw: string | undefined): BlogCursor | null {
-  if (raw === undefined) return null;
-  const cursor = decodeBlogCursor(raw);
-  if (cursor === null) {
-    throw new ProblemError(HTTP_BAD_REQUEST, "VALIDATION_FAILED", "The cursor was not issued by this API; start again without `cursor`.");
-  }
-  return cursor;
-}
 
 /** F-30 public blog: published posts only, evaluated at read time (R5, BR-156); images (BR-157). */
 export const blogRoutes: FastifyPluginAsyncZod<BlogRoutesOptions> = async (app, { db, clock }) => {
@@ -61,7 +52,7 @@ export const blogRoutes: FastifyPluginAsyncZod<BlogRoutesOptions> = async (app, 
     { schema: { querystring: listQuerySchema, response: { [HTTP_OK]: blogListResponseSchema, [HTTP_BAD_REQUEST]: problemSchema } } },
     async (request, reply) => {
       const { category, symbol, limit } = request.query;
-      const rows = await publishedPostRows(db, { category, symbol, cursor: parseCursor(request.query.cursor), limit: limit + 1, now: clock() });
+      const rows = await publishedPostRows(db, { category, symbol, cursor: parseBlogCursor(request.query.cursor), limit: limit + 1, now: clock() });
       const page = rows.slice(0, limit);
       const last = page.at(-1);
       const nextCursor = rows.length > limit && last !== undefined ? encodeBlogCursor({ at: last.sort_key, id: last.id }) : null;

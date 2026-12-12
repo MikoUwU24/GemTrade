@@ -38,7 +38,10 @@ export async function readForeignHashes(
     const replies = (await pipeline.exec()) ?? [];
     for (const [index, symbol] of chunk.entries()) {
       const [error, raw] = replies[index] ?? [null, null];
-      if (error !== null) throw error;
+      if (error !== null) {
+        log.warn({ symbol, err: error }, "foreign snapshot unreadable; skipped");
+        continue;
+      }
       if (typeof raw !== "string") continue;
       const flow = parseFlow(raw, { symbol, log });
       if (flow !== null) flows.set(symbol, flow);

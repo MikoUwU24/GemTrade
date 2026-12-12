@@ -54,12 +54,14 @@ async function latestTradingDay(db: Kysely<DB>, input: { readonly onOrBefore: st
 async function sessionDate(
   options: TradesRoutesOptions,
   input: { readonly symbol: string; readonly session: "current" | "previous" },
-): Promise<string> {
+): Promise<{ readonly date: string; readonly known: boolean }> {
   const today = vnTradingDate(options.clock());
   const hasToday = (await options.redis.exists(tradesKey(input.symbol, today))) === 1;
   const current = hasToday ? today : ((await latestTradingDay(options.db, { onOrBefore: today })) ?? today);
-  if (input.session === "current") return current;
-  return (await latestTradingDay(options.db, { onOrBefore: current, before: current })) ?? current;
+  if (input.session === "current") return { date: current, known: true };
+  const previous = await latestTradingDay(options.db, { onOrBefore: current, before: current });
+  // No earlier trading day in the calendar: answer empty rather than replaying the current session as "previous".
+  return previous === null ? { date: current, known: false } : { date: previous, known: true };
 }
 
 /** F-23 time and sales (R7, BR-126, BR-127): newest first, at most 500 rows, empty rather than 404. */
@@ -76,9 +78,9 @@ export const tradesRoutes: FastifyPluginAsyncZod<TradesRoutesOptions> = async (a
     async (request, reply) => {
       const { symbol } = request.params;
       const { session } = request.query;
-      const date = await sessionDate(options, { symbol, session });
+      const { date, known } = await sessionDate(options, { symbol, session });
       const key = tradesKey(symbol, date);
-      const entries = await options.redis.lrange(key, 0, TIME_SALES_MAX_ROWS - 1);
+      const entries = known ? await options.redis.lrange(key, 0, TIME_SALES_MAX_ROWS - 1) : [];
       const rows = entries.map((raw) => parseEntry(raw, { key, log: request.log })).filter((row) => row !== null);
       return reply.header("Cache-Control", "no-store").send({ symbol, session, date, rows });
     },
