@@ -340,7 +340,7 @@ Chi tiết ở [`superpowers/archive/chart-overlays-journal.md`](superpowers/arc
 - `apps/web/e2e/trading.spec.ts`: tab "Khớp lệnh" của FPT có dòng trong 10 s (list `trades:` được ghi thẳng vì stack trading không chạy processor). `shortcuts.spec.ts`, `board-columns.spec.ts`: phím tắt và ẩn cột còn sau khi tải lại.
 - `pnpm e2e:edge` 10/10: thêm `/blog` và `/blog/<slug>` qua Caddy trả 200 kèm `og:title`.
 - Toàn thị trường có khối ngoại HOSE: 1.549 mã khớp + 4 kênh phiên + 434 cổ phiếu HOSE = 1.987/2.000 cặp, 10 kết nối DNSE (fixture `test_stream_scale.py`). Processor ghi time & sales: −2,29% (16 mã) và −0,13% (1.541 mã) thông lượng, dưới ngưỡng dừng 10%. `sync-financials` thêm 1 request mỗi mã (4 → 5), khoảng +10 s mỗi mã. Job khối ngoại đêm khoảng 93 phút cho toàn thị trường (1.000 request/giờ).
-- Bundle web: `index` 1.723,68 kB (gzip 536,21) so với 1.673,06 kB (gzip 521,14) trước sprint, +50,62 kB; thêm `marked` 18.3.0, `sanitize-html` 2.18.2 (API) và seed luật thị trường cho `/learn`.
+- Bundle web: `index` 1.724,83 kB (gzip 536,37) so với 1.673,06 kB (gzip 521,14) trước sprint, +51,77 kB; thêm `marked` 18.3.0, `sanitize-html` 2.18.2 (API) và seed luật thị trường cho `/learn`.
 - Chưa đo lại RAM toàn stack: S14 không thêm service hay container; ingestor thêm kết nối và poller trong cùng process.
 Chi tiết ở [`superpowers/archive/blog-foreign-fundamentals.md`](superpowers/archive/blog-foreign-fundamentals.md).
 

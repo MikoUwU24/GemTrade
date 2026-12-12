@@ -88,7 +88,7 @@ Each was proven by mutating the code, watching the named test fail, and restorin
 - Processor with time & sales (7 × 12,000 ticks, 500 per batch, Valkey db 15): 16 symbols 8,213 → 8,025 ticks/s (−2.29 %), 1,541 symbols 5,075 → 5,069 (−0.13 %); stop threshold was −10 %.
 - `sync-financials`: 4 → 5 requests per symbol (about +10 s per symbol at the 10 s pace).
 - Nightly foreign job: about 93 min per trading day for ~1,541 listed stocks at 1,000 requests/hour.
-- Web bundle `index`: 1,673.06 kB (gzip 521.14) → 1,723.68 kB (gzip 536.21), +50.62 kB.
+- Web bundle `index`: 1,673.06 kB (gzip 521.14) → 1,724.83 kB (gzip 536.37), +51.77 kB.
 - E2E: default 18/18, trading 8/8 three runs in a row, PWA 3/3, edge 10/10.
 
 ## Key Gotchas
