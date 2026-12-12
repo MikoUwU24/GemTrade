@@ -43,7 +43,7 @@ Xác thực: **G** = khách được; **A** = cần phiên (`requireAuth`); **V*
 
 | Route | Auth | Tham số | Phản hồi | Cache-Control |
 |---|---|---|---|---|
-| `GET /market/foreign/latest` | G | `symbols` CSV, tối đa `FOREIGN_LATEST_MAX_SYMBOLS = 100` (hơn thì `400 FOREIGN_TOO_MANY_SYMBOLS`) | `{ items: ForeignFlow[] }` từ hash `foreign:{sym}` của hôm nay (pipeline; khoá hỏng hoặc sai kiểu bị log và bỏ qua) | `no-store` |
+| `GET /market/foreign/latest` | G | `symbols` CSV, tối đa `FOREIGN_LATEST_MAX_SYMBOLS = 100` (hơn thì `400 FOREIGN_TOO_MANY_SYMBOLS`) | `{ items: ForeignFlow[] }` từ hash `foreign:{sym}`, chỉ ảnh chụp có `ts` trong ngày VN hiện tại (khoá giữ 4 ngày nên ảnh chụp phiên trước bị bỏ; pipeline; khoá hỏng hoặc sai kiểu bị log và bỏ qua) | `no-store` |
 | `GET /market/foreign/top` | G | `limit` 1–50 (mặc định 10) mỗi phía | `{ asOf, source: intraday\|daily, buy[], sell[] }`: mua chỉ `net > 0`, bán chỉ `net < 0`; có ảnh chụp hôm nay thì dùng, không thì ngày gần nhất trong `foreign_flows_daily` (dòng ngày có `ts` = 15:00 VN của ngày đó, client dùng `asOf`) | `no-store` (intraday) / `public, max-age=300` (daily) |
 | `GET /market/foreign/:symbol` | G | `days` 1–120 (mặc định 30) | `{ symbol, intraday, days[] }` (ngày từ `foreign_flows_daily`, mới nhất trước) | `no-store` khi có `intraday`, ngược lại `public, max-age=300` |
 | `GET /market/trades/:symbol` | G | `session` `current`\|`previous` (mặc định `current`) | `{ symbol, session, date, rows[] }` từ list `trades:{sym}:{date}` (tối đa 500, mới nhất trước); `current` = hôm nay nếu list tồn tại, không thì ngày giao dịch gần nhất trong `trading_calendar`; `previous` = ngày giao dịch trước đó, không có thì `rows: []` | `no-store` |

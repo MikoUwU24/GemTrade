@@ -201,7 +201,7 @@ Viết tắt archive: `OP` = [operations](superpowers/archive/operations.md) · 
 - Kiểm `foreign.G1` (khung, trường, kênh) trên một phiên live HOSE; chạy một lần `sync-foreign-flows --backfill-from 2026-05-01` (≈ 93 phút mỗi ngày giao dịch ở 1.000 request/giờ).
 - Một lượt `sync-financials` thật để đối chiếu trường cổ đông Vietcap với fixture tổng hợp.
 - Khối "bài blog mới" trên trang chủ (§17.3, BR-119) chưa làm: không nằm trong plan S14.
-- Minor còn treo: job khối ngoại chạy cả ngày lễ trong tuần (tốn quota), chạy tay trong ngày trước 15:30 lấy dữ liệu dở, khoảng lịch rỗng không báo, khối ngoại tắt không báo khi `--primary` ≠ `dnse`; trùng `(owner, public_date)` làm mã giữ danh sách cổ đông cũ; focus/Esc của panel cột và tour, cột âm trong `TrendChart` bị cắt về 0, xoá nháp không hỏi lại, `/blog/` và `/blog/a/b` trả 404 của API, tier rate limit cho admin ghi bài.
+- Minor còn treo: job khối ngoại chạy cả ngày lễ trong tuần (tốn quota), chạy tay trong ngày trước 15:30 lấy dữ liệu dở, khoảng lịch rỗng không báo, khối ngoại tắt không báo khi `--primary` ≠ `dnse`; trùng `(owner, public_date)` làm mã giữ danh sách cổ đông cũ; poller HNX/UPCoM gửi liền không giãn cách (mỗi mã ~66 phút/lần, không phải 15), ghi Valkey đồng bộ trong vòng lặp ingestor, "Đăng ngay" trên bài đã đăng đặt lại `publish_at`, `board_columns` lưu không còn hợp lệ làm `/me/settings` trả 500; focus/Esc của panel cột và tour, cột âm trong `TrendChart` bị cắt về 0, xoá nháp không hỏi lại, `/blog/` và `/blog/a/b` trả 404 của API, tier rate limit cho admin ghi bài.
 
 **Tin tức (F-29, BR-150, BR-166)** (`NH`)
 - Kiểm điều khoản dẫn lại tiêu đề của Vietstock và VnExpress (⚠ chủ dự án); thêm và kiểm nguồn quốc tế (ngoài plan S14, chủ dự án tự làm).

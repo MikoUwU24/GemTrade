@@ -21,7 +21,7 @@
 |---|---|---|
 | R1 | One spec, one plan, one branch `feat/s14`, one PR. | Followed; four Part reviews + final review |
 | R2 | Spikes before planning: DNSE `/price/{symbol}/foreign-trading` + channel `foreign.G1`; Vietcap `/shareholder`; dividends from `corporate_actions`. | Both features built; no conditional task |
-| R3 | `foreign.G1` for HOSE only; HNX/UPCoM by REST every 15 min inside the ingestor under a dedicated budget; daily history from a nightly job. | Shipped. Full market: 1,549 trade symbols + 4 session channels + 434 HOSE stocks = 1,987 / 2,000 pairs on 10 connections |
+| R3 | `foreign.G1` for HOSE only; HNX/UPCoM by REST every 15 min inside the ingestor under a dedicated budget; daily history from a nightly job. | Shipped. Full market: 1,549 trade symbols + 4 session channels + 434 HOSE stocks = 1,987 / 2,000 pairs on 10 connections; HOSE foreign streams that no longer fit move to the poller (`fit_foreign_to_capacity`, final review) so new listings cannot stop tick ingest. The poller round actually reaches each HNX/UPCoM symbol about every 66 min (1,107 symbols on 1,000 requests/hour) |
 | R4 | Blog images in Postgres (`blog_images`), served with an immutable cache header. | Shipped; `docs/architecture.md` ADR-29 |
 | R5 | "Published" evaluated at read time: `status = 'scheduled' AND publish_at <= now()`; no job. | Shipped (`publishedFilter` on every public path, SEO included) |
 | R6 | Foreign intraday to the browser by REST `GET /market/foreign/latest`, polled every 15 s; WS frame unchanged. | Shipped |
@@ -34,7 +34,7 @@ Implementation rulings (cost if wrong in brackets):
 
 - Statement cells are signed safe integers in VND; anything else becomes `null` with a log warning, never rounded [a real fractional or oversized value shows as unavailable].
 - Board column ids keep the existing sort keys; anonymous cells got `band`, `bid3…1`, `ask1…3`; `foreignNet` appended [stored layouts need a conversion if renamed].
-- DNSE 400-range errors on the foreign endpoint become `SourceUnavailable`; genuine auth errors stay; a mismatched day/symbol is a failure, never stored. `SourceQuotaError` (subclass of `SourceUnavailable`) stops the job and the poller round [another caller wanting stop semantics must opt in].
+- DNSE 400-range errors on the foreign endpoint become `SourceUnavailable`; other 404/400 answers become `SourceSymbolError` (that symbol fails, the job and poller go on; found in the final review); 401/403 stay auth errors and abort; a mismatched day/symbol is a failure, never stored. `SourceQuotaError` (subclass of `SourceUnavailable`) stops the job and the poller round [another caller wanting stop semantics must opt in].
 - The nightly job spaces requests by 3.6 s (1,000/h) and commits every 200 symbols; on a quota refusal it stops `partial` with a resume hint that also covers later days [~93 min per trading day for the full market].
 - Foreign frames route by channel `foreign.G1` or by the `totalBuyTradedAmount` field when `T` is unknown; foreign-only sockets never count as alive [a new payload shape needs a trading-day fixture].
 - The processor groups `LPUSH`/`LTRIM`/`EXPIRE` per list in one Lua `EVAL` inside the existing MULTI before `XACK` [Redis Cluster would need key regrouping]. Index ticks are not trades.
@@ -43,6 +43,7 @@ Implementation rulings (cost if wrong in brackets):
 - The browser refuses images over 2 MiB before uploading: the API answers 413 before reading the body and the dev proxy dropped the connection instead of relaying it (found by `blog.spec.ts`).
 - Invalid blog cursors are `400 VALIDATION_FAILED` (public and admin). Unpublished slugs on `/page/blog/:slug` return problem+json 404, not an HTML page. Caddy routes `/blog` and `/blog/*`; `/blog/` and `/blog/a/b` get the API's 404.
 - `publishAt` is accepted only with `action: schedule`; the editor refuses "Lên lịch" without a time before any write (a new post would otherwise be created as a draft and then fail). The schedule input accepts seconds.
+- `/market/foreign/latest` returns only snapshots from the current VN day (keys live 4 days; found in the final review), like the history and top routes.
 - `/market/foreign/top` returns both sides (buy `net > 0`, sell `net < 0`, limit per side ≤ 50); daily rows get `ts` = 15:00 VN of that date and clients label with `asOf`. History is `no-store` while today's snapshot exists, otherwise `max-age=300`.
 - `/market/trades` `previous` with no earlier calendar day answers `rows: []` instead of replaying the current session. Trades and foreign routes use the wall clock, not the replay clock.
 - Bank "net profit" uses `isa22` like other company types; the trend chart's top line is `isa3` (normal/securities), `isi64` (insurance), `isb38` (bank, total operating income), so bank margin is profit / operating income.
@@ -103,6 +104,7 @@ Each was proven by mutating the code, watching the named test fail, and restorin
 
 - The home page "latest blog posts" block (business spec §17.3, BR-119) is still hidden: it was not in the S14 plan.
 - Live check of `foreign.G1` on a trading day; one-time `sync-foreign-flows --backfill-from 2026-05-01`; one real `sync-financials` run to compare shareholder fields.
+- Final review minors: the poller fires each round back to back with no pacing (about 66 min per HNX/UPCoM symbol, not 15); `ForeignStore.write` is a blocking Valkey call inside the ingestor event loop; "Đăng ngay" on an already published post resets `publish_at`; a stored `board_columns` that no longer parses (a removed column id) makes `GET`/`PUT /me/settings` answer 500.
 - Part B minors: holiday weekday run spends quota, manual same-day run before 15:30 stores a partial day, an empty calendar range is silent, foreign silently off when `--primary` ≠ `dnse`, duplicate shareholder rows keep the old list.
 - Part C minors: no extra rate-limit tier for admin post writes; `/blog/` and deep `/blog/a/b` show the API 404.
 - Part D minors: focus management and Esc for the column panel and tour, tab `aria-controls`; negative bars clipped to zero in `TrendChart`; `BoardTable` default column list vs the panel default (identical today); `ForeignTopBlock` plain `<a>`; draft delete without confirmation.
