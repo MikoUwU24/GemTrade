@@ -9,13 +9,24 @@ from gemtrade_data.adapters.base import SourceAuthError, SourceQuotaError, Sourc
 from gemtrade_data.contracts._generated import Phase, SessionEvent
 from gemtrade_data.marketdata.clock import ReplayClock
 from gemtrade_data.realtime.dnse_budget import RequestBudget
-from gemtrade_data.realtime.foreign_poller import FOREIGN_POLL_INTERVAL_S, ForeignPoller
+from gemtrade_data.realtime.foreign_poller import (
+    FOREIGN_POLL_INTERVAL_S,
+    FOREIGN_POLL_PACE_S,
+    ForeignPoller,
+)
 from gemtrade_data.realtime.session_hours import LivePhases
 
 FIXTURE = Path(__file__).parent / "fixtures" / "dnse" / "foreign_trading_fpt.json"
 ROW = json.loads(FIXTURE.read_text(encoding="utf-8"))["foreigners"][0]
 SYMBOLS = {"SHS": "HNX", "ACV": "UPCOM"}
 NOW = 1_796_977_989_657 - 5 * 3_600_000  # 10:33 VN
+
+
+PAUSES: list[float] = []
+
+
+async def _record_pause(seconds: float) -> None:
+    PAUSES.append(seconds)
 
 
 def _poller(phase: Phase, limit: int = 1_000) -> tuple[ForeignPoller, Mock, Mock, ReplayClock]:
@@ -31,7 +42,11 @@ def _poller(phase: Phase, limit: int = 1_000) -> tuple[ForeignPoller, Mock, Mock
 
     client.get.side_effect = get
     budget = RequestBudget("foreign", hourly_limit=limit, daily_limit=None, clock=clock)
-    return ForeignPoller(client, store, budget, clock, SYMBOLS, phases=phases), client, store, clock
+    PAUSES.clear()
+    poller = ForeignPoller(
+        client, store, budget, clock, SYMBOLS, phases=phases, sleep=_record_pause
+    )
+    return poller, client, store, clock
 
 
 def test_each_stock_in_continuous_phase_is_polled() -> None:
@@ -40,6 +55,14 @@ def test_each_stock_in_continuous_phase_is_polled() -> None:
     asyncio.run(poller.run_once())
     assert [call.args[0].symbol for call in store.write.call_args_list] == ["SHS", "ACV"]
     assert client.get.call_count == 2
+
+
+def test_requests_are_spaced_to_the_hourly_budget_not_fired_back_to_back() -> None:
+    poller, client, _, _ = _poller(Phase.CONT)
+    asyncio.run(poller.run_once())
+    assert client.get.call_count == 2
+    assert pytest.approx(3.6) == FOREIGN_POLL_PACE_S
+    assert PAUSES == [FOREIGN_POLL_PACE_S, FOREIGN_POLL_PACE_S]
 
 
 def test_quota_breaks_the_round_and_resumes_with_next_stock(

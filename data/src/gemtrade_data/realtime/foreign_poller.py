@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Protocol
 
 import redis
@@ -22,6 +22,8 @@ from gemtrade_data.realtime.dnse_foreign import fetch_foreign_day
 from gemtrade_data.realtime.session_hours import LivePhases
 
 FOREIGN_POLL_INTERVAL_S = 900
+# 3,600 s / 1,000 requests: spread the hourly budget instead of bursting it at each round start.
+FOREIGN_POLL_PACE_S = 3.6
 logger = logging.getLogger(__name__)
 
 
@@ -40,6 +42,7 @@ class ForeignPoller:
         *,
         phases: LivePhases,
         interval_s: float = FOREIGN_POLL_INTERVAL_S,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._client = client
         self._store = store
@@ -48,6 +51,7 @@ class ForeignPoller:
         self._symbols = tuple(symbols.items())
         self._phases = phases
         self._interval_s = interval_s
+        self._sleep = sleep
         self._next = 0
 
     def _continuous(self, exchange: str) -> bool:
@@ -72,6 +76,7 @@ class ForeignPoller:
                     # Not served: the next round starts again with this symbol.
                     logger.warning("foreign poll refused by source quota at %s: %s", symbol, exc)
                     return
+                await self._sleep(FOREIGN_POLL_PACE_S)
             self._next = (self._next + 1) % len(self._symbols)
 
     def _poll(self, symbol: str) -> None:
