@@ -1,21 +1,21 @@
-import type { CSV_EXPORT_KINDS } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type CSV_EXPORT_KINDS } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { zonedDateTimeParts } from "@gemtrade/trading-core";
 import type { Kysely } from "kysely";
 
 import { toCsvLines } from "../csv/csv.js";
 
 export type CsvExportKind = (typeof CSV_EXPORT_KINDS)[number];
 
-const VN_OFFSET_MS = 25_200_000;
-const VN_TIME_LENGTH = 19;
 const SIDE_LABELS: Readonly<Record<string, string>> = { buy: "Mua", sell: "Bán" };
 const STATUS_LABELS: Readonly<Record<string, string>> = {
   open: "Chờ khớp", partially_filled: "Khớp một phần", filled: "Đã khớp", cancelled: "Đã hủy", expired: "Hết hạn",
 };
 
 /** `YYYY-MM-DD HH:mm:ss` in Vietnam time; spreadsheets read it as a local date-time. */
-function formatVnTime(instant: Date): string {
-  return new Date(instant.getTime() + VN_OFFSET_MS).toISOString().slice(0, VN_TIME_LENGTH).replace("T", " ");
+function formatVnTime(instant: Date, timeZone: string = MARKET_TIME_ZONE.vn): string {
+  const parts = zonedDateTimeParts(instant.getTime(), timeZone);
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 
 async function ordersCsv(db: Kysely<DB>, accountId: string): Promise<AsyncIterable<string>> {

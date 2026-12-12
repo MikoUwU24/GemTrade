@@ -203,4 +203,21 @@ describe("GET /fundamentals/:symbol/shareholders and /dividends (F-25, BR-130)",
       { kind: "cash_dividend", exDate: "2029-06-10", recordDate: "2029-06-11", paymentDate: "2029-07-01", cashPerShare: 2000, ratioNumerator: null, ratioDenominator: null, source: "dnse" },
     ]);
   });
+
+  it("answers 404 FUNDAMENTALS_NOT_FOUND on all fundamentals endpoints for AAPL.US", async () => {
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    try {
+      for (const endpoint of ["statements", "peers", "shareholders", "dividends"]) {
+        const res = await get(`/fundamentals/AAPL.US/${endpoint}`);
+        expect(res.statusCode).toBe(HTTP.notFound);
+        expect(res.json()).toMatchObject({ code: "FUNDAMENTALS_NOT_FOUND" });
+      }
+    } finally {
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
+  });
 });

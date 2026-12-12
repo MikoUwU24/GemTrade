@@ -1,4 +1,5 @@
 import {
+  SYMBOL_MAX_LENGTH,
   chartOverlaySchema, type ChartOverlay, problemSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -18,7 +19,6 @@ import { requireOwnedAccount } from "./owned-account.js";
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
-const SYMBOL_MAX_LENGTH = 20;
 const YEARS_BACK = 3;
 const YEARS_FORWARD = 1;
 const ISO_DATE_LENGTH = 10;

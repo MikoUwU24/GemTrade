@@ -24,6 +24,7 @@ export async function loadJournalFills(db: Kysely<DB>, accountId: string): Promi
 
 export async function loadNonTradingDates(db: Kysely<DB>, range: { readonly from: string; readonly to: string }): Promise<Set<string>> {
   const rows = await db.selectFrom("trading_calendar").select("date")
+    .where("market", "=", "vn")
     .where("is_trading_day", "=", false).where("date", ">=", range.from).where("date", "<=", range.to).execute();
   return new Set(rows.map((row) => row.date));
 }

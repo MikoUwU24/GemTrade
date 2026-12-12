@@ -137,4 +137,14 @@ export {
   warrantSettlementPrice,
   type WarrantHoldings,
 } from "./warrant-expiry.js";
+export {
+  wallClockUtcMs,
+  zonedDateString,
+  zonedDateTimeParts,
+  zonedLocalToUtcMs,
+  zonedMidnightMs,
+  zonedWallTimeToUtcMs,
+  type ZonedDateTimeInput,
+  type ZonedParts,
+} from "./time-zone.js";
 export { buildRoundTrips, summarizeTrades, type FillForTrip } from "./round-trips.js";

@@ -113,6 +113,7 @@ async function listHolidayEvents(db: Kysely<DB>, range: CalendarRange): Promise<
   const rows = await db
     .selectFrom("trading_calendar")
     .select("date")
+    .where("market", "=", "vn")
     .where("is_trading_day", "=", false)
     .where("date", ">=", range.from)
     .where("date", "<=", range.to)

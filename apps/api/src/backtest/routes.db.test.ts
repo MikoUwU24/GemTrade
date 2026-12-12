@@ -646,3 +646,24 @@ describe("Backtest API list and detail", () => {
     expect(queuedBody.result).toBeNull();
   });
 });
+
+describe("Backtest international market guard", () => {
+  it("rejects backtesting AAPL.US with 422 INSTRUMENT_MARKET_UNSUPPORTED", async () => {
+    const user = await createUser("us-backtest", true);
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    try {
+      const response = await call("POST", BACKTESTS_PATH, {
+        cookie: user.cookie,
+        body: buildSpec({ kind: "symbol", symbol: "AAPL.US" }),
+      });
+      expect(response.statusCode).toBe(HTTP.unprocessableEntity);
+      expect(response.json<Problem>().code).toBe("INSTRUMENT_MARKET_UNSUPPORTED");
+    } finally {
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
+  });
+});

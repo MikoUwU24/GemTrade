@@ -330,6 +330,7 @@ function useTicketSymbol(
   const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>({
     base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
     derivatives: DEFAULT_DERIVATIVES_SYMBOL,
+    international: DEFAULT_BASE_SYMBOL,
   });
   useEffect(() => {
     if (!initialSymbol) return;

@@ -8,6 +8,7 @@ import type { DB } from "@gemtrade/db";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 
 const DECIMAL_BASE = 10;
+const LAST_TRADING_DATE_COLUMN = "future_details.last_trading_date" as const;
 
 type CwQuery = Extract<DerivativeScreenQuery, { readonly kind: "cw" }>;
 type FutureQuery = Extract<DerivativeScreenQuery, { readonly kind: "future" }>;
@@ -93,7 +94,7 @@ async function runCwScreen(
         ELSE eod.close
       END AS underlying_raw_close
     FROM public.cw_details cw
-    INNER JOIN public.instruments cw_inst ON cw_inst.symbol = cw.symbol
+    INNER JOIN public.instruments cw_inst ON cw_inst.symbol = cw.symbol AND cw_inst.market = 'vn'
     INNER JOIN public.instruments underlying_inst ON underlying_inst.symbol = cw.underlying
     LEFT JOIN public.latest_prices lp ON lp.symbol = cw.underlying
     LEFT JOIN LATERAL (
@@ -123,22 +124,24 @@ async function runFutureScreen(
 ): Promise<DerivativeScreenResult> {
   let builder = db
     .selectFrom("future_details")
-    .select(["symbol", "underlying_index", "last_trading_date"])
-    .where("last_trading_date", ">=", today);
+    .innerJoin("instruments", "instruments.symbol", "future_details.symbol")
+    .select(["future_details.symbol", "future_details.underlying_index", LAST_TRADING_DATE_COLUMN])
+    .where("instruments.market", "=", "vn")
+    .where(LAST_TRADING_DATE_COLUMN, ">=", today);
 
   if (query.underlying !== undefined) {
-    builder = builder.where("underlying_index", "=", query.underlying);
+    builder = builder.where("future_details.underlying_index", "=", query.underlying);
   }
   if (query.maturityFrom !== undefined) {
-    builder = builder.where("last_trading_date", ">=", query.maturityFrom);
+    builder = builder.where(LAST_TRADING_DATE_COLUMN, ">=", query.maturityFrom);
   }
   if (query.maturityTo !== undefined) {
-    builder = builder.where("last_trading_date", "<=", query.maturityTo);
+    builder = builder.where(LAST_TRADING_DATE_COLUMN, "<=", query.maturityTo);
   }
 
   const rawRows = await builder
-    .orderBy("last_trading_date", "asc")
-    .orderBy("symbol", "asc")
+    .orderBy(LAST_TRADING_DATE_COLUMN, "asc")
+    .orderBy("future_details.symbol", "asc")
     .execute();
 
   return {

@@ -43,4 +43,22 @@ describe("OrderBook", () => {
     await waitFor(() => expect(screen.getByText("1.300,0")).toBeTruthy());
     expect(screen.getByText("VN30F1M → 41I1GC000")).toBeTruthy();
   });
+
+  it("formats placedAt in America/New_York across the 2027-03-14 DST change", () => {
+    renderTrading(
+      <OrderBook
+        accountId={ACCOUNT_ID}
+        accountKind="base"
+        timeZone="America/New_York"
+        orders={[
+          makeOrder({ id: "ord-est", placedAt: "2027-03-14T06:59:00.000Z" }),
+          makeOrder({ id: "ord-edt", placedAt: "2027-03-14T07:01:00.000Z" }),
+        ]}
+        canCancel
+      />,
+      [],
+    );
+    expect(screen.getByText("01:59:00")).toBeTruthy();
+    expect(screen.getByText("03:01:00")).toBeTruthy();
+  });
 });

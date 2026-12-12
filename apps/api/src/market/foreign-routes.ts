@@ -1,5 +1,6 @@
 import {
   FOREIGN_LATEST_MAX_SYMBOLS,
+  SYMBOL_MAX_LENGTH,
   foreignHistoryResponseSchema,
   foreignLatestResponseSchema,
   foreignTopResponseSchema,
@@ -28,7 +29,6 @@ import { TtlCache } from "./ttl-cache.js";
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-const SYMBOL_MAX = 20;
 const DAYS_DEFAULT = 30;
 const DAYS_MAX = 120;
 const TOP_DEFAULT = 10;
@@ -47,7 +47,7 @@ export interface ForeignRoutesOptions {
   readonly clock: () => Date;
 }
 
-const symbolSchema = z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX);
+const symbolSchema = z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH);
 
 function parseSymbols(raw: string): string[] {
   const symbols = [...new Set(raw.split(",").map((symbol) => symbol.trim().toUpperCase()).filter((symbol) => symbol !== ""))];

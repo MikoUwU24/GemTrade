@@ -1,4 +1,5 @@
 import {
+  SYMBOL_MAX_LENGTH,
   dividendsResponseSchema,
   peersResponseSchema,
   problemSchema,
@@ -15,10 +16,9 @@ import { findCompanyType, instrumentExists, loadDividends, loadPeers, loadShareh
 
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
-const SYMBOL_MAX = 20;
 const CACHE = "public, max-age=3600";
 const PROBLEMS = { 400: problemSchema, [HTTP_NOT_FOUND]: problemSchema };
-const params = z.object({ symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX) });
+const params = z.object({ symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH) });
 
 export interface FundamentalsRoutesOptions {
   readonly db: Kysely<DB>;

@@ -37,7 +37,11 @@ import { OFFLINE_ORDER_HINT, useOnline } from "../pwa/use-online";
 
 const ORDER_TYPES_BASE: readonly OrderType[] = ["LO", "MKT", "ATO", "ATC"];
 const ORDER_TYPES_FUTURES: readonly OrderType[] = ["LO", "MKT"];
-const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = { base: "cơ sở", derivatives: "phái sinh" };
+const ACCOUNT_KIND_LABELS: Readonly<Record<AccountKind, string>> = {
+  base: "cơ sở",
+  derivatives: "phái sinh",
+  international: "quốc tế",
+};
 
 const formSchema = z.object({
   side: z.enum(["buy", "sell"]),

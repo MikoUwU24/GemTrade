@@ -18,6 +18,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
+import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
   assertBaseAccount,
@@ -74,6 +75,9 @@ export async function loadOrderContext(
   const instrument = await loadTradableInstrument(deps.db, input.symbol);
   if (instrument === undefined) {
     throw new ProblemError(HTTP_UNPROCESSABLE, "UNKNOWN_SYMBOL", `Unknown symbol ${input.symbol}.`);
+  }
+  if (input.accountKind !== "international") {
+    assertVnInstrument(instrument);
   }
   const policyAllows =
     input.accountKind === "derivatives"

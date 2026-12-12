@@ -1,4 +1,5 @@
 import {
+  SYMBOL_MAX_LENGTH,
   barsQuerySchema,
   barsResponseSchema,
   instrumentDetailSchema,
@@ -38,7 +39,6 @@ type MarketApp = Parameters<FastifyPluginAsyncZod<MarketRoutesOptions>>[0];
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const EPOCH_MS_PATTERN = /^\d+$/;
 const HTTP_BAD_REQUEST = 400;
-const SYMBOL_MAX_LENGTH = 20;
 // /session is polled by every board tab; the newest quote ts only feeds a "delay" badge.
 const LATEST_QUOTE_TS_TTL_MS = 5000;
 

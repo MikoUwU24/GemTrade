@@ -164,3 +164,28 @@ describe("GET /market/foreign/top (F-23, BR-125)", () => {
     expect(ours(body.sell)).toEqual([SELLER]);
   });
 });
+
+describe("Foreign international symbol isolation", () => {
+  it("excludes US instruments from /market/foreign/top and returns empty foreign data for AAPL.US", async () => {
+    current = new Date(current.getTime() + PAST_TOP_CACHE_MS);
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    await store(flow("AAPL.US", BN.nine));
+    try {
+      const top = await get("/market/foreign/top?limit=10");
+      expect(top.statusCode).toBe(HTTP.ok);
+      expect(top.json<ForeignTopResponse>().buy.map((item) => item.symbol)).not.toContain("AAPL.US");
+
+      await redis.del("foreign:AAPL.US");
+      const history = await get("/market/foreign/AAPL.US");
+      expect(history.statusCode).toBe(HTTP.ok);
+      expect(history.json()).toEqual({ symbol: "AAPL.US", intraday: null, days: [] });
+    } finally {
+      await redis.del("foreign:AAPL.US");
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
+  });
+});

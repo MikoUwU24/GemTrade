@@ -1,4 +1,5 @@
 import {
+  MARKET_TIME_ZONE,
   QUOTES_SYMBOLS_MAX,
   quoteSchema,
   sessionPhaseSchema,
@@ -7,6 +8,7 @@ import {
   type SessionResponse,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { tradingDateOf } from "@gemtrade/trading-core";
 import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import { type Kysely, sql } from "kysely";
@@ -20,8 +22,6 @@ export const BOARD_SESSION_MARKET = "HOSE";
 const DEFAULT_PHASE: SessionPhase = "CLOSED";
 const DEFAULT_SOURCE = "unknown";
 const WATCHLIST_PREFIX = "watchlist:";
-const VIETNAM_OFFSET_MS = 25_200_000;
-const ISO_DATE_LENGTH = 10;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const PERCENT_DIVISOR = 100;
@@ -53,8 +53,8 @@ function parseValkeyJson(raw: string, context: { readonly key: string; readonly 
   }
 }
 
-export function vnTradingDate(now: Date): string {
-  return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
+export function vnTradingDate(now: Date, timeZone: string = MARKET_TIME_ZONE.vn): string {
+  return tradingDateOf(now, timeZone);
 }
 
 function parsePhaseField(raw: string | undefined, log: WarnLogger): SessionPhase {
@@ -117,6 +117,7 @@ export async function resolveGroupSymbols(
       .innerJoin("instruments", "instruments.symbol", "instrument_groups.symbol")
       .select("instrument_groups.symbol as symbol")
       .where("instrument_groups.code", "=", "VN30")
+      .where("instruments.market", "=", "vn")
       .where("instruments.status", "=", "listed")
       .orderBy("instrument_groups.symbol")
       .execute();
@@ -127,6 +128,7 @@ export async function resolveGroupSymbols(
     const rows = await db
       .selectFrom("instruments")
       .select("symbol")
+      .where("market", "=", "vn")
       .where("kind", "=", kind)
       .where("status", "=", "listed")
       .orderBy("symbol")
@@ -137,6 +139,7 @@ export async function resolveGroupSymbols(
   const rows = await db
     .selectFrom("instruments")
     .select("symbol")
+    .where("market", "=", "vn")
     .where("exchange", "=", group)
     .where("kind", "in", ["stock", "etf"])
     .where("status", "=", "listed")

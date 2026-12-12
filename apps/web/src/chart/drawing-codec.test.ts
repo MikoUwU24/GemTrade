@@ -29,3 +29,22 @@ it.each(DRAWING_KINDS)("round trips %s through the library JSON", (kind) => {
 it("ignores unknown tools in library JSON", () => {
   expect(decodeDrawings([{ kind: "unknown-tool" }])).toEqual([]);
 });
+
+it("encodes and decodes drawings in America/New_York across the 2027-03-14 DST change", () => {
+  const ny = "America/New_York";
+  const msPerSecond = 1000;
+  const drawing: Drawing = {
+    id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    kind: "trend_line",
+    points: [
+      { time: "2027-03-14T06:59:00.000Z", price: 100 },
+      { time: "2027-03-14T07:01:00.000Z", price: 105 },
+    ],
+    style: { color: "#112233", width: 2 },
+    drawnAt: "2027-03-14T15:00:00.000Z",
+  };
+  const encoded = encodeDrawings([drawing], undefined, ny);
+  expect(encoded[0]?.points[0]?.time).toBe(Date.parse("2027-03-14T01:59:00.000Z") / msPerSecond);
+  expect(encoded[0]?.points[1]?.time).toBe(Date.parse("2027-03-14T03:01:00.000Z") / msPerSecond);
+  expect(decodeDrawings(JSON.parse(JSON.stringify(encoded)), {}, ny)).toEqual([drawing]);
+});

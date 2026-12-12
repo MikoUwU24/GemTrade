@@ -84,6 +84,13 @@ export class SeasonEntryNotFoundError extends Error {
   }
 }
 
+export class SeasonMarketUnsupportedError extends Error {
+  constructor(readonly seasonId: string, readonly market: string) {
+    super(`Season ${seasonId} is in market "${market}"; this feature supports VN seasons only.`);
+    this.name = "SeasonMarketUnsupportedError";
+  }
+}
+
 function isUniqueViolation(error: unknown): boolean {
   return (
     typeof error === "object" &&
@@ -124,6 +131,7 @@ export async function listSeasons(db: Kysely<DB>, now: Date): Promise<Season[]> 
   const rows = await db
     .selectFrom("seasons")
     .select(SEASON_COLUMNS)
+    .where("market", "=", "vn")
     .orderBy("starts_on", "desc")
     .orderBy("created_at", "desc")
     .execute();
@@ -202,6 +210,9 @@ async function loadJoinableSeason(
     .executeTakeFirst();
   if (season === undefined) {
     throw new SeasonNotFoundError(input.seasonId);
+  }
+  if (season.market !== "vn") {
+    throw new SeasonMarketUnsupportedError(input.seasonId, season.market);
   }
   const status = toSeasonDto(season, input.todayVn).status;
   if (status !== "upcoming") {

@@ -52,7 +52,7 @@ export {
 } from "./futures.js";
 export { settleExpiredFutures, type FuturesExpiryRun } from "./futures-expiry.js";
 export { markFuturesToMarket } from "./futures-mtm.js";
-export { loadLastTradingDate, loadTradableInstrument } from "./instruments.js";
+export { loadLastTradingDate, loadTradableInstrument, type LoadedInstrument } from "./instruments.js";
 export { postJournal, UnbalancedJournalError, type JournalDraft, type JournalKind } from "./journal.js";
 export { closeOrder } from "./lifecycle.js";
 export { loadPriceLimits } from "./limits.js";

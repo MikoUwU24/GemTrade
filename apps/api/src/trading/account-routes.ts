@@ -1,4 +1,5 @@
 import {
+  SYMBOL_MAX_LENGTH,
   accountDetailSchema,
   accountResetResponseSchema,
   accountsResponseSchema,
@@ -31,7 +32,6 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-const SYMBOL_MAX_LENGTH = 20;
 
 const accountParamsSchema = z.object({ accountId: z.uuid() });
 const symbolParamsSchema = z.object({ symbol: z.string().min(1).max(SYMBOL_MAX_LENGTH) });

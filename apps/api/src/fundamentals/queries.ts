@@ -24,12 +24,23 @@ type PeerMetrics = PeersResponse["median"];
 const METRICS = ["pe", "pb", "roe", "revenueGrowthYoy", "profitGrowthYoy"] as const satisfies readonly (keyof PeerMetrics)[];
 
 export async function findCompanyType(db: Kysely<DB>, symbol: string): Promise<CompanyType | null> {
-  const row = await db.selectFrom("company_profiles").select("company_type").where("symbol", "=", symbol).executeTakeFirst();
+  const row = await db
+    .selectFrom("company_profiles")
+    .innerJoin("instruments", "instruments.symbol", "company_profiles.symbol")
+    .select("company_profiles.company_type")
+    .where("company_profiles.symbol", "=", symbol)
+    .where("instruments.market", "=", "vn")
+    .executeTakeFirst();
   return row !== undefined && isCompanyType(row.company_type) ? row.company_type : null;
 }
 
 export async function instrumentExists(db: Kysely<DB>, symbol: string): Promise<boolean> {
-  const row = await db.selectFrom("instruments").select("symbol").where("symbol", "=", symbol).executeTakeFirst();
+  const row = await db
+    .selectFrom("instruments")
+    .select("symbol")
+    .where("symbol", "=", symbol)
+    .where("market", "=", "vn")
+    .executeTakeFirst();
   return row !== undefined;
 }
 

@@ -28,6 +28,7 @@ const FIXTURE_SYMBOLS = [
   "41I1GC000",
   "41I1H1000",
   "UP10",
+  "AAPL.US",
 ];
 const HTTP = { ok: 200, badRequest: 400, notFound: 404 } as const;
 const PROBLEM_JSON = /^application\/problem\+json/;
@@ -660,5 +661,44 @@ describe("GET /api/v1/openapi.json", () => {
     const { response, body } = await getJson("/api/v1/openapi.json");
     expect(response.statusCode).toBe(HTTP.ok);
     expect(body.paths).toHaveProperty("/api/v1/bars");
+  });
+});
+
+describe("international symbol visibility (F-31, P9.1a)", () => {
+  it("excludes seeded AAPL.US from VN board groups even if grouped, while search and detail find it", async () => {
+    await db
+      .insertInto("instruments")
+      .values({
+        symbol: "AAPL.US",
+        exchange: "NASDAQ",
+        name: "Apple Inc.",
+        kind: "stock",
+        price_scale: 2,
+        market: "us",
+        currency: "USD",
+        status: "listed",
+      })
+      .execute();
+    await db.insertInto("instrument_groups").values({ code: "VN30", symbol: "AAPL.US" }).execute();
+    try {
+      const vn30Board = await getJson("/api/v1/quotes?group=VN30");
+      expect(vn30Board.response.statusCode).toBe(HTTP.ok);
+      expect(vn30Board.body.quotes.map((q: { sym: string }) => q.sym)).not.toContain("AAPL.US");
+
+      const hoseBoard = await getJson("/api/v1/quotes?group=HOSE");
+      expect(hoseBoard.response.statusCode).toBe(HTTP.ok);
+      expect(hoseBoard.body.quotes.map((q: { sym: string }) => q.sym)).not.toContain("AAPL.US");
+
+      const search = await getJson("/api/v1/instruments?q=AAPL");
+      expect(search.response.statusCode).toBe(HTTP.ok);
+      expect(search.body.instruments.map((inst: { symbol: string }) => inst.symbol)).toContain("AAPL.US");
+
+      const detail = await getJson("/api/v1/instruments/AAPL.US");
+      expect(detail.response.statusCode).toBe(HTTP.ok);
+      expect(detail.body).toMatchObject({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", priceScale: 2 });
+    } finally {
+      await db.deleteFrom("instrument_groups").where("symbol", "=", "AAPL.US").execute();
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
   });
 });

@@ -1,6 +1,7 @@
 import { notificationTypeSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { EMAIL_DAILY_CAP, insertNotification, loadSettings, planDeliveries } from "@gemtrade/notification-store";
+import { tradingDateOf } from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import type { WorkerLogger } from "../publish.js";
@@ -37,18 +38,11 @@ interface DispatchContext {
 
 const DEFAULT_BATCH_SIZE = 50;
 const MAX_DISPATCH_AGE_HOURS = 24;
-const VN_UTC_OFFSET_HOURS = 7;
 const MINUTES_PER_HOUR = 60;
 const SECONDS_PER_MINUTE = 60;
 const MS_PER_SECOND = 1_000;
 const MS_PER_HOUR = MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
 const MAX_DISPATCH_AGE_MS = MAX_DISPATCH_AGE_HOURS * MS_PER_HOUR;
-const VN_UTC_OFFSET_MS = VN_UTC_OFFSET_HOURS * MS_PER_HOUR;
-const ISO_DATE_LENGTH = 10;
-
-function formatVnDate(date: Date): string {
-  return new Date(date.getTime() + VN_UTC_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
-}
 
 async function countEmailsSentToday(
   trx: Transaction<DB>,
@@ -136,7 +130,7 @@ export async function dispatchPending(
   options: { readonly batchSize: number },
 ): Promise<number> {
   const now = deps.now();
-  const todayVnDate = formatVnDate(now);
+  const todayVnDate = tradingDateOf(now);
 
   return deps.db.transaction().execute(async (trx) => {
     const rows = await trx

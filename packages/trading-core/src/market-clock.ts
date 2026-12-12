@@ -1,10 +1,8 @@
-import type { OrderType } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type OrderType } from "@gemtrade/contracts";
 
-const VN_OFFSET_HOURS = 7;
-const MS_PER_HOUR = 3_600_000;
-const VN_OFFSET_MS = VN_OFFSET_HOURS * MS_PER_HOUR;
+import { zonedDateString } from "./time-zone.js";
+
 const MINUTE_MS = 60_000;
-const ISO_DATE_LENGTH = 10;
 
 export interface MarketClock {
   now(): Date;
@@ -34,8 +32,8 @@ export class ReplayMarketClock implements MarketClock {
   }
 }
 
-export function tradingDateOf(instant: Date): string {
-  return new Date(instant.getTime() + VN_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
+export function tradingDateOf(instant: Date, timeZone: string = MARKET_TIME_ZONE.vn): string {
+  return zonedDateString(instant.getTime(), timeZone);
 }
 
 export function minuteStartMs(epochMs: number): number {

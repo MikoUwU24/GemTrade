@@ -37,6 +37,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
+import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import type { TradingDeps } from "./trading-deps.js";
 import { toConditionalOrderDto } from "./views.js";
@@ -164,6 +165,7 @@ export async function conditionalExpiryDate(db: Kysely<DB>, tradingDate: string)
 async function loadBaseInstrument(db: Kysely<DB>, symbol: string): Promise<TradableInstrument> {
   const instrument = await loadTradableInstrument(db, symbol);
   if (instrument === undefined) throw new ProblemError(HTTP_UNPROCESSABLE, "UNKNOWN_SYMBOL", `Unknown symbol ${symbol}.`);
+  assertVnInstrument(instrument);
   if (!basePolicy.allowsInstrument(instrument.kind) || instrument.status !== "listed" || instrument.exchange === "INDEX") {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,

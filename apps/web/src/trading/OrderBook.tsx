@@ -1,4 +1,4 @@
-import type { AccountKind, Order } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type AccountKind, type Order } from "@gemtrade/contracts";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
@@ -17,6 +17,7 @@ export interface OrderBookProperties {
   readonly accountKind: AccountKind;
   readonly orders: readonly Order[];
   readonly canCancel: boolean;
+  readonly timeZone?: string;
   /** An extra tab beside the order tabs (the "Lệnh điều kiện" list on base accounts). */
   readonly extraTab?: { readonly label: string; readonly content: ReactNode };
 }
@@ -25,16 +26,25 @@ const EXTRA_TAB_VALUE = "extra";
 
 type PriceCellProperties = { readonly symbol: string; readonly limitPrice: number };
 
-const VN_TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", {
-  timeZone: "Asia/Ho_Chi_Minh",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-  hourCycle: "h23",
-});
+const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 
-function formatPlacedTime(placedAt: string): string {
-  return VN_TIME_FORMAT.format(new Date(placedAt));
+function getPlacedTimeFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = TIME_FORMATTERS.get(timeZone);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat("vi-VN", {
+      timeZone,
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    TIME_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function formatPlacedTime(placedAt: string, timeZone: string): string {
+  return getPlacedTimeFormatter(timeZone).format(new Date(placedAt));
 }
 
 /** Stocks, ETFs and CWs trade at price scale 0, so the stored price is already in VND. */
@@ -54,16 +64,20 @@ type PriceRenderer = (cell: PriceCellProperties) => ReactNode;
 const PRICE_RENDERER_BY_KIND: Readonly<Record<AccountKind, PriceRenderer>> = {
   base: (cell) => <StockPriceCell {...cell} />,
   derivatives: (cell) => <FuturesPriceCell {...cell} />,
+  // Placeholder until international order book price formatting (P9.2).
+  international: (cell) => <StockPriceCell {...cell} />,
 };
 
 function OrderRow({
   order,
+  timeZone,
   renderPrice,
   showCancel,
   onCancel,
   isCancelling,
 }: {
   readonly order: Order;
+  readonly timeZone: string;
   readonly renderPrice: PriceRenderer;
   readonly showCancel: boolean;
   readonly onCancel: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -71,7 +85,7 @@ function OrderRow({
 }) {
   return (
     <tr className="border-t">
-      <td className="py-1.5 pr-2 text-xs">{formatPlacedTime(order.placedAt)}</td>
+      <td className="py-1.5 pr-2 text-xs">{formatPlacedTime(order.placedAt, timeZone)}</td>
       <td className="py-1.5 pr-2 font-medium">{orderSymbolLabel(order)}</td>
       <td className={`py-1.5 pr-2 ${order.side === "buy" ? "text-up" : "text-down"}`}>
         {order.side === "buy" ? "Mua" : "Bán"}
@@ -100,14 +114,9 @@ function OrderRow({
   );
 }
 
-function OrderTabTable({
-  orders,
-  renderPrice,
-  showCancel,
-  onCancel,
-  isCancelling,
-}: {
+function OrderTabTable({ orders, timeZone, renderPrice, showCancel, onCancel, isCancelling }: {
   readonly orders: readonly Order[];
+  readonly timeZone: string;
   readonly renderPrice: PriceRenderer;
   readonly showCancel: boolean;
   readonly onCancel: (event: React.MouseEvent<HTMLButtonElement>) => void;
@@ -137,6 +146,7 @@ function OrderTabTable({
             <OrderRow
               key={order.id}
               order={order}
+              timeZone={timeZone}
               renderPrice={renderPrice}
               showCancel={showCancel}
               onCancel={onCancel}
@@ -149,7 +159,14 @@ function OrderTabTable({
   );
 }
 
-export function OrderBook({ accountId, accountKind, orders, canCancel, extraTab }: OrderBookProperties) {
+export function OrderBook({
+  accountId,
+  accountKind,
+  orders,
+  canCancel,
+  timeZone = MARKET_TIME_ZONE.vn,
+  extraTab,
+}: OrderBookProperties) {
   const cancelOrder = useCancelOrder(accountId);
   const grouped = useMemo(() => groupOrdersByTab(orders), [orders]);
   const handleCancel = useCallback(
@@ -176,6 +193,7 @@ export function OrderBook({ accountId, accountKind, orders, canCancel, extraTab 
           <TabsContent key={tab} value={tab}>
             <OrderTabTable
               orders={grouped[tab]}
+              timeZone={timeZone}
               renderPrice={PRICE_RENDERER_BY_KIND[accountKind]}
               showCancel={tab === "open" && canCancel}
               onCancel={handleCancel}

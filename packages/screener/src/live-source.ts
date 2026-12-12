@@ -23,5 +23,6 @@ export function liveSnapshotSource(): RawBuilder<unknown> {
     INNER JOIN public.instruments i ON i.symbol = s.symbol
     LEFT JOIN public.latest_prices lp ON lp.symbol = s.symbol
     WHERE s.kind IN ('stock', 'etf')
+      AND i.market = 'vn'
   )`;
 }

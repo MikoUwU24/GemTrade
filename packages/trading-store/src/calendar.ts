@@ -1,3 +1,4 @@
+import type { Market } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { settlementDate } from "@gemtrade/trading-core";
 import type { Kysely } from "kysely";
@@ -9,7 +10,7 @@ const ISO_DATE_LENGTH = 10;
 
 export async function loadSettlementDate(
   db: Kysely<DB>,
-  input: { readonly tradeDate: string; readonly days: number },
+  input: { readonly tradeDate: string; readonly days: number; readonly market?: Market },
 ): Promise<string> {
   const lookaheadDays = input.days * LOOKAHEAD_MULTIPLIER + CALENDAR_LOOKAHEAD_PADDING_DAYS;
   const endDate = new Date(
@@ -21,6 +22,7 @@ export async function loadSettlementDate(
   const rows = await db
     .selectFrom("trading_calendar")
     .select("date")
+    .where("market", "=", input.market ?? "vn")
     .where("is_trading_day", "=", false)
     .where("date", ">=", input.tradeDate)
     .where("date", "<=", endDate)

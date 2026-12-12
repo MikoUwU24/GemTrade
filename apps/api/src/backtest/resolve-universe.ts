@@ -14,6 +14,7 @@ import {
 } from "@gemtrade/screener";
 import { type Kysely, sql } from "kysely";
 
+import { assertVnInstrument, findInstrumentMarket } from "../market/guards.js";
 import { getSnapshotAsOf } from "../screener/queries.js";
 
 const ALLOWED_INSTRUMENT_KINDS = ["stock", "etf"] as const;
@@ -42,6 +43,7 @@ async function filterAllowedEquitySymbols(
     .selectFrom("instruments")
     .select("symbol")
     .where("symbol", "in", unique)
+    .where("market", "=", "vn")
     .where("kind", "in", ALLOWED_INSTRUMENT_KINDS)
     .orderBy("symbol", "asc")
     .execute();
@@ -189,8 +191,11 @@ export async function resolveUniverse(
 ): Promise<ResolvedUniverseOutcome> {
   const { universe } = input.spec;
   switch (universe.kind) {
-    case "symbol":
+    case "symbol": {
+      const target = await findInstrumentMarket(db, universe.symbol);
+      if (target !== undefined) assertVnInstrument(target);
       return finalizeUniverse(db, [universe.symbol], []);
+    }
     case "watchlist":
       return resolveWatchlistSymbols(db, input.userId, universe.watchlistId);
     case "screen":

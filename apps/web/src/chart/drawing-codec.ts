@@ -1,4 +1,5 @@
-import { drawingSchema, type Drawing, type DrawingKind } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, drawingSchema, type Drawing, type DrawingKind } from "@gemtrade/contracts";
+import { wallClockUtcMs, zonedMidnightMs, zonedWallTimeToUtcMs } from "@gemtrade/trading-core";
 
 export const DRAWING_TOOL_IDS = {
   trend_line: "trend-line", horizontal_line: "horizontal-line", vertical_line: "vertical-line",
@@ -8,8 +9,8 @@ export const DRAWING_TOOL_IDS = {
 const kindsByTool = new Map<string, DrawingKind>(Object.entries(DRAWING_TOOL_IDS).map(
   ([kind, tool]) => [tool, kind as DrawingKind],
 ));
-const VN_OFFSET_MS = 25_200_000;
 const SECOND_MS = 1_000;
+const MONTH_INDEX_OFFSET = 1;
 const UNTITLED = "Ghi chú";
 
 interface LibraryDrawing {
@@ -23,24 +24,56 @@ interface LibraryDrawing {
   readonly projectedTimes?: readonly unknown[];
 }
 
-function encodeTime(iso: string): number {
-  return (Date.parse(iso) + VN_OFFSET_MS) / SECOND_MS;
+function encodeTime(iso: string, timeZone: string): number {
+  return wallClockUtcMs(Date.parse(iso), timeZone) / SECOND_MS;
 }
 
-function decodeTime(time: unknown, original: string | undefined, projected?: unknown): string | undefined {
+function decodeNumericTime(
+  time: number,
+  original: string | undefined,
+  timeZone: string,
+): string | undefined {
+  if (original && encodeTime(original, timeZone) === time) return original;
+  const wallClock = new Date(time * SECOND_MS);
+  if (!Number.isFinite(wallClock.getTime())) return undefined;
+  const utcMs = zonedWallTimeToUtcMs(
+    {
+      year: wallClock.getUTCFullYear(),
+      month: wallClock.getUTCMonth() + MONTH_INDEX_OFFSET,
+      day: wallClock.getUTCDate(),
+      hour: wallClock.getUTCHours(),
+      minute: wallClock.getUTCMinutes(),
+      second: wallClock.getUTCSeconds(),
+    },
+    timeZone,
+  );
+  return Number.isFinite(utcMs) ? new Date(utcMs).toISOString() : undefined;
+}
+
+function decodeTime(input: {
+  readonly time: unknown;
+  readonly original: string | undefined;
+  readonly projected?: unknown;
+  readonly timeZone?: string;
+}): string | undefined {
+  const { time, original, projected, timeZone = MARKET_TIME_ZONE.vn } = input;
   if (original && time === projected) return original;
   if (typeof time === "number" && Number.isFinite(time)) {
-    if (original && encodeTime(original) === time) return original;
-    const date = new Date(time * SECOND_MS - VN_OFFSET_MS);
-    return Number.isFinite(date.getTime()) ? date.toISOString() : undefined;
+    return decodeNumericTime(time, original, timeZone);
   }
   if (typeof time !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(time)) return undefined;
-  return decodeTime(Date.parse(time) / SECOND_MS, original);
+  if (original && time === original.slice(0, "YYYY-MM-DD".length)) return original;
+  const utcMs = zonedMidnightMs(time, timeZone);
+  return Number.isFinite(utcMs) ? new Date(utcMs).toISOString() : undefined;
 }
 
-export function encodeDrawings(drawings: readonly Drawing[], project?: (iso: string) => unknown): LibraryDrawing[] {
+export function encodeDrawings(
+  drawings: readonly Drawing[],
+  project?: (iso: string) => unknown,
+  timeZone: string = MARKET_TIME_ZONE.vn,
+): LibraryDrawing[] {
   return drawings.map(({ id, kind, points, style, drawnAt }) => {
-    const projected = points.map(({ time, price }) => ({ time: project?.(time) ?? encodeTime(time), price }));
+    const projected = points.map(({ time, price }) => ({ time: project?.(time) ?? encodeTime(time, timeZone), price }));
     return {
       id, kind: DRAWING_TOOL_IDS[kind], drawnAt,
       points: projected,
@@ -64,7 +97,11 @@ function decodeStyle(entry: Partial<LibraryDrawing>, kind: DrawingKind) {
   };
 }
 
-export function decodeDrawings(value: unknown, options: DecodeOptions = {}): Drawing[] {
+export function decodeDrawings(
+  value: unknown,
+  options: DecodeOptions = {},
+  timeZone: string = MARKET_TIME_ZONE.vn,
+): Drawing[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry: Partial<LibraryDrawing> | null) => {
     if (!entry || typeof entry.id !== "string" || typeof entry.kind !== "string" || !Array.isArray(entry.points)) return [];
@@ -74,7 +111,13 @@ export function decodeDrawings(value: unknown, options: DecodeOptions = {}): Dra
     const result = drawingSchema.safeParse({
       id: identity?.id ?? entry.id, kind, drawnAt: entry.drawnAt ?? identity?.drawnAt,
       points: entry.points.map((point, index) => ({
-        time: decodeTime(point?.time, entry.sourceTimes?.[index], entry.projectedTimes?.[index]), price: point?.price,
+        time: decodeTime({
+          time: point?.time,
+          original: entry.sourceTimes?.[index],
+          projected: entry.projectedTimes?.[index],
+          timeZone,
+        }),
+        price: point?.price,
       })),
       style: decodeStyle(entry, kind),
     });

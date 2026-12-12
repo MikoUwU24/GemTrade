@@ -58,6 +58,7 @@ export async function listedStockSymbols(db: Kysely<DB>): Promise<string[]> {
   const rows = await db
     .selectFrom("instruments")
     .select("symbol")
+    .where("market", "=", "vn")
     .where("kind", "=", "stock")
     .where("status", "=", "listed")
     .orderBy("symbol")

@@ -93,6 +93,15 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   BLOG_IMAGE_NOT_FOUND: "Không tìm thấy ảnh.",
   FOREIGN_TOO_MANY_SYMBOLS: "Chỉ được xem giao dịch khối ngoại của tối đa 100 mã mỗi lần.",
   FUNDAMENTALS_NOT_FOUND: "Chưa có dữ liệu cơ bản cho mã này.",
+  ORDER_MARKET_DEGRADED: "Dữ liệu thị trường hiện đang gián đoạn, chưa thể đặt lệnh.",
+  ORDER_PRICE_LOST: "Không lấy được giá thị trường hiện tại, vui lòng thử lại sau.",
+  ORDER_INSTRUMENT_OUT_OF_BASKET: "Mã này chưa thuộc rổ cổ phiếu được hỗ trợ giao dịch.",
+  INSTRUMENT_MARKET_UNSUPPORTED: "Tính năng này chưa hỗ trợ mã thuộc thị trường đã chọn.",
+  ACCOUNT_INTERNATIONAL_EXISTS: "Bạn đã có tài khoản quốc tế rồi.",
+  FX_ORDER_NOT_FOUND: "Không tìm thấy lệnh đổi tiền.",
+  FX_ORDER_NOT_PENDING: "Lệnh đổi tiền không còn ở trạng thái chờ xử lý.",
+  FX_SAME_CURRENCY: "Loại tiền nguồn và tiền đích phải khác nhau.",
+  FX_CASH_INSUFFICIENT: "Số dư ví ngoại tệ khả dụng không đủ.",
 };
 
 /** Vietnamese text for a problem code stored in data (e.g. a rejected conditional order); null for unknown codes. */

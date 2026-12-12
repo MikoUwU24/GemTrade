@@ -496,3 +496,22 @@ describe("change events", () => {
     }
   });
 });
+
+describe("international market guard", () => {
+  it("rejects creating an alert on AAPL.US with 422 INSTRUMENT_MARKET_UNSUPPORTED", async () => {
+    const cookie = await createUserCookie("us-alert", true);
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    try {
+      const response = await createAlert(cookie, { symbol: "AAPL.US" });
+      expect(response.statusCode).toBe(HTTP.unprocessable);
+      expect(response.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+    } finally {
+      await db.deleteFrom("alerts").where("symbol", "=", "AAPL.US").execute();
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
+  });
+});
