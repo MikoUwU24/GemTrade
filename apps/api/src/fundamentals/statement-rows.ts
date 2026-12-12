@@ -3,7 +3,7 @@
  * financial_items / financial_statements, verified against the recorded metrics fixtures
  * (data/tests/fixtures/vietcap/*metrics.json) in S14 Task 1; labels are the Vietnamese titles.
  */
-export type StatementKind = "income_statement" | "balance_sheet" | "cash_flow";
+type StatementKind = "income_statement" | "balance_sheet" | "cash_flow";
 export type CompanyType = "normal" | "bank" | "insurance" | "securities";
 
 export interface StatementRowSpec {

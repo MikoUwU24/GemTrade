@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 
-export type PageShortcut = "timeframe" | "buy" | "sell";
+type PageShortcut = "timeframe" | "buy" | "sell";
 export type PageShortcutHandlers = Partial<Record<PageShortcut, (argument?: string) => void>>;
 
 export interface ShortcutContextValue {

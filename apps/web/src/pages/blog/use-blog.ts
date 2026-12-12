@@ -8,7 +8,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useApi } from "../../api/context";
 
 const BLOG_PAGE_SIZE = 20;
-export const RELATED_POSTS_COUNT = 5;
+const RELATED_POSTS_COUNT = 5;
 
 interface BlogListFilter {
   readonly category?: BlogCategory;

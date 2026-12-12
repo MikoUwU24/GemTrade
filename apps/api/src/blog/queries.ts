@@ -43,7 +43,7 @@ export function parseBlogCursor(raw: string | undefined): BlogCursor | null {
 }
 
 /** null when the cursor is not one this API issued. */
-export function decodeBlogCursor(raw: string): BlogCursor | null {
+function decodeBlogCursor(raw: string): BlogCursor | null {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(raw, "base64url").toString("utf8"));
     if (typeof parsed !== "object" || parsed === null) return null;
@@ -66,11 +66,11 @@ export function postState(row: { readonly status: string; readonly publish_at: D
 }
 
 /** The SQL twin of postState(...) === "published"; every public query goes through it (R5, BR-156). */
-export function publishedFilter(eb: ExpressionBuilder<DB, "blog_posts">, now: Date) {
+function publishedFilter(eb: ExpressionBuilder<DB, "blog_posts">, now: Date) {
   return eb.and([eb("blog_posts.status", "=", SCHEDULED), eb(PUBLISH_AT, "<=", now)]);
 }
 
-export function disclaimerFor(category: string): typeof BLOG_MARKET_VIEW_DISCLAIMER | null {
+function disclaimerFor(category: string): typeof BLOG_MARKET_VIEW_DISCLAIMER | null {
   return category === "market_view" ? BLOG_MARKET_VIEW_DISCLAIMER : null;
 }
 
@@ -101,7 +101,7 @@ export function toAdminPost(row: BlogPostWithAuthor, now: Date): BlogPostAdmin {
   };
 }
 
-export function coverOf(coverImageId: string | null): { id: string; url: string } | null {
+function coverOf(coverImageId: string | null): { id: string; url: string } | null {
   return coverImageId === null ? null : { id: coverImageId, url: blogImageUrl(coverImageId) };
 }
 
@@ -155,7 +155,7 @@ export async function imageExists(db: Kysely<DB>, id: string): Promise<boolean> 
 }
 
 /** Keyset condition over (timestamp column, id), newest first. */
-export function beforeCursor(column: "blog_posts.created_at" | typeof PUBLISH_AT, cursor: BlogCursor) {
+function beforeCursor(column: "blog_posts.created_at" | typeof PUBLISH_AT, cursor: BlogCursor) {
   return sql<boolean>`(${sql.ref(column)}, blog_posts.id) < (${cursor.at}::timestamptz, ${cursor.id}::uuid)`;
 }
 

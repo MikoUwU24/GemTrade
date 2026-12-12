@@ -36,7 +36,7 @@ const CONTENT_COLUMNS: Readonly<Record<ContentField, keyof BlogPostWithAuthor>> 
   coverImageId: "cover_image_id",
 };
 
-export function postNotFound(id: string): ProblemError {
+function postNotFound(id: string): ProblemError {
   return new ProblemError(HTTP_NOT_FOUND, "BLOG_POST_NOT_FOUND", `No blog post ${id}; list them with GET /admin/blog/posts.`);
 }
 
