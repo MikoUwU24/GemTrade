@@ -1,4 +1,5 @@
 import { BLOG_CATEGORIES, type BlogCategory } from "@gemtrade/contracts";
+import { Link } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { messageForError } from "../../auth/error-messages";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
@@ -20,10 +21,10 @@ export interface BlogListSearch {
 /** R8: the knowledge tab links the trading-rules explainer that lives at /learn. */
 function LearnCard() {
   return (
-    <a href="/learn" className="panel block px-4 py-3 hover:bg-accent">
+    <Link to="/learn" className="panel block px-4 py-3 hover:bg-accent">
       <span className="font-semibold">Giải thích luật giao dịch</span>
       <span className="block text-sm text-muted-foreground">T+2, biên độ giá, bước giá, phiên ATO/ATC, ký quỹ phái sinh</span>
-    </a>
+    </Link>
   );
 }
 

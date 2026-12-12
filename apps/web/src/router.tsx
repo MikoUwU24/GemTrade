@@ -13,6 +13,8 @@ import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
+import { OnboardingTour } from "./onboarding/OnboardingTour";
+import { OnboardingProvider } from "./onboarding/use-onboarding";
 import { GlobalShortcuts } from "./shortcuts/GlobalShortcuts";
 import { ShortcutProvider } from "./shortcuts/shortcut-context";
 import { RequireAuth } from "./auth/RequireAuth";
@@ -37,6 +39,7 @@ import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
 import { BlogListPage, type BlogListSearch } from "./pages/blog/BlogListPage";
 import { BlogPostPage } from "./pages/blog/BlogPostPage";
+import { LearnPage } from "./pages/learn/LearnPage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { ScreenerPage } from "./pages/screener/ScreenerPage";
@@ -72,7 +75,9 @@ function AppLayout() {
   return (
     <ToastProvider>
       <ShortcutProvider>
+      <OnboardingProvider>
       <GlobalShortcuts />
+      <OnboardingTour />
       <div className="flex min-h-screen flex-col">
         <AppHeader />
         <IndexStrip />
@@ -82,6 +87,7 @@ function AppLayout() {
         </div>
         <AppFooter />
       </div>
+      </OnboardingProvider>
       </ShortcutProvider>
     </ToastProvider>
   );
@@ -170,6 +176,7 @@ const resetPasswordRoute = createRoute({
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/account", component: AccountPage });
 
 const termsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/terms", component: TermsPage });
+const learnRoute = createRoute({ getParentRoute: () => rootRoute, path: "/learn", component: LearnPage });
 
 const BOARD_SEARCH_DEFAULTS = { group: "VN30" } as const;
 const boardSearchSchema = z.object({
@@ -477,6 +484,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   accountRoute,
   termsRoute,
+  learnRoute,
 ]);
 
 export function createAppRouter(options: { history?: RouterHistory } = {}) {

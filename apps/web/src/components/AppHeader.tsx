@@ -22,6 +22,7 @@ const NAV_LINKS = [
   { to: "/backtest", label: "Backtest" },
   { to: "/seasons", label: "Thi đấu" },
   { to: "/leaderboard", label: "Xếp hạng" },
+  { to: "/learn", label: "Tìm hiểu" },
 ] as const;
 
 export function AppHeader() {
@@ -41,7 +42,9 @@ export function AppHeader() {
           </Link>
         )}
       </nav>
-      <SymbolSearch className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0" />
+      <div data-tour="search" className="order-last w-full pb-2 sm:order-none sm:w-72 sm:pb-0">
+        <SymbolSearch />
+      </div>
       <div className="ml-auto flex items-center gap-3 py-1.5">
         <NotificationBell />
         <ThemeToggle />

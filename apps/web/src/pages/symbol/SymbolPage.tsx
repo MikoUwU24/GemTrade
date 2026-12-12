@@ -218,7 +218,7 @@ export function SymbolPage() {
         </p>
       )}
       <div className="flex flex-col gap-3 lg:flex-row">
-        <section aria-label="Biểu đồ" className="panel min-w-0 flex-1">
+        <section aria-label="Biểu đồ" data-tour="chart" className="panel min-w-0 flex-1">
           <div className="flex flex-wrap gap-2 overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
             {chartLayout.ready && <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />}

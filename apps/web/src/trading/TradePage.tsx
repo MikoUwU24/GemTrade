@@ -194,7 +194,7 @@ function TicketColumn({
     [detail, info, symbol],
   );
   return (
-    <div className="flex flex-col gap-3">
+    <div data-tour="ticket" className="flex flex-col gap-3">
       <TicketQuote symbol={symbol} priceScale={info?.priceScale ?? 0} />
       <div className="flex items-center justify-between panel p-3">
         <span className="text-sm font-medium">Phiếu lệnh</span>
@@ -271,7 +271,9 @@ function TradeWorkspace({
         infoError={infoError}
       />
       <div className="flex flex-col gap-4">
-        <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+        <div data-tour="portfolio">
+          <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+        </div>
         <OrderBook
           accountId={selectedAccount.id}
           accountKind={kind}
