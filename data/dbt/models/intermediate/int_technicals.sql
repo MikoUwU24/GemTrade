@@ -4,7 +4,7 @@ with eligible_instruments as (
         exchange,
         kind,
         price_scale
-    from {{ source('public', 'instruments') }}
+    from {{ vn_instruments() }}
     where kind in ('stock', 'etf')
       and status in ('listed', 'suspended')
 ),

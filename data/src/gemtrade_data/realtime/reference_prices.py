@@ -30,7 +30,7 @@ class InstrumentMeta:
 
 def load_instruments(conn: psycopg.Connection) -> dict[str, InstrumentMeta]:
     rows = conn.execute(
-        "SELECT symbol, kind, exchange, price_scale, status FROM instruments"
+        "SELECT symbol, kind, exchange, price_scale, status FROM instruments WHERE market = 'vn'"
     ).fetchall()
     return {row[0]: InstrumentMeta(row[0], row[1], row[2], int(row[3]), row[4]) for row in rows}
 

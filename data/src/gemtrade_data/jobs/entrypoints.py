@@ -203,15 +203,21 @@ def alert_housekeeping(
 def check_ohlcv_quality(conn: psycopg.Connection) -> QualityCounts:
     violations = conn.execute(
         """
-        SELECT count(*) FILTER (WHERE low > least(open, close) OR high < greatest(open, close)),
-               count(*) FILTER (WHERE open <= 0 OR high <= 0 OR low <= 0 OR close <= 0),
-               count(*) FILTER (WHERE volume < 0)
-        FROM ohlcv_1d
+        SELECT count(*) FILTER (
+                   WHERE o.low > least(o.open, o.close) OR o.high < greatest(o.open, o.close)
+               ),
+               count(*) FILTER (WHERE o.open <= 0 OR o.high <= 0 OR o.low <= 0 OR o.close <= 0),
+               count(*) FILTER (WHERE o.volume < 0)
+        FROM ohlcv_1d o
+        JOIN instruments i ON i.symbol = o.symbol
+        WHERE i.market = 'vn'
         """
     ).fetchone()
     off_calendar = conn.execute(
-        "SELECT count(*) FROM ohlcv_1d o JOIN trading_calendar c USING (date) "
-        "WHERE NOT c.is_trading_day"
+        "SELECT count(*) FROM ohlcv_1d o"
+        " JOIN instruments i ON i.symbol = o.symbol"
+        " JOIN trading_calendar c ON c.date = o.date AND c.market = 'vn'"
+        " WHERE i.market = 'vn' AND NOT c.is_trading_day"
     ).fetchone()
     if violations is None or off_calendar is None:
         raise RuntimeError("quality aggregate returned no row; check the ohlcv_1d schema")
@@ -221,11 +227,17 @@ def check_ohlcv_quality(conn: psycopg.Connection) -> QualityCounts:
 def indicator_row_gap(conn: psycopg.Connection) -> int:
     row = conn.execute(
         """
-        SELECT count(*) FROM ohlcv_1d
-        WHERE symbol IN (SELECT DISTINCT symbol FROM indicators_daily)
+        SELECT count(*) FROM ohlcv_1d o
+        JOIN instruments i ON i.symbol = o.symbol
+        WHERE i.market = 'vn'
+          AND o.symbol IN (SELECT DISTINCT symbol FROM indicators_daily)
         """
     ).fetchone()
-    indicators = conn.execute("SELECT count(*) FROM indicators_daily").fetchone()
+    indicators = conn.execute(
+        "SELECT count(*) FROM indicators_daily ind"
+        " JOIN instruments i ON i.symbol = ind.symbol"
+        " WHERE i.market = 'vn'"
+    ).fetchone()
     if row is None or indicators is None:
         raise RuntimeError("row count returned no row; check the ohlcv_1d schema")
     return int(row[0]) - int(indicators[0])

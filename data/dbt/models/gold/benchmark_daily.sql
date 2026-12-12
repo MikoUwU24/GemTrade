@@ -6,7 +6,7 @@ select
         i.price_scale
     )::numeric as close
 from {{ source('public', 'ohlcv_1d') }} o
-inner join {{ source('public', 'instruments') }} i
+inner join {{ vn_instruments() }} i
     on i.symbol = o.symbol
 inner join {{ ref('benchmarks') }} b
     on b.symbol = i.symbol

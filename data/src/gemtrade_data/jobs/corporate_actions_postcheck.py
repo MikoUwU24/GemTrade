@@ -82,7 +82,8 @@ def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> Job
                ca.ratio_numerator, ca.ratio_denominator, i.exchange, i.kind
         FROM corporate_actions ca
         JOIN instruments i ON i.symbol = ca.symbol
-        WHERE ca.status IN ('confirmed', 'manual', 'single_source')
+        WHERE i.market = 'vn'
+          AND ca.status IN ('confirmed', 'manual', 'single_source')
           AND ca.ex_date >= %s
           AND ca.ex_date <= %s
         ORDER BY ca.ex_date, ca.symbol
@@ -105,7 +106,7 @@ def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> Job
             """
             SELECT max(date)
             FROM trading_calendar
-            WHERE is_trading_day = true AND date < %s
+            WHERE market = 'vn' AND is_trading_day = true AND date < %s
             """,
             (ex_date,),
         ).fetchone()
@@ -128,7 +129,7 @@ def postcheck_corporate_actions(conn: psycopg.Connection, *, today: date) -> Job
                 """
                 SELECT count(*)
                 FROM trading_calendar
-                WHERE is_trading_day = true AND date > %s AND date <= %s
+                WHERE market = 'vn' AND is_trading_day = true AND date > %s AND date <= %s
                 """,
                 (ex_date, today),
             ).fetchone()

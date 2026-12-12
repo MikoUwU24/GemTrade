@@ -55,6 +55,7 @@ SELECT p.account_id::text,
 FROM public.positions p
 JOIN public.instruments i ON i.symbol = p.symbol
 WHERE p.account_id = ANY(%s::uuid[])
+  AND i.market = 'vn'
   AND (p.qty_available + p.qty_held + p.qty_pending) > 0
 ORDER BY p.account_id, p.symbol
 """
@@ -71,6 +72,7 @@ FROM public.futures_positions fp
 JOIN public.instruments i ON i.symbol = fp.symbol
 JOIN public.future_details fd ON fd.symbol = fp.symbol
 WHERE fp.account_id = ANY(%s::uuid[])
+  AND i.market = 'vn'
   AND fp.net_qty <> 0
 ORDER BY fp.account_id, fp.symbol
 """

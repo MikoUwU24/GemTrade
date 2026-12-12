@@ -55,8 +55,8 @@ def build_foreign_fetch(
 
 def _listed_stocks(conn: psycopg.Connection, requested: Sequence[str] | None) -> list[str]:
     rows = conn.execute(
-        "SELECT symbol FROM instruments WHERE kind = 'stock' AND status = 'listed' "
-        "AND exchange IN ('HOSE','HNX','UPCOM') ORDER BY symbol"
+        "SELECT symbol FROM instruments WHERE market = 'vn' AND kind = 'stock'"
+        " AND status = 'listed' AND exchange IN ('HOSE','HNX','UPCOM') ORDER BY symbol"
     ).fetchall()
     conn.commit()  # Do not keep a transaction open across paced requests.
     listed = [symbol for (symbol,) in rows]
@@ -182,7 +182,7 @@ def sync_foreign_flows(
     symbols: Sequence[str] | None = None,
 ) -> JobOutcome:
     row = conn.execute(
-        "SELECT is_trading_day FROM trading_calendar WHERE date = %s", (day,)
+        "SELECT is_trading_day FROM trading_calendar WHERE market = 'vn' AND date = %s", (day,)
     ).fetchone()
     # A weekday holiday would spend ~1,500 requests on empty answers; an unknown day still runs.
     if row is not None and not row[0]:
@@ -201,8 +201,9 @@ def backfill_foreign_flows(
     if start > end:
         raise ValueError("--backfill-from must not be after --date")
     rows = conn.execute(
-        "SELECT date FROM trading_calendar WHERE is_trading_day AND date BETWEEN %s AND %s "
-        "ORDER BY date",
+        "SELECT date FROM trading_calendar"
+        " WHERE market = 'vn' AND is_trading_day AND date BETWEEN %s AND %s"
+        " ORDER BY date",
         (start, end),
     ).fetchall()
     return _sync_dates(conn, fetch=fetch, days=[day for (day,) in rows], symbols=symbols)

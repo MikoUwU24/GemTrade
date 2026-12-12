@@ -18,7 +18,8 @@ VN30_FUTURE_LIKE_PATTERN: Final = "41I1%"
 _UNIVERSE_SQL: Final = """
 SELECT symbol
 FROM instruments
-WHERE status = 'listed'
+WHERE market = 'vn'
+  AND status = 'listed'
   AND (
     (kind = 'index' AND symbol = ANY(%s))
     OR (kind = 'future' AND symbol LIKE %s)

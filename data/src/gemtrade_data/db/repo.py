@@ -98,7 +98,8 @@ def list_instruments(
 ) -> list[InstrumentInfo]:
     cur = conn.execute(
         "SELECT symbol, exchange, name, kind, price_scale FROM instruments"
-        " WHERE (%(exchanges)s::text[] IS NULL OR exchange = ANY(%(exchanges)s))"
+        " WHERE market = 'vn'"
+        " AND (%(exchanges)s::text[] IS NULL OR exchange = ANY(%(exchanges)s))"
         " AND (%(kinds)s::text[] IS NULL OR kind = ANY(%(kinds)s))"
         " ORDER BY symbol",
         {
@@ -181,7 +182,13 @@ def load_closes(
 
 
 def last_bar_dates(conn: psycopg.Connection) -> dict[str, datetime.date]:
-    cur = conn.execute("SELECT symbol, max(date) FROM ohlcv_1d GROUP BY symbol")
+    cur = conn.execute(
+        "SELECT o.symbol, max(o.date)"
+        " FROM ohlcv_1d o"
+        " JOIN instruments i ON i.symbol = o.symbol"
+        " WHERE i.market = 'vn'"
+        " GROUP BY o.symbol"
+    )
     return {symbol: last_date for symbol, last_date in cur.fetchall()}
 
 
@@ -194,7 +201,7 @@ def replace_calendar(
 ) -> int:
     day_count = (end - start).days + 1
     rows = [
-        (day, day in trading_days, source)
+        ("vn", day, day in trading_days, source)
         for day in (start + datetime.timedelta(days=offset) for offset in range(day_count))
     ]
     if not rows:
@@ -202,8 +209,9 @@ def replace_calendar(
     with conn.cursor() as cur:
         cur.executemany(
             """
-            INSERT INTO trading_calendar (date, is_trading_day, source) VALUES (%s, %s, %s)
-            ON CONFLICT (date) DO UPDATE SET
+            INSERT INTO trading_calendar (market, date, is_trading_day, source)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (market, date) DO UPDATE SET
               is_trading_day = EXCLUDED.is_trading_day, source = EXCLUDED.source
             """,
             rows,
@@ -215,7 +223,8 @@ def load_trading_days(
     conn: psycopg.Connection, start: datetime.date, end: datetime.date
 ) -> set[datetime.date]:
     cur = conn.execute(
-        "SELECT date FROM trading_calendar WHERE is_trading_day AND date BETWEEN %s AND %s",
+        "SELECT date FROM trading_calendar"
+        " WHERE market = 'vn' AND is_trading_day AND date BETWEEN %s AND %s",
         (start, end),
     )
     return {row[0] for row in cur.fetchall()}
@@ -272,7 +281,7 @@ def load_daily_series(
 ) -> tuple[int, OhlcvSeries, list[datetime.date]]:
     """Load one symbol's bars as real prices (integer / 10^price_scale), oldest first."""
     row = conn.execute(
-        "SELECT price_scale FROM instruments WHERE symbol = %s", (symbol,)
+        "SELECT price_scale FROM instruments WHERE symbol = %s AND market = 'vn'", (symbol,)
     ).fetchone()
     if row is None:
         raise ValueError(f"unknown symbol {symbol!r}; run `gemtrade-data seed-instruments` first")

@@ -22,7 +22,8 @@ ONE = Decimal("1")
 _ACTIVE_SEASONS_SQL = """
 SELECT s.id::text, s.starts_on, s.ends_on
 FROM public.seasons s
-WHERE s.cancelled_at IS NULL
+WHERE s.market = 'vn'
+  AND s.cancelled_at IS NULL
   AND s.starts_on <= %s
   AND (
     %s <= s.ends_on

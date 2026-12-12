@@ -141,7 +141,8 @@ def seed_fetch_state(conn: psycopg.Connection) -> None:
         "INSERT INTO financial_fetch_state (symbol)"
         " SELECT i.symbol"
         " FROM instruments i"
-        " WHERE i.kind = 'stock'"
+        " WHERE i.market = 'vn'"
+        "   AND i.kind = 'stock'"
         "   AND i.status = 'listed'"
         "   AND NOT EXISTS ("
         "     SELECT 1 FROM financial_fetch_state f WHERE f.symbol = i.symbol"
@@ -175,7 +176,8 @@ def pick_symbols(
         "SELECT f.symbol"
         " FROM financial_fetch_state f"
         " JOIN instruments i ON i.symbol = f.symbol"
-        " WHERE i.kind = 'stock'"
+        " WHERE i.market = 'vn'"
+        "   AND i.kind = 'stock'"
         "   AND i.status = 'listed'"
         "   AND NOT ("
         "     f.status = 'empty'"
@@ -442,7 +444,7 @@ def _lock_explicit_symbol(conn: psycopg.Connection, symbol: str) -> bool:
         "SELECT f.symbol"
         " FROM financial_fetch_state f"
         " JOIN instruments i ON i.symbol = f.symbol"
-        " WHERE f.symbol = %s AND i.kind = 'stock' AND i.status = 'listed'"
+        " WHERE f.symbol = %s AND i.market = 'vn' AND i.kind = 'stock' AND i.status = 'listed'"
         " FOR UPDATE OF f SKIP LOCKED",
         (symbol,),
     ).fetchone()

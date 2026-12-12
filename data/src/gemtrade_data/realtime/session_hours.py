@@ -108,7 +108,10 @@ class CachedTradingCalendar:
 
 def load_trading_day(conn: psycopg.Connection, day: datetime.date) -> bool | None:
     """The calendar's answer for `day`, or None when it has no row for it."""
-    row = conn.execute("SELECT is_trading_day FROM trading_calendar WHERE date = %s", (day,))
+    row = conn.execute(
+        "SELECT is_trading_day FROM trading_calendar WHERE market = 'vn' AND date = %s",
+        (day,),
+    )
     found = row.fetchone()
     return None if found is None else bool(found[0])
 

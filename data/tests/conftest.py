@@ -13,6 +13,47 @@ SAFE_DATABASE_NAME = "gemtrade_test"
 DEFAULT_TEST_DATABASE_URL = (
     "postgres://gemtrade:gemtrade@localhost:5433/gemtrade_test?sslmode=disable"
 )
+US_TEST_SYMBOL = "AAPL.US"
+DEFAULT_US_CALENDAR_DATE = datetime.date(2030, 1, 2)
+
+
+def seed_us_symbol(
+    conn: psycopg.Connection,
+    *,
+    trading_date: datetime.date = DEFAULT_US_CALENDAR_DATE,
+    is_trading_day: bool = True,
+) -> str:
+    """Seed AAPL.US (market='us', currency='USD') and one US trading_calendar row."""
+    conn.execute(
+        """
+        INSERT INTO instruments (
+          symbol, exchange, name, kind, price_scale, status, market, currency
+        )
+        VALUES (%s, 'NASDAQ', 'Apple Inc.', 'stock', 2, 'listed', 'us', 'USD')
+        ON CONFLICT (symbol) DO UPDATE SET
+          exchange = EXCLUDED.exchange,
+          name = EXCLUDED.name,
+          kind = EXCLUDED.kind,
+          price_scale = EXCLUDED.price_scale,
+          status = EXCLUDED.status,
+          market = EXCLUDED.market,
+          currency = EXCLUDED.currency
+        """,
+        (US_TEST_SYMBOL,),
+    )
+    conn.execute(
+        """
+        INSERT INTO trading_calendar (market, date, is_trading_day, source)
+        VALUES ('us', %s, %s, 'test')
+        ON CONFLICT (market, date) DO UPDATE SET
+          is_trading_day = EXCLUDED.is_trading_day,
+          source = EXCLUDED.source
+        """,
+        (trading_date, is_trading_day),
+    )
+    return US_TEST_SYMBOL
+
+
 # The continuous aggregates are listed too: their refresh policy can materialize bars a
 # committing test left behind, and truncating ohlcv_1m does not clear those.
 TRUNCATE_SQL = (

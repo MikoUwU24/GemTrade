@@ -19,10 +19,12 @@ LAST_MARK_MINUTES = 345  # 14:45 VN, the ATC close
 LOOKBACK_DAYS = 60
 
 _SESSIONS = """
-SELECT DISTINCT (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
-FROM ohlcv_1m
-WHERE ts < ((%(d)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-  AND ts >= ((%(d)s::date - %(lookback)s)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+SELECT DISTINCT (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
+FROM ohlcv_1m m
+JOIN instruments i ON i.symbol = m.symbol
+WHERE i.market = 'vn'
+  AND m.ts < ((%(d)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+  AND m.ts >= ((%(d)s::date - %(lookback)s)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
 ORDER BY day DESC
 LIMIT %(sessions)s
 """
@@ -30,14 +32,16 @@ LIMIT %(sessions)s
 _PROFILE = """
 INSERT INTO volume_profiles (symbol, minute_of_session, avg_cum_volume, sessions, computed_for)
 WITH bars AS (
-  SELECT symbol,
-         (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
-         (extract(epoch FROM (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::time - time '09:00') / 60)::int
+  SELECT m.symbol,
+         (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+         (extract(epoch FROM (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::time - time '09:00') / 60)::int
            AS minute,
-         volume
-  FROM ohlcv_1m
-  WHERE ts >= (%(first)s::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
-    AND ts < ((%(last)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         m.volume
+  FROM ohlcv_1m m
+  JOIN instruments i ON i.symbol = m.symbol
+  WHERE i.market = 'vn'
+    AND m.ts >= (%(first)s::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    AND m.ts < ((%(last)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
 ), session_bars AS (
   SELECT * FROM bars WHERE day = ANY(%(days)s) AND minute >= 0 AND minute <= %(last_mark)s + 4
 ), buckets AS (
