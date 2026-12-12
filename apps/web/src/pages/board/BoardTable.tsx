@@ -213,6 +213,9 @@ function BoardRow({ symbol, priceScale, isSelected, onSelect, columns, foreignNe
   );
 }
 
+/** Rows only re-render on their own quote or prop change, not on every scroll step of the table. */
+const MemoBoardRow = memo(BoardRow);
+
 const defaultPriceScaleOf = (): number => 0;
 
 function computeSpacerHeights(
@@ -301,7 +304,7 @@ function BoardTableView({
         <tbody>
           {topHeight > 0 && <tr data-spacer="top" aria-hidden style={{ height: topHeight }} />}
           {renderedRows.map((row) => (
-            <BoardRow
+            <MemoBoardRow
               key={row.original.symbol}
               symbol={row.original.symbol}
               priceScale={priceScaleOf(row.original.symbol)}
