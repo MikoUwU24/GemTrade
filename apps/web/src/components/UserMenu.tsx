@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuthApi } from "../auth/auth-api";
 import { useMe, useRefreshIdentity } from "../auth/use-me";
+import { useOnboarding } from "../onboarding/use-onboarding";
 import { InstallAppButton } from "../pwa/InstallAppButton";
 
 const LOGOUT_ERROR_MESSAGE = "Không thể đăng xuất, thử lại.";
@@ -22,6 +23,7 @@ export function UserMenu() {
     },
   });
 
+  const onboarding = useOnboarding();
   const { mutate: signOut } = logout;
   const handleSignOut = useCallback(() => signOut(), [signOut]);
 
@@ -46,6 +48,11 @@ export function UserMenu() {
         </span>
       )}
       <InstallAppButton />
+      {me.emailVerified && onboarding && (
+        <button type="button" onClick={onboarding.restart} className="hover:underline">
+          Xem lại hướng dẫn
+        </button>
+      )}
       <Link to="/account" className="hover:underline">
         {me.nickname}
       </Link>

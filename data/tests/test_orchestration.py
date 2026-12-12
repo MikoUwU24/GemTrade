@@ -1,6 +1,6 @@
 import datetime
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
 
@@ -44,6 +44,7 @@ EOD_ASSETS = {
     "gold_parquet",
     "alerts_1d",
     "corporate_actions_postcheck",
+    "foreign_flows_daily",
     "trading_mark_to_market",
     "trading_ledger_reconcile",
     "trading_conditional_expiry",
@@ -118,6 +119,9 @@ class FakeGemtrade:
     def now(self) -> datetime.datetime:
         return RUN_TIME
 
+    def foreign_fetch(self) -> Callable[[str, datetime.date], None]:
+        return lambda symbol, day: None
+
     def secdefs(self) -> "FakeSecdefs":
         return FakeSecdefs()
 
@@ -190,6 +194,34 @@ def test_eod_postcheck_depends_on_ohlcv_1d() -> None:
         asset for asset in EOD_ASSET_DEFS if asset.key == AssetKey("corporate_actions_postcheck")
     )
     assert AssetKey("ohlcv_1d") in postcheck.dependency_keys
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(("minute", "expected"), [(29, []), (30, ["FPT"])])
+def test_foreign_flows_after_ohlcv_starts_at_1530_vn(
+    db_conn: psycopg.Connection, tmp_path: Path, minute: int, expected: list[str]
+) -> None:
+    asset = next(item for item in EOD_ASSET_DEFS if item.key == AssetKey("foreign_flows_daily"))
+    assert asset.dependency_keys == {AssetKey("ohlcv_1d")}
+    calls = []
+
+    class ScheduledRun(FakeGemtrade):
+        def now(self) -> datetime.datetime:
+            return RUN_TIME.replace(hour=15, minute=minute).astimezone(datetime.UTC)
+
+        def foreign_fetch(self) -> Callable[[str, datetime.date], None]:
+            return lambda symbol, day: calls.append(symbol)
+
+    upsert_instruments(db_conn, [_stock("FPT")])
+    db_conn.commit()
+    result = materialize(
+        [asset], resources={"gemtrade": ScheduledRun(RangedFakeSource({}), tmp_path)}
+    )
+    assert result.success
+    assert calls == expected
+    assert db_conn.execute(
+        "SELECT partition, status FROM job_runs WHERE job='foreign_flows'"
+    ).fetchall() == [(RUN_TIME.date().isoformat(), "success")]
 
 
 def test_futures_daily_bars_runs_after_ohlcv_1d() -> None:
@@ -551,6 +583,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
     assert jobs[0] == "seed_instruments"
     assert jobs.index("seed_derivatives") < jobs.index("seed_groups")
     assert jobs.index("refresh_daily") < jobs.index("futures_daily_bars")
+    assert jobs.index("refresh_daily") < jobs.index("foreign_flows")
     assert jobs.index("build_calendar") < jobs.index("futures_daily_bars")
     assert jobs.index("futures_daily_bars") < jobs.index("compute_indicators")
     assert jobs.index("compute_indicators") < jobs.index("gold_parquet")
@@ -569,6 +602,7 @@ def test_nightly_materializes_in_order(db_conn: psycopg.Connection, tmp_path: Pa
         "gold_parquet",
         "alerts_1d",
         "corporate_actions_postcheck",
+        "foreign_flows",
         "trading_mark_to_market",
         "trading_reconcile_ledger",
         "trading_expire_conditional_orders",

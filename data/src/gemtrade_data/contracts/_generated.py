@@ -817,5 +817,99 @@ class BacktestResult(BaseModel):
     disclaimer: StrictStr
 
 
+class RoomRemaining(RootModel[StrictInt]):
+    root: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class ForeignFlow(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
+    buyVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
+    buyValue: StrictInt = Field(..., ge=0, le=9007199254740991)
+    sellVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
+    sellValue: StrictInt = Field(..., ge=0, le=9007199254740991)
+    netVolume: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
+    netValue: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
+    roomRemaining: RoomRemaining | None
+
+
+class ForeignDaily(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    buyVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
+    buyValue: StrictInt = Field(..., ge=0, le=9007199254740991)
+    sellVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
+    sellValue: StrictInt = Field(..., ge=0, le=9007199254740991)
+    netVolume: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
+    netValue: StrictInt = Field(..., ge=-9007199254740991, le=9007199254740991)
+    roomRemaining: RoomRemaining | None
+    date: date_aliased
+
+
+class ForeignLatestResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    items: list[ForeignFlow]
+
+
+class ForeignHistoryResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    intraday: ForeignFlow | None
+    days: list[ForeignDaily]
+
+
+class AsOf(RootModel[date_aliased]):
+    root: date_aliased
+
+
+class Source(StrEnum):
+    intraday = "intraday"
+    daily = "daily"
+
+
+class ForeignTopResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    asOf: AsOf | None
+    source: Source
+    buy: list[ForeignFlow]
+    sell: list[ForeignFlow]
+
+
+class TimeSalesRow(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ts: StrictInt = Field(..., ge=0, le=9007199254740991)
+    price: StrictInt = Field(..., gt=0, le=9007199254740991)
+    volume: StrictInt = Field(..., gt=0, le=9007199254740991)
+    side: Side
+
+
+class Session1(StrEnum):
+    current = "current"
+    previous = "previous"
+
+
+class TimeSalesResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    session: Session1
+    date: date_aliased
+    rows: list[TimeSalesRow] = Field(..., max_length=500)
+
+
 class Model(RootModel[IndicatorParams]):
     root: IndicatorParams

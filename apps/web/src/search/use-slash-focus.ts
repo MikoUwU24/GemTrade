@@ -1,10 +1,7 @@
 import { useEffect, type RefObject } from "react";
+import { isTyping } from "../shortcuts/is-typing";
 
 const SHORTCUT_KEY = "/";
-
-function isTyping(target: EventTarget | null): boolean {
-  return target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable]") !== null;
-}
 
 /** Pressing "/" anywhere outside a text field moves the cursor to the search box. */
 export function useSlashFocus(reference: RefObject<HTMLElement | null>, enabled = true): void {

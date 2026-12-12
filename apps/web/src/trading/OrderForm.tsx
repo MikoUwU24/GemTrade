@@ -30,6 +30,7 @@ import {
 } from "./order-ticket";
 import { ExitsFields } from "./ConditionalOrderForm";
 import { buildExits, EMPTY_EXITS, type ExitsDraft } from "./conditional-form";
+import { useInitialSide } from "./initial-side";
 import { usePlaceOrder } from "./use-trading";
 import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
 import { OFFLINE_ORDER_HINT, useOnline } from "../pwa/use-online";
@@ -401,9 +402,10 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
   const isOnline = useOnline();
   const isFutures = info.futures !== null;
   const mismatch = accountMismatchMessage(accountKind, info);
+  const initialSide = useInitialSide();
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { side: "buy", type: "LO", quantity: String(info.lotSize), priceText: "" },
+    defaultValues: { side: initialSide, type: "LO", quantity: String(info.lotSize), priceText: "" },
   });
   const values = useWatch({ control: form.control });
   const ticket = useTicket(values, info.priceScale);

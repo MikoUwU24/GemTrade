@@ -1,9 +1,10 @@
 import type { Instrument } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useId, useRef, useState, type ChangeEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
 import { useApi } from "../api/context";
 import { Input } from "@/components/ui/input";
+import { useShortcuts } from "../shortcuts/shortcut-context";
 import { useSlashFocus } from "./use-slash-focus";
 import { useDebounced } from "./useDebounced";
 
@@ -60,11 +61,13 @@ function useSymbolSearch(onSelectSymbol: SymbolSearchProperties["onSelectSymbol"
     [navigate, onSelectSymbol],
   );
 
-  const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setText(event.target.value);
+  const openWith = useCallback((query: string) => {
+    setText(query);
     setActiveIndex(NO_ACTIVE_ITEM);
     setDismissed(false);
   }, []);
+
+  const handleChange = useCallback((event: ChangeEvent<HTMLInputElement>) => openWith(event.target.value), [openWith]);
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent<HTMLInputElement>) => {
@@ -86,7 +89,20 @@ function useSymbolSearch(onSelectSymbol: SymbolSearchProperties["onSelectSymbol"
     [instruments, isOpen, activeIndex, text, select],
   );
 
-  return { text, activeIndex, results: instruments ?? [], isOpen, select, handleChange, handleKeyDown };
+  return { text, activeIndex, results: instruments ?? [], isOpen, select, openWith, handleChange, handleKeyDown };
+}
+
+/** The header search answers the A–Z shortcut: it opens with the typed letter and takes focus. */
+function useShortcutSearch(input: RefObject<HTMLInputElement | null>, options: { readonly enabled: boolean; readonly openWith: (query: string) => void }) {
+  const shortcuts = useShortcuts();
+  const { enabled, openWith } = options;
+  useEffect(() => {
+    if (!enabled || shortcuts === null) return undefined;
+    return shortcuts.registerSearch((query) => {
+      openWith(query);
+      input.current?.focus();
+    });
+  }, [enabled, input, openWith, shortcuts]);
 }
 
 interface ResultItemProperties {
@@ -117,7 +133,8 @@ export function SymbolSearch({ className, onSelectSymbol, label = "Tìm mã" }: 
   const input = useRef<HTMLInputElement>(null);
   useSlashFocus(input, !onSelectSymbol);
   const listId = useId();
-  const { text, activeIndex, results, isOpen, select, handleChange, handleKeyDown } = useSymbolSearch(onSelectSymbol);
+  const { text, activeIndex, results, isOpen, select, openWith, handleChange, handleKeyDown } = useSymbolSearch(onSelectSymbol);
+  useShortcutSearch(input, { enabled: !onSelectSymbol, openWith });
   const activeId = isOpen && activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined;
 
   return (

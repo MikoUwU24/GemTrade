@@ -26,6 +26,7 @@ from gemtrade_data.adapters.vietcap_financials import (
     FinancialItem,
     FinancialsSource,
     RawProfile,
+    RawShareholder,
     RawStatements,
     Section,
 )
@@ -128,6 +129,8 @@ class _RunAccumulator:
     symbols_failed: list[str] = field(default_factory=list)
     failures: dict[str, str] = field(default_factory=dict)
     share_mismatches: list[dict[str, object]] = field(default_factory=list)
+    shareholders_failed: list[str] = field(default_factory=list)
+    shareholders_skipped: int = 0
     consecutive_failures: int = 0
     stopped_early: bool = False
 
@@ -446,6 +449,52 @@ def _lock_explicit_symbol(conn: psycopg.Connection, symbol: str) -> bool:
     return row is not None
 
 
+def _replace_shareholders(
+    conn: psycopg.Connection, symbol: str, rows: Sequence[RawShareholder]
+) -> None:
+    with conn.transaction(), conn.cursor() as cursor:
+        cursor.execute("DELETE FROM company_shareholders WHERE symbol = %s", (symbol,))
+        cursor.executemany(
+            "INSERT INTO company_shareholders"
+            " (symbol, owner_name, owner_code, position, quantity, percentage,"
+            " owner_type, public_date)"
+            " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+            [
+                (
+                    symbol,
+                    row.owner_name,
+                    row.owner_code,
+                    row.position,
+                    row.quantity,
+                    row.percentage,
+                    row.owner_type,
+                    row.public_date,
+                )
+                for row in rows
+            ],
+        )
+
+
+def _sync_shareholders(
+    conn: psycopg.Connection, symbol: str, source: FinancialsSource, acc: _RunAccumulator
+) -> None:
+    # A bad snapshot must neither remove the last good list nor invalidate committed statements.
+    try:
+        holders = source.shareholders(symbol)
+        _replace_shareholders(conn, symbol, holders)
+    except (SourceUnavailable, SourceSymbolError, psycopg.IntegrityError, psycopg.DataError) as exc:
+        acc.shareholders_failed.append(symbol)
+        logger.warning("shareholders_failed for %s: %s: %s", symbol, type(exc).__name__, exc)
+    finally:
+        if source.shareholders_skipped:
+            logger.warning(
+                "shareholders for %s: %d malformed rows skipped",
+                symbol,
+                source.shareholders_skipped,
+            )
+        acc.shareholders_skipped += source.shareholders_skipped
+
+
 def _sync_one_symbol(
     conn: psycopg.Connection,
     symbol: str,
@@ -506,6 +555,7 @@ def _sync_one_symbol(
     _update_fetch_state_ok(conn, symbol, state_status, now, latest)
     conn.commit()
 
+    _sync_shareholders(conn, symbol, source, acc)
     acc.total_rows += written
     if state_status == "empty":
         acc.symbols_empty.append(symbol)
@@ -518,7 +568,7 @@ def _sync_one_symbol(
 
 
 def _outcome_status(acc: _RunAccumulator) -> JobStatus:
-    if acc.stopped_early:
+    if acc.stopped_early or acc.shareholders_failed:
         return "partial"
     if acc.symbols_failed:
         if acc.symbols_ok or acc.symbols_empty:
@@ -610,6 +660,8 @@ def sync_financials(
                 "stopped_early": acc.stopped_early,
                 "ssi_cross_check": "skipped" if options.ssi_shares is None else "enabled",
                 "share_mismatches": acc.share_mismatches,
+                "shareholders_failed": acc.shareholders_failed,
+                "shareholders_skipped": acc.shareholders_skipped,
             },
         )
 

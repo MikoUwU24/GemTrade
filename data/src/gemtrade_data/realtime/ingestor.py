@@ -6,7 +6,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
+import redis
+
 from gemtrade_data.adapters.base import SourceAuthError
+from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.contracts._generated import (
     ClockEvent,
     SessionEvent,
@@ -17,6 +20,7 @@ from gemtrade_data.marketdata.clock import MarketClock
 from gemtrade_data.realtime.alias_resolver import AliasResolver
 from gemtrade_data.realtime.dedupe import Deduper
 from gemtrade_data.realtime.failover import FailoverController, SwitchDecision
+from gemtrade_data.realtime.foreign_poller import ForeignPoller, ForeignWriter
 from gemtrade_data.realtime.seq_marks import SeqHighWater, SeqMarks
 from gemtrade_data.realtime.session_hours import LivePhases, SessionPolicy
 from gemtrade_data.realtime.sources import (
@@ -91,8 +95,10 @@ class _Ingestor:
         dedupe: _Dedupe,
         authoritative: frozenset[str] = frozenset(),
         phases: LivePhases | None = None,
+        foreign_store: ForeignWriter | None = None,
     ) -> None:
         self._controller = controller
+        self._foreign_store = foreign_store
         self._authoritative = authoritative
         self._bus = bus
         self._clock = clock
@@ -103,6 +109,16 @@ class _Ingestor:
         self._has_pending = asyncio.Event()
 
     def handle(self, source: str, item: SourceItem) -> None:
+        if isinstance(item, ForeignFlow):
+            # Sparse independent snapshots must never mask a silent tick feed.
+            if self._foreign_store is None:
+                logger.warning("foreign snapshot for %s without a configured store", item.symbol)
+                return
+            try:
+                self._foreign_store.write(item)
+            except redis.RedisError:
+                logger.exception("could not store foreign snapshot for %s", item.symbol)
+            return
         now_ms = _to_ms(self._clock.now())
         if isinstance(item, Disconnected):
             logger.warning("source %s disconnected", source)
@@ -263,6 +279,8 @@ async def run_ingestor(
     phases: LivePhases | None = None,
     seq_marks: SeqHighWater | None = None,
     alias_resolver: AliasResolver | None = None,
+    foreign_store: ForeignWriter | None = None,
+    foreign_poller: ForeignPoller | None = None,
 ) -> None:
     """Run every source side by side and publish only what `controller.active` produces.
 
@@ -282,7 +300,9 @@ async def run_ingestor(
             source.name for source in sources if getattr(source, "seq_dedupe", False)
         ),
     )
-    ingestor = _Ingestor(controller, bus, clock, session, dedupe, authoritative, phases)
+    ingestor = _Ingestor(
+        controller, bus, clock, session, dedupe, authoritative, phases, foreign_store
+    )
     start_date = clock.trading_date()
     if alias_resolver is not None:
         await _refresh_aliases(alias_resolver, sources, start_date)
@@ -300,8 +320,11 @@ async def run_ingestor(
                 )
             )
             flusher = group.create_task(_flush_forever(ingestor, flush_interval_s))
+            poller = group.create_task(foreign_poller.run()) if foreign_poller else None
             consumers = [group.create_task(_consume(source, ingestor)) for source in sources]
             await asyncio.wait(consumers)
+            if poller:
+                poller.cancel()
             checker.cancel()
             flusher.cancel()
             ingestor.flush()

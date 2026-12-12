@@ -31,6 +31,11 @@ import { registerRateLimit } from "./rate-limit/plugin.js";
 import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { calendarRoutes } from "./calendar/routes.js";
+import { adminBlogRoutes } from "./blog/admin-routes.js";
+import { blogRoutes } from "./blog/routes.js";
+import { fundamentalsRoutes } from "./fundamentals/routes.js";
+import { foreignRoutes } from "./market/foreign-routes.js";
+import { tradesRoutes } from "./market/trades-routes.js";
 import { adminNewsRoutes } from "./news/admin-routes.js";
 import { seoRoutes } from "./seo/routes.js";
 import { newsRoutes } from "./news/routes.js";
@@ -140,6 +145,9 @@ function registerHttpRoutes(
     redis: deps.redis,
     marketClock: deps.marketClock ?? deps.clock,
   });
+  app.register(foreignRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(tradesRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(fundamentalsRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(screenerRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(backtestRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(performanceRoutes, { prefix: API_PREFIX, db: deps.db });
@@ -155,7 +163,9 @@ function registerHttpRoutes(
   app.register(calendarRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(newsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(adminNewsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(seoRoutes, { prefix: API_PREFIX, db: deps.db, indexHtml: deps.indexHtml ?? null, appOrigin: deps.appOrigin });
+  app.register(adminBlogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(blogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(seoRoutes, { prefix: API_PREFIX, db: deps.db, indexHtml: deps.indexHtml ?? null, appOrigin: deps.appOrigin, clock: deps.clock });
   app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(tradingRoutes, {
     prefix: API_PREFIX,

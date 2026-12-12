@@ -34,6 +34,10 @@ Mail (`mail/templates.ts`): link `{APP_ORIGIN}/verify-email?token=` và `{APP_OR
 | BR-11 | Đồng bộ ≤ 2 s giữa thiết bị, bản mới nhất thắng | `apps/api/src/watchlist/routes.ts` (`If-Match`/412 + `ETag`), `queries.ts` (`replaceWatchlist` so sánh-và-đặt theo `version`), `publish.ts` (`user:{id}`), `apps/api/src/ws/gateway.ts` (đẩy `evt`), `apps/web/src/watchlist/use-watchlists.ts` (làm mới truy vấn). Từ S13 cấu hình biểu đồ theo mã dùng cùng cơ chế (BR-113): `apps/api/src/chart-layouts/routes.ts` (`If-Match`/412 `CHART_LAYOUT_VERSION_CONFLICT` + `ETag`, sự kiện `chart_layout_changed`), `apps/web/src/pages/symbol/layout/use-chart-layout.ts` |
 | BR-12 | Mã hết niêm yết hoặc đáo hạn được đánh dấu, không xoá | `apps/api/src/watchlist/queries.ts` (`tradable = instruments.status === "listed"`), `data/src/gemtrade_data/jobs/derivatives_catalog.py` (đặt `expired`/`delisted`) |
 
+## 2a. Cài đặt cá nhân (`user_settings`, `apps/api/src/settings/routes.ts`)
+
+Một dòng mỗi người (`user_id` PK, cascade theo `users`); không có dòng thì trả mặc định. Trường: `dashboard_layout` (F-16), `public_performance` (BR-96, mặc định `false`), `start_page` (BR-118, mặc định `dashboard`), từ S14 `board_columns jsonb NULL` (thứ tự và cột ẩn của bảng giá; `null` = mặc định) và `onboarding_done boolean NOT NULL DEFAULT false` (tour người mới, F-28). `PUT /me/settings` cần email đã xác thực, nhận từng trường riêng lẻ và chỉ ghi trường được gửi (`changedColumns`), nên lưu cột bảng giá hay đánh dấu xong tour không ghi đè lựa chọn công khai hiệu suất. Khách lưu cột bảng giá trong `localStorage` `gemtrade:board-columns`, không đồng bộ lên tài khoản khi đăng nhập.
+
 ## 3. Quy tắc watchlist (chi tiết)
 
 - Mọi route sau hook `preValidation: requireVerifiedUser`, nên khách nhận 401/403 trước cả lỗi validate (400).

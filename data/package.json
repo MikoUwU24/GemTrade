@@ -6,6 +6,6 @@
     "type-check": "uv run mypy src",
     "test": "uv run pytest -m \"not db and not redis and not live and not slow\"",
     "test:perf": "uv run pytest -s -m \"slow and not live\"",
-    "test:db": "uv run pytest -m \"db or redis\""
+    "test:db": "uv run pytest -m \"(db or redis) and not live\""
   }
 }

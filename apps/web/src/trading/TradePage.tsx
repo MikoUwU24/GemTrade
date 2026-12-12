@@ -1,4 +1,4 @@
-import type { AccountDetail, AccountKind, AccountSummary, Order, TradingInfo } from "@gemtrade/contracts";
+import type { AccountDetail, AccountKind, AccountSummary, Order, OrderSide, TradingInfo } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
@@ -6,6 +6,7 @@ import { useMe } from "../auth/use-me";
 import { useMySeasons } from "../pages/seasons/use-seasons";
 import { ConditionalOrdersPanel } from "./ConditionalOrdersPanel";
 import { DerivativesPanel } from "./DerivativesPanel";
+import { InitialSideContext } from "./initial-side";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
 import { PeriodSelect } from "./PeriodSelect";
@@ -17,6 +18,8 @@ import { useAccountDetail, useAccounts, useOrderEvents, useOrders, useTradingInf
 
 export interface TradePageProperties {
   readonly initialSymbol?: string;
+  /** Side the ticket opens on (from the B/S shortcut); buy when omitted. */
+  readonly initialSide?: OrderSide;
   /** Called when the user picks another base symbol, so the route can keep `?symbol=` in sync. */
   readonly onBaseSymbolChange?: (symbol: string) => void;
 }
@@ -191,7 +194,7 @@ function TicketColumn({
     [detail, info, symbol],
   );
   return (
-    <div className="flex flex-col gap-3">
+    <div data-tour="ticket" className="flex flex-col gap-3">
       <TicketQuote symbol={symbol} priceScale={info?.priceScale ?? 0} />
       <div className="flex items-center justify-between panel p-3">
         <span className="text-sm font-medium">Phiếu lệnh</span>
@@ -268,7 +271,9 @@ function TradeWorkspace({
         infoError={infoError}
       />
       <div className="flex flex-col gap-4">
-        <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+        <div data-tour="portfolio">
+          <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+        </div>
         <OrderBook
           accountId={selectedAccount.id}
           accountKind={kind}
@@ -359,6 +364,7 @@ export function TradePage(properties: TradePageProperties) {
   }
 
   return (
+    <InitialSideContext.Provider value={properties.initialSide ?? "buy"}>
     <main className="flex flex-col gap-3 p-3">
       <AccountToolbar
         kind={kind}
@@ -380,5 +386,6 @@ export function TradePage(properties: TradePageProperties) {
         infoError={infoQuery.error}
       />
     </main>
+    </InitialSideContext.Provider>
   );
 }

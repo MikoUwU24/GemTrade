@@ -11,6 +11,10 @@ class SourceUnavailable(ConnectionError):  # noqa: N818 - name fixed by the Task
     """Transient failure (network, HTTP 429/5xx, quota); the job may retry."""
 
 
+class SourceQuotaError(SourceUnavailable):
+    """The source refused for quota (HTTP 429 or a quota 403): stop the run, resume later."""
+
+
 class SourceAuthError(RuntimeError):
     """Credentials rejected even after a token refresh; retrying will not help."""
 

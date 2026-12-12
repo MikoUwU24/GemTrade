@@ -13,6 +13,10 @@ import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
+import { OnboardingTour } from "./onboarding/OnboardingTour";
+import { OnboardingProvider } from "./onboarding/use-onboarding";
+import { GlobalShortcuts } from "./shortcuts/GlobalShortcuts";
+import { ShortcutProvider } from "./shortcuts/shortcut-context";
 import { RequireAuth } from "./auth/RequireAuth";
 import { IndexRoute } from "./IndexRoute";
 import { AccountPage } from "./pages/account/AccountPage";
@@ -27,12 +31,15 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { CalendarPage, type CalendarSearch } from "./pages/calendar/CalendarPage";
 import { monthOf, weekOf } from "./pages/calendar/calendar-grid";
-import { calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
+import { blogCategorySchema, calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { JournalPage } from "./pages/journal/JournalPage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
 import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
+import { BlogListPage, type BlogListSearch } from "./pages/blog/BlogListPage";
+import { BlogPostPage } from "./pages/blog/BlogPostPage";
+import { LearnPage } from "./pages/learn/LearnPage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { ScreenerPage } from "./pages/screener/ScreenerPage";
@@ -54,6 +61,11 @@ const LazyAdminSeasonsPage = lazy(async () => {
   return { default: adminModule.AdminSeasonsPage };
 });
 
+const LazyAdminBlogPage = lazy(async () => {
+  const adminModule = await import("./pages/admin/blog/AdminBlogPage");
+  return { default: adminModule.AdminBlogPage };
+});
+
 const LazyAdminNewsPage = lazy(async () => {
   const adminModule = await import("./pages/admin/news/AdminNewsPage");
   return { default: adminModule.AdminNewsPage };
@@ -62,6 +74,10 @@ const LazyAdminNewsPage = lazy(async () => {
 function AppLayout() {
   return (
     <ToastProvider>
+      <ShortcutProvider>
+      <OnboardingProvider>
+      <GlobalShortcuts />
+      <OnboardingTour />
       <div className="flex min-h-screen flex-col">
         <AppHeader />
         <IndexStrip />
@@ -71,6 +87,8 @@ function AppLayout() {
         </div>
         <AppFooter />
       </div>
+      </OnboardingProvider>
+      </ShortcutProvider>
     </ToastProvider>
   );
 }
@@ -158,6 +176,7 @@ const resetPasswordRoute = createRoute({
 const accountRoute = createRoute({ getParentRoute: () => rootRoute, path: "/account", component: AccountPage });
 
 const termsRoute = createRoute({ getParentRoute: () => rootRoute, path: "/terms", component: TermsPage });
+const learnRoute = createRoute({ getParentRoute: () => rootRoute, path: "/learn", component: LearnPage });
 
 const BOARD_SEARCH_DEFAULTS = { group: "VN30" } as const;
 const boardSearchSchema = z.object({
@@ -182,6 +201,7 @@ const boardRoute = createRoute({
 
 const tradeSearchSchema = z.object({
   symbol: z.string().optional(),
+  side: z.enum(["buy", "sell"]).optional().catch(undefined),
 });
 
 const tradeRoute = createRoute({
@@ -189,7 +209,7 @@ const tradeRoute = createRoute({
   path: "/trade",
   validateSearch: tradeSearchSchema,
   component: function TradeRoute() {
-    const { symbol } = tradeRoute.useSearch();
+    const { symbol, side } = tradeRoute.useSearch();
     const navigate = tradeRoute.useNavigate();
     const handleBaseSymbolChange = useCallback(
       (nextSymbol: string) => void navigate({ search: { symbol: nextSymbol }, replace: true }),
@@ -197,7 +217,7 @@ const tradeRoute = createRoute({
     );
     return (
       <RequireAuth>
-        <TradePage initialSymbol={symbol} onBaseSymbolChange={handleBaseSymbolChange} />
+        <TradePage initialSymbol={symbol} initialSide={side} onBaseSymbolChange={handleBaseSymbolChange} />
       </RequireAuth>
     );
   },
@@ -336,6 +356,46 @@ const adminNewsRoute = createRoute({
   },
 });
 
+const adminBlogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/blog",
+  component: function AdminBlogRoute() {
+    return (
+      <RequireAuth>
+        <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Đang tải...</p>}>
+          <LazyAdminBlogPage />
+        </Suspense>
+      </RequireAuth>
+    );
+  },
+});
+
+const blogSearchSchema = z.object({ category: blogCategorySchema.optional().catch(undefined) });
+
+const blogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/blog",
+  validateSearch: blogSearchSchema,
+  component: function BlogRoute() {
+    const search = blogRoute.useSearch();
+    const navigate = blogRoute.useNavigate();
+    const handleSearchChange = useCallback(
+      (next: BlogListSearch) => void navigate({ search: next, replace: true }),
+      [navigate],
+    );
+    return <BlogListPage search={search} onSearchChange={handleSearchChange} />;
+  },
+});
+
+const blogPostRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/blog/$slug",
+  component: function BlogPostRoute() {
+    const { slug } = blogPostRoute.useParams();
+    return <BlogPostPage slug={slug} />;
+  },
+});
+
 const VN_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 const isoMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
@@ -397,6 +457,8 @@ const newsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newsRoute,
+  blogRoute,
+  blogPostRoute,
   marketRoute,
   dashboardRoute,
   boardRoute,
@@ -409,6 +471,7 @@ const routeTree = rootRoute.addChildren([
   calendarRoute,
   adminSeasonsRoute,
   adminNewsRoute,
+  adminBlogRoute,
   symbolRoute,
   tradeRoute,
   journalRoute,
@@ -421,6 +484,7 @@ const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   accountRoute,
   termsRoute,
+  learnRoute,
 ]);
 
 export function createAppRouter(options: { history?: RouterHistory } = {}) {

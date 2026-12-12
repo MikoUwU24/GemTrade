@@ -15,7 +15,7 @@ import random
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import AbstractAsyncContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 import msgpack
@@ -42,6 +42,8 @@ logger = logging.getLogger(__name__)
 SOURCE_NAME = "dnse"
 BOARD = "G1"
 TRADE_CHANNEL = "tick_extra"
+FOREIGN_CHANNEL = "foreign"
+_PairKind = Literal["channel", "trade", "foreign"]
 MS_PER_SECOND = 1000
 MICROS_PER_SECOND = 1_000_000
 # Docs + spike: 200 (channel, symbol) pairs per connection, 10 connections per API key.
@@ -111,6 +113,7 @@ class DnseStreamOptions:
     backoff_cap_s: float = BACKOFF_CAP_S
     rollover_delay_s: float = ROLLOVER_DELAY_S
     queue_limit: int = QUEUE_LIMIT
+    foreign_symbols: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,10 +134,16 @@ class Shard:
 
     trade_symbols: tuple[str, ...]
     channels: tuple[str, ...]
+    foreign_symbols: tuple[str, ...] = ()
 
     @property
     def pairs(self) -> int:
-        return len(self.trade_symbols) + len(self.channels)
+        return len(self.trade_symbols) + len(self.channels) + len(self.foreign_symbols)
+
+    @property
+    def reports_feed_health(self) -> bool:
+        # Foreign-only sockets are independent of the active tick and session feed.
+        return bool(self.channels or self.trade_symbols)
 
     @property
     def has_session_channels(self) -> bool:
@@ -147,6 +156,9 @@ class Shard:
         symbols = [symbol for symbol in self.trade_symbols if symbol not in excluded]
         if symbols:
             entries.append({"name": f"{TRADE_CHANNEL}.{BOARD}.{encoding}", "symbols": symbols})
+        foreign = [symbol for symbol in self.foreign_symbols if symbol not in excluded]
+        if foreign:
+            entries.append({"name": f"{FOREIGN_CHANNEL}.{BOARD}.{encoding}", "symbols": foreign})
         entries.extend({"name": channel, "symbols": []} for channel in self.channels)
         return {"action": "subscribe", "channels": entries}
 
@@ -173,6 +185,7 @@ def plan_shards(
     max_pairs: int,
     max_connections: int,
     encoding: Encoding = "msgpack",
+    foreign_symbols: Sequence[str] = (),
 ) -> list[Shard]:
     """Split the subscription into connections of at most `max_pairs` (channel, symbol) pairs.
 
@@ -185,15 +198,20 @@ def plan_shards(
             "silently ignore them. Fix --symbols or run seed-instruments / seed-derivatives"
         )
     unique = list(dict.fromkeys(symbols))
+    foreign = tuple(dict.fromkeys(foreign_symbols))
+    selected = set(unique)
+    if any(sym not in selected or instruments[sym].kind != "stock" for sym in foreign):
+        raise ValueError("foreign symbols must be stocks in the stream universe")
     index_channels = [
         f"market_index.{INDEX_SYMBOLS.get(symbol, symbol)}.{encoding}"
         for symbol in unique
         if instruments[symbol].kind == "index"
     ]
     session_channels = [f"session.{group}.{BOARD}.{encoding}" for group in SESSION_MARKETS]
-    pending: list[tuple[str, bool]] = [
-        *((channel, False) for channel in session_channels + index_channels),
-        *((symbol, True) for symbol in unique if instruments[symbol].kind != "index"),
+    pending: list[tuple[str, _PairKind]] = [
+        *((channel, "channel") for channel in session_channels + index_channels),
+        *((symbol, "trade") for symbol in unique if instruments[symbol].kind != "index"),
+        *((symbol, "foreign") for symbol in foreign),
     ]
     shards = [
         _shard(pending[start : start + max_pairs]) for start in range(0, len(pending), max_pairs)
@@ -206,10 +224,11 @@ def plan_shards(
     return shards
 
 
-def _shard(items: Sequence[tuple[str, bool]]) -> Shard:
+def _shard(items: Sequence[tuple[str, _PairKind]]) -> Shard:
     return Shard(
-        trade_symbols=tuple(name for name, is_symbol in items if is_symbol),
-        channels=tuple(name for name, is_symbol in items if not is_symbol),
+        trade_symbols=tuple(name for name, kind in items if kind == "trade"),
+        channels=tuple(name for name, kind in items if kind == "channel"),
+        foreign_symbols=tuple(name for name, kind in items if kind == "foreign"),
     )
 
 
@@ -265,6 +284,7 @@ class DnseStreamSource:
             max_pairs=self._options.max_pairs_per_connection,
             max_connections=self._options.max_connections,
             encoding=self._options.encoding,
+            foreign_symbols=self._options.foreign_symbols,
         )
         self._outbound: list[asyncio.Queue[dict[str, object]]] = []
         self._history = history
@@ -316,9 +336,7 @@ class DnseStreamSource:
                 logger.warning("dnse stream shards full; cannot subscribe %s", symbol)
                 continue
             shard = self._shards[target]
-            self._shards[target] = Shard(
-                trade_symbols=(*shard.trade_symbols, symbol), channels=shard.channels
-            )
+            self._shards[target] = replace(shard, trade_symbols=(*shard.trade_symbols, symbol))
             added_per_shard.setdefault(target, []).append(symbol)
         channel = f"{TRADE_CHANNEL}.{BOARD}.{self._options.encoding}"
         for idx, batch in added_per_shard.items():
@@ -338,7 +356,7 @@ class DnseStreamSource:
             if not dropped:
                 continue
             kept = tuple(sym for sym in shard.trade_symbols if sym not in removing)
-            self._shards[idx] = Shard(trade_symbols=kept, channels=shard.channels)
+            self._shards[idx] = replace(shard, trade_symbols=kept)
             if idx < len(self._outbound):
                 self._outbound[idx].put_nowait(
                     {"action": "unsubscribe", "channels": [{"name": channel, "symbols": dropped}]}
@@ -399,7 +417,7 @@ class DnseStreamSource:
                     if connected_before or self._resume is not None:
                         await self._backfill(shard, bridge)
                     connected_before = True
-                    await self._pump(socket, bridge, outbound)
+                    await self._pump(socket, bridge, outbound, shard)
             except _StreamClockSkewError as exc:
                 if not clock_skew_logged:
                     logger.warning(
@@ -408,14 +426,16 @@ class DnseStreamSource:
                         exc,
                     )
                     clock_skew_logged = True
-                bridge.offer_disconnect()
+                if shard.reports_feed_health:
+                    bridge.offer_disconnect()
                 await self._sleep(next(delays))
                 continue
             except (OSError, TimeoutError, websockets.WebSocketException) as exc:
                 logger.warning(
                     "dnse stream connection lost (%r); skipped so far %s", exc, self._feed.skipped
                 )
-                bridge.offer_disconnect()
+                if shard.reports_feed_health:
+                    bridge.offer_disconnect()
                 await self._sleep(next(delays))
                 continue
             # Planned rollover: nothing was lost (backfill covers the gap), so no DISCONNECTED.
@@ -446,9 +466,10 @@ class DnseStreamSource:
         self.authenticated_connections += 1
         await self._send(socket, shard.subscribe_message(self._options.encoding, self._dropped))
         logger.info(
-            "dnse stream subscribed %d symbols, %d channels",
+            "dnse stream subscribed %d symbols, %d channels, %d foreign pairs",
             len(shard.trade_symbols),
             len(shard.channels),
+            len(shard.foreign_symbols),
         )
 
     async def _recv_control(self, socket: Any) -> Mapping[str, object]:
@@ -466,6 +487,7 @@ class DnseStreamSource:
         socket: Any,
         bridge: QueueBridge,
         outbound: asyncio.Queue[dict[str, object]],
+        shard: Shard,
     ) -> None:
         """Read until the connection should roll over (returns) or dies (raises)."""
         options = self._options
@@ -503,7 +525,7 @@ class DnseStreamSource:
                 if recv_task in done:
                     raw = recv_task.result()
                     last_frame = loop.time()
-                    if not await self._handle_frame(socket, raw, bridge):
+                    if not await self._handle_frame(socket, raw, bridge, shard):
                         logger.info("dnse stream connection expired by the server; rolling over")
                         return
                     recv_task = asyncio.create_task(socket.recv())
@@ -514,7 +536,9 @@ class DnseStreamSource:
                 with contextlib.suppress(asyncio.CancelledError, Exception):
                     await task
 
-    async def _handle_frame(self, socket: Any, raw: object, bridge: QueueBridge) -> bool:
+    async def _handle_frame(
+        self, socket: Any, raw: object, bridge: QueueBridge, shard: Shard
+    ) -> bool:
         """Process one frame; False when the server announced the connection's end."""
         try:
             message = _decode(raw)
@@ -526,7 +550,7 @@ class DnseStreamSource:
                 bridge.offer(event)
             return True
         action = message.get("action")
-        if action in ("ping", "pong"):
+        if action in ("ping", "pong") and shard.reports_feed_health:
             bridge.offer(HEARTBEAT)
         if action == "ping":
             await self._send(socket, {"action": "pong", "timestamp": message.get("timestamp")})
@@ -594,6 +618,7 @@ def build_dnse_stream_source(
     sessions: SessionSnapshot | None = None,
     resume: BackfillResume | None = None,
     reload_instruments: Callable[[], Instruments] | None = None,
+    foreign_symbols: tuple[str, ...] = (),
 ) -> DnseStreamSource:
     api_key, api_secret = dnse_credentials(settings)
     return DnseStreamSource(
@@ -602,7 +627,7 @@ def build_dnse_stream_source(
         instruments=instruments,
         history=history,
         clock=clock,
-        options=DnseStreamOptions(url=settings.dnse_stream_url),
+        options=DnseStreamOptions(url=settings.dnse_stream_url, foreign_symbols=foreign_symbols),
         sessions=sessions,
         resume=resume,
         reload_instruments=reload_instruments,

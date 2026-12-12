@@ -5,7 +5,12 @@ from email.utils import parsedate_to_datetime
 import httpx
 import pytest
 
-from gemtrade_data.adapters.base import SourceAuthError, SourceSymbolError, SourceUnavailable
+from gemtrade_data.adapters.base import (
+    SourceAuthError,
+    SourceQuotaError,
+    SourceSymbolError,
+    SourceUnavailable,
+)
 from gemtrade_data.adapters.dnse_client import (
     DnseClient,
     DnseClientConfig,
@@ -118,8 +123,16 @@ def test_connect_error_is_unavailable() -> None:
 
 def test_quota_exceeded_is_unavailable_and_suggests_incremental() -> None:
     body = {"status": "error", "message": "Quota exceeded", "code": "OA-401"}
-    with pytest.raises(SourceUnavailable, match="--incremental"):
+    with pytest.raises(SourceQuotaError, match="--incremental"):
         _client(_json_handler(403, body)).get("/p", {})
+
+
+def test_rate_limit_is_a_quota_refusal_but_server_error_is_not() -> None:
+    with pytest.raises(SourceQuotaError, match="429"):
+        _client(_json_handler(429, {"error": "Rate Limit Exceeded"})).get("/p", {})
+    with pytest.raises(SourceUnavailable) as info:
+        _client(_json_handler(503, {"error": "down"})).get("/p", {})
+    assert not isinstance(info.value, SourceQuotaError)
 
 
 def test_bad_key_is_auth_error_naming_key_and_code() -> None:

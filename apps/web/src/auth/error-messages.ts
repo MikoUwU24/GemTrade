@@ -84,6 +84,15 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   NEWS_CURSOR_INVALID: "Danh sách tin đã thay đổi, vui lòng tải lại trang.",
   NEWS_SOURCE_NOT_FOUND: "Không tìm thấy nguồn tin.",
   NEWS_TAG_NOT_FOUND: "Tin này không gắn mã đó.",
+  BLOG_POST_NOT_FOUND: "Không tìm thấy bài viết.",
+  BLOG_SLUG_TAKEN: "Đường dẫn này đã có bài viết khác sử dụng.",
+  BLOG_POST_NOT_DRAFT: "Chỉ có thể xóa bài viết ở trạng thái nháp.",
+  BLOG_UNKNOWN_SYMBOL: "Có mã chứng khoán không tồn tại.",
+  BLOG_IMAGE_TYPE: "Ảnh phải có định dạng JPEG, PNG hoặc WebP và đúng loại đã khai báo.",
+  BLOG_IMAGE_TOO_LARGE: "Ảnh không được vượt quá 2 MB.",
+  BLOG_IMAGE_NOT_FOUND: "Không tìm thấy ảnh.",
+  FOREIGN_TOO_MANY_SYMBOLS: "Chỉ được xem giao dịch khối ngoại của tối đa 100 mã mỗi lần.",
+  FUNDAMENTALS_NOT_FOUND: "Chưa có dữ liệu cơ bản cho mã này.",
 };
 
 /** Vietnamese text for a problem code stored in data (e.g. a rejected conditional order); null for unknown codes. */

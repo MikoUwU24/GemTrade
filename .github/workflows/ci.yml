@@ -152,7 +152,7 @@ jobs:
         working-directory: data
         run: |
           uv sync --frozen
-          uv run pytest -m "db or redis"
+          uv run pytest -m "(db or redis) and not live"
 
   quality:
     runs-on: ubuntu-latest

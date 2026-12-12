@@ -40,12 +40,16 @@ from gemtrade_data.jobs.financials_sync import (
 from gemtrade_data.jobs.financials_sync import (
     JOB_NAME as FINANCIALS_JOB_NAME,
 )
+from gemtrade_data.jobs.foreign_flows import JOB_NAME as FOREIGN_JOB_NAME
+from gemtrade_data.jobs.foreign_flows import sync_foreign_flows
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
+from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
 from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
 from gemtrade_data.jobs.news_retention import purge_news
 from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
+from gemtrade_data.jobs.refresh_daily import RAW_CAPTURE_AFTER
 from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
@@ -268,6 +272,20 @@ def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_
 
 
 @asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
+def foreign_flows_daily(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    now = gemtrade.now().astimezone(VN_TIMEZONE)
+    with gemtrade.connect() as conn:
+
+        def sync() -> JobOutcome:
+            if now.time() < RAW_CAPTURE_AFTER:
+                return JobOutcome(0, "success", {"skipped": "before_close"})
+            return sync_foreign_flows(conn, fetch=gemtrade.foreign_fetch(), day=now.date())
+
+        outcome = run_recorded(conn, FOREIGN_JOB_NAME, now.date().isoformat(), sync)
+    context.add_output_metadata(outcome_metadata(outcome, tuple(outcome.detail)))
+
+
+@asset(group_name=EOD_GROUP, deps=[ohlcv_1d])
 def corporate_actions_postcheck(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     today = gemtrade.now().date()
     with gemtrade.connect() as conn:
@@ -353,6 +371,7 @@ EOD_ASSETS = [
     gold_parquet,
     alerts_1d,
     corporate_actions_postcheck,
+    foreign_flows_daily,
     trading_mark_to_market,
     trading_ledger_reconcile,
     trading_conditional_expiry,

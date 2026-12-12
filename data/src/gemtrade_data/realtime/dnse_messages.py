@@ -13,20 +13,19 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Protocol
 
 from gemtrade_data.adapters.dnse_source import INDEX_SYMBOLS, PRICE_UNIT, VOLUME_UNIT
+from gemtrade_data.contracts import ForeignFlow
 from gemtrade_data.contracts._generated import Phase, SessionEvent, Side, Tick
 from gemtrade_data.domain import InstrumentKind
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
+from gemtrade_data.realtime.dnse_fields import UnmappableMessageError, parse_dnse_time
+from gemtrade_data.realtime.dnse_foreign import map_foreign_row
 from gemtrade_data.realtime.session_hours import DERIVATIVES_MARKET
 
-Event = Tick | SessionEvent
+Event = Tick | SessionEvent | ForeignFlow
 
 DEFAULT_SRC = "dnse"
 MS_PER_SECOND = 1000
-NANOS_PER_MS = 1_000_000
-EPOCH_MS_THRESHOLD = 10**12
-REST_TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
-EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
-ONE_MS = datetime.timedelta(milliseconds=1)
+
 
 TRADE_TYPES = frozenset({"t", "te"})
 INDEX_TYPE = "mi"
@@ -94,14 +93,6 @@ class PricedInstrument(Protocol):
 Instruments = Mapping[str, PricedInstrument]
 
 
-class UnmappableMessageError(ValueError):
-    """A payload GemTrade does not turn into an event; `reason` is the counter key."""
-
-    def __init__(self, reason: str) -> None:
-        super().__init__(reason)
-        self.reason = reason
-
-
 def map_dnse_message(
     raw: object, instruments: Instruments, *, src: str = DEFAULT_SRC, received_ms: int | None = None
 ) -> list[Event]:
@@ -117,6 +108,12 @@ def map_dnse_message(
         return [_index_tick(raw, instruments, src)]
     if message_type == SESSION_TYPE:
         return [_session_event(raw, received_ms)]
+    # The SDK supplies totals even on frames without a channel. No live T code is assumed.
+    if str(raw.get("channel", "")).startswith("foreign.G1.") or "totalBuyTradedAmount" in raw:
+        flow = map_foreign_row(raw)
+        if flow.symbol not in instruments or instruments[flow.symbol].kind != "stock":
+            raise UnmappableMessageError("unknown_symbol")
+        return [flow]
     raise UnmappableMessageError(f"unhandled_type:{message_type}")
 
 
@@ -154,36 +151,6 @@ def map_trade_row(raw: Mapping[str, object], instruments: Instruments, *, src: s
         side=SIDES.get(_hashable(raw.get("side")), Side.U),
         seq=cumulative,
     )
-
-
-def parse_dnse_time(value: object) -> int:
-    """Epoch ms UTC from protobuf `{Seconds, Nanos}`, a GMT+7 REST string or epoch s/ms."""
-    if isinstance(value, Mapping):
-        seconds = value.get("Seconds", value.get("seconds"))
-        nanos = value.get("Nanos", value.get("nanos", 0))
-        if isinstance(seconds, int) and isinstance(nanos, int) and seconds > 0:
-            return seconds * MS_PER_SECOND + nanos // NANOS_PER_MS
-        raise UnmappableMessageError("bad_time")
-    if isinstance(value, bool):
-        raise UnmappableMessageError("bad_time")
-    if isinstance(value, int | float) and value > 0:
-        return int(value) if value >= EPOCH_MS_THRESHOLD else int(value * MS_PER_SECOND)
-    if isinstance(value, str):
-        return _parse_time_text(value)
-    raise UnmappableMessageError("bad_time")
-
-
-def _parse_time_text(text: str) -> int:
-    try:
-        parsed = datetime.datetime.strptime(text, REST_TIME_FORMAT)
-    except ValueError:
-        try:
-            parsed = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
-        except ValueError:
-            raise UnmappableMessageError("bad_time") from None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=VIETNAM_TZ)
-    return (parsed - EPOCH) // ONE_MS
 
 
 def _index_tick(raw: Mapping[str, object], instruments: Instruments, src: str) -> Tick:
@@ -351,7 +318,7 @@ class DnseFeedState:
         message_type = raw.get("T") if isinstance(raw, Mapping) else None
         accepted: list[Event] = []
         for event in events:
-            if isinstance(event, SessionEvent):
+            if isinstance(event, SessionEvent | ForeignFlow):
                 accepted.append(event)
             elif message_type == INDEX_TYPE:
                 accepted.append(self._with_index_delta(event))

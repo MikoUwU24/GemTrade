@@ -1,0 +1,22 @@
+{
+  "foreigners": [
+    {
+      "marketId": "STO",
+      "boardId": "G1",
+      "symbol": "FPT",
+      "tradingSessionId": "99",
+      "sellVolume": "1518600",
+      "sellTradedAmount": "72606250000",
+      "buyVolume": "3296300",
+      "buyTradedAmount": "157606135000",
+      "totalSellVolume": "1518807",
+      "totalSellTradedAmount": "72616176350",
+      "totalBuyVolume": "3796812",
+      "totalBuyTradedAmount": "181546210900",
+      "foreignerOrderLimitQuantity": "438460750",
+      "foreignerBuyPossibleQuantity": "924006547",
+      "time": "2026-12-11 15:33:09.657"
+    }
+  ],
+  "nextPageToken": "x"
+}

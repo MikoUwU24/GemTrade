@@ -58,7 +58,7 @@ describe("IndexRoute", () => {
   it("stays on the home page for a signed-in user who chose it (BR-118)", async () => {
     const { router } = renderApp("/", [
       route("GET", ME_PATH, () => SAMPLE_ME),
-      route("GET", "/me/settings", () => ({ publicPerformance: false, startPage: "home" })),
+      route("GET", "/me/settings", () => ({ publicPerformance: false, startPage: "home", onboardingDone: true })),
     ]);
 
     expect(await screen.findByRole("heading", { name: HOME_HEADING })).toBeTruthy();

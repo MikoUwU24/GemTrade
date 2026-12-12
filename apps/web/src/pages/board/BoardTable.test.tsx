@@ -34,6 +34,8 @@ const VISIBLE_ROWS = 19;
 const ONE_SECOND_MS = 1000;
 const SERVER_COMMANDS_PER_SECOND = 20;
 const SETTLE_MS = 2000;
+// The budget is measured on fake timers; the wall-clock limit only has to survive a loaded full turbo run (0.7 s alone, 3 s in the web pool, more beside pytest).
+const SCROLL_TEST_TIMEOUT_MS = 20_000;
 
 interface SentFrame {
   readonly op: string;
@@ -110,6 +112,43 @@ class RafRecorder {
 }
 
 afterEach(cleanup);
+
+const NET_BUY = 12_300_000_000;
+const NET_SELL = -950_000_000;
+const FOREIGN_NET = new Map([["SYM000", NET_BUY], ["SYM001", NET_SELL]]);
+const THREE_ROWS = 3;
+const foreignNetOf = (symbol: string): number | undefined => FOREIGN_NET.get(symbol);
+
+describe("BoardTable foreign net column (F-23, BR-126)", () => {
+  it("is green for net buying, red for net selling and a dash when missing", () => {
+    const { store, symbols, client } = setupBoardHarness(THREE_ROWS);
+    const reported = vi.fn();
+    render(
+      <RealtimeProvider client={client} store={store}>
+        <BoardTable symbols={symbols} visibleRange={INITIAL_WINDOW} foreignNetOf={foreignNetOf} onWindowChange={reported} />
+      </RealtimeProvider>,
+    );
+    expect(screen.getByRole("columnheader", { name: "NN ròng" })).toBeTruthy();
+    const cells = [...document.querySelectorAll('td[data-column="foreignNet"]')];
+    expect(cells.map((cell) => cell.textContent)).toEqual(["12,3 tỷ", "-950 tr", "—"]);
+    expect(cells.map((cell) => cell.className.includes("text-up"))).toEqual([true, false, false]);
+    expect(cells.map((cell) => cell.className.includes("text-down"))).toEqual([false, true, false]);
+    expect(reported).toHaveBeenLastCalledWith(symbols);
+    client.close();
+  });
+
+  it("draws only the requested columns in the requested order", () => {
+    const { store, symbols, client } = setupBoardHarness(1);
+    render(
+      <RealtimeProvider client={client} store={store}>
+        <BoardTable symbols={symbols} visibleRange={INITIAL_WINDOW} columns={["symbol", "volume", "price"]} />
+      </RealtimeProvider>,
+    );
+    expect(screen.getAllByRole("columnheader").map((header) => header.textContent)).toEqual(["Mã", "Tổng KL", "Khớp"]);
+    expect(document.querySelectorAll("tbody tr[data-symbol] td")).toHaveLength(THREE_ROWS);
+    client.close();
+  });
+});
 
 describe("BoardTable", () => {
   it("subscribes only rows inside the visible window ± 20 and unsubscribes rows scrolled out, while showing last close outside session (Review Focus 3)", async () => {
@@ -207,7 +246,7 @@ describe("BoardTable scroll command budget (N-C1)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, SCROLL_TEST_TIMEOUT_MS);
 });
 
 describe("QuoteCell and SessionBadge", () => {

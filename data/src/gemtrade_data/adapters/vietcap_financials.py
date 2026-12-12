@@ -99,7 +99,22 @@ class RawProfile:
     raw_body: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class RawShareholder:
+    owner_name: str
+    owner_code: str | None
+    position: str | None
+    quantity: int
+    percentage: Decimal
+    owner_type: str | None
+    public_date: date
+
+
 class FinancialsSource(Protocol):
+    shareholders_skipped: int
+
+    def shareholders(self, symbol: str) -> list[RawShareholder]: ...
+
     def statements(self, symbol: str, section: Section) -> RawStatements: ...
 
     def metrics(self) -> list[FinancialItem]: ...
@@ -150,6 +165,33 @@ def _parse_datetime(raw: object) -> datetime | None:
     except ValueError:
         return None
     return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=VN_TZ)
+
+
+def _parse_shareholder(row: object) -> RawShareholder | None:
+    if not isinstance(row, Mapping):
+        return None
+    owner = _parse_str(row.get("ownerName"))
+    public_at = _parse_datetime(row.get("publicDate"))
+    if owner is None or public_at is None:
+        return None
+    try:
+        quantity = Decimal(str(row.get("quantity")))
+        fraction = Decimal(str(row.get("percentage")))
+    except InvalidOperation:
+        return None
+    if not quantity.is_finite() or not 0 <= quantity <= 2**53 - 1 or quantity % 1:
+        return None
+    if not fraction.is_finite() or not 0 <= fraction <= 1:
+        return None
+    return RawShareholder(
+        owner_name=owner,
+        owner_code=_parse_str(row.get("ownerCode")),
+        position=_parse_str(row.get("positionName")),
+        quantity=int(quantity),
+        percentage=fraction,
+        owner_type=_parse_str(row.get("ownerType")),
+        public_date=public_at.astimezone(VN_TZ).date(),
+    )
 
 
 def _parse_period(row: Mapping[str, object]) -> RawPeriod:
@@ -252,6 +294,18 @@ class VietcapFinancials:
         self._sleep = sleep
         self._base_url = base_url.rstrip("/")
         self._last_call_at: float | None = None
+        self.shareholders_skipped = 0
+
+    def shareholders(self, symbol: str) -> list[RawShareholder]:
+        self.shareholders_skipped = 0
+        data, _ = self._get_payload(f"/{symbol}/shareholder")
+        if not isinstance(data, list):
+            raise SourceUnavailable(f"Vietcap returned invalid shareholder data for {symbol}")
+        holders = [holder for row in data if (holder := _parse_shareholder(row)) is not None]
+        self.shareholders_skipped = len(data) - len(holders)
+        if data and not holders:
+            raise SourceUnavailable(f"Vietcap returned no usable shareholder rows for {symbol}")
+        return holders
 
     def statements(self, symbol: str, section: Section) -> RawStatements:
         data, raw_body = self._get_data(
@@ -311,6 +365,14 @@ class VietcapFinancials:
         path: str,
         params: Mapping[str, str] | None = None,
     ) -> tuple[Mapping[str, object], str]:
+        data, raw = self._get_payload(path, params)
+        if not isinstance(data, Mapping):
+            raise SourceUnavailable(f"Vietcap returned invalid data envelope for {path}")
+        return data, raw
+
+    def _get_payload(
+        self, path: str, params: Mapping[str, str] | None = None
+    ) -> tuple[object, str]:
         self._wait_for_interval()
         url = f"{self._base_url}{path}"
         try:
@@ -352,6 +414,4 @@ class VietcapFinancials:
         data = payload.get("data")
         if data is None or (isinstance(data, Mapping) and len(data) == 0):
             raise SourceSymbolError(f"Vietcap returned empty data envelope for {path}")
-        if not isinstance(data, Mapping):
-            raise SourceUnavailable(f"Vietcap returned invalid data envelope for {path}")
         return data, response.text

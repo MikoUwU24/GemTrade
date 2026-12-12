@@ -19,7 +19,7 @@ describe("PublicPerformanceToggle on /account", () => {
       route("GET", "/auth/sessions", () => ({ sessions: [] })),
       route("GET", "/notifications/unread-count", () => ({ count: 0 })),
       route("GET", "/quotes?symbols=VNINDEX%2CVN30%2CHNXINDEX%2CUPCOMINDEX", () => ({ session: "closed", quotes: [] })),
-      route("GET", "/me/settings", () => ({ publicPerformance, startPage: "dashboard" })),
+      route("GET", "/me/settings", () => ({ publicPerformance, startPage: "dashboard", onboardingDone: true })),
       route("PUT", "/me/settings", (options) => {
         publicPerformance = (options?.body as { publicPerformance: boolean }).publicPerformance;
         return { publicPerformance, startPage: "dashboard" };

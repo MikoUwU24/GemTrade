@@ -27,6 +27,7 @@ const BASE_TIME_ISO = "2030-07-15T08:00:00.000Z";
 const ANCHOR_DATE = "2030-06-10";
 const AS_OF_DATE = "2030-07-15";
 const SETTINGS_PATH = "/me/settings";
+const BOARD_DEFAULTS = { boardColumns: null, onboardingDone: false };
 const LAYOUT_PATH = "/dashboard/layout";
 const LEADERBOARD_PATH = "/leaderboard";
 const INITIAL_CASH = 100_000_000;
@@ -287,7 +288,7 @@ describe("opt-in visibility and settings preservation (BR-96)", () => {
     });
     const customLayout: DashboardLayout = { widgets: [{ id: "performance", x: 0, y: 0, w: 8, h: 5 }] };
     expect((await call("PUT", LAYOUT_PATH, { cookie: trader.cookie, body: customLayout })).statusCode).toBe(HTTP.ok);
-    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: false, startPage: "dashboard" });
+    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ ...BOARD_DEFAULTS, publicPerformance: false, startPage: "dashboard" });
     expect(leaderboardResponseSchema.parse((await call("GET", `${LEADERBOARD_PATH}?range=1m&kind=base`)).json()).rows).toEqual([]);
 
     const optInResponse = await call("PUT", SETTINGS_PATH, {
@@ -295,8 +296,8 @@ describe("opt-in visibility and settings preservation (BR-96)", () => {
       body: { publicPerformance: true },
     });
     expect(optInResponse.statusCode).toBe(HTTP.ok);
-    expect(optInResponse.json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "dashboard" });
-    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "dashboard" });
+    expect(optInResponse.json<UserSettings>()).toEqual({ ...BOARD_DEFAULTS, publicPerformance: true, startPage: "dashboard" });
+    expect((await call("GET", SETTINGS_PATH, { cookie: trader.cookie })).json<UserSettings>()).toEqual({ ...BOARD_DEFAULTS, publicPerformance: true, startPage: "dashboard" });
     expect((await call("GET", LAYOUT_PATH, { cookie: trader.cookie })).json<DashboardLayout>()).toEqual(customLayout);
 
     const parsed = leaderboardResponseSchema.parse(
@@ -320,10 +321,10 @@ describe("start page setting (BR-118)", () => {
     expect((await call("GET", SETTINGS_PATH, { cookie: user.cookie })).json<UserSettings>().startPage).toBe("dashboard");
 
     const toHome = await call("PUT", SETTINGS_PATH, { cookie: user.cookie, body: { publicPerformance: false, startPage: "home" } });
-    expect(toHome.json<UserSettings>()).toEqual({ publicPerformance: false, startPage: "home" });
+    expect(toHome.json<UserSettings>()).toEqual({ ...BOARD_DEFAULTS, publicPerformance: false, startPage: "home" });
 
     const keep = await call("PUT", SETTINGS_PATH, { cookie: user.cookie, body: { publicPerformance: true } });
-    expect(keep.json<UserSettings>()).toEqual({ publicPerformance: true, startPage: "home" });
+    expect(keep.json<UserSettings>()).toEqual({ ...BOARD_DEFAULTS, publicPerformance: true, startPage: "home" });
     expect((await call("GET", SETTINGS_PATH, { cookie: user.cookie })).json<UserSettings>().startPage).toBe("home");
   });
 });

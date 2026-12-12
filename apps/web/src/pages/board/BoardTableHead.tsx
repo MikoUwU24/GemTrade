@@ -1,32 +1,8 @@
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { useCallback } from "react";
+import type { BoardColumnId } from "@gemtrade/contracts";
+import { BOARD_COLUMN_META } from "./board-columns";
 import type { BoardSort, SortKey } from "./board-sort";
-
-interface HeaderColumn {
-  readonly label: string;
-  readonly sortKey?: SortKey;
-}
-
-const BAND_LABEL = "Biên độ";
-const COLUMNS: readonly HeaderColumn[] = [
-  { label: "Mã", sortKey: "symbol" },
-  { label: "Trần" },
-  { label: "Sàn" },
-  { label: "TC" },
-  { label: "Khớp", sortKey: "price" },
-  { label: BAND_LABEL },
-  { label: "+/−", sortKey: "change" },
-  { label: "%", sortKey: "percent" },
-  { label: "Tổng KL", sortKey: "volume" },
-  { label: "Mua 3" },
-  { label: "Mua 2" },
-  { label: "Mua 1" },
-  { label: "Bán 1" },
-  { label: "Bán 2" },
-  { label: "Bán 3" },
-  { label: "Cao" },
-  { label: "Thấp" },
-];
 
 const ARIA_SORT = { asc: "ascending", desc: "descending" } as const;
 
@@ -56,29 +32,31 @@ function SortHeader({ label, sortKey, direction, onSort }: SortHeaderProperties)
 }
 
 interface BoardTableHeadProperties {
+  readonly columns: readonly BoardColumnId[];
   readonly sort: BoardSort | null;
   readonly onSort: ((key: SortKey) => void) | undefined;
 }
 
-export function BoardTableHead({ sort, onSort }: BoardTableHeadProperties) {
+export function BoardTableHead({ columns, sort, onSort }: BoardTableHeadProperties) {
   return (
     <thead className="sticky top-0 z-20 bg-panel text-right text-xs whitespace-nowrap text-muted-foreground shadow-[0_1px_0_var(--border)]">
       <tr>
-        {COLUMNS.map(({ label, sortKey }) =>
-          sortKey && onSort ? (
+        {columns.map((id) => {
+          const { label, sortKey, align } = BOARD_COLUMN_META[id];
+          return sortKey && onSort ? (
             <SortHeader
-              key={label}
+              key={id}
               label={label}
               sortKey={sortKey}
               direction={sort?.key === sortKey ? sort.direction : undefined}
               onSort={onSort}
             />
           ) : (
-            <th key={label} className={`p-2 font-semibold ${label === BAND_LABEL ? "text-center" : ""}`}>
+            <th key={id} className={`p-2 font-semibold ${align === "center" ? "text-center" : ""}`}>
               {label}
             </th>
-          ),
-        )}
+          );
+        })}
       </tr>
     </thead>
   );

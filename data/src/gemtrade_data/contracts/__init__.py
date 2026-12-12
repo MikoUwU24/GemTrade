@@ -10,7 +10,7 @@ from importlib.resources import files
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
-from gemtrade_data.contracts._generated import IndicatorParams, MacdParams
+from gemtrade_data.contracts._generated import ForeignFlow, IndicatorParams, MacdParams
 
 CATALOG_RESOURCE = "indicator_catalog.json"
 CHANNELS_RESOURCE = "channels.json"
@@ -69,6 +69,7 @@ ALERTS_CHANGED_CHANNEL = _CHANNELS["alertsChanged"]
 __all__ = [
     "ALERTS_CHANGED_CHANNEL",
     "INDICATOR_OUTPUTS",
+    "ForeignFlow",
     "IndicatorParams",
     "IndicatorSpec",
     "ParameterSpec",

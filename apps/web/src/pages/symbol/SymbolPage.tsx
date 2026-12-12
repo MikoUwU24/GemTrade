@@ -25,11 +25,13 @@ import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
 import { QuoteHeader } from "./QuoteHeader";
+import { SymbolDetailTabs } from "./tabs/SymbolDetailTabs";
 import { TimeframeToggle } from "./TimeframeToggle";
 import { useChartData } from "./useChartData";
 import { useCompareBars } from "./useCompareBars";
 import { useInstrument } from "./useInstrument";
 import { useSymbolRoute } from "./useSymbolRoute";
+import { useSymbolShortcuts } from "./use-symbol-shortcuts";
 
 const STALE_DATA_NOTICE = "Không cập nhật được dữ liệu mới, đang hiển thị dữ liệu cũ.";
 const EMPTY_OVERLAY: OverlayDrawing = { lines: [], markers: [] };
@@ -182,6 +184,7 @@ function useSymbolLayoutRoute() {
   }, [setIndicators, update]);
   const changeChartType = useCallback((chartType: ChartType) => update((previous) => ({ ...previous, chartType })), [update]);
   const changeCompare = useCallback((compare: string[]) => update((previous) => ({ ...previous, compare })), [update]);
+  useSymbolShortcuts(symbol, setTimeframe);
   return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare };
 }
 
@@ -189,12 +192,7 @@ export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
   const liveSymbol = instrument?.liveSymbol ?? "";
-  const { priced, series, error } = useChartData({
-    symbol,
-    liveSymbol,
-    tf,
-    indicators,
-  });
+  const { priced, series, error } = useChartData({ symbol, liveSymbol, tf, indicators });
   const comparison = useCompareBars(chartLayout.layout.compare, tf, barsLimit(indicators));
 
   useSeedQuotes(liveSymbol);
@@ -220,7 +218,7 @@ export function SymbolPage() {
         </p>
       )}
       <div className="flex flex-col gap-3 lg:flex-row">
-        <section aria-label="Biểu đồ" className="panel min-w-0 flex-1">
+        <section aria-label="Biểu đồ" data-tour="chart" className="panel min-w-0 flex-1">
           <div className="flex flex-wrap gap-2 overflow-x-auto border-b p-2">
             <TimeframeToggle value={tf} onChange={setTimeframe} />
             {chartLayout.ready && <ChartTypeToggle chartType={chartLayout.layout.chartType} onChange={changeChartType} />}
@@ -234,6 +232,7 @@ export function SymbolPage() {
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>
+      <SymbolDetailTabs symbol={symbol} liveSymbol={liveSymbol} priceScale={instrument?.priceScale ?? 0} quote={quote} />
       <RelatedNews symbol={symbol} />
     </main>
   );

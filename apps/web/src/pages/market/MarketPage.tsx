@@ -10,6 +10,7 @@ import { useGroupQuotes } from "../../market/use-group-quotes";
 import { useMarketMeta, useVolumeSpikes } from "../../market/use-market-overview";
 import { VolumeSpikeList } from "../../market/VolumeSpikeList";
 import { priceColor, type PriceColor } from "../board/price-color";
+import { ForeignTopBlock } from "./ForeignTopBlock";
 
 export const GROUP_OPTIONS = [
   { value: "HOSE", label: "HOSE" },
@@ -81,7 +82,10 @@ export function MarketPage() {
           </p>
         )}
       </section>
-      <Rankings group={group} quotes={shown} priceScaleOf={priceScaleOf} />
+      <div className="flex min-w-0 flex-col gap-3">
+        <Rankings group={group} quotes={shown} priceScaleOf={priceScaleOf} />
+        <ForeignTopBlock />
+      </div>
     </main>
   );
 }

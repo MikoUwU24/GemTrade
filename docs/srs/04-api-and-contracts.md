@@ -39,6 +39,50 @@ Xác thực: **G** = khách được; **A** = cần phiên (`requireAuth`); **V*
 | `GET /market/meta` | G | `group` `HOSE`\|`HNX`\|`UPCOM`\|`VN30` | `{ symbols: [{ symbol, industry, issueShares }] }` từ `company_profiles` (null khi chưa có hồ sơ; F-22 R7) — `market/overview.ts`, `overview-routes.ts`, cache trong tiến trình 10 phút | `public, max-age=600` |
 | `GET /market/volume-spikes` | G | `group`, `k` 1–10 (mặc định `VOLUME_SPIKE_K = 2`) | `{ asOfMark, spikes: [{ symbol, ratio, volume, averageVolume }] }`: `vol` của `quote:{sym}` chia `volume_profiles.avg_cum_volume` tại mốc 5 phút hiện tại (`sessionMark`, theo đồng hồ thị trường; `null` ngoài 09:00–14:49 VN), bỏ quote không thuộc ngày VN hiện tại (cuối tuần, ngày nghỉ), giữ `ratio >= k`, tối đa `VOLUME_SPIKES_MAX = 20` (F-22 R8) — cache 5 giây (BR-120) | `public, max-age=5` |
 
+### Khối ngoại và time & sales (`apps/api/src/market/foreign-routes.ts`, `foreign-queries.ts`, `trades-routes.ts`, F-23, BR-125…127)
+
+| Route | Auth | Tham số | Phản hồi | Cache-Control |
+|---|---|---|---|---|
+| `GET /market/foreign/latest` | G | `symbols` CSV, tối đa `FOREIGN_LATEST_MAX_SYMBOLS = 100` (hơn thì `400 FOREIGN_TOO_MANY_SYMBOLS`) | `{ items: ForeignFlow[] }` từ hash `foreign:{sym}`, chỉ ảnh chụp có `ts` trong ngày VN hiện tại (khoá giữ 4 ngày nên ảnh chụp phiên trước bị bỏ; pipeline; khoá hỏng hoặc sai kiểu bị log và bỏ qua) | `no-store` |
+| `GET /market/foreign/top` | G | `limit` 1–50 (mặc định 10) mỗi phía | `{ asOf, source: intraday\|daily, buy[], sell[] }`: mua chỉ `net > 0`, bán chỉ `net < 0`; có ảnh chụp hôm nay thì dùng, không thì ngày gần nhất trong `foreign_flows_daily` (dòng ngày có `ts` = 15:00 VN của ngày đó, client dùng `asOf`) | `no-store` (intraday) / `public, max-age=300` (daily) |
+| `GET /market/foreign/:symbol` | G | `days` 1–120 (mặc định 30) | `{ symbol, intraday, days[] }` (ngày từ `foreign_flows_daily`, mới nhất trước) | `no-store` khi có `intraday`, ngược lại `public, max-age=300` |
+| `GET /market/trades/:symbol` | G | `session` `current`\|`previous` (mặc định `current`) | `{ symbol, session, date, rows[] }` từ list `trades:{sym}:{date}` (tối đa 500, mới nhất trước); `current` = hôm nay nếu list tồn tại, không thì ngày giao dịch gần nhất trong `trading_calendar`; `previous` = ngày giao dịch trước đó, không có thì `rows: []` | `no-store` |
+
+Đồng hồ của các route này là đồng hồ tường (`deps.clock`), không phải đồng hồ replay.
+
+### Cơ bản mở rộng (`apps/api/src/fundamentals/routes.ts`, `queries.ts`, `statement-rows.ts`, `peer-median.ts`, F-25, BR-130, BR-131)
+
+Mọi route G, `Cache-Control: public, max-age=3600`, `404 FUNDAMENTALS_NOT_FOUND` khi mã chưa có trong `instruments` hoặc chưa có dữ liệu `sync-financials`.
+
+| Route | Tham số | Phản hồi |
+|---|---|---|
+| `GET /fundamentals/:symbol/statements` | `period` `year`\|`quarter` (mặc định `year`) | Kỳ mới nhất trước, tối đa `STATEMENT_PERIOD_LIMIT` (5 năm / 20 quý); dòng theo `companyType` (`normal`, `bank`, `insurance`, `securities`); ô VND chỉ nhận số nguyên an toàn, ngoài khoảng thì `null` kèm cảnh báo log (không làm tròn) |
+| `GET /fundamentals/:symbol/peers` | | Cùng ngành (`company_profiles.industry`) tại `as_of` mới nhất của `gold.screener_snapshot`: `pe`, `pb`, `roe`, tăng trưởng doanh thu/lợi nhuận, nhãn kỳ `Qn/yyyy` hoặc `Năm yyyy`; trung vị mỗi chỉ số chỉ khi ≥ 5 mã có giá trị (BR-131), `medianReason: "fewer_than_5"` nếu bất kỳ trung vị nào null, `no_industry` khi mã không có ngành |
+| `GET /fundamentals/:symbol/shareholders` | | `company_shareholders` theo `percentage` giảm dần, kèm `publicDate` và nguồn |
+| `GET /fundamentals/:symbol/dividends` | | `corporate_actions` loại `cash_dividend`/`stock_dividend`, bỏ `status = 'conflict'` và `bonus_shares`, `ex_date` giảm dần (`exDate`, `recordDate`, `paymentDate`, tiền hoặc tỷ lệ) |
+
+### Blog (`apps/api/src/blog/{routes,queries,render}.ts`, F-30, BR-155…159)
+
+Bài công khai khi `status = 'scheduled' AND publish_at <= now()` (đăng lúc đọc, không có job; `publishedFilter` dùng ở mọi đường công khai, gồm SEO). Markdown render bằng `marked` rồi lọc bằng `sanitize-html` (allow-list; ảnh chỉ từ `/api/v1/blog/images/`) trong một hàm dùng chung cho preview, API bài và trang SEO (R9). Bài `market_view` luôn kèm `disclaimer` = `BLOG_MARKET_VIEW_DISCLAIMER` (BR-158).
+
+| Route | Auth | Tham số | Phản hồi | Cache-Control |
+|---|---|---|---|---|
+| `GET /blog/posts` | G | `category?`, `symbol?`, `cursor?`, `limit` 1–30 (mặc định 20) | `{ items: BlogPostSummary[], nextCursor }` theo `publish_at` giảm dần, tie-break `id`; cursor lạ → `400 VALIDATION_FAILED` | `public, max-age=60` |
+| `GET /blog/posts/:slug` | G | | `BlogPostPublic` (`html`, `disclaimer`, `publishedAt`, `contentUpdatedAt`, `symbols`, `cover`) | `public, max-age=60`; chưa đăng → `404 BLOG_POST_NOT_FOUND` |
+| `GET /blog/images/:id` | G | | bytes ảnh với `Content-Type` đã lưu | `public, max-age=31536000, immutable`; `404 BLOG_IMAGE_NOT_FOUND` |
+
+### Quản trị blog (`apps/api/src/blog/{admin-routes,admin-posts}.ts`, hook `requireAdmin` ở `onRequest`, BR-155, BR-156, BR-157)
+
+| Route | Thân / Tham số | Thành công | Lỗi chính |
+|---|---|---|---|
+| `GET /admin/blog/posts` | `state?` (`draft`\|`scheduled`\|`published`\|`hidden`), `cursor?` | danh sách `BlogPostAdmin` (mọi trạng thái) | 400 cursor lạ |
+| `GET /admin/blog/posts/:id` | | `BlogPostAdmin` | 404 `BLOG_POST_NOT_FOUND` |
+| `POST /admin/blog/posts` | `BlogPostCreate` | 201 bản nháp | 409 `BLOG_SLUG_TAKEN`, 422 `BLOG_UNKNOWN_SYMBOL`, 422 `BLOG_IMAGE_NOT_FOUND` |
+| `PATCH /admin/blog/posts/:id` | `BlogPostUpdate` (trường bài + `action` `save`\|`publish`\|`schedule`\|`hide`\|`draft`; `publishAt` chỉ đi với `schedule`) | 200; sửa nội dung bài đã đăng ghi `content_updated_at` (BR-156) | 404, 409, 422 như trên |
+| `DELETE /admin/blog/posts/:id` | | 204 | 409 `BLOG_POST_NOT_DRAFT` (chỉ xoá nháp) |
+| `POST /admin/blog/preview` | `{ bodyMd, category }` | `{ html }` cùng renderer | 400 |
+| `POST /admin/blog/images` | body thô `image/jpeg`\|`image/png`\|`image/webp`, ≤ `BLOG_IMAGE_MAX_BYTES = 2_097_152` (parser `bodyLimit` = max + 1) | 201 `{ id, url }` (lưu vào `blog_images` trong Postgres); tier rate limit `screener` | 413 `BLOG_IMAGE_TOO_LARGE`, 415 `BLOG_IMAGE_TYPE` (magic bytes phải khớp `Content-Type`), 403 cho người không phải admin trước khi đọc thân |
+
 Chi tiết `bars`: `from`/`to` là epoch ms (chuỗi chữ số) với `1m,5m,15m,1h` và `YYYY-MM-DD` với `1D,1W,1M`, sai dạng là `400 VALIDATION_FAILED` (`validateRangeParameter`); `time` trả về cùng dạng (epoch ms chuỗi hoặc ngày). `1D` đọc `ohlcv_1d` (giá điều chỉnh), `1W`/`1M` gom `time_bucket('1 week' | '1 month')` từ `ohlcv_1d`, intraday đọc `ohlcv_1m`/`ohlcv_5m`/`ohlcv_15m`/`ohlcv_1h` (`market/queries.ts`). `time_bucket` tuần căn thứ Hai.
 
 Chi tiết `quotes` (`market/quotes.ts`): đọc `quote:{sym}` bằng pipeline; mã thiếu thì dựng quote dự phòng từ `reference_prices` của ngày VN (không có thì `ohlcv_1d.close` gần nhất), `vol = 0`, `ts = 0`, biên bằng số nguyên theo loại: index 0%, CW/future 7%, HOSE 7%, HNX 10%, UPCOM 15%. `group = CW|FUT|sàn` giới hạn `QUOTES_SYMBOLS_MAX = 2000`, chỉ `status = listed`; sàn chỉ gồm stock/etf. `watchlist:{id}` của khách hoặc người khác là `404 NOT_FOUND`. `session` lấy từ `phase:HOSE` trong `sys:state` (mặc định `CLOSED`). `symbols` chấp nhận alias `VN30F1M`/`VN30F2M`: đọc quote của hợp đồng tháng gần, trả dưới tên alias. `/session`: `delayMs` = `now − ts` mới nhất của mọi `quote:*`, quét bằng `SCAN` (`MATCH quote:*`, `COUNT 1000`, không dùng `KEYS`) và cache trong tiến trình 5 s (`TtlCache`, `LATEST_QUOTE_TS_TTL_MS = 5000`; dùng chung một lần tải đang chạy, lỗi không được cache), ngoài ra có header; `source` từ `sys:state.source` hoặc `unknown`.
@@ -165,9 +209,11 @@ Mã alias `VN30F1M`/`VN30F2M` giữ khoá riêng theo mã route và cột `instr
 
 | Route | Auth | Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| `GET /page/:name` | G | `name` `home`\|`news`\|`market` | 200 `text/html; charset=utf-8`: `index.html` của bản build web (`WEB_INDEX_HTML`, đọc một lần lúc khởi động; thiếu `<title>` hoặc `<div id="root"></div>` thì API không khởi động) với `<title>`, `meta description`, `canonical`, `og:*`, `twitter:card` theo `PAGE_HEADS`, và trong `#root` một đoạn HTML tĩnh: `h1`, mô tả, 10 (`home`) / 30 (`news`) tiêu đề tin `vn` mới nhất. Mọi giá trị chèn vào đều qua `escapeHtml`. `Cache-Control: public, max-age=60` | 404 `NOT_FOUND` khi chưa đặt `WEB_INDEX_HTML`, 400 tên trang lạ |
+| `GET /page/:name` | G | `name` `home`\|`news`\|`market`\|`blog` (`blog`: danh sách bài đã đăng, F-30) | 200 `text/html; charset=utf-8`: `index.html` của bản build web (`WEB_INDEX_HTML`, đọc một lần lúc khởi động; thiếu `<title>` hoặc `<div id="root"></div>` thì API không khởi động) với `<title>`, `meta description`, `canonical`, `og:*`, `twitter:card` theo `PAGE_HEADS`, và trong `#root` một đoạn HTML tĩnh: `h1`, mô tả, 10 (`home`) / 30 (`news`) tiêu đề tin `vn` mới nhất. Mọi giá trị chèn vào đều qua `escapeHtml`. `Cache-Control: public, max-age=60` | 404 `NOT_FOUND` khi chưa đặt `WEB_INDEX_HTML`, 400 tên trang lạ |
 
-Caddy chuyển `/` → `/api/v1/page/home`, `/news` và `/market` → `/api/v1/page{path}`; React thay đoạn HTML tĩnh khi mount (xem `01-overview.md`).
+`GET /page/blog/:slug` (G) trả trang bài đã đăng với `og:title` = `<tiêu đề> — GemTrade`, mô tả = tóm tắt, thân đã lọc và cảnh báo BR-158; chưa đăng → problem+json `404 BLOG_POST_NOT_FOUND` (không có trang HTML 404). Cache `public, max-age=60`.
+
+Caddy chuyển `/` → `/api/v1/page/home`, `/news`, `/market`, `/blog` và `/blog/*` → `/api/v1/page{path}` (`/blog/` và `/blog/a/b` nhận 404 của API); React thay đoạn HTML tĩnh khi mount (xem `01-overview.md`).
 
 ### Bộ lọc cổ phiếu — Screener (`apps/api/src/screener/routes.ts`)
 
@@ -237,8 +283,8 @@ Chi tiết backtest (`apps/api/src/backtest/{resolve-universe,queries}.ts`): ki�
 
 | Route | Auth | Thân / Tham số | Thành công | Lỗi chính |
 |---|---|---|---|---|
-| `GET /me/settings` | A | | 200 `UserSettings` (`{ publicPerformance, startPage }`, mặc định `false`, `dashboard`) | 401 `UNAUTHENTICATED` |
-| `PUT /me/settings` | V | `UpdateUserSettings` (`{ publicPerformance, startPage? }`; thiếu `startPage` thì giữ giá trị cũ, BR-118) | 200 `UserSettings` (upsert `user_settings` giữ nguyên `dashboard_layout`, tăng thế hệ `lb:gen` và xoá cache Valkey `ALL_LEADERBOARD_CACHE_KEYS` qua `bumpLeaderboardGeneration`) | 400, 401, 403 |
+| `GET /me/settings` | A | | 200 `UserSettings` (`{ publicPerformance, startPage, boardColumns, onboardingDone }`, mặc định `false`, `dashboard`, `null`, `false`) | 401 `UNAUTHENTICATED` |
+| `PUT /me/settings` | V | `UpdateUserSettings` (mọi trường tuỳ chọn từ S14: `publicPerformance?`, `startPage?`, `boardColumns?` (`{ order, hidden }`, `symbol` phải đứng đầu và không ẩn, nếu không `400`), `onboardingDone?`; trường thiếu giữ giá trị cũ, BR-118; chỉ tăng `lb:gen` khi gửi `publicPerformance`) | 200 `UserSettings` (upsert `user_settings` giữ nguyên `dashboard_layout`, tăng thế hệ `lb:gen` và xoá cache Valkey `ALL_LEADERBOARD_CACHE_KEYS` qua `bumpLeaderboardGeneration`) | 400, 401, 403 |
 | `GET /leaderboard` | G | `LeaderboardQuery`: `range` ∈ `1m\|3m` (mặc định `1m`), `kind` ∈ `base\|derivatives` (mặc định `base`) | 200 `LeaderboardResponse` (`{ range, kind, asOf, rows[] }`, tối đa 100 dòng `LeaderboardRow`: `rank`, `nickname`, `twr`, `maxDrawdown`). Header `Cache-Control: no-cache` | 400 `VALIDATION_FAILED` |
 
 Chi tiết bảng xếp hạng thường trực (`apps/api/src/leaderboard/queries.ts`, BR-96): `computeLeaderboard` chỉ lấy tài khoản `paper_accounts.purpose = 'personal'`, `status = 'active'`, `kind = kind` của người dùng chưa bị xoá (`users.deleted_at IS NULL`) bật `user_settings.public_performance = true`. Cửa sổ tính `startDate` lùi 30 ngày (`1m`) hoặc 90 ngày (`3m`) lịch trước ngày NAV mới nhất `asOf`: tài khoản cần có điểm neo `portfolio_nav_daily` tại ngày `<= startDate` với `twr_index > 0` và ít nhất 1 phiên trong `(startDate, asOf]`; `twr = endTwrIndex / startTwrIndex - 1`, `maxDrawdown` tính trên chuỗi `twr_index`, sắp xếp TWR giảm dần → `maxDrawdown` tăng dần → `userId` tăng dần. Kết quả được cache 5 phút (`LEADERBOARD_CACHE_TTL_SECONDS = 300`) trên Valkey theo khoá `lb:{kind}:{range}` (`leaderboardCacheKey`) kèm kiểm tra thế hệ `lb:gen` nguyên tử (`writeLeaderboardCacheIfCurrent`) để tránh ghi đè dữ liệu cũ sau khi opt-out; `PUT /me/settings`, `PATCH /me` và `DELETE /account` gọi `bumpLeaderboardGeneration` tăng `lb:gen` và xoá cả 4 khoá `ALL_LEADERBOARD_CACHE_KEYS`.
@@ -272,6 +318,15 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `UNKNOWN_SYMBOL` | 422 | ghi watchlist |
 | `PRECONDITION_REQUIRED` | 428 | thiếu `If-Match` |
 | `WATCHLIST_VERSION_CONFLICT` | 412 | `VersionConflictError`, kèm `currentVersion` |
+| `BLOG_POST_NOT_FOUND` | 404 | bài không tồn tại hoặc chưa đăng (công khai, SEO, admin) |
+| `BLOG_SLUG_TAKEN` | 409 | `slug` đã có bài khác |
+| `BLOG_POST_NOT_DRAFT` | 409 | xoá bài không ở trạng thái nháp |
+| `BLOG_UNKNOWN_SYMBOL` | 422 | gắn mã không có trong `instruments` |
+| `BLOG_IMAGE_TYPE` | 415 | ảnh không phải JPEG/PNG/WebP hoặc magic bytes lệch `Content-Type` |
+| `BLOG_IMAGE_TOO_LARGE` | 413 | ảnh > 2 MiB (BR-157) |
+| `BLOG_IMAGE_NOT_FOUND` | 404 / 422 | `GET /blog/images/:id` không có; `coverImageId` không tồn tại khi lưu bài |
+| `FOREIGN_TOO_MANY_SYMBOLS` | 400 | `GET /market/foreign/latest` quá 100 mã |
+| `FUNDAMENTALS_NOT_FOUND` | 404 | `/fundamentals/:symbol/*` cho mã chưa có dữ liệu |
 | `CHART_LAYOUT_NOT_FOUND` | 404 | `GET /chart-layouts/:symbol` chưa có bản lưu |
 | `CHART_LAYOUT_VERSION_CONFLICT` | 412 | `PUT /chart-layouts/:symbol` với `If-Match` cũ |
 | `CHART_DRAWING_SYMBOL_LIMIT` | 422 | quá 50 mã có hình vẽ (BR-111) |
@@ -394,6 +449,10 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `dashboard.ts` | `DASHBOARD_GRID_COLS = 12`, `DASHBOARD_MAX_WIDGET_HEIGHT = 12`, `DASHBOARD_WIDGET_IDS` (`account_overview`, `performance`, `allocation`, `watchlist_mini`, `recent_alerts`, `market_indices`, `top_movers`, `screen_watch`), `dashboardWidgetIdSchema`, `dashboardWidgetLayoutSchema`, `dashboardLayoutSchema`, `DEFAULT_DASHBOARD_LAYOUT` |
 | `backtest.ts` | `BACKTEST_MAX_YEARS = 10`, `BACKTEST_MAX_SYMBOLS = 100`, `BACKTEST_DAILY_RUNS = 10`, `BACKTEST_KEEP_RESULTS = 20`, `BACKTEST_DISCLAIMER`, `BACKTEST_STATUSES`, `BACKTEST_EXIT_REASONS`, `backtestUniverseSchema`, `backtestSpecSchema`, `backtestEquityPointSchema`, `backtestTradeSchema`, `backtestMetricsSchema`, `backtestResultSchema`, `backtestCreateResponseSchema`, `backtestRunSummarySchema`, `backtestRunDetailSchema`, `backtestRunListSchema` |
 | `seasons.ts` | `SEASON_MARKETS`, `SEASON_ACCOUNT_KINDS`, `SEASON_STATUSES`, `SEASON_ENTRY_STATUSES`, `SEASON_MIN_FILLS = 5`, `SEASON_MIN_SYMBOLS = 3`, `TOP_PUBLIC_RANKS = 10`, `LEADERBOARD_RANGES`, `seasonStatus`, `seasonWriteSchema`, `seasonSchema`, `seasonListSchema`, `standingRowSchema`, `seasonStandingsResponseSchema`, `meSeasonEntrySchema`, `meSeasonSummarySchema`, `meSeasonsResponseSchema`, `adminSeasonEntrySchema`, `adminSeasonEntriesResponseSchema`, `disqualifyRequestSchema`, `leaderboardQuerySchema`, `leaderboardRowSchema`, `leaderboardResponseSchema`, `userSettingsSchema`, `updateUserSettingsSchema` |
+| `blog.ts` (S14) | `BLOG_CATEGORIES`, `BLOG_STATES`, `BLOG_MARKET_VIEW_DISCLAIMER`, `BLOG_IMAGE_MAX_BYTES = 2_097_152`, `BLOG_IMAGE_MIME_TYPES`, `BLOG_SYMBOLS_MAX = 10`, `BLOG_SLUG_MAX = 120`, `BLOG_LIST_MAX = 30`, schema bài công khai/admin, create/update (refine: `publishAt` chỉ với `schedule`), preview, ảnh |
+| `foreign.ts` (S14) | `foreignFlowSchema` (VND, `roomRemaining` có thể null), `FOREIGN_LATEST_MAX_SYMBOLS = 100`, response latest/history/top, `timeSalesRowSchema` (`{ ts, price, volume, side }`; trong Valkey là tuple `[ts, px, vol, side]`), `TIME_SALES_MAX_ROWS = 500`; sinh sang Python |
+| `fundamentals.ts` (S14) | `PEER_MEDIAN_MIN = 5`, `STATEMENT_PERIOD_LIMIT = { year: 5, quarter: 20 }`, response statements (ô VND số nguyên an toàn hoặc null)/peers/shareholders/dividends |
+| `board-columns.ts` (S14) | `BOARD_COLUMN_IDS`, `DEFAULT_BOARD_COLUMNS`, `boardColumnsSchema` (`symbol` đứng đầu, không ẩn, không trùng); `market-rules/seed.json` xuất thêm qua `exports` cho trang `/learn` |
 
 Sinh mã: `generated/schema/contracts.schema.json`, `generated/indicator-catalog.json`, `data/.../contracts/_generated.py`; `pnpm contracts:check` bắt lệch.
 
@@ -427,5 +486,8 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API / Worker, alerts | `alerts` (partial index `(timeframe, status) WHERE status = 'active'`, index `(user_id, created_at DESC)`), `alert_events` (`UNIQUE (alert_id, bar_ts)`) | `20270222000004_alerts.sql` |
 | API, biểu đồ (S13) | `chart_layouts` (PK `(user_id, symbol)`, `version`, `layout` jsonb, `drawing_count` 0–200, `instrument_symbol` FK) | `20270524000001_chart_layouts.sql`, `20270524000003_chart_layout_aliases.sql` |
 | API, nhật ký (S13) | `order_journal_notes` (PK `order_id`, `reason`/`exit_plan` ≤ 2.000, `tag` ≤ 40) | `20270524000002_order_journal_notes.sql` |
+| API, blog (S14) | `blog_images` (bytes ảnh, MIME, kích thước ≤ 2 MiB), `blog_posts` (`slug` duy nhất, `status` ∈ `draft`/`scheduled`/`hidden`, `publish_at`, `content_updated_at`, `symbols text[]` GIN, `cover_image_id`, `author_id` `ON DELETE SET NULL`; "đã đăng" = `scheduled` và `publish_at <= now()`) | `20270531000001_blog.sql` |
+| Data plane, batch (S14) | `foreign_flows_daily` (PK `(symbol, date)`, VND), `company_shareholders` (PK `(symbol, owner_name, public_date)`, `percentage` 0–1) | `20270531000002_foreign_flows_daily.sql`, `20270531000003_company_shareholders.sql` |
+| API, settings (S14) | `user_settings.board_columns jsonb NULL`, `user_settings.onboarding_done boolean NOT NULL DEFAULT false` | `20270531000004_user_settings_board_onboarding.sql` |
 
 `sessions`, `auth_tokens`, `watchlists` đều `ON DELETE CASCADE` theo `users`; `watchlist_items` cascade theo `watchlists` và tham chiếu `instruments(symbol)`.

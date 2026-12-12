@@ -21,6 +21,7 @@ from gemtrade_data.contracts._generated import (
     Quote,
     Session,
     SessionEvent,
+    Tick,
 )
 from gemtrade_data.marketdata.bus import (
     PHASE_FIELD_PREFIX,
@@ -65,6 +66,21 @@ DEFAULT_VN_MARKET = "HOSE"
 LISTED = "listed"
 MS_PER_SECOND = 1000
 REPLAY_REWIND_MS = 60_000
+TIME_SALES_MAX_ROWS = 500
+TRADES_TTL_S = 345_600
+# One command inside the tick MULTI, even for a 500-symbol batch. Each key's length
+# precedes its entries in ARGV. LPUSH reverses arrival order, newest trade first.
+_WRITE_TRADES = """
+local offset = 3
+for _, key in ipairs(KEYS) do
+    local last = offset + tonumber(ARGV[offset])
+    redis.call('LPUSH', key, unpack(ARGV, offset + 1, last))
+    redis.call('LTRIM', key, 0, ARGV[1])
+    redis.call('EXPIRE', key, ARGV[2])
+    offset = last + 1
+end
+return #KEYS
+"""
 _READ_PENDING = "0"
 _READ_NEW = ">"
 
@@ -176,6 +192,28 @@ class _Batch:
     quotes: dict[str, tuple[Quote, str]] = field(default_factory=dict)
     bar_updates: list[BarUpdate] = field(default_factory=list)
     firings: list[Firing] = field(default_factory=list)
+    trades: dict[str, list[str]] = field(default_factory=dict)
+    trade_resets: set[str] = field(default_factory=set)
+
+    def record_trade(self, tick: Tick) -> None:
+        if tick.vol <= 0:
+            return
+        key = _trades_key(tick.sym, tick.ts)
+        entry = json.dumps([tick.ts, tick.px, tick.vol, tick.side], separators=(",", ":"))
+        self.trades.setdefault(key, []).append(entry)
+
+    def write_trades(self, pipe: Any) -> None:
+        if self.trade_resets:
+            pipe.delete(*self.trade_resets)
+        if not self.trades:
+            return
+        args: list[int | str] = [TIME_SALES_MAX_ROWS - 1, TRADES_TTL_S]
+        for entries in self.trades.values():
+            # A custom processor batch size can exceed the list cap (and Lua's unpack limit).
+            recent = entries[-TIME_SALES_MAX_ROWS:]
+            args.append(len(recent))
+            args.extend(recent)
+        pipe.eval(_WRITE_TRADES, len(self.trades), *self.trades, *args)
 
 
 def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
@@ -199,6 +237,10 @@ def _to_ms(moment: datetime.datetime) -> int:
 
 def _vn_date(ts_ms: int) -> datetime.date:
     return datetime.datetime.fromtimestamp(ts_ms / MS_PER_SECOND, tz=VIETNAM_TZ).date()
+
+
+def _trades_key(sym: str, ts_ms: int) -> str:
+    return f"trades:{sym}:{_vn_date(ts_ms)}"
 
 
 def _bar_row(sym: str, bar: Bar1m) -> Bar1mRow:
@@ -225,6 +267,7 @@ class Processor:
         self._options = options or ProcessorOptions()
         self._valkey = deps.valkey
         self._clock = deps.clock
+        self._replay_clock = deps.clock if isinstance(deps.clock, EventTimeClock) else None
         self._alerts = deps.alerts
         self._bars = BarBuilder(late_ms=self._options.late_ms)
         self._quotes = QuoteBook(session_of=self._session_of)
@@ -308,23 +351,25 @@ class Processor:
         except (ValueError, pydantic.ValidationError):
             logger.exception("malformed md:ticks entry %s skipped: %s", entry_id, dict(fields))
             return
-        is_replay = isinstance(self._clock, EventTimeClock)
-        if isinstance(self._clock, EventTimeClock):
+        if self._replay_clock is not None:
             if self._now_ms() - tick.ts > REPLAY_REWIND_MS:
-                self._clock.reset_to(tick.ts)
+                self._replay_clock.reset_to(tick.ts)
             else:
-                self._clock.advance_to(tick.ts)
+                self._replay_clock.advance_to(tick.ts)
         self._ensure_trading_date()
-        if self._meta(tick.sym) is None:
+        meta = self._meta(tick.sym)
+        if meta is None:
             self._log_unknown(tick.sym)
             return
         key = stream_id_key(entry_id)
         if key <= self._last_ids.get(tick.sym, (-1, -1)):
             return
         # Only a looped/restarted replay rewinds; a late live tick must not wipe the day's state.
-        if is_replay:
-            self._reset_if_rewound(tick.sym, tick.ts)
+        if self._replay_clock is not None:
+            self._reset_if_rewound(tick.sym, tick.ts, batch)
         batch.quotes[tick.sym] = (self._quotes.apply(tick), entry_id)
+        if meta.kind != "index":  # Index ticks carry a volume delta but are not trades (BR-127).
+            batch.record_trade(tick)
         updates = self._bars.add(tick)
         batch.bar_updates.extend(updates)
         if self._alerts is not None:
@@ -335,9 +380,12 @@ class Processor:
                 self._evaluate_closed_bars(updates, batch)
         self._last_ids[tick.sym] = key
 
-    def _reset_if_rewound(self, sym: str, tick_ts: int) -> None:
+    def _reset_if_rewound(self, sym: str, tick_ts: int, batch: _Batch) -> None:
         latest_ts = max(self._quotes.latest_ts(sym) or -1, self._latest_bar_start.get(sym, -1))
         if latest_ts - tick_ts > REPLAY_REWIND_MS:
+            key = _trades_key(sym, tick_ts)
+            batch.trades.pop(key, None)
+            batch.trade_resets.add(key)
             self._quotes.reset(sym)
             self._bars.reset(sym)
             self._latest_bar_start.pop(sym, None)
@@ -362,7 +410,7 @@ class Processor:
         """Seed a new trading date as soon as the clock reaches it, not on its first tick: the
         board must show today's reference before the open. A replay clock has no time until
         the first tick, so it only rolls once a date was set from the feed."""
-        if isinstance(self._clock, EventTimeClock) and self._trading_date is None:
+        if self._replay_clock is not None and self._trading_date is None:
             return
         self._ensure_trading_date()
 
@@ -549,8 +597,8 @@ class Processor:
             kind = payload.get("kind")
             if kind == "session":
                 self._apply_session(SessionEvent.model_validate(payload))
-            elif kind == "clock" and isinstance(self._clock, EventTimeClock):
-                self._clock.advance_to(ClockEvent.model_validate(payload).ts)
+            elif kind == "clock" and self._replay_clock is not None:
+                self._replay_clock.advance_to(ClockEvent.model_validate(payload).ts)
         except (ValueError, AttributeError, pydantic.ValidationError):
             logger.exception("malformed sys:session message ignored: %s", raw)
 
@@ -645,6 +693,7 @@ class Processor:
             self._write_bar(pipe, update, now_ms)
         for channel, payload in self._coalescer.due(now_ms):
             pipe.publish(channel, payload)
+        batch.write_trades(pipe)
         if batch.ack_ids:
             pipe.xack(TICK_STREAM, GROUP, *batch.ack_ids)
         pipe.execute()

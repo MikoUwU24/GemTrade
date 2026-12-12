@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { boardColumnsSchema } from "./board-columns.js";
+
 export const SEASON_MARKETS = ["vn"] as const;
 export const SEASON_ACCOUNT_KINDS = ["base", "derivatives"] as const;
 export const SEASON_STATUSES = ["upcoming", "running", "finished", "cancelled"] as const;
@@ -154,12 +156,17 @@ export const startPageSchema = z.enum(START_PAGES);
 export const userSettingsSchema = z.object({
   publicPerformance: z.boolean(),
   startPage: startPageSchema,
+  boardColumns: boardColumnsSchema.nullable().default(null),
+  onboardingDone: z.boolean().default(false),
 });
 
 export const updateUserSettingsSchema = z.object({
-  publicPerformance: z.boolean(),
+  /** Optional since S14 (a tour or board-layout save sends only its own field); omitted keeps the stored value. */
+  publicPerformance: z.boolean().optional(),
   /** Optional so clients written before S12 keep working; omitted keeps the stored value. */
   startPage: startPageSchema.optional(),
+  boardColumns: boardColumnsSchema.nullable().optional(),
+  onboardingDone: z.boolean().optional(),
 });
 
 export type StartPage = z.infer<typeof startPageSchema>;

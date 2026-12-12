@@ -1,12 +1,14 @@
-import type { Quote } from "@gemtrade/contracts";
+import type { BoardColumnId, Quote } from "@gemtrade/contracts";
 import { getCoreRowModel, useLegacyTable, type LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useCallback, useEffect, useMemo, useRef, type MouseEvent } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from "react";
 
+import { formatVndCompact } from "../../foreign/format-vnd-compact";
 import { LimitRail } from "../../market/LimitRail";
 import { createPriceFormatter, formatNumber } from "../../lib/format-number";
 import { useRealtime } from "../../realtime/RealtimeProvider";
 import { quoteChannelFor, useQuote } from "../../realtime/use-quote";
+import { ALL_BOARD_COLUMNS } from "./board-columns";
 import type { BoardSort, SortKey } from "./board-sort";
 import { BoardTableHead } from "./BoardTableHead";
 import { visibleWindow } from "./board-filters";
@@ -33,6 +35,12 @@ export interface BoardTableProperties {
   readonly onSort?: (key: SortKey) => void;
   readonly selectedSymbol?: string | null;
   readonly onSelect?: (symbol: string) => void;
+  /** Columns to draw, in order (F-28 settings); every column by default. */
+  readonly columns?: readonly BoardColumnId[];
+  /** Today's foreign net value (VND) per symbol; undefined shows "—" (F-23). */
+  readonly foreignNetOf?: (symbol: string) => number | undefined;
+  /** The symbols in the rendered window, so the page can fetch per-row data only for them. */
+  readonly onWindowChange?: (symbols: readonly string[]) => void;
 }
 
 interface RowSymbol {
@@ -128,12 +136,62 @@ interface BoardRowProperties {
   readonly priceScale: number;
   readonly isSelected: boolean;
   readonly onSelect: ((symbol: string) => void) | undefined;
+  readonly columns: readonly BoardColumnId[];
+  readonly foreignNet: number | undefined;
 }
 
-function BoardRow({ symbol, priceScale, isSelected, onSelect }: BoardRowProperties) {
+function foreignNetClass(net: number | undefined): string {
+  if (net === undefined || net === 0) return "";
+  return net > 0 ? "text-up" : "text-down";
+}
+
+function rowCells(input: { readonly symbol: string; readonly quote: Quote | undefined; readonly view: FormattedQuoteRow; readonly foreignNet: number | undefined }): Record<BoardColumnId, ReactNode> {
+  const { symbol, quote, view, foreignNet } = input;
+  return {
+    symbol: (
+      <td className="ticker sticky left-0 z-10 bg-panel px-2 text-left group-hover:bg-accent group-aria-selected:bg-accent">
+        <a href={`/symbol/${encodeURIComponent(symbol)}`} className="hover:underline">
+          {symbol}
+        </a>
+      </td>
+    ),
+    ceil: <td className="px-2 text-ceil">{view.ceil}</td>,
+    floor: <td className="px-2 text-floor">{view.floor}</td>,
+    ref: <td className="px-2 text-ref">{view.ref}</td>,
+    price: (
+      <td className="px-2 font-medium">
+        <QuoteCell value={view.px} formatted={view.formattedPx} colorClass={view.colorClass} />
+      </td>
+    ),
+    band: (
+      <td className="px-2">
+        <span className="block w-24">{quote && <LimitRail px={quote.px} limits={quote} />}</span>
+      </td>
+    ),
+    change: <td className={`px-2 ${view.colorClass}`}>{view.change}</td>,
+    percent: <td className={`px-2 ${view.colorClass}`}>{view.changePct}</td>,
+    volume: <td className="px-2">{view.volume}</td>,
+    bid3: <td className="px-2">{view.bid[LEVEL_THREE]}</td>,
+    bid2: <td className="px-2">{view.bid[LEVEL_TWO]}</td>,
+    bid1: <td className="px-2">{view.bid[LEVEL_ONE]}</td>,
+    ask1: <td className="px-2">{view.ask[LEVEL_ONE]}</td>,
+    ask2: <td className="px-2">{view.ask[LEVEL_TWO]}</td>,
+    ask3: <td className="px-2">{view.ask[LEVEL_THREE]}</td>,
+    high: <td className="px-2">{view.high}</td>,
+    low: <td className="px-2">{view.low}</td>,
+    foreignNet: (
+      <td data-column="foreignNet" className={`px-2 ${foreignNetClass(foreignNet)}`}>
+        {foreignNet === undefined ? "—" : formatVndCompact(foreignNet)}
+      </td>
+    ),
+  };
+}
+
+function BoardRow({ symbol, priceScale, isSelected, onSelect, columns, foreignNet }: BoardRowProperties) {
   const quote = useQuote(symbol, { subscribe: false });
   const formatPrice = useMemo(() => createPriceFormatter(priceScale), [priceScale]);
   const view = buildFormattedQuote(quote, priceScale, formatPrice);
+  const cells = rowCells({ symbol, quote, view, foreignNet });
 
   const handleClick = useCallback(
     (event: MouseEvent<HTMLTableRowElement>) => {
@@ -150,34 +208,13 @@ function BoardRow({ symbol, priceScale, isSelected, onSelect }: BoardRowProperti
       onClick={handleClick}
       className="group figures h-9 cursor-pointer border-b text-right text-[13px] whitespace-nowrap hover:bg-accent aria-selected:bg-accent"
     >
-      <td className="ticker sticky left-0 z-10 bg-panel px-2 text-left group-hover:bg-accent group-aria-selected:bg-accent">
-        <a href={`/symbol/${encodeURIComponent(symbol)}`} className="hover:underline">
-          {symbol}
-        </a>
-      </td>
-      <td className="px-2 text-ceil">{view.ceil}</td>
-      <td className="px-2 text-floor">{view.floor}</td>
-      <td className="px-2 text-ref">{view.ref}</td>
-      <td className="px-2 font-medium">
-        <QuoteCell value={view.px} formatted={view.formattedPx} colorClass={view.colorClass} />
-      </td>
-      <td className="px-2">
-        <span className="block w-24">{quote && <LimitRail px={quote.px} limits={quote} />}</span>
-      </td>
-      <td className={`px-2 ${view.colorClass}`}>{view.change}</td>
-      <td className={`px-2 ${view.colorClass}`}>{view.changePct}</td>
-      <td className="px-2">{view.volume}</td>
-      <td className="px-2">{view.bid[LEVEL_THREE]}</td>
-      <td className="px-2">{view.bid[LEVEL_TWO]}</td>
-      <td className="px-2">{view.bid[LEVEL_ONE]}</td>
-      <td className="px-2">{view.ask[LEVEL_ONE]}</td>
-      <td className="px-2">{view.ask[LEVEL_TWO]}</td>
-      <td className="px-2">{view.ask[LEVEL_THREE]}</td>
-      <td className="px-2">{view.high}</td>
-      <td className="px-2">{view.low}</td>
+      {columns.map((id) => <Fragment key={id}>{cells[id]}</Fragment>)}
     </tr>
   );
 }
+
+/** Rows only re-render on their own quote or prop change, not on every scroll step of the table. */
+const MemoBoardRow = memo(BoardRow);
 
 const defaultPriceScaleOf = (): number => 0;
 
@@ -199,7 +236,11 @@ function computeSpacerHeights(
   return { topHeight, bottomHeight: remainingRows * ROW_HEIGHT };
 }
 
-function useVirtualRows(symbols: readonly string[], visibleRange: readonly [number, number] | undefined) {
+function useVirtualRows(
+  symbols: readonly string[],
+  window: { readonly visibleRange: readonly [number, number] | undefined; readonly onWindowChange: ((symbols: readonly string[]) => void) | undefined },
+) {
+  const { visibleRange, onWindowChange } = window;
   const { client } = useRealtime();
   const scrollReference = useRef<HTMLDivElement | null>(null);
   const data = useMemo(() => symbols.map((symbol) => ({ symbol })), [symbols]);
@@ -225,6 +266,10 @@ function useVirtualRows(symbols: readonly string[], visibleRange: readonly [numb
     return client.subscribe(channels);
   }, [client, symbols, windowFrom, windowTo]);
 
+  useEffect(() => {
+    onWindowChange?.(windowTo < windowFrom ? [] : symbols.slice(windowFrom, windowTo + 1));
+  }, [onWindowChange, symbols, windowFrom, windowTo]);
+
   const renderedRows =
     virtualItems.length > 0
       ? virtualItems.map((item) => rows[item.index]).filter((row): row is (typeof rows)[number] => row !== undefined)
@@ -246,22 +291,27 @@ function BoardTableView({
   onSort,
   selectedSymbol = null,
   onSelect,
+  columns = ALL_BOARD_COLUMNS,
+  foreignNetOf,
+  onWindowChange,
 }: BoardTableProperties) {
-  const { scrollReference, renderedRows, topHeight, bottomHeight } = useVirtualRows(symbols, visibleRange);
+  const { scrollReference, renderedRows, topHeight, bottomHeight } = useVirtualRows(symbols, { visibleRange, onWindowChange });
 
   return (
     <div ref={scrollReference} className="panel max-h-[calc(100vh-190px)] min-h-80 min-w-0 flex-1 overflow-auto">
       <table className="w-full border-collapse">
-        <BoardTableHead sort={sort} onSort={onSort} />
+        <BoardTableHead columns={columns} sort={sort} onSort={onSort} />
         <tbody>
           {topHeight > 0 && <tr data-spacer="top" aria-hidden style={{ height: topHeight }} />}
           {renderedRows.map((row) => (
-            <BoardRow
+            <MemoBoardRow
               key={row.original.symbol}
               symbol={row.original.symbol}
               priceScale={priceScaleOf(row.original.symbol)}
               isSelected={row.original.symbol === selectedSymbol}
               onSelect={onSelect}
+              columns={columns}
+              foreignNet={foreignNetOf?.(row.original.symbol)}
             />
           ))}
           {bottomHeight > 0 && <tr data-spacer="bottom" aria-hidden style={{ height: bottomHeight }} />}
