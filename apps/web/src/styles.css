@@ -124,6 +124,42 @@
   .panel {
     @apply rounded-md border bg-panel;
   }
+  /* Blog body HTML comes from the API allow-list (h2-h4, lists, quotes, code, tables, images). */
+  .blog-body {
+    @apply flex flex-col gap-3 leading-relaxed;
+  }
+  .blog-body h2 {
+    @apply mt-2 text-xl font-semibold;
+  }
+  .blog-body h3,
+  .blog-body h4 {
+    @apply mt-1 text-lg font-semibold;
+  }
+  .blog-body ul {
+    @apply list-disc pl-6;
+  }
+  .blog-body ol {
+    @apply list-decimal pl-6;
+  }
+  .blog-body a {
+    @apply text-primary underline;
+  }
+  .blog-body blockquote {
+    @apply border-l-4 pl-3 text-muted-foreground;
+  }
+  .blog-body pre {
+    @apply overflow-x-auto rounded bg-accent p-3 text-sm;
+  }
+  .blog-body table {
+    @apply w-full text-sm;
+  }
+  .blog-body th,
+  .blog-body td {
+    @apply border px-2 py-1;
+  }
+  .blog-body img {
+    @apply max-w-full rounded;
+  }
 }
 
 .flash-up {

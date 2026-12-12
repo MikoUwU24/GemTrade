@@ -17,12 +17,13 @@ export type BlogImageMime = (typeof BLOG_IMAGE_MIME_TYPES)[number];
 export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 export type BlogState = (typeof BLOG_STATES)[number];
 
+export const blogCategorySchema = z.enum(BLOG_CATEGORIES);
 export const blogSlugSchema = z.string().max(BLOG_SLUG_MAX).regex(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 const postFields = {
   title: z.string().trim().min(1).max(TITLE_MAX),
   slug: blogSlugSchema,
   summary: z.string().max(SUMMARY_MAX),
-  category: z.enum(BLOG_CATEGORIES),
+  category: blogCategorySchema,
   symbols: z.array(z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH)).max(BLOG_SYMBOLS_MAX),
 };
 const bodyMd = z.string().max(BODY_MAX);
@@ -79,3 +80,4 @@ export type BlogPostUpdate = z.infer<typeof blogPostUpdateSchema>;
 export type BlogPostAdmin = z.infer<typeof blogPostAdminSchema>;
 export type BlogPostPublic = z.infer<typeof blogPostPublicSchema>;
 export type BlogPostSummary = z.infer<typeof blogPostSummarySchema>;
+export type BlogListResponse = z.infer<typeof blogListResponseSchema>;

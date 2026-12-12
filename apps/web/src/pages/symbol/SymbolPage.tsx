@@ -17,6 +17,7 @@ import { ChartTypeToggle } from "./ChartTypeToggle";
 import { ComparePicker } from "./ComparePicker";
 import { InstrumentInfo } from "./InstrumentInfo";
 import { RelatedNews } from "./RelatedNews";
+import { RelatedPosts } from "./RelatedPosts";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { LayerToggles } from "./overlay/LayerToggles";
@@ -185,6 +186,15 @@ function useSymbolLayoutRoute() {
   return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare };
 }
 
+function RelatedContent({ symbol }: { readonly symbol: string }) {
+  return (
+    <>
+      <RelatedNews symbol={symbol} />
+      <RelatedPosts symbol={symbol} />
+    </>
+  );
+}
+
 export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
@@ -234,7 +244,7 @@ export function SymbolPage() {
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>
-      <RelatedNews symbol={symbol} />
+      <RelatedContent symbol={symbol} />
     </main>
   );
 }

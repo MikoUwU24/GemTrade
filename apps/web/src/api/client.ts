@@ -51,6 +51,8 @@ export interface SendOptions {
   readonly body?: unknown;
   /** Extra request headers, e.g. `If-Match` for optimistic watchlist writes. */
   readonly headers?: Readonly<Record<string, string>>;
+  /** Binary body sent as-is with its own MIME type (blog image upload); takes the place of `body`. */
+  readonly rawBody?: Blob;
 }
 
 export interface DownloadResult {
@@ -97,6 +99,17 @@ const readDispositionFilename = (response: Response): string | null => {
   return FILENAME_PATTERN.exec(disposition)?.[1] ?? null;
 };
 
+function requestBody(options: SendOptions): Pick<RequestInit, "headers" | "body"> {
+  if (options.rawBody !== undefined) {
+    return { headers: { "content-type": options.rawBody.type, ...options.headers }, body: options.rawBody };
+  }
+  const hasBody = options.body !== undefined;
+  return {
+    headers: { ...(hasBody ? { "content-type": "application/json" } : {}), ...options.headers },
+    body: hasBody ? JSON.stringify(options.body) : undefined,
+  };
+}
+
 export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClient {
   async function request<T>(
     path: string,
@@ -109,12 +122,10 @@ export function createApiClient(fetchImpl: typeof fetch, baseUrl = ""): ApiClien
   }
 
   async function sendRaw(method: HttpMethod, path: string, options: SendOptions = {}): Promise<Response> {
-    const hasBody = options.body !== undefined;
     const response = await fetchImpl(`${baseUrl}${API_PREFIX}${path}`, {
       ...SAME_ORIGIN,
       method,
-      headers: { ...(hasBody ? { "content-type": "application/json" } : {}), ...options.headers },
-      body: hasBody ? JSON.stringify(options.body) : undefined,
+      ...requestBody(options),
     });
     if (!response.ok) throw await readApiError(response);
     return response;

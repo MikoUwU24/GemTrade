@@ -27,12 +27,14 @@ import { VerifyEmailPage } from "./pages/auth/VerifyEmailPage";
 import { BoardPage } from "./pages/board/BoardPage";
 import { CalendarPage, type CalendarSearch } from "./pages/calendar/CalendarPage";
 import { monthOf, weekOf } from "./pages/calendar/calendar-grid";
-import { calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
+import { blogCategorySchema, calendarScopeSchema, newsRegionSchema } from "@gemtrade/contracts";
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { JournalPage } from "./pages/journal/JournalPage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
 import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
+import { BlogListPage, type BlogListSearch } from "./pages/blog/BlogListPage";
+import { BlogPostPage } from "./pages/blog/BlogPostPage";
 import { IndexStrip } from "./market/IndexStrip";
 import { NotificationsPage } from "./pages/notifications/NotificationsPage";
 import { ScreenerPage } from "./pages/screener/ScreenerPage";
@@ -52,6 +54,11 @@ import type { ScreenQuery } from "@gemtrade/contracts";
 const LazyAdminSeasonsPage = lazy(async () => {
   const adminModule = await import("./pages/admin/seasons/AdminSeasonsPage");
   return { default: adminModule.AdminSeasonsPage };
+});
+
+const LazyAdminBlogPage = lazy(async () => {
+  const adminModule = await import("./pages/admin/blog/AdminBlogPage");
+  return { default: adminModule.AdminBlogPage };
 });
 
 const LazyAdminNewsPage = lazy(async () => {
@@ -336,6 +343,46 @@ const adminNewsRoute = createRoute({
   },
 });
 
+const adminBlogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/admin/blog",
+  component: function AdminBlogRoute() {
+    return (
+      <RequireAuth>
+        <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Đang tải...</p>}>
+          <LazyAdminBlogPage />
+        </Suspense>
+      </RequireAuth>
+    );
+  },
+});
+
+const blogSearchSchema = z.object({ category: blogCategorySchema.optional().catch(undefined) });
+
+const blogRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/blog",
+  validateSearch: blogSearchSchema,
+  component: function BlogRoute() {
+    const search = blogRoute.useSearch();
+    const navigate = blogRoute.useNavigate();
+    const handleSearchChange = useCallback(
+      (next: BlogListSearch) => void navigate({ search: next, replace: true }),
+      [navigate],
+    );
+    return <BlogListPage search={search} onSearchChange={handleSearchChange} />;
+  },
+});
+
+const blogPostRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/blog/$slug",
+  component: function BlogPostRoute() {
+    const { slug } = blogPostRoute.useParams();
+    return <BlogPostPage slug={slug} />;
+  },
+});
+
 const VN_DATE_FORMAT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 const isoMonth = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
@@ -397,6 +444,8 @@ const newsRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   indexRoute,
   newsRoute,
+  blogRoute,
+  blogPostRoute,
   marketRoute,
   dashboardRoute,
   boardRoute,
@@ -409,6 +458,7 @@ const routeTree = rootRoute.addChildren([
   calendarRoute,
   adminSeasonsRoute,
   adminNewsRoute,
+  adminBlogRoute,
   symbolRoute,
   tradeRoute,
   journalRoute,

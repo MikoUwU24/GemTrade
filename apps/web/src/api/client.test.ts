@@ -96,6 +96,21 @@ describe("createApiClient send", () => {
     expect(result).toEqual({ ok: true });
   });
 
+  it("sends a binary body as-is with its own MIME type (blog image upload)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ id: "x", url: "/u" }));
+    const client = createApiClient(fetchImpl);
+    const image = new Blob(["png-bytes"], { type: "image/png" });
+
+    await client.send("POST", "/admin/blog/images", { rawBody: image });
+
+    expect(fetchImpl).toHaveBeenCalledWith("/api/v1/admin/blog/images", {
+      credentials: "same-origin",
+      method: "POST",
+      headers: { "content-type": "image/png" },
+      body: image,
+    });
+  });
+
   it("resolves to undefined on 204 and omits content-type without a body", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const client = createApiClient(fetchImpl);

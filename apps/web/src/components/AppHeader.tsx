@@ -13,6 +13,7 @@ const NAV_LINKS = [
   { to: "/market", label: "Toàn cảnh" },
   { to: "/board", label: "Bảng giá" },
   { to: "/news", label: "Tin tức" },
+  { to: "/blog", label: "Blog" },
   { to: "/screener", label: "Bộ lọc" },
   { to: "/trade", label: "Giao dịch" },
   { to: "/journal", label: "Nhật ký" },
