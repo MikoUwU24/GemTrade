@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 
+import { useForeignLatest } from "../../foreign/use-foreign-latest";
+
 import { useMe } from "../../auth/use-me";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
 import { BreadthBar } from "../../market/BreadthBar";
@@ -29,6 +31,9 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
   const [peeked, setPeeked] = useState<string | null>(null);
   const togglePeek = useCallback((symbol: string) => setPeeked((current) => (current === symbol ? null : symbol)), []);
   const closePeek = useCallback(() => setPeeked(null), []);
+  const [windowSymbols, setWindowSymbols] = useState<readonly string[]>([]);
+  const foreign = useForeignLatest(windowSymbols);
+  const foreignNetOf = useCallback((symbol: string) => foreign.get(symbol)?.netValue, [foreign]);
 
   return (
     <main className="flex flex-col gap-3 p-3">
@@ -54,6 +59,8 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
             onSort={toggleSort}
             selectedSymbol={peeked}
             onSelect={togglePeek}
+            foreignNetOf={foreignNetOf}
+            onWindowChange={setWindowSymbols}
           />
           {peeked !== null && <BoardPeek symbol={peeked} priceScale={priceScaleOf(peeked)} onClose={closePeek} />}
         </div>

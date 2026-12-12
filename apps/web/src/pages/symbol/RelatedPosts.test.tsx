@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ApiProvider } from "../../api/context";
 import { createFakeClient, route } from "../../auth/test-utils";
 import { summary } from "../blog/test-fixtures";
@@ -31,9 +31,9 @@ describe("RelatedPosts (F-30)", () => {
     expect(screen.getByRole("heading", { name: "Bài viết liên quan FPT" })).toBeTruthy();
   });
 
-  it("renders nothing when no post mentions the symbol", async () => {
-    const { send } = renderRelated([]);
-    await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  it("says so when no post mentions the symbol", async () => {
+    renderRelated([]);
+    expect(await screen.findByText("Chưa có bài viết nào nhắc đến FPT.")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
   });
 });

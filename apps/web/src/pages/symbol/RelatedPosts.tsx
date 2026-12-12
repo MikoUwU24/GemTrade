@@ -2,12 +2,15 @@ import { Link } from "@tanstack/react-router";
 import { useRelatedPosts } from "../blog/use-blog";
 import { formatVnDate } from "../../lib/vn-date";
 
-/** F-30 "Bài viết liên quan" on the symbol page; hidden when no published post is tagged with the symbol. */
+/** F-30 "Bài viết liên quan" tab on the symbol page: up to 5 published posts tagged with the symbol. */
 export function RelatedPosts({ symbol }: { readonly symbol: string }) {
-  const posts = useRelatedPosts(symbol).data ?? [];
-  if (posts.length === 0) return null;
+  const related = useRelatedPosts(symbol);
+  const posts = related.data ?? [];
+  if (related.isSuccess && posts.length === 0) {
+    return <p className="p-3 text-sm text-muted-foreground">Chưa có bài viết nào nhắc đến {symbol}.</p>;
+  }
   return (
-    <section aria-labelledby="related-posts" className="panel">
+    <section aria-labelledby="related-posts">
       <h2 id="related-posts" className="border-b px-4 py-2 font-semibold">
         Bài viết liên quan {symbol}
       </h2>

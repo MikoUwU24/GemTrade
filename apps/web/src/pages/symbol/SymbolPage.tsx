@@ -17,7 +17,6 @@ import { ChartTypeToggle } from "./ChartTypeToggle";
 import { ComparePicker } from "./ComparePicker";
 import { InstrumentInfo } from "./InstrumentInfo";
 import { RelatedNews } from "./RelatedNews";
-import { RelatedPosts } from "./RelatedPosts";
 import { Legend } from "./Legend";
 import { PriceChart } from "./PriceChart";
 import { LayerToggles } from "./overlay/LayerToggles";
@@ -26,6 +25,7 @@ import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
 import { QuoteHeader } from "./QuoteHeader";
+import { SymbolDetailTabs } from "./tabs/SymbolDetailTabs";
 import { TimeframeToggle } from "./TimeframeToggle";
 import { useChartData } from "./useChartData";
 import { useCompareBars } from "./useCompareBars";
@@ -186,25 +186,11 @@ function useSymbolLayoutRoute() {
   return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare };
 }
 
-function RelatedContent({ symbol }: { readonly symbol: string }) {
-  return (
-    <>
-      <RelatedNews symbol={symbol} />
-      <RelatedPosts symbol={symbol} />
-    </>
-  );
-}
-
 export function SymbolPage() {
   const { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare } = useSymbolLayoutRoute();
   const instrument = useInstrument(symbol);
   const liveSymbol = instrument?.liveSymbol ?? "";
-  const { priced, series, error } = useChartData({
-    symbol,
-    liveSymbol,
-    tf,
-    indicators,
-  });
+  const { priced, series, error } = useChartData({ symbol, liveSymbol, tf, indicators });
   const comparison = useCompareBars(chartLayout.layout.compare, tf, barsLimit(indicators));
 
   useSeedQuotes(liveSymbol);
@@ -244,7 +230,8 @@ export function SymbolPage() {
           <SymbolWatchlist symbol={symbol} />
         </div>
       </div>
-      <RelatedContent symbol={symbol} />
+      <SymbolDetailTabs symbol={symbol} liveSymbol={liveSymbol} priceScale={instrument?.priceScale ?? 0} quote={quote} />
+      <RelatedNews symbol={symbol} />
     </main>
   );
 }
