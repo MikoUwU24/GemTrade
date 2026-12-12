@@ -45,7 +45,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("useBoardColumns (F-28, BR-145)", () => {
+describe("useBoardColumns (F-28, spec §6.2)", () => {
   it("a signed-in user's change is PUT to /me/settings 500 ms after the last edit", async () => {
     const { send } = renderWithApi(<Probe />, [
       route("GET", "/auth/me", () => SAMPLE_ME),

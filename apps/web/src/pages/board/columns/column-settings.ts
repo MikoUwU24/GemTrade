@@ -24,7 +24,7 @@ function swap(order: readonly BoardColumnId[], from: number, to: number): BoardC
   return next;
 }
 
-/** BR-145 / RF11: symbol is never moved, never hidden, and nothing moves above it. */
+/** Spec §6.2 / RF11: symbol is never moved, never hidden, and nothing moves above it. */
 export function reduceColumns(state: BoardColumns, action: ColumnAction): BoardColumns {
   if (action.type === "reset") return DEFAULT_BOARD_COLUMNS;
   if (action.id === PINNED) return state;

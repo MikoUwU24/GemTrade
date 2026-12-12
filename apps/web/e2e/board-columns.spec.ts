@@ -1,4 +1,4 @@
-// F-28 / BR-145: a signed-in user's board column choice is saved to the account and survives a reload.
+// F-28 / spec §6.2: a signed-in user's board column choice is saved to the account and survives a reload.
 import { expect, test } from "@playwright/test";
 import { specClientHeaders, specClientIp } from "./support/client-ip";
 import { createVerifiedUser, signInPage } from "./support/users";

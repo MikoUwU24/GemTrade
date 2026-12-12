@@ -5,7 +5,7 @@ import { normalizeColumns, parseStoredColumns, reduceColumns } from "./column-se
 
 const START = DEFAULT_BOARD_COLUMNS;
 
-describe("board column settings (F-28, BR-145, RF11)", () => {
+describe("board column settings (F-28, spec §6.2, RF11)", () => {
   it("never moves or hides symbol, and nothing moves above it", () => {
     expect(reduceColumns(START, { type: "toggle", id: "symbol" })).toBe(START);
     expect(reduceColumns(START, { type: "moveDown", id: "symbol" })).toBe(START);

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { ALL_BOARD_COLUMNS, visibleColumns } from "./board-columns";
 
-describe("visibleColumns (F-28, BR-145)", () => {
+describe("visibleColumns (F-28, spec §6.2)", () => {
   it("shows every column, foreign net included, when nothing is saved", () => {
     expect(visibleColumns(null)).toEqual(ALL_BOARD_COLUMNS);
     expect(visibleColumns(null)).toContain("foreignNet");

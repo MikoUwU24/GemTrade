@@ -32,7 +32,7 @@ export const ALL_BOARD_COLUMNS: readonly BoardColumnId[] = BOARD_COLUMN_IDS;
 
 /**
  * Columns to draw, in order: the saved order, then any column added since it was saved, minus hidden ones.
- * `symbol` always stays first and visible (BR-145).
+ * `symbol` always stays first and visible (spec §6.2).
  */
 export function visibleColumns(settings: BoardColumns | null): readonly BoardColumnId[] {
   if (settings === null) return ALL_BOARD_COLUMNS;
