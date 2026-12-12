@@ -20,12 +20,15 @@ describe("marketRulesSeedSchema", () => {
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
     expect(seed.map((record) => record.scope).sort()).toEqual([
       "CORPORATE",
+      "CORPORATE_US",
       "CW",
       "FEES",
       "HNX",
       "HOSE",
       "MATCHING",
       "UPCOM",
+      "US",
+      "US_FEES",
       "VN30F",
     ]);
     expect(new Set(seed.map((record) => record.effectiveFrom))).toEqual(new Set(["2000-01-01"]));

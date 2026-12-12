@@ -159,8 +159,8 @@ async function seedMarketFixtures(): Promise<void> {
   for (const day of [DAY_D, DAY_D1, DAY_D2, DAY_D3, DAY_D4]) {
     await db
       .insertInto("trading_calendar")
-      .values({ date: day, is_trading_day: true, source: "test" })
-      .onConflict((oc) => oc.column("date").doUpdateSet({ is_trading_day: true }))
+      .values({ market: "vn", date: day, is_trading_day: true, source: "test" })
+      .onConflict((oc) => oc.columns(["market", "date"]).doUpdateSet({ is_trading_day: true }))
       .execute();
   }
   for (const [day, ref] of [[DAY_D, REF_D], [DAY_D1, REF_D], [DAY_D2, REF_D2]] as const) {

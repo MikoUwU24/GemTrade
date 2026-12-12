@@ -315,6 +315,27 @@ export interface FuturesPositions {
   updated_at: Generated<Timestamp>;
 }
 
+export interface FxOrders {
+  account_id: string;
+  amount_from: number;
+  amount_to: number | null;
+  client_order_id: string;
+  filled_at: Timestamp | null;
+  from_currency: string;
+  id: Generated<string>;
+  placed_at: Timestamp;
+  rate: Numeric | null;
+  status: Generated<string>;
+  to_currency: string;
+}
+
+export interface FxRates {
+  pair: string;
+  rate: Numeric;
+  source: string;
+  ts: Timestamp;
+}
+
 export interface IndicatorsDaily {
   atr14: number | null;
   bb_lower: number | null;
@@ -343,8 +364,10 @@ export interface InstrumentGroups {
 }
 
 export interface Instruments {
+  currency: Generated<string>;
   exchange: string;
   kind: string;
+  market: Generated<string>;
   name: string | null;
   price_scale: number;
   status: Generated<string>;
@@ -494,6 +517,16 @@ export interface Ohlcv15m {
   symbol: string | null;
   ts: Timestamp | null;
   volume: number | null;
+}
+
+export interface Ohlcv15mDelayed {
+  close: number;
+  high: number;
+  low: number;
+  open: number;
+  symbol: string;
+  ts: Timestamp;
+  volume: number;
 }
 
 export interface Ohlcv1d {
@@ -709,8 +742,11 @@ export interface TelegramLinks {
 }
 
 export interface TradingCalendar {
+  closes_at: Timestamp | null;
   date: string;
   is_trading_day: boolean;
+  market: Generated<string>;
+  opens_at: Timestamp | null;
   source: string;
 }
 
@@ -787,6 +823,8 @@ export interface DB {
   future_details: FutureDetails;
   futures_balances: FuturesBalances;
   futures_positions: FuturesPositions;
+  fx_orders: FxOrders;
+  fx_rates: FxRates;
   indicators_daily: IndicatorsDaily;
   instrument_groups: InstrumentGroups;
   instrument_settlements: InstrumentSettlements;
@@ -805,6 +843,7 @@ export interface DB {
   notification_settings: NotificationSettings;
   notifications: Notifications;
   ohlcv_15m: Ohlcv15m;
+  ohlcv_15m_delayed: Ohlcv15mDelayed;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
   ohlcv_1h: Ohlcv1h;

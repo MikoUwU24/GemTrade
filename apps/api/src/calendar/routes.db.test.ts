@@ -101,10 +101,10 @@ async function seedEvents(): Promise<void> {
   await db
     .insertInto("trading_calendar")
     .values([
-      { date: HOLIDAY, is_trading_day: false, source: "test" },
-      { date: SATURDAY_CLOSED, is_trading_day: false, source: "test" },
+      { market: "vn", date: HOLIDAY, is_trading_day: false, source: "test" },
+      { market: "vn", date: SATURDAY_CLOSED, is_trading_day: false, source: "test" },
     ])
-    .onConflict((oc) => oc.column("date").doNothing())
+    .onConflict((oc) => oc.columns(["market", "date"]).doNothing())
     .execute();
 }
 

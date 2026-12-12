@@ -13,6 +13,9 @@ export const RULE_SCOPES = [
   "FEES",
   "MATCHING",
   "CORPORATE",
+  "US",
+  "US_FEES",
+  "CORPORATE_US",
 ] as const;
 export const ruleScopeSchema = z.enum(RULE_SCOPES);
 
@@ -31,12 +34,9 @@ const tickEntrySchema = z.object({
   tick: z.int().positive(),
 });
 
-export const tickTableSchema = z
+const ascendingTickTableSchema = z
   .array(tickEntrySchema)
   .min(1)
-  .refine((entries) => entries[0]?.minPrice === 0, {
-    message: "Tick table must start at minPrice 0",
-  })
   .refine(
     (entries) =>
       entries.every((entry, index) => index === 0 || entry.minPrice > entries[index - 1]!.minPrice),
@@ -44,6 +44,13 @@ export const tickTableSchema = z
       message: "Tick table minPrice entries must be strictly ascending",
     },
   );
+
+export const tickTableSchema = ascendingTickTableSchema.refine(
+  (entries) => entries[0]?.minPrice === 0,
+  {
+    message: "Tick table must start at minPrice 0",
+  },
+);
 
 export const exchangeRuleParamsSchema = z.object({
   lotSize: z.int().positive(),
@@ -92,6 +99,29 @@ export const corporateRuleParamsSchema = z.object({
   primarySource: z.literal("dnse"),
 });
 
+export const usRuleParamsSchema = z.object({
+  lotSize: z.int().positive(),
+  tickSizes: ascendingTickTableSchema,
+  minTradablePrice: z.int().positive(),
+  settlementDays: z.int().positive(),
+  mktHoldBps: z.int().nonnegative().max(MAX_BPS),
+  mktSlippageBps: z.int().nonnegative().max(MAX_BPS),
+  maxBarVolumeBps: z.int().positive().max(MAX_BPS),
+  iexVolumeFactor: z.int().positive(),
+  initialCashUsdCents: z.int().nonnegative(),
+});
+
+export const usFeeRuleParamsSchema = z.object({
+  buyFeeBps: z.int().nonnegative().max(MAX_BPS),
+  sellFeeBps: z.int().nonnegative().max(MAX_BPS),
+  secFeeSellPerMillion: z.int().nonnegative(),
+});
+
+export const corporateUsRuleParamsSchema = z.object({
+  cashPaymentFallbackDays: z.int().positive(),
+  primarySource: z.literal("yahoo"),
+});
+
 const effectiveFromSchema = z.iso.date();
 
 export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
@@ -135,6 +165,21 @@ export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
     effectiveFrom: effectiveFromSchema,
     params: corporateRuleParamsSchema,
   }),
+  z.object({
+    scope: z.literal("US"),
+    effectiveFrom: effectiveFromSchema,
+    params: usRuleParamsSchema,
+  }),
+  z.object({
+    scope: z.literal("US_FEES"),
+    effectiveFrom: effectiveFromSchema,
+    params: usFeeRuleParamsSchema,
+  }),
+  z.object({
+    scope: z.literal("CORPORATE_US"),
+    effectiveFrom: effectiveFromSchema,
+    params: corporateUsRuleParamsSchema,
+  }),
 ]);
 
 export const marketRulesSeedSchema = z.array(ruleSetRecordSchema);
@@ -149,4 +194,7 @@ export type FuturesRuleParams = z.infer<typeof futuresRuleParamsSchema>;
 export type FeeRuleParams = z.infer<typeof feeRuleParamsSchema>;
 export type MatchingRuleParams = z.infer<typeof matchingRuleParamsSchema>;
 export type CorporateRuleParams = z.infer<typeof corporateRuleParamsSchema>;
+export type UsRuleParams = z.infer<typeof usRuleParamsSchema>;
+export type UsFeeRuleParams = z.infer<typeof usFeeRuleParamsSchema>;
+export type CorporateUsRuleParams = z.infer<typeof corporateUsRuleParamsSchema>;
 export type RuleSetRecord = z.infer<typeof ruleSetRecordSchema>;

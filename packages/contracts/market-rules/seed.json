@@ -87,5 +87,37 @@
       "stockDividendLockDays": 20,
       "primarySource": "dnse"
     }
+  },
+  {
+    "scope": "US",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "lotSize": 1,
+      "tickSizes": [{ "minPrice": 100, "tick": 1 }],
+      "minTradablePrice": 100,
+      "settlementDays": 1,
+      "mktHoldBps": 500,
+      "mktSlippageBps": 10,
+      "maxBarVolumeBps": 1000,
+      "iexVolumeFactor": 31,
+      "initialCashUsdCents": 10000000
+    }
+  },
+  {
+    "scope": "US_FEES",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "buyFeeBps": 0,
+      "sellFeeBps": 0,
+      "secFeeSellPerMillion": 0
+    }
+  },
+  {
+    "scope": "CORPORATE_US",
+    "effectiveFrom": "2000-01-01",
+    "params": {
+      "cashPaymentFallbackDays": 7,
+      "primarySource": "yahoo"
+    }
   }
 ]
