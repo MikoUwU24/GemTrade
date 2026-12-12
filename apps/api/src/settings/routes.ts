@@ -1,4 +1,5 @@
 import {
+  boardColumnsSchema,
   DEFAULT_DASHBOARD_LAYOUT,
   problemSchema,
   updateUserSettingsSchema,
@@ -59,7 +60,8 @@ function toUserSettings(row: SettingsRow): UserSettings {
   return userSettingsSchema.parse({
     publicPerformance: row.public_performance,
     startPage: row.start_page,
-    boardColumns: row.board_columns,
+    // A layout saved before a column id was removed falls back to the default instead of a 500.
+    boardColumns: boardColumnsSchema.nullable().catch(null).parse(row.board_columns),
     onboardingDone: row.onboarding_done,
   });
 }

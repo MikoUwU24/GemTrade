@@ -94,6 +94,16 @@ describe("user settings board columns and onboarding (F-28, BR-145)", () => {
     expect(reset.json<UserSettings>().boardColumns).toBeNull();
   });
 
+  it("treats a stored layout that no longer parses as the default instead of failing", async () => {
+    const cookie = await signedIn("stale");
+    await call(cookie, { boardColumns: VOLUME_HIDDEN });
+    await db.updateTable("user_settings").set({ board_columns: JSON.stringify({ order: ["symbol", "removedColumn"], hidden: [] }) }).execute();
+    const read = await call(cookie);
+    expect(read.statusCode).toBe(HTTP.ok);
+    expect(read.json<UserSettings>().boardColumns).toBeNull();
+    expect((await call(cookie, { onboardingDone: true })).statusCode).toBe(HTTP.ok);
+  });
+
   it("refuses a layout that hides or moves symbol (RF11)", async () => {
     const cookie = await signedIn("rf11");
     const hidden = await call(cookie, { boardColumns: { order: DEFAULT_BOARD_COLUMNS.order, hidden: ["symbol"] } });

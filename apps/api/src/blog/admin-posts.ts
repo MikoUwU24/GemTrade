@@ -69,14 +69,16 @@ async function checkReferences(
   }
 }
 
-function statusChange(body: BlogPostUpdate, now: Date): Updateable<DB["blog_posts"]> {
+function statusChange(body: BlogPostUpdate, input: { readonly now: Date; readonly isPublished: boolean }): Updateable<DB["blog_posts"]> {
+  const { now, isPublished } = input;
   switch (body.action) {
     case "schedule": {
       // The schema refinement guarantees publishAt for this action.
       return { status: "scheduled", publish_at: new Date(body.publishAt ?? now) };
     }
     case "publish_now": {
-      return { status: "scheduled", publish_at: now };
+      // Already live: keep its date, so pressing it again does not move the post to the top.
+      return isPublished ? {} : { status: "scheduled", publish_at: now };
     }
     case "hide": {
       return { status: "hidden" };
@@ -158,7 +160,7 @@ export async function updatePost(
       .updateTable("blog_posts")
       .set({
         ...fieldChanges(body),
-        ...statusChange(body, now),
+        ...statusChange(body, { now, isPublished: postState(current, now) === "published" }),
         ...(contentUpdated ? { content_updated_at: now } : {}),
         updated_at: now,
       })

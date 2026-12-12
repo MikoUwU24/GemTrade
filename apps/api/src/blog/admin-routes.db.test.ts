@@ -205,6 +205,10 @@ describe("admin blog state changes (F-30, BR-156)", () => {
 
     const now = await call(postUrl(id), admin, { method: "PATCH", body: { action: "publish_now" } });
     expect(now.json<BlogPostAdmin>()).toMatchObject({ state: "published", publishAt: NOW.toISOString() });
+    current = new Date(NOW.getTime() + HOUR_MS);
+    const again = await call(postUrl(id), admin, { method: "PATCH", body: { action: "publish_now" } });
+    // Pressing it again on a live post must not move it to the top of the public list.
+    expect(again.json<BlogPostAdmin>().publishAt).toBe(NOW.toISOString());
     const listed = await call(`${POSTS}?state=published`, admin);
     expect(listed.json<{ items: BlogPostAdmin[] }>().items.map((post) => post.slug)).toEqual(["wbad-now"]);
 
