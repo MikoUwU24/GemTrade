@@ -1,0 +1,76 @@
+{
+ "spark10": {
+  "status": 200,
+  "keys": 10,
+  "sample": {
+   "timestamp": [
+    1797005700,
+    1797006600
+   ],
+   "symbol": "BAS.DE",
+   "chartPreviousClose": 50.61,
+   "dataGranularity": 300,
+   "close": [
+    49.09,
+    49.275
+   ]
+  }
+ },
+ "spark20": {
+  "status": 200,
+  "keys": 20,
+  "sample": {
+   "timestamp": [
+    1797005700,
+    1797006600
+   ],
+   "symbol": "AIR.PA",
+   "dataGranularity": 300,
+   "close": [
+    202.4,
+    202.6
+   ],
+   "chartPreviousClose": 201.15
+  }
+ },
+ "spark30": {
+  "status": 400,
+  "keys": "{\"spark\":{\"result\":null,\"error\":{\"code\":\"Bad Request\",\"description\":\"Number of symbols needs to be less than or equal to 20\"}}}",
+  "sample": null
+ },
+ "burst30": {
+  "codes": [
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200,
+   200
+  ],
+  "secs": 5.3
+ }
+}
