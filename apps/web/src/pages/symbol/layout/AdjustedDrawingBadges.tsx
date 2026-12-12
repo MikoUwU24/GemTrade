@@ -1,4 +1,4 @@
-import type { Drawing } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type Drawing } from "@gemtrade/contracts";
 import { useEffect, useMemo, useReducer } from "react";
 
 import type { Candle } from "../../../chart-data";
@@ -18,7 +18,10 @@ interface BadgesProperties {
 
 export function AdjustedDrawingBadges({ adjustedSince, drawings, candles, surface }: BadgesProperties) {
   const [, redraw] = useReducer((revision: number) => revision + 1, 0);
-  const project = useMemo(() => createDrawingProjection(candles.map(({ time }) => time)), [candles]);
+  const project = useMemo(
+    () => createDrawingProjection(candles.map(({ time }) => time), MARKET_TIME_ZONE.vn),
+    [candles],
+  );
   useEffect(() => {
     redraw();
     return surface.onViewportChange(redraw);

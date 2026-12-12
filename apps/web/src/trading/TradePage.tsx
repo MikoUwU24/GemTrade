@@ -1,4 +1,4 @@
-import type { AccountDetail, AccountKind, AccountSummary, Order, OrderSide, TradingInfo } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type AccountDetail, type AccountKind, type AccountSummary, type Order, type OrderSide, type TradingInfo } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
@@ -108,7 +108,13 @@ function AccountToolbar({
           />
         )}
       </div>
-      {showReset && <ResetAccountDialog account={selectedAccount} onResetSuccess={onResetSuccess} />}
+      {showReset && (
+        <ResetAccountDialog
+          account={selectedAccount}
+          timeZone={MARKET_TIME_ZONE.vn}
+          onResetSuccess={onResetSuccess}
+        />
+      )}
     </div>
   );
 }
@@ -234,6 +240,17 @@ function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; 
   return detail?.kind === "base" ? <Portfolio account={detail} canTrade={canTrade} /> : null;
 }
 
+interface TradeWorkspaceProperties {
+  readonly kind: AccountKind;
+  readonly symbol: string;
+  readonly onSymbolChange: (nextSymbol: string) => void;
+  readonly selectedAccount: AccountSummary;
+  readonly selectedSeasonStatus?: string;
+  readonly detail: AccountDetail | undefined;
+  readonly info: TradingInfo | undefined;
+  readonly infoError: Error | null;
+}
+
 function TradeWorkspace({
   kind,
   symbol,
@@ -243,16 +260,7 @@ function TradeWorkspace({
   detail,
   info,
   infoError,
-}: {
-  readonly kind: AccountKind;
-  readonly symbol: string;
-  readonly onSymbolChange: (nextSymbol: string) => void;
-  readonly selectedAccount: AccountSummary;
-  readonly selectedSeasonStatus?: string;
-  readonly detail: AccountDetail | undefined;
-  readonly info: TradingInfo | undefined;
-  readonly infoError: Error | null;
-}) {
+}: TradeWorkspaceProperties) {
   const ordersQuery = useOrders(selectedAccount.id);
   const isActive = inactiveTicketMessage(selectedAccount, selectedSeasonStatus) === null;
   const orders = ordersQuery.data ?? [];
@@ -279,6 +287,7 @@ function TradeWorkspace({
           accountKind={kind}
           orders={orders}
           canCancel={isActive}
+          timeZone={MARKET_TIME_ZONE.vn}
           extraTab={conditionalTab}
         />
       </div>

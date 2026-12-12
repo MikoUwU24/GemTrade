@@ -1,4 +1,4 @@
-import type { Bar1m } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type Bar1m } from "@gemtrade/contracts";
 import { useEffect, useMemo, useState } from "react";
 
 import type { ApiClient } from "../../api/client";
@@ -28,7 +28,7 @@ interface SourcesRequest {
 /** REST 1m bars of the live VN date plus, for 1W/1M, the bucket's earlier daily bars. */
 async function fetchBucketSources(api: ApiClient, request: SourcesRequest): Promise<Omit<BucketSources, "key">> {
   const { symbol, tf, dayStartMs } = request;
-  const range = priorDaysRange(tf, dayStartMs);
+  const range = priorDaysRange(tf, dayStartMs, MARKET_TIME_ZONE.vn);
   const [minuteResponse, dailyResponse] = await Promise.all([
     api.getBars({ symbol, tf: "1m", from: String(dayStartMs), limit: MINUTES_PER_DAY }),
     range === null ? undefined : api.getBars({ symbol, tf: "1D", ...range, limit: MAX_DAYS_PER_MONTH }),
@@ -110,6 +110,7 @@ function foldOnto({ tf, baseCandles, sources, liveMinutes }: FoldRequest): Candl
     minutes: mergeGapFillCandles(sources.minutes, liveMinutes),
     priorDays: sources.priorDays,
     liveMinuteMs: Number(last.time),
+    timeZone: MARKET_TIME_ZONE.vn,
   });
 }
 
@@ -120,7 +121,7 @@ function foldOnto({ tf, baseCandles, sources, liveMinutes }: FoldRequest): Candl
 export function useLiveBucketCandles(options: LiveBucketOptions) {
   const { symbol, tf, baseCandles, priceScale, liveBar, closedBars } = options;
   const liveMinuteMs = tf === null ? null : latestMinuteMs(closedBars, liveBar?.b);
-  const dayStartMs = liveMinuteMs === null ? null : vnDayStartMs(liveMinuteMs);
+  const dayStartMs = liveMinuteMs === null ? null : vnDayStartMs(liveMinuteMs, MARKET_TIME_ZONE.vn);
   const request = useMemo(
     () => (tf === null || dayStartMs === null ? null : { symbol, tf, dayStartMs }),
     [symbol, tf, dayStartMs],

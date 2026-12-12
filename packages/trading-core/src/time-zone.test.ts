@@ -46,5 +46,8 @@ describe("time-zone helpers", () => {
       Date.parse("2027-03-14T07:01:00Z"),
     );
     expect(Number.isNaN(zonedLocalToUtcMs("bad-date", NY))).toBe(true);
+    expect(Number.isNaN(zonedLocalToUtcMs("2027-02-30", NY))).toBe(true);
+    expect(Number.isNaN(zonedLocalToUtcMs("2030-99-99T08:30", NY))).toBe(true);
+    expect(Number.isNaN(zonedLocalToUtcMs("2027-03-14T25:00", NY))).toBe(true);
   });
 });

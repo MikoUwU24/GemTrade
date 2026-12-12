@@ -13,9 +13,10 @@ describe("VN date helpers", () => {
     expect(vnLocalToIso("2030-03-10T08:30:15")).toBe("2030-03-10T01:30:15.000Z");
   });
 
-  it("returns null for an empty or malformed local value", () => {
+  it("returns null for an empty, malformed, or calendar-overflow local value", () => {
     expect(vnLocalToIso("")).toBeNull();
     expect(vnLocalToIso("10/03/2030 08:30")).toBeNull();
+    expect(vnLocalToIso("2027-02-30T08:30")).toBeNull();
   });
 
   it("handles America/New_York across the 2027-03-14 DST change", () => {

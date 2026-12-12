@@ -26,7 +26,7 @@ export function useIntradayCloses(symbol: string, enabled: boolean): readonly nu
   const { data } = useQuery({
     queryKey: ["intraday", symbol],
     queryFn: () => api.getBars({ symbol, tf: "5m", limit: INTRADAY_LIMIT }),
-    select: (response) => lastSessionCloses(response),
+    select: (response) => lastSessionCloses(response, MARKET_TIME_ZONE.vn),
     enabled,
     refetchInterval: REFRESH_MS,
   });

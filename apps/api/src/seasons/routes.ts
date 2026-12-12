@@ -12,7 +12,6 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import { requireAuth, requireVerifiedUser } from "../auth/session.js";
-import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
   findSeasonById,
@@ -46,7 +45,7 @@ function mapJoinSeasonError(error: unknown): never {
     throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", error.message);
   }
   if (error instanceof SeasonMarketUnsupportedError) {
-    assertVnInstrument({ symbol: error.seasonId, market: error.market });
+    throw new ProblemError(HTTP_UNPROCESSABLE, "INSTRUMENT_MARKET_UNSUPPORTED", error.message);
   }
   if (error instanceof SeasonRegistrationClosedError) {
     throw new ProblemError(HTTP_CONFLICT, "SEASON_REGISTRATION_CLOSED", error.message);

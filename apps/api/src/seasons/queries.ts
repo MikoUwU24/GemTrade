@@ -146,6 +146,7 @@ export async function findSeasonById(
     .selectFrom("seasons")
     .select(SEASON_COLUMNS)
     .where("id", "=", input.seasonId)
+    .where("market", "=", "vn")
     .executeTakeFirst();
   return row === undefined ? undefined : toSeasonDto(row, tradingDateOf(input.now));
 }

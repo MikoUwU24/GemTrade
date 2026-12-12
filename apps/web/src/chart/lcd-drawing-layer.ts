@@ -1,4 +1,4 @@
-import type { Drawing } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type Drawing } from "@gemtrade/contracts";
 import type { IChartApi, ISeriesApi, SeriesType } from "lightweight-charts";
 import { DrawingManager } from "lightweight-charts-drawing";
 
@@ -10,11 +10,11 @@ import { createDrawingProjection } from "./drawing-projection";
 const MAX_NOTE_LENGTH = 200;
 
 function encodeProjected(drawings: readonly Drawing[], keys: readonly string[]): string {
-  const project = createDrawingProjection(keys);
+  const project = createDrawingProjection(keys, MARKET_TIME_ZONE.vn);
   return JSON.stringify(encodeDrawings(drawings, (iso) => {
     const key = project(iso);
-    return key === undefined ? undefined : toChartTime(key);
-  }));
+    return key === undefined ? undefined : toChartTime(key, MARKET_TIME_ZONE.vn);
+  }, MARKET_TIME_ZONE.vn));
 }
 
 function listenForTextEdits(manager: DrawingManager): () => void {
@@ -66,7 +66,7 @@ export const createLcdDrawingLayer: DrawingLayerFactory = (chart, series, candle
       return manager.on("change", () => {
         if (!applying) {
           lastImport = undefined;
-          listener(decodeDrawings(JSON.parse(manager.exportJSON()), { identity }));
+          listener(decodeDrawings(JSON.parse(manager.exportJSON()), { identity }, MARKET_TIME_ZONE.vn));
         }
       });
     },

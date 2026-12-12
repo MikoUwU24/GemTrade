@@ -104,23 +104,24 @@ describe("GET /market/volume-spikes (R8, RF8)", () => {
   });
 
   it("excludes non-VN instruments from meta and volume spikes even if assigned to VN30", async () => {
-    await db
-      .insertInto("instruments")
-      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
-      .onConflict((oc) => oc.column("symbol").doNothing())
-      .execute();
-    await db
-      .insertInto("instrument_groups")
-      .values({ code: "VN30", symbol: "AAPL.US" })
-      .onConflict((oc) => oc.doNothing())
-      .execute();
-    await db
-      .insertInto("volume_profiles")
-      .values({ symbol: "AAPL.US", minute_of_session: MARK_10_00, avg_cum_volume: AVERAGE, sessions: 20, computed_for: "2030-03-07" })
-      .onConflict((oc) => oc.doNothing())
-      .execute();
-    await redis.hset("quote:AAPL.US", "json", JSON.stringify(quote("AAPL.US", SPIKE_VOLUME + SPIKE_VOLUME)));
     try {
+      await db
+        .insertInto("instruments")
+        .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+        .onConflict((oc) => oc.column("symbol").doNothing())
+        .execute();
+      await db
+        .insertInto("instrument_groups")
+        .values({ code: "VN30", symbol: "AAPL.US" })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      await db
+        .insertInto("volume_profiles")
+        .values({ symbol: "AAPL.US", minute_of_session: MARK_10_00, avg_cum_volume: AVERAGE, sessions: 20, computed_for: "2030-03-07" })
+        .onConflict((oc) => oc.doNothing())
+        .execute();
+      await redis.hset("quote:AAPL.US", "json", JSON.stringify(quote("AAPL.US", SPIKE_VOLUME + SPIKE_VOLUME)));
+
       const meta = await get("/market/meta?group=VN30");
       expect(meta.statusCode).toBe(HTTP_OK);
       expect(meta.json<{ symbols: { symbol: string }[] }>().symbols.map((row) => row.symbol)).not.toContain("AAPL.US");
@@ -129,6 +130,7 @@ describe("GET /market/volume-spikes (R8, RF8)", () => {
       expect(spikes.statusCode).toBe(HTTP_OK);
       expect(spikes.json<{ spikes: { symbol: string }[] }>().spikes.map((row) => row.symbol)).not.toContain("AAPL.US");
     } finally {
+      await redis.del("quote:AAPL.US");
       await db.deleteFrom("volume_profiles").where("symbol", "=", "AAPL.US").execute();
       await db.deleteFrom("instrument_groups").where("symbol", "=", "AAPL.US").execute();
       await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
