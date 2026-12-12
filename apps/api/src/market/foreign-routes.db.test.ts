@@ -90,6 +90,13 @@ describe("GET /market/foreign/latest (F-23, R6)", () => {
     expect(res.json<{ items: ForeignFlow[] }>().items.map((item) => item.symbol)).toEqual([BUYER, SELLER]);
   });
 
+  it("leaves out a snapshot from an earlier VN day, so the board never shows Friday's net as today's", async () => {
+    await store(flow(BUYER, BILLION));
+    await store(flow(SELLER, -BILLION, YESTERDAY_TS));
+    const res = await get(`/market/foreign/latest?symbols=${BUYER},${SELLER}`);
+    expect(res.json<{ items: ForeignFlow[] }>().items.map((item) => item.symbol)).toEqual([BUYER]);
+  });
+
   it("refuses more than 100 symbols", async () => {
     const symbols = Array.from({ length: TOO_MANY }, (_, index) => `S${String(index)}`).join(",");
     const res = await get(`/market/foreign/latest?symbols=${symbols}`);

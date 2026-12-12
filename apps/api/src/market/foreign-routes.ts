@@ -87,7 +87,10 @@ export const foreignRoutes: FastifyPluginAsyncZod<ForeignRoutesOptions> = async 
     { schema: { querystring: z.object({ symbols: z.string().max(SYMBOLS_PARAM_MAX) }), response: { [HTTP_OK]: foreignLatestResponseSchema, ...PROBLEMS } } },
     async (request, reply) => {
       const flows = await readForeignHashes(redis, parseSymbols(request.query.symbols), request.log);
-      return reply.header("Cache-Control", INTRADAY_CACHE).send({ items: [...flows.values()] });
+      // Keys outlive the session (4-day TTL); an earlier day's snapshot must not pass for today's net.
+      const now = clock();
+      const today = [...flows.values()].filter((flow) => isFromVnDay(flow, now));
+      return reply.header("Cache-Control", INTRADAY_CACHE).send({ items: today });
     },
   );
 
