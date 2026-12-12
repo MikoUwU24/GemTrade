@@ -34,6 +34,8 @@ const VISIBLE_ROWS = 19;
 const ONE_SECOND_MS = 1000;
 const SERVER_COMMANDS_PER_SECOND = 20;
 const SETTLE_MS = 2000;
+// The budget is measured on fake timers; the wall-clock limit only has to survive a loaded full turbo run (0.7 s alone, 3 s in the web pool, more beside pytest).
+const SCROLL_TEST_TIMEOUT_MS = 20_000;
 
 interface SentFrame {
   readonly op: string;
@@ -244,7 +246,7 @@ describe("BoardTable scroll command budget (N-C1)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, SCROLL_TEST_TIMEOUT_MS);
 });
 
 describe("QuoteCell and SessionBadge", () => {
