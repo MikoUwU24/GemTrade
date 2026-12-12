@@ -223,3 +223,24 @@ test("order entry is blocked while the browser is offline (BR-145, RF11)", async
   await context.setOffline(false);
   await expect(submit).toBeEnabled();
 });
+
+// F-23 / BR-126: the trading stack has no processor, so the tape the processor would LPUSH for
+// today's VN date is written directly; the "Khớp lệnh" tab must show it within 10 s.
+test("the symbol page's Khớp lệnh tab shows the time and sales tape", async ({ page }) => {
+  const VN_OFFSET_MS = 25_200_000;
+  const ISO_DATE_LENGTH = 10;
+  const today = new Date(Date.now() + VN_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
+  const key = `trades:FPT:${today}`;
+  const tradeTs = Date.now();
+  await valkeyCommands([["DEL", key], ["LPUSH", key, JSON.stringify([tradeTs, BAR_CLOSE, BAR_VOL, "B"])]], { db: VALKEY_DB });
+  try {
+    await page.goto("/symbol/FPT");
+    await page.getByRole("tab", { name: "Khớp lệnh" }).click();
+    const rows = page.getByRole("tabpanel").getByRole("row");
+    const HEADER_AND_ONE_TRADE = 2;
+    await expect.poll(() => rows.count(), { timeout: FILL_TIMEOUT_MS }).toBeGreaterThanOrEqual(HEADER_AND_ONE_TRADE);
+    await expect(page.getByRole("tabpanel").getByRole("cell", { name: "50.000" })).toBeVisible();
+  } finally {
+    await valkeyCommands([["DEL", key]], { db: VALKEY_DB });
+  }
+});

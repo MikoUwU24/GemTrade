@@ -1,5 +1,6 @@
 import { BACKTEST_DISCLAIMER } from "@gemtrade/contracts";
 import { expect, test } from "@playwright/test";
+import { skipOnboardingTour } from "./support/users";
 import { waitForVerificationLink } from "./mailpit";
 import { specClientHeaders } from "./support/client-ip";
 
@@ -29,6 +30,7 @@ test("register, verify, submit FPT backtest on /backtest, and view queued result
   await page.getByLabel("Mật khẩu").fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await skipOnboardingTour(page);
 
   await page.goto("/backtest");
   await page.getByLabel("Mã chứng khoán").fill("FPT");

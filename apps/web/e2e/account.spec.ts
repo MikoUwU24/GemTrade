@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipOnboardingTour } from "./support/users";
 import { waitForVerificationLink } from "./mailpit";
 import { specClientHeaders } from "./support/client-ip";
 
@@ -27,6 +28,7 @@ test("sign up, verify by email, sign in, keep a watchlist, sign out", async ({ p
   await page.getByLabel("Mật khẩu").fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await skipOnboardingTour(page);
 
   await page.goto(`/symbol/${SYMBOL}`);
   const panel = page.getByRole("region", { name: "Danh sách theo dõi" });

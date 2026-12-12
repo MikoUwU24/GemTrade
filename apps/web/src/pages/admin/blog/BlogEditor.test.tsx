@@ -1,4 +1,4 @@
-import type { BlogPostAdmin } from "@gemtrade/contracts";
+import { BLOG_IMAGE_MAX_BYTES, type BlogPostAdmin } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +9,7 @@ import { BlogEditor } from "./BlogEditor";
 
 const POST_ID = "00000000-0000-4000-8000-000000000001";
 const DEBOUNCE_MS = 400;
+const IMAGES_PATH = "/admin/blog/images";
 const POST: BlogPostAdmin = {
   id: POST_ID,
   title: "Bài cũ",
@@ -107,21 +108,33 @@ describe("BlogEditor actions and uploads (F-30, BR-155, BR-157)", () => {
     });
   });
 
+});
+
+describe("BlogEditor uploads (F-30, BR-157)", () => {
   it("shows the size message when the server answers 413", async () => {
-    renderEditor([route("POST", "/admin/blog/images", () => problem("BLOG_IMAGE_TOO_LARGE"))]);
+    renderEditor([route("POST", IMAGES_PATH, () => problem("BLOG_IMAGE_TOO_LARGE"))]);
     const file = new File(["png"], "a.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Chèn ảnh vào nội dung"), { target: { files: [file] } });
     await advance(0);
     expect(screen.getByRole("alert").textContent).toBe(messageForProblemCode("BLOG_IMAGE_TOO_LARGE"));
   });
 
+  it("refuses a cover over 2 MiB without uploading it", async () => {
+    const { send } = renderEditor([route("POST", IMAGES_PATH, () => ({ id: POST_ID, url: "/x.png" }))]);
+    const file = new File([new Uint8Array(BLOG_IMAGE_MAX_BYTES + 1)], "big.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Ảnh bìa"), { target: { files: [file] } });
+    await advance(0);
+    expect(screen.getByRole("alert").textContent).toBe(messageForProblemCode("BLOG_IMAGE_TOO_LARGE"));
+    expect(send).not.toHaveBeenCalledWith("POST", IMAGES_PATH, expect.anything());
+  });
+
   it("inserts the uploaded image as Markdown at the end of the body", async () => {
     const id = "00000000-0000-4000-8000-0000000000aa";
-    const { send } = renderEditor([route("POST", "/admin/blog/images", () => ({ id, url: `/api/v1/blog/images/${id}` }))]);
+    const { send } = renderEditor([route("POST", IMAGES_PATH, () => ({ id, url: `/api/v1/blog/images/${id}` }))]);
     const file = new File(["png"], "bieu-do.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("Chèn ảnh vào nội dung"), { target: { files: [file] } });
     await advance(0);
-    expect(send).toHaveBeenCalledWith("POST", "/admin/blog/images", { rawBody: file });
+    expect(send).toHaveBeenCalledWith("POST", IMAGES_PATH, { rawBody: file });
     expect(screen.getByLabelText<HTMLTextAreaElement>("Nội dung Markdown").value).toBe(`![bieu-do](/api/v1/blog/images/${id})`);
   });
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipOnboardingTour } from "./support/users";
 import { waitForVerificationLink } from "./mailpit";
 import { specClientHeaders } from "./support/client-ip";
 
@@ -27,6 +28,7 @@ test("create an alert on FPT, see it in the list, and pause it", async ({ page }
   await page.getByLabel("Mật khẩu").fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await skipOnboardingTour(page);
 
   await page.goto(`/alerts?symbol=${SYMBOL}`);
   await expect(page.getByLabel("Mã chứng khoán")).toHaveValue(SYMBOL);

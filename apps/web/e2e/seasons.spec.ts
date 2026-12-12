@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipOnboardingTour } from "./support/users";
 import { waitForVerificationLink } from "./mailpit";
 import { specClientHeaders } from "./support/client-ip";
 import { E2E_UPCOMING_SEASON_ID, E2E_UPCOMING_SEASON_NAME } from "./support/seed";
@@ -27,6 +28,7 @@ test("register, verify via Mailpit, open /seasons/$id and join upcoming season",
   await page.getByLabel("Mật khẩu").fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await skipOnboardingTour(page);
 
   await page.goto(`/seasons/${E2E_UPCOMING_SEASON_ID}`);
   await expect(page.getByRole("heading", { name: E2E_UPCOMING_SEASON_NAME })).toBeVisible();

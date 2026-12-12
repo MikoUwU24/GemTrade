@@ -1,4 +1,5 @@
 import {
+  BLOG_IMAGE_MAX_BYTES,
   blogAdminListResponseSchema,
   blogImageResponseSchema,
   blogPostAdminSchema,
@@ -10,6 +11,7 @@ import {
   type BlogState,
 } from "@gemtrade/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../../../api/client";
 import { useApi } from "../../../api/context";
 
 const ADMIN_BLOG_KEY = ["admin", "blog"] as const;
@@ -75,9 +77,18 @@ export function useDeleteDraft() {
   });
 }
 
+const HTTP_TOO_LARGE = 413;
+
+/**
+ * BR-157: the API refuses images over 2 MiB, but it answers before the upload finishes and proxies
+ * may then drop the connection instead of relaying the 413, so an oversized file is stopped here first.
+ */
 export function useUploadImage() {
   const api = useApi();
   return useMutation({
-    mutationFn: async (file: File) => blogImageResponseSchema.parse(await api.send("POST", "/admin/blog/images", { rawBody: file })),
+    mutationFn: async (file: File) => {
+      if (file.size > BLOG_IMAGE_MAX_BYTES) throw new ApiError({ status: HTTP_TOO_LARGE, code: "BLOG_IMAGE_TOO_LARGE" });
+      return blogImageResponseSchema.parse(await api.send("POST", "/admin/blog/images", { rawBody: file }));
+    },
   });
 }

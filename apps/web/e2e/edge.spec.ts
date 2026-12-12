@@ -156,3 +156,35 @@ test.describe("public pages through the proxy (BR-159)", () => {
   });
 });
 
+
+// F-30 / BR-159: the blog list and a post are served with head tags through Caddy, without JavaScript.
+test.describe("blog pages through the proxy", () => {
+  const BLOG_SLUG = `e2e-edge-blog-${String(Date.now())}`;
+  const BLOG_TITLE = "E2E: Bài blog qua proxy (bài kiểm thử)";
+
+  test.beforeAll(async () => {
+    await withDatabase((client) =>
+      client.query(
+        "INSERT INTO blog_posts (slug, title, summary, body_md, category, status, publish_at)" +
+          " VALUES ($1, $2, 'Tóm tắt kiểm thử', 'Nội dung kiểm thử', 'guide', 'scheduled', now() - interval '1 minute')",
+        [BLOG_SLUG, BLOG_TITLE],
+      ),
+    );
+  });
+
+  test.afterAll(async () => {
+    await withDatabase((client) => client.query("DELETE FROM blog_posts WHERE slug = $1", [BLOG_SLUG]));
+  });
+
+  test("/blog and /blog/<slug> return 200 with og:title", async ({ request }) => {
+    const list = await request.get(`${EDGE_ORIGIN}/blog`);
+    expect(list.status()).toBe(HTTP_OK);
+    const listHtml = await list.text();
+    expect(listHtml).toContain('<meta property="og:title"');
+    expect(listHtml).toContain(`/blog/${BLOG_SLUG}`);
+
+    const post = await request.get(`${EDGE_ORIGIN}/blog/${BLOG_SLUG}`);
+    expect(post.status()).toBe(HTTP_OK);
+    expect(await post.text()).toContain(`<meta property="og:title" content="${BLOG_TITLE} — GemTrade" />`);
+  });
+});

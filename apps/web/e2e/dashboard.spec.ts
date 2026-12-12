@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { skipOnboardingTour } from "./support/users";
 import { waitForVerificationLink } from "./mailpit";
 import { specClientHeaders } from "./support/client-ip";
 
@@ -26,6 +27,7 @@ test("login, run Value preset on /screener, and view account_overview on /dashbo
   await page.getByLabel("Mật khẩu").fill(PASSWORD);
   await page.getByRole("button", { name: "Đăng nhập" }).click();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await skipOnboardingTour(page);
 
   await page.goto("/screener");
   await page.getByRole("button", { name: "Giá trị" }).click();
