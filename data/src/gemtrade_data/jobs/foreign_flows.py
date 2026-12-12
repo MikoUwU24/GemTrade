@@ -181,6 +181,12 @@ def sync_foreign_flows(
     day: date,
     symbols: Sequence[str] | None = None,
 ) -> JobOutcome:
+    row = conn.execute(
+        "SELECT is_trading_day FROM trading_calendar WHERE date = %s", (day,)
+    ).fetchone()
+    # A weekday holiday would spend ~1,500 requests on empty answers; an unknown day still runs.
+    if row is not None and not row[0]:
+        return JobOutcome(0, "success", {"skipped": "not_trading_day"})
     return _sync_dates(conn, fetch=fetch, days=[day], symbols=symbols)
 
 

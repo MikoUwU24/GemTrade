@@ -75,6 +75,18 @@ def test_pacing_includes_time_already_spent_in_http(monkeypatch: pytest.MonkeyPa
     assert starts == pytest.approx([0, 3.6, 7.2])
 
 
+def test_non_trading_day_spends_no_quota(seeded: psycopg.Connection) -> None:
+    def fetch(symbol: str, day: date) -> ForeignFlow:
+        raise AssertionError(f"no request expected for {symbol} {day}")
+
+    outcome = sync_foreign_flows(seeded, fetch=fetch, day=date(2026, 12, 12))
+    assert (outcome.rows, outcome.status, outcome.detail) == (
+        0,
+        "success",
+        {"skipped": "not_trading_day"},
+    )
+
+
 def test_rejects_non_stock_before_fetch(seeded: psycopg.Connection) -> None:
     with pytest.raises(ValueError, match="VNINDEX"):
         sync_foreign_flows(seeded, fetch=_snapshot, day=DAY, symbols=["VNINDEX"])
