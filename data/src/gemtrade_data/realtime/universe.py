@@ -1,5 +1,6 @@
 """Prioritized DNSE stream symbol universe and connection-budget enforcement."""
 
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -60,6 +61,9 @@ def load_universe(conn: psycopg.Connection, exchanges: Sequence[str]) -> list[st
     return [str(row[0]) for row in rows]
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True)
 class ForeignPlan:
     stream: tuple[str, ...]
@@ -83,6 +87,26 @@ def foreign_plan(
         tuple(sym for sym, market in stocks.items() if market in selected),
         {sym: market for sym, market in stocks.items() if market in ("HNX", "UPCOM")},
     )
+
+
+def fit_foreign_to_capacity(plan: ForeignPlan, *, used_pairs: int, capacity: int) -> ForeignPlan:
+    """Keep trade ticks within DNSE capacity; foreign streams that do not fit go to the poller.
+
+    Each new HOSE listing costs two pairs (trade and foreign); a few would otherwise stop every
+    realtime feature, not just foreign flows.
+    """
+    room = max(capacity - used_pairs, 0)
+    if len(plan.stream) <= room:
+        return plan
+    overflow = plan.stream[room:]
+    logger.warning(
+        "foreign stream for %d HOSE symbols exceeds DNSE capacity (%d of %d pairs used); "
+        "polling them over REST instead",
+        len(overflow),
+        used_pairs,
+        capacity,
+    )
+    return ForeignPlan(plan.stream[:room], {**plan.poll, **dict.fromkeys(overflow, "HOSE")})
 
 
 def check_budget(

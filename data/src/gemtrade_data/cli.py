@@ -139,6 +139,7 @@ from gemtrade_data.realtime.universe import (
     EXCHANGES,
     ForeignPlan,
     check_budget,
+    fit_foreign_to_capacity,
     foreign_plan,
     load_universe,
     validate_exchanges,
@@ -637,7 +638,10 @@ def _prepare_ingest(
             raise ValueError("--symbols is required when dnse or rest_poll is an ingest source")
         market = vn.load_market(args.symbols, args.standby_symbols)
         if args.primary == "dnse":
-            foreign = foreign_plan(market.symbols, market.instruments, args.foreign_exchanges)
+            foreign = _fit_foreign(
+                foreign_plan(market.symbols, market.instruments, args.foreign_exchanges),
+                market.symbols,
+            )
         runtime = _VnRuntime(
             market=market,
             foreign=foreign,
@@ -819,12 +823,22 @@ def _run_backtest_worker(args: argparse.Namespace) -> int:
         signal.signal(signal.SIGTERM, previous)
 
 
+def _fit_foreign(plan: ForeignPlan, symbols: Sequence[str]) -> ForeignPlan:
+    return fit_foreign_to_capacity(
+        plan,
+        used_pairs=len(dict.fromkeys(symbols)) + len(SESSION_MARKETS),
+        capacity=MAX_PAIRS_PER_CONNECTION * MAX_CONNECTIONS,
+    )
+
+
 def _run_universe(args: argparse.Namespace) -> int:
     exchanges = validate_exchanges(args.exchanges)
     settings = Settings.from_env()
     with connect(settings) as conn:
         symbols = load_universe(conn, exchanges)
-        foreign = foreign_plan(symbols, load_instruments(conn), args.foreign_exchanges)
+        foreign = _fit_foreign(
+            foreign_plan(symbols, load_instruments(conn), args.foreign_exchanges), symbols
+        )
     connections = check_budget(
         symbols,
         max_pairs=MAX_PAIRS_PER_CONNECTION,

@@ -9,7 +9,13 @@ from gemtrade_data.cli import EXIT_FAILED, EXIT_SUCCESS, main
 from gemtrade_data.realtime.dnse_messages import SESSION_MARKETS
 from gemtrade_data.realtime.dnse_stream import MAX_CONNECTIONS, MAX_PAIRS_PER_CONNECTION
 from gemtrade_data.realtime.reference_prices import InstrumentMeta
-from gemtrade_data.realtime.universe import EXCHANGES, check_budget, load_universe
+from gemtrade_data.realtime.universe import (
+    EXCHANGES,
+    ForeignPlan,
+    check_budget,
+    fit_foreign_to_capacity,
+    load_universe,
+)
 
 _INSERT_INSTRUMENT_SQL = """
 INSERT INTO instruments (symbol, exchange, name, kind, price_scale, status)
@@ -223,6 +229,30 @@ def test_cli_counts_foreign_stock_pairs_and_excludes_etfs(
         instruments[sym] = InstrumentMeta(sym, "etf", "HOSE", 0)
     assert main(["universe"]) == EXIT_SUCCESS
     assert capsys.readouterr().err == "99 symbols, 1 connections\n"
+
+
+def test_foreign_overflow_moves_to_the_poller_instead_of_blocking_ingest() -> None:
+    hose = tuple(f"H{i}" for i in range(8))
+    plan = ForeignPlan(hose, {"N1": "HNX"})
+    fitted = fit_foreign_to_capacity(plan, used_pairs=15, capacity=20)
+    assert fitted.stream == hose[:5]
+    assert dict(fitted.poll) == {"N1": "HNX", "H5": "HOSE", "H6": "HOSE", "H7": "HOSE"}
+    assert fit_foreign_to_capacity(plan, used_pairs=12, capacity=20) == plan
+
+
+def test_cli_universe_starts_when_new_hose_listings_overflow_foreign_pairs(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgres://unused")
+    monkeypatch.setattr("gemtrade_data.cli.connect", lambda _: nullcontext(object()))
+    monkeypatch.setattr("gemtrade_data.cli.MAX_CONNECTIONS", 1)
+    symbols = [f"S{i:03d}" for i in range(150)]
+    instruments = {sym: InstrumentMeta(sym, "stock", "HOSE", 0) for sym in symbols}
+    monkeypatch.setattr("gemtrade_data.cli.load_universe", lambda *_: symbols)
+    monkeypatch.setattr("gemtrade_data.cli.load_instruments", lambda _: instruments)
+    assert main(["universe"]) == EXIT_SUCCESS
+    assert capsys.readouterr().err.endswith("150 symbols, 1 connections\n")
 
 
 def test_cli_exits_nonzero_on_budget_exceeded(
