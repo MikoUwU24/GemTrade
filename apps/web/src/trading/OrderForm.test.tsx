@@ -2,6 +2,7 @@ import type { Order, TradingInfo } from "@gemtrade/contracts";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { problem, route } from "../auth/test-utils";
+import { InitialSideContext } from "./initial-side";
 import { OrderForm } from "./OrderForm";
 import type { TicketContext } from "./order-ticket";
 import { ACCOUNT_ID, makeOrder, renderTrading } from "./trading-test-utils";
@@ -102,6 +103,16 @@ describe("OrderForm attached exits (R3)", () => {
     renderTrading(<OrderForm accountId={ACCOUNT_ID} accountKind="base" symbol="FPT" context={BASE_CONTEXT} />, []);
     fireEvent.click(screen.getByRole("button", { name: "Bán" }));
     expect(screen.queryByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" })).toBeNull();
+  });
+
+  it("opens on the side the S shortcut asked for (F-28)", () => {
+    renderTrading(
+      <InitialSideContext.Provider value="sell">
+        <OrderForm accountId={ACCOUNT_ID} accountKind="base" symbol="FPT" context={BASE_CONTEXT} />
+      </InitialSideContext.Provider>,
+      [],
+    );
+    expect(screen.getByRole("button", { name: "Bán" }).getAttribute("aria-pressed")).toBe("true");
   });
 });
 

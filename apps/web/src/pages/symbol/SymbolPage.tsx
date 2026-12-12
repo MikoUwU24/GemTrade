@@ -31,6 +31,7 @@ import { useChartData } from "./useChartData";
 import { useCompareBars } from "./useCompareBars";
 import { useInstrument } from "./useInstrument";
 import { useSymbolRoute } from "./useSymbolRoute";
+import { useSymbolShortcuts } from "./use-symbol-shortcuts";
 
 const STALE_DATA_NOTICE = "Không cập nhật được dữ liệu mới, đang hiển thị dữ liệu cũ.";
 const EMPTY_OVERLAY: OverlayDrawing = { lines: [], markers: [] };
@@ -183,6 +184,7 @@ function useSymbolLayoutRoute() {
   }, [setIndicators, update]);
   const changeChartType = useCallback((chartType: ChartType) => update((previous) => ({ ...previous, chartType })), [update]);
   const changeCompare = useCallback((compare: string[]) => update((previous) => ({ ...previous, compare })), [update]);
+  useSymbolShortcuts(symbol, setTimeframe);
   return { symbol, tf, indicators, setTimeframe, changeIndicators, chartLayout, changeChartType, changeCompare };
 }
 

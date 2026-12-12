@@ -13,6 +13,8 @@ import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
+import { GlobalShortcuts } from "./shortcuts/GlobalShortcuts";
+import { ShortcutProvider } from "./shortcuts/shortcut-context";
 import { RequireAuth } from "./auth/RequireAuth";
 import { IndexRoute } from "./IndexRoute";
 import { AccountPage } from "./pages/account/AccountPage";
@@ -69,6 +71,8 @@ const LazyAdminNewsPage = lazy(async () => {
 function AppLayout() {
   return (
     <ToastProvider>
+      <ShortcutProvider>
+      <GlobalShortcuts />
       <div className="flex min-h-screen flex-col">
         <AppHeader />
         <IndexStrip />
@@ -78,6 +82,7 @@ function AppLayout() {
         </div>
         <AppFooter />
       </div>
+      </ShortcutProvider>
     </ToastProvider>
   );
 }
@@ -189,6 +194,7 @@ const boardRoute = createRoute({
 
 const tradeSearchSchema = z.object({
   symbol: z.string().optional(),
+  side: z.enum(["buy", "sell"]).optional().catch(undefined),
 });
 
 const tradeRoute = createRoute({
@@ -196,7 +202,7 @@ const tradeRoute = createRoute({
   path: "/trade",
   validateSearch: tradeSearchSchema,
   component: function TradeRoute() {
-    const { symbol } = tradeRoute.useSearch();
+    const { symbol, side } = tradeRoute.useSearch();
     const navigate = tradeRoute.useNavigate();
     const handleBaseSymbolChange = useCallback(
       (nextSymbol: string) => void navigate({ search: { symbol: nextSymbol }, replace: true }),
@@ -204,7 +210,7 @@ const tradeRoute = createRoute({
     );
     return (
       <RequireAuth>
-        <TradePage initialSymbol={symbol} onBaseSymbolChange={handleBaseSymbolChange} />
+        <TradePage initialSymbol={symbol} initialSide={side} onBaseSymbolChange={handleBaseSymbolChange} />
       </RequireAuth>
     );
   },
