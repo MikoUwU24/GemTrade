@@ -65,7 +65,7 @@ export const blogPostSummarySchema = z.object({
 export const blogPostPublicSchema = blogPostSummarySchema.extend({
   html: z.string(),
   disclaimer: z.literal(BLOG_MARKET_VIEW_DISCLAIMER).nullable(),
-});
+}).refine((post) => (post.category === "market_view") === (post.disclaimer !== null), "Invalid category disclaimer");
 
 const nextCursor = z.string().nullable();
 export const blogListResponseSchema = z.object({ items: z.array(blogPostSummarySchema), nextCursor });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BLOG_IMAGE_MAX_BYTES, BLOG_MARKET_VIEW_DISCLAIMER, BLOG_SYMBOLS_MAX,
-  blogPostCreateSchema, blogPostUpdateSchema, blogSlugSchema,
+  blogPostCreateSchema, blogPostPublicSchema, blogPostUpdateSchema, blogSlugSchema,
 } from "./blog.js";
 
 const post = {
@@ -14,6 +14,7 @@ const MAX_TITLE = 200;
 const MAX_SUMMARY = 300;
 const MAX_BODY = 100_000;
 const TWO_MIB = 2_097_152;
+const MAX_TAGS = 10;
 
 describe("blog contracts", () => {
   it("keeps the exact BR-157 limit and BR-158 text", () => {
@@ -26,10 +27,25 @@ describe("blog contracts", () => {
   });
 
   it("accepts a Vietnamese post and caps the symbol list", () => {
+    expect(BLOG_SYMBOLS_MAX).toBe(MAX_TAGS);
     expect(blogPostCreateSchema.parse(post)).toEqual(post);
     const many = Array.from({ length: BLOG_SYMBOLS_MAX + 1 }, (_, index) => "S" + String(index));
     expect(blogPostCreateSchema.safeParse({ ...post, symbols: many }).success).toBe(false);
     expect(blogPostCreateSchema.safeParse({ ...post, symbols: many.slice(1) }).success).toBe(true);
+  });
+
+  it("requires the exact disclaimer only for market views", () => {
+    const published = {
+      id: "7d1f0b2e-1111-4a4a-9a9a-000000000001", title: post.title, slug: post.slug,
+      summary: post.summary, symbols: post.symbols, author: null, cover: null, contentUpdatedAt: null,
+      publishedAt: "2026-12-11T08:30:00Z", html: "<p>Bài viết</p>",
+    };
+    const accepts = (category: string, disclaimer: string | null) =>
+      blogPostPublicSchema.safeParse({ ...published, category, disclaimer }).success;
+    expect(accepts("market_view", BLOG_MARKET_VIEW_DISCLAIMER)).toBe(true);
+    expect(accepts("market_view", null)).toBe(false);
+    expect(accepts("guide", null)).toBe(true);
+    expect(accepts("guide", BLOG_MARKET_VIEW_DISCLAIMER)).toBe(false);
   });
 
   it.each([

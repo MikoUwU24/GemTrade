@@ -18,7 +18,7 @@ const fiscalPeriod = z.object({
 const statementFields = {
   symbol, source,
   companyType: z.enum(SCREENER_COMPANY_TYPES),
-  rows: z.array(z.object({ itemCode: z.string(), label: z.string(), values: z.array(figure) })),
+  rows: z.array(z.object({ itemCode: z.string(), label: z.string(), values: z.array(z.int().nullable()) })),
 };
 
 export const statementsResponseSchema = z.discriminatedUnion("period", [

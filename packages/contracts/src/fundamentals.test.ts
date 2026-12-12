@@ -14,6 +14,21 @@ it("supports explicit reasons for unavailable peer medians", () => {
 });
 
 const LAST_QUARTER = 4;
+const UNSAFE_VND = Number.MAX_SAFE_INTEGER + 1;
+const HALF_VND = 0.5;
+
+it("requires one safe signed VND amount or null per period", () => {
+  const periods = [{ fiscalYear: 2025, fiscalQuarter: 0, publicDate: null }];
+  const parse = (values: (number | null)[]) => statementsResponseSchema.safeParse({
+    ...statements, period: "year", periods, rows: [{ itemCode: "isa22", label: "Lợi nhuận", values }],
+  });
+  expect(parse([-1]).success).toBe(true);
+  expect(parse([null]).success).toBe(true);
+  expect(parse([]).success).toBe(false);
+  expect(parse([HALF_VND]).success).toBe(false);
+  expect(parse([UNSAFE_VND]).success).toBe(false);
+});
+
 it.each([
   ["year", 0, true], ["year", 1, false], ["quarter", 0, false],
   ["quarter", 1, true], ["quarter", LAST_QUARTER, true], ["quarter", LAST_QUARTER + 1, false],
