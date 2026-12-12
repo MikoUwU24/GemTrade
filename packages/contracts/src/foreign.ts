@@ -1,8 +1,9 @@
 import { z } from "zod";
 
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
+
 export const FOREIGN_LATEST_MAX_SYMBOLS = 100;
 export const TIME_SALES_MAX_ROWS = 500;
-const SYMBOL_MAX_LENGTH = 20;
 const symbol = z.string().min(1).max(SYMBOL_MAX_LENGTH);
 const unsigned = z.int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 

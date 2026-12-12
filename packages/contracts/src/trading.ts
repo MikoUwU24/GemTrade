@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { tickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
@@ -13,7 +14,7 @@ export const ORDER_STATUSES = [
   "expired",
 ] as const;
 export const ACCOUNT_STATUSES = ["active", "frozen", "closed"] as const;
-export const ACCOUNT_KINDS = ["base", "derivatives"] as const;
+export const ACCOUNT_KINDS = ["base", "derivatives", "international"] as const;
 export const ACCOUNT_PURPOSES = ["personal", "competition"] as const;
 export const INSTRUMENT_KINDS = ["stock", "etf", "cw", "future", "index"] as const;
 export const INSTRUMENT_STATUSES = ["listed", "suspended", "delisted", "expired"] as const;
@@ -29,10 +30,12 @@ export const instrumentStatusSchema = z.enum(INSTRUMENT_STATUSES);
 
 export const BASE_INITIAL_CASH = 1_000_000_000;
 export const DERIVATIVES_INITIAL_CASH = 500_000_000;
+export const INTERNATIONAL_INITIAL_CASH = 10_000_000;
 export const ACCOUNT_RESET_COOLDOWN_DAYS = 7;
 export const INITIAL_CASH_BY_KIND: Readonly<Record<AccountKind, number>> = {
   base: BASE_INITIAL_CASH,
   derivatives: DERIVATIVES_INITIAL_CASH,
+  international: INTERNATIONAL_INITIAL_CASH,
 };
 export const CONTINUOUS_FUTURES_ALIASES = ["VN30F1M", "VN30F2M"] as const;
 export function isContinuousFuturesAlias(symbol: string): boolean {
@@ -47,7 +50,6 @@ export const clientOrderIdSchema = z.string().regex(CLIENT_ORDER_ID_PATTERN)
   });
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
-const SYMBOL_MAX_LENGTH = 20;
 
 export const CONDITIONAL_ORDER_TYPES = ["LO", "MKT"] as const;
 export const conditionalOrderTypeSchema = z.enum(CONDITIONAL_ORDER_TYPES);

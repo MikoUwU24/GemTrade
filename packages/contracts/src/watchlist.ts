@@ -1,9 +1,10 @@
 import { z } from "zod";
 
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
+
 export const MAX_WATCHLISTS = 10;
 export const MAX_WATCHLIST_SYMBOLS = 100;
 const WATCHLIST_NAME_MAX_LENGTH = 50;
-const SYMBOL_MAX_LENGTH = 20;
 
 const symbolSchema = z.string().trim().min(1).max(SYMBOL_MAX_LENGTH).toUpperCase();
 

@@ -80,11 +80,8 @@ describe("trading ws & problem codes", () => {
     );
   });
 
-  it("initial cash per kind follows BR-30", () => {
-    expect(INITIAL_CASH_BY_KIND).toEqual({
-      base: 1_000_000_000,
-      derivatives: 500_000_000,
-    });
+  it("initial cash per kind follows BR-30 and BR-188", () => {
+    expect(INITIAL_CASH_BY_KIND).toEqual({ base: 1_000_000_000, derivatives: 500_000_000, international: 10_000_000 });
   });
 
   it("problem codes include the 5 S6 codes", () => {

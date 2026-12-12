@@ -8,7 +8,7 @@ export const MAX_CHANNELS_PER_CONNECTION = 200;
 export const WS_ERROR_CODES = ["bad_channel", "too_many_channels", "rate_limited"] as const;
 
 const CHANNEL_PATTERN =
-  /^(q:[A-Z0-9:]{1,24}|bar:[A-Z0-9:]{1,24}:1m|idx:[A-Z0-9]{1,12}|user:[0-9a-f-]{1,36})$/;
+  /^(q:[A-Z0-9:.-]{1,24}|bar:[A-Z0-9:.-]{1,24}:1m|bar15:[A-Z0-9:.-]{1,24}|idx:[A-Z0-9]{1,12}|user:[0-9a-f-]{1,36})$/;
 
 export const channelSchema = z.string().regex(CHANNEL_PATTERN);
 

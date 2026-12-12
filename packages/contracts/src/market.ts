@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
 
-const SYMBOL_MAX_LENGTH = 20;
 const BARS_LIMIT_MAX = 5000;
 const BARS_LIMIT_DEFAULT = 1000;
 const INSTRUMENTS_LIMIT_MAX = 50;
@@ -219,6 +219,15 @@ export const problemCodeSchema = z.enum([
   "BLOG_IMAGE_NOT_FOUND",
   "FOREIGN_TOO_MANY_SYMBOLS",
   "FUNDAMENTALS_NOT_FOUND",
+  "ORDER_MARKET_DEGRADED",
+  "ORDER_PRICE_LOST",
+  "ORDER_INSTRUMENT_OUT_OF_BASKET",
+  "INSTRUMENT_MARKET_UNSUPPORTED",
+  "ACCOUNT_INTERNATIONAL_EXISTS",
+  "FX_ORDER_NOT_FOUND",
+  "FX_ORDER_NOT_PENDING",
+  "FX_SAME_CURRENCY",
+  "FX_CASH_INSUFFICIENT",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */

@@ -1246,7 +1246,7 @@
             "underlying": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 20
+              "maxLength": 24
             },
             "maturityFrom": {
               "type": "string",
@@ -1282,7 +1282,7 @@
             "underlying": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 20
+              "maxLength": 24
             },
             "maturityFrom": {
               "type": "string",
@@ -1503,7 +1503,7 @@
             "symbol": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 20
+              "maxLength": 24
             }
           },
           "required": [
@@ -1849,7 +1849,7 @@
         "symbol": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 20
+          "maxLength": 24
         },
         "ts": {
           "type": "integer",
@@ -1919,7 +1919,7 @@
         "symbol": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 20
+          "maxLength": 24
         },
         "buyVolume": {
           "type": "integer",
@@ -2005,7 +2005,7 @@
         "symbol": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 20
+          "maxLength": 24
         },
         "intraday": {
           "anyOf": [
@@ -2118,7 +2118,7 @@
         "symbol": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 20
+          "maxLength": 24
         },
         "session": {
           "type": "string",
@@ -2148,6 +2148,273 @@
       ],
       "additionalProperties": false,
       "title": "TimeSalesResponse"
+    },
+    "Market": {
+      "type": "string",
+      "enum": [
+        "vn",
+        "us"
+      ],
+      "title": "Market"
+    },
+    "Currency": {
+      "type": "string",
+      "enum": [
+        "VND",
+        "USD",
+        "EUR",
+        "GBP",
+        "JPY"
+      ],
+      "title": "Currency"
+    },
+    "WalletCurrency": {
+      "type": "string",
+      "enum": [
+        "USD",
+        "EUR",
+        "GBP",
+        "JPY"
+      ],
+      "title": "WalletCurrency"
+    },
+    "FreshnessClass": {
+      "type": "string",
+      "enum": [
+        "realtime",
+        "delayed",
+        "lost"
+      ],
+      "title": "FreshnessClass"
+    },
+    "Freshness": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/FreshnessClass"
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        }
+      },
+      "required": [
+        "class",
+        "asOf"
+      ],
+      "additionalProperties": false,
+      "title": "Freshness"
+    },
+    "MarketStatusValue": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed",
+        "degraded"
+      ],
+      "title": "MarketStatusValue"
+    },
+    "MarketStatus": {
+      "type": "object",
+      "properties": {
+        "market": {
+          "$ref": "#/$defs/Market"
+        },
+        "status": {
+          "$ref": "#/$defs/MarketStatusValue"
+        }
+      },
+      "required": [
+        "market",
+        "status"
+      ],
+      "additionalProperties": false,
+      "title": "MarketStatus"
+    },
+    "WalletBalance": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/WalletCurrency"
+        },
+        "available": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "held": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "currency",
+        "available",
+        "held"
+      ],
+      "additionalProperties": false,
+      "title": "WalletBalance"
+    },
+    "InternationalAccount": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "kind": {
+          "type": "string",
+          "const": "international"
+        },
+        "wallets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WalletBalance"
+          }
+        },
+        "navUsdCents": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "wallets",
+        "navUsdCents"
+      ],
+      "additionalProperties": false,
+      "title": "InternationalAccount"
+    },
+    "OpenInternationalAccountResponse": {
+      "type": "object",
+      "properties": {
+        "account": {
+          "$ref": "#/$defs/InternationalAccount"
+        }
+      },
+      "required": [
+        "account"
+      ],
+      "additionalProperties": false,
+      "title": "OpenInternationalAccountResponse"
+    },
+    "FxOrderStatus": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "filled",
+        "cancelled",
+        "expired"
+      ],
+      "title": "FxOrderStatus"
+    },
+    "FxOrder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "accountId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "clientOrderId": {
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/WalletCurrency"
+        },
+        "to": {
+          "$ref": "#/$defs/WalletCurrency"
+        },
+        "amount": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "amountTo": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rate": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^\\d+(\\.\\d+)?$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/FxOrderStatus"
+        },
+        "placedAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "filledAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "accountId",
+        "clientOrderId",
+        "from",
+        "to",
+        "amount",
+        "amountTo",
+        "rate",
+        "status",
+        "placedAt",
+        "filledAt"
+      ],
+      "additionalProperties": false,
+      "title": "FxOrder"
+    },
+    "FxOrderListResponse": {
+      "type": "object",
+      "properties": {
+        "orders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FxOrder"
+          }
+        }
+      },
+      "required": [
+        "orders"
+      ],
+      "additionalProperties": false,
+      "title": "FxOrderListResponse"
     }
   }
 }
