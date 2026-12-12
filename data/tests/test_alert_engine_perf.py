@@ -64,6 +64,9 @@ class _NoopPipeline:
     def delete(self, *_args: Any, **_kwargs: Any) -> _NoopPipeline:
         return self
 
+    def eval(self, *_args: Any, **_kwargs: Any) -> _NoopPipeline:
+        return self
+
     def execute(self) -> list[Any]:
         return []
 
