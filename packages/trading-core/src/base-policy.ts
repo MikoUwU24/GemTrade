@@ -27,6 +27,7 @@ export class FillAboveHoldPriceError extends Error {
 }
 
 const BASE_ALLOWED_KINDS = new Set<TradableInstrument["kind"]>(["stock", "etf", "cw"]);
+const BASE_ALLOWED_EXCHANGES = new Set<TradableInstrument["exchange"]>(["HOSE", "HNX", "UPCOM"]);
 
 function reject(code: OrderRejectCode, detail: string): OrderCheckResult {
   return { ok: false, code, detail };
@@ -34,7 +35,11 @@ function reject(code: OrderRejectCode, detail: string): OrderCheckResult {
 
 function checkInstrumentAndPhase(input: OrderCheckInput): OrderCheckResult | null {
   const { instrument, phase, draft } = input;
-  if (!BASE_ALLOWED_KINDS.has(instrument.kind) || instrument.status !== "listed") {
+  if (
+    !BASE_ALLOWED_KINDS.has(instrument.kind) ||
+    !BASE_ALLOWED_EXCHANGES.has(instrument.exchange) ||
+    instrument.status !== "listed"
+  ) {
     return reject("ORDER_INSTRUMENT_NOT_TRADABLE", `Instrument ${instrument.symbol} is not tradable.`);
   }
   const phaseError = phaseRejection(phase, draft.type);
