@@ -38,16 +38,6 @@ export function defaultBarStreamOptions(consumer: string): BarStreamOptions {
   };
 }
 
-export function defaultBar15mStreamOptions(consumer: string): BarStreamOptions {
-  return {
-    stream: BARS_15M_STREAM,
-    group: MATCHER_15M_GROUP,
-    consumer,
-    blockMs: DEFAULT_BLOCK_MS,
-    count: DEFAULT_BATCH_COUNT,
-  };
-}
-
 export async function ensureBarGroup(redis: Redis, options: BarStreamOptions): Promise<void> {
   try {
     await redis.xgroup("CREATE", options.stream, options.group, "$", "MKSTREAM");

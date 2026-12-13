@@ -11,7 +11,7 @@ import {
 import { loadSettlementDate, lockAccount, lockOrder, type OrderRow } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
-import { persistFill } from "./apply-bar-fill.js";
+import { persistFill } from "./persist-fill.js";
 import { recordOrderFilledNotification } from "./fill-notification.js";
 import type { FillTxOutcome, MatcherDeps } from "./matcher-deps.js";
 

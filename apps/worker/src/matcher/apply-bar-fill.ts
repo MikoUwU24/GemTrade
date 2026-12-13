@@ -1,31 +1,23 @@
 import type { OrderSide, OrderStatus, OrderType } from "@gemtrade/contracts";
-import type { DB } from "@gemtrade/db";
 import {
-  assertSafeInt,
   type BarFeed,
   type BarInput,
   basePolicy,
   type FillDraft,
-  type FillOutcome,
   instrumentRules,
   isAtoLapsedAt,
   matchOrderOnBar,
-  nextAverageCost,
   type PriceLimits,
   type RuleSet,
 } from "@gemtrade/trading-core";
 import {
-  insertFill,
   loadPriceLimits,
   loadSettlementDate,
   loadTradableInstrument,
   lockAccount,
   lockOrder,
   type OrderRow,
-  postJournal,
-  recordFillOnOrder,
 } from "@gemtrade/trading-store";
-import type { Transaction } from "kysely";
 
 import { publishOrderChanged, publishUserNotification } from "../publish.js";
 import { commitFuturesFillTransaction, loadFuturesContractOrWarn } from "./apply-futures-fill.js";
@@ -33,91 +25,9 @@ import { commitInternationalFillTransaction } from "./apply-international-fill.j
 import { expireOrder } from "./expiry.js";
 import { recordOrderFilledNotification } from "./fill-notification.js";
 import type { FillResult, FillTxOutcome, MatcherDeps } from "./matcher-deps.js";
+import { persistFill } from "./persist-fill.js";
 
 const EMPTY_FILL_META = { userId: null, status: null, notificationId: null } as const;
-
-export async function updateBuyAverageCost(
-  trx: Transaction<DB>,
-  input: {
-    readonly accountId: string;
-    readonly symbol: string;
-    readonly quantity: number;
-    readonly cost: number;
-    readonly fee: number;
-  },
-): Promise<void> {
-  const pos = await trx
-    .selectFrom("positions")
-    .select(["qty_available", "qty_held", "qty_pending", "avg_cost"])
-    .where("account_id", "=", input.accountId)
-    .where("symbol", "=", input.symbol)
-    .executeTakeFirstOrThrow();
-
-  const previousTotal = pos.qty_available + pos.qty_held + pos.qty_pending - input.quantity;
-  const nextAvg = nextAverageCost({
-    previousQuantity: Math.max(0, previousTotal),
-    previousAverage: pos.avg_cost,
-    quantity: input.quantity,
-    cost: input.cost,
-    fee: input.fee,
-  });
-
-  await trx
-    .updateTable("positions")
-    .set({ avg_cost: nextAvg })
-    .where("account_id", "=", input.accountId)
-    .where("symbol", "=", input.symbol)
-    .execute();
-}
-
-export async function persistFill(
-  trx: Transaction<DB>,
-  input: {
-    readonly order: OrderRow;
-    readonly draft: FillDraft;
-    readonly outcome: FillOutcome;
-    readonly now: Date;
-  },
-): Promise<OrderRow | null> {
-  const { order, draft, outcome, now } = input;
-  const barTs = new Date(draft.barStartMs);
-  const inserted = await insertFill(trx, {
-    order_id: order.id,
-    bar_ts: barTs,
-    qty: draft.quantity,
-    price: draft.price,
-    fee: outcome.fee,
-    tax: outcome.tax,
-  });
-  if (!inserted) return null;
-
-  await postJournal(trx, {
-    accountId: order.account_id,
-    kind: "order_fill",
-    refType: "order",
-    refId: order.id,
-    tradingDate: order.trading_date,
-    occurredAt: now,
-    idempotencyKey: `fill:${order.id}:${String(draft.barStartMs)}`,
-    postings: outcome.postings,
-  });
-  if (order.side === "buy") {
-    const cost = assertSafeInt(draft.quantity * draft.price, "fillBuyCost");
-    await updateBuyAverageCost(trx, {
-      accountId: order.account_id,
-      symbol: order.symbol,
-      quantity: draft.quantity,
-      cost,
-      fee: outcome.fee,
-    });
-  }
-  return recordFillOnOrder(trx, {
-    order,
-    quantity: draft.quantity,
-    cashReleased: outcome.cashReleased,
-    now,
-  });
-}
 
 export async function commitFillTransaction(
   deps: MatcherDeps,

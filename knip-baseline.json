@@ -20,7 +20,6 @@
   "exports|apps/web/src/watchlist/AddToWatchlistButton.tsx|FIRST_WATCHLIST_NAME",
   "exports|apps/web/src/watchlist/use-watchlists.ts|WATCHLISTS_QUERY_KEY",
   "exports|apps/web/src/watchlist/watchlist-api.ts|createWatchlistApi",
-  "exports|apps/worker/src/matcher/apply-bar-fill.ts|updateBuyAverageCost",
   "exports|apps/worker/src/matcher/bar-stream.ts|defaultBarStreamOptions",
   "exports|apps/worker/src/matcher/order-failures.ts|MAX_ORDER_FILL_ATTEMPTS",
   "types|apps/api/src/client-ip.ts|ClientIpSource",
