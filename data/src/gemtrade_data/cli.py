@@ -31,6 +31,7 @@ from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Setti
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.international.seed import seed_international
 from gemtrade_data.international.symbols import is_us_symbol
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
@@ -198,6 +199,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     calendar.add_argument("--market", choices=["vn", "us"], default="vn")
     calendar.add_argument("--start", type=date.fromisoformat, default=None)
     calendar.add_argument("--end", type=date.fromisoformat, default=None)
+
+    seed_intl = commands.add_parser(
+        "seed-international",
+        help="seed international universe instruments and groups from committed CSV",
+    )
+    seed_intl.add_argument("--market", choices=["us"], required=True)
+    seed_intl.add_argument("--csv", type=Path, default=None)
 
     ingest = commands.add_parser("ingest-daily")
     ingest.add_argument("--start", type=date.fromisoformat, required=True)
@@ -998,6 +1006,20 @@ def _build_calendar_us(conn: psycopg.Connection, args: argparse.Namespace) -> Jo
     return outcome
 
 
+def _seed_international(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        f"seed_international_{args.market}",
+        args.market,
+        lambda: seed_international(conn, market=args.market, csv_path=args.csv),
+    )
+    print(
+        f"seed-international ({args.market}): {outcome.status}, {outcome.rows} rows, "
+        f"{outcome.detail}"
+    )
+    return outcome
+
+
 def _ingest_daily(
     conn: psycopg.Connection,
     source: HistoricalSource,
@@ -1321,6 +1343,8 @@ def _run(
             return _export_gold(conn, settings)
         if args.command == "build-calendar" and args.market == "us":
             return _build_calendar_us(conn, args)
+        if args.command == "seed-international":
+            return _seed_international(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

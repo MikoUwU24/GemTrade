@@ -1,0 +1,519 @@
+# frozen 2026-12-12; S&P 500 ∪ Nasdaq-100; source: public index constituent lists
+symbol,name,exchange,sector,realtime
+A.US,Agilent Technologies,NYSE,Health Care,0
+AAPL.US,Apple Inc.,NASDAQ,Information Technology,1
+ABBV.US,AbbVie,NYSE,Health Care,1
+ABNB.US,Airbnb,NASDAQ,Consumer Discretionary,0
+ABT.US,Abbott Laboratories,NYSE,Health Care,0
+ACGL.US,Arch Capital Group,NASDAQ,Financials,0
+ACN.US,Accenture,NYSE,Information Technology,0
+ADBE.US,Adobe Inc.,NASDAQ,Information Technology,0
+ADI.US,Analog Devices,NASDAQ,Information Technology,0
+ADM.US,Archer Daniels Midland,NYSE,Consumer Staples,0
+ADP.US,Automatic Data Processing,NASDAQ,Industrials,0
+ADSK.US,Autodesk,NASDAQ,Information Technology,0
+AEE.US,Ameren,NYSE,Utilities,0
+AEP.US,American Electric Power,NASDAQ,Utilities,0
+AFL.US,Aflac,NYSE,Financials,0
+AIG.US,American International Group,NYSE,Financials,0
+AIZ.US,Assurant,NYSE,Financials,0
+AJG.US,Arthur J. Gallagher & Co.,NYSE,Financials,0
+AKAM.US,Akamai Technologies,NASDAQ,Information Technology,0
+ALAB.US,"Astera Labs, Inc.",NASDAQ,Information Technology,0
+ALB.US,Albemarle Corporation,NYSE,Materials,0
+ALGN.US,Align Technology,NASDAQ,Health Care,0
+ALL.US,Allstate,NYSE,Financials,0
+ALLE.US,Allegion,NYSE,Industrials,0
+ALNY.US,"Alnylam Pharmaceuticals, Inc.",NASDAQ,Health Care,0
+AMAT.US,Applied Materials,NASDAQ,Information Technology,0
+AMCR.US,Amcor,NYSE,Materials,0
+AMD.US,Advanced Micro Devices,NASDAQ,Information Technology,1
+AME.US,Ametek,NYSE,Industrials,0
+AMGN.US,Amgen,NASDAQ,Health Care,0
+AMP.US,Ameriprise Financial,NYSE,Financials,0
+AMT.US,American Tower,NYSE,Real Estate,0
+AMZN.US,Amazon,NASDAQ,Consumer Discretionary,1
+ANET.US,Arista Networks,NYSE,Information Technology,0
+AON.US,Aon plc,NYSE,Financials,0
+AOS.US,A. O. Smith,NYSE,Industrials,0
+APA.US,APA Corporation,NASDAQ,Energy,0
+APD.US,Air Products,NYSE,Materials,0
+APH.US,Amphenol,NYSE,Information Technology,0
+APO.US,Apollo Global Management,NYSE,Financials,0
+APP.US,AppLovin,NASDAQ,Communication Services,0
+APTV.US,Aptiv,NYSE,Consumer Discretionary,0
+ARE.US,Alexandria Real Estate Equities,NYSE,Real Estate,0
+ARES.US,Ares Management,NYSE,Financials,0
+ARM.US,Arm Holdings plc,NASDAQ,Information Technology,0
+ASML.US,ASML Holding N.V.,NASDAQ,Information Technology,0
+ATO.US,Atmos Energy,NYSE,Utilities,0
+AVGO.US,Broadcom,NASDAQ,Information Technology,1
+AVY.US,Avery Dennison,NYSE,Materials,0
+AWK.US,American Water Works,NYSE,Utilities,0
+AXON.US,Axon Enterprise,NASDAQ,Industrials,0
+AXP.US,American Express,NYSE,Financials,0
+AZO.US,AutoZone,NYSE,Consumer Discretionary,0
+BA.US,Boeing,NYSE,Industrials,0
+BAC.US,Bank of America,NYSE,Financials,0
+BALL.US,Ball Corporation,NYSE,Materials,0
+BAX.US,Baxter International,NYSE,Health Care,0
+BBY.US,Best Buy,NYSE,Consumer Discretionary,0
+BDX.US,Becton Dickinson,NYSE,Health Care,0
+BE.US,Bloom Energy,NYSE,Industrials,0
+BEN.US,Franklin Resources,NYSE,Financials,0
+BF.B.US,Brown–Forman,NYSE,Consumer Staples,0
+BG.US,Bunge Global,NYSE,Consumer Staples,0
+BIIB.US,Biogen,NASDAQ,Health Care,0
+BKNG.US,Booking Holdings,NASDAQ,Consumer Discretionary,0
+BKR.US,Baker Hughes,NASDAQ,Energy,0
+BLK.US,BlackRock,NYSE,Financials,0
+BMY.US,Bristol Myers Squibb,NYSE,Health Care,0
+BNY.US,BNY Mellon,NYSE,Financials,0
+BR.US,Broadridge Financial Solutions,NYSE,Industrials,0
+BRK.B.US,Berkshire Hathaway,NYSE,Financials,1
+BRO.US,Brown & Brown,NYSE,Financials,0
+BSX.US,Boston Scientific,NYSE,Health Care,0
+BX.US,Blackstone Inc.,NYSE,Financials,0
+BXP.US,"BXP, Inc.",NYSE,Real Estate,0
+C.US,Citigroup,NYSE,Financials,0
+CAH.US,Cardinal Health,NYSE,Health Care,0
+CARR.US,Carrier Global,NYSE,Industrials,0
+CASY.US,Casey's,NASDAQ,Consumer Staples,0
+CAT.US,Caterpillar Inc.,NYSE,Industrials,0
+CB.US,Chubb Limited,NYSE,Financials,0
+CBRE.US,CBRE Group,NYSE,Real Estate,0
+CCEP.US,Coca-Cola Europacific Partners PLC,NASDAQ,Consumer Staples,0
+CCI.US,Crown Castle,NYSE,Real Estate,0
+CCL.US,Carnival Corporation,NYSE,Consumer Discretionary,0
+CDNS.US,Cadence Design Systems,NASDAQ,Information Technology,0
+CDW.US,CDW Corporation,NASDAQ,Information Technology,0
+CEG.US,Constellation Energy,NASDAQ,Utilities,0
+CF.US,CF Industries,NYSE,Materials,0
+CFG.US,Citizens Financial Group,NYSE,Financials,0
+CHD.US,Church & Dwight,NYSE,Consumer Staples,0
+CHRW.US,C.H. Robinson,NASDAQ,Industrials,0
+CHTR.US,Charter Communications,NASDAQ,Communication Services,0
+CI.US,Cigna,NYSE,Health Care,0
+CIEN.US,Ciena,NYSE,Information Technology,0
+CINF.US,Cincinnati Financial,NASDAQ,Financials,0
+CL.US,Colgate-Palmolive,NYSE,Consumer Staples,0
+CLX.US,Clorox,NYSE,Consumer Staples,0
+CMCSA.US,Comcast,NASDAQ,Communication Services,0
+CME.US,CME Group,NASDAQ,Financials,0
+CMG.US,Chipotle Mexican Grill,NYSE,Consumer Discretionary,0
+CMI.US,Cummins,NYSE,Industrials,0
+CMS.US,CMS Energy,NYSE,Utilities,0
+CNC.US,Centene Corporation,NYSE,Health Care,0
+CNP.US,CenterPoint Energy,NYSE,Utilities,0
+COF.US,Capital One,NYSE,Financials,0
+COHR.US,Coherent Corp.,NYSE,Information Technology,0
+COIN.US,Coinbase,NASDAQ,Financials,0
+COO.US,Cooper Companies (The),NASDAQ,Health Care,0
+COP.US,ConocoPhillips,NYSE,Energy,0
+COR.US,Cencora,NYSE,Health Care,0
+COST.US,Costco,NASDAQ,Consumer Staples,1
+CPAY.US,Corpay,NYSE,Financials,0
+CPRT.US,Copart,NASDAQ,Industrials,0
+CPT.US,Camden Property Trust,NYSE,Real Estate,0
+CRH.US,CRH plc,NYSE,Materials,0
+CRL.US,Charles River Laboratories,NYSE,Health Care,0
+CRM.US,Salesforce,NYSE,Information Technology,0
+CRWD.US,CrowdStrike,NASDAQ,Information Technology,0
+CRWV.US,"CoreWeave, Inc.",NASDAQ,Information Technology,0
+CSCO.US,Cisco,NASDAQ,Information Technology,1
+CSGP.US,CoStar Group,NASDAQ,Real Estate,0
+CSX.US,CSX Corporation,NASDAQ,Industrials,0
+CTAS.US,Cintas,NASDAQ,Industrials,0
+CTSH.US,Cognizant,NASDAQ,Information Technology,0
+CVNA.US,Carvana,NYSE,Consumer Discretionary,0
+CVS.US,CVS Health,NYSE,Health Care,0
+CVX.US,Chevron Corporation,NYSE,Energy,1
+D.US,Dominion Energy,NYSE,Utilities,0
+DAL.US,Delta Air Lines,NYSE,Industrials,0
+DASH.US,DoorDash,NASDAQ,Consumer Discretionary,0
+DD.US,DuPont,NYSE,Industrials,0
+DDOG.US,Datadog,NASDAQ,Information Technology,0
+DE.US,Deere & Company,NYSE,Industrials,0
+DECK.US,Deckers Brands,NYSE,Consumer Discretionary,0
+DELL.US,Dell Technologies,NYSE,Information Technology,0
+DG.US,Dollar General,NYSE,Consumer Staples,0
+DGX.US,Quest Diagnostics,NYSE,Health Care,0
+DHI.US,D. R. Horton,NYSE,Consumer Discretionary,0
+DHR.US,Danaher Corporation,NYSE,Health Care,0
+DIS.US,Walt Disney Company (The),NYSE,Communication Services,0
+DLR.US,Digital Realty,NYSE,Real Estate,0
+DLTR.US,Dollar Tree,NASDAQ,Consumer Staples,0
+DOC.US,Healthpeak Properties,NYSE,Real Estate,0
+DOV.US,Dover Corporation,NYSE,Industrials,0
+DOW.US,Dow Inc.,NYSE,Materials,0
+DPZ.US,Domino's,NASDAQ,Consumer Discretionary,0
+DRI.US,Darden Restaurants,NYSE,Consumer Discretionary,0
+DTE.US,DTE Energy,NYSE,Utilities,0
+DUK.US,Duke Energy,NYSE,Utilities,0
+DVA.US,DaVita,NYSE,Health Care,0
+DVN.US,Devon Energy,NYSE,Energy,0
+DXCM.US,Dexcom,NASDAQ,Health Care,0
+EBAY.US,eBay Inc.,NASDAQ,Consumer Discretionary,0
+ECHO.US,EchoStar,NASDAQ,Communication Services,0
+ECL.US,Ecolab,NYSE,Materials,0
+ED.US,Consolidated Edison,NYSE,Utilities,0
+EFX.US,Equifax,NYSE,Industrials,0
+EG.US,Everest Group,NYSE,Financials,0
+EIX.US,Edison International,NYSE,Utilities,0
+EL.US,Estée Lauder Companies (The),NYSE,Consumer Staples,0
+ELV.US,Elevance Health,NYSE,Health Care,0
+EME.US,Emcor,NYSE,Industrials,0
+EMR.US,Emerson Electric,NYSE,Industrials,0
+EOG.US,EOG Resources,NYSE,Energy,0
+EQIX.US,Equinix,NASDAQ,Real Estate,0
+EQT.US,EQT Corporation,NYSE,Energy,0
+ERIE.US,Erie Indemnity,NASDAQ,Financials,0
+ES.US,Eversource Energy,NYSE,Utilities,0
+ESS.US,Essex Property Trust,NYSE,Real Estate,0
+ETN.US,Eaton Corporation,NYSE,Industrials,0
+ETR.US,Entergy,NYSE,Utilities,0
+EVRG.US,Evergy,NASDAQ,Utilities,0
+EW.US,Edwards Lifesciences,NYSE,Health Care,0
+EXC.US,Exelon,NASDAQ,Utilities,0
+EXE.US,Expand Energy,NASDAQ,Energy,0
+EXPD.US,Expeditors International,NYSE,Industrials,0
+EXPE.US,Expedia Group,NASDAQ,Consumer Discretionary,0
+EXR.US,Extra Space Storage,NYSE,Real Estate,0
+F.US,Ford Motor Company,NYSE,Consumer Discretionary,0
+FANG.US,Diamondback Energy,NASDAQ,Energy,0
+FAST.US,Fastenal,NASDAQ,Industrials,0
+FCX.US,Freeport-McMoRan,NYSE,Materials,0
+FDS.US,FactSet,NYSE,Financials,0
+FDX.US,FedEx,NYSE,Industrials,0
+FDXF.US,FedEx Freight,NYSE,Industrials,0
+FE.US,FirstEnergy,NYSE,Utilities,0
+FER.US,Ferrovial N.V.,NASDAQ,Industrials,0
+FERG.US,Ferguson Enterprises,NYSE,Industrials,0
+FFIV.US,"F5, Inc.",NASDAQ,Information Technology,0
+FICO.US,Fair Isaac,NYSE,Information Technology,0
+FIS.US,Fidelity National Information Services,NYSE,Financials,0
+FISV.US,Fiserv,NASDAQ,Financials,0
+FITB.US,Fifth Third Bancorp,NYSE,Financials,0
+FIX.US,Comfort Systems USA,NYSE,Industrials,0
+FLEX.US,Flex Ltd.,NASDAQ,Information Technology,0
+FOX.US,Fox Corporation (Class B),NASDAQ,Communication Services,0
+FOXA.US,Fox Corporation (Class A),NASDAQ,Communication Services,0
+FRT.US,Federal Realty Investment Trust,NYSE,Real Estate,0
+FSLR.US,First Solar,NASDAQ,Information Technology,0
+FTNT.US,Fortinet,NASDAQ,Information Technology,0
+FTV.US,Fortive,NYSE,Industrials,0
+GD.US,General Dynamics,NYSE,Industrials,0
+GDDY.US,GoDaddy,NYSE,Information Technology,0
+GE.US,GE Aerospace,NYSE,Industrials,1
+GEHC.US,GE HealthCare,NASDAQ,Health Care,0
+GEN.US,Gen Digital,NASDAQ,Information Technology,0
+GEV.US,GE Vernova,NYSE,Industrials,0
+GILD.US,Gilead Sciences,NASDAQ,Health Care,0
+GIS.US,General Mills,NYSE,Consumer Staples,0
+GL.US,Globe Life,NYSE,Financials,0
+GLW.US,Corning Inc.,NYSE,Information Technology,0
+GM.US,General Motors,NASDAQ,Consumer Discretionary,0
+GNRC.US,Generac,NYSE,Industrials,0
+GOOG.US,Alphabet Inc. (Class C),NASDAQ,Communication Services,1
+GOOGL.US,Alphabet Inc. (Class A),NASDAQ,Communication Services,1
+GPC.US,Genuine Parts Company,NYSE,Consumer Discretionary,0
+GPN.US,Global Payments,NYSE,Financials,0
+GRMN.US,Garmin,NYSE,Consumer Discretionary,0
+GS.US,Goldman Sachs,NYSE,Financials,0
+GWW.US,W. W. Grainger,NYSE,Industrials,0
+HAL.US,Halliburton,NYSE,Energy,0
+HAS.US,Hasbro,NASDAQ,Consumer Discretionary,0
+HBAN.US,Huntington Bancshares,NASDAQ,Financials,0
+HCA.US,HCA Healthcare,NYSE,Health Care,0
+HD.US,Home Depot (The),NYSE,Consumer Discretionary,1
+HIG.US,Hartford (The),NYSE,Financials,0
+HII.US,Huntington Ingalls Industries,NYSE,Industrials,0
+HLT.US,Hilton Worldwide,NASDAQ,Consumer Discretionary,0
+HON.US,Honeywell Technologies,NASDAQ,Industrials,0
+HONA.US,Honeywell Aerospace,NASDAQ,Industrials,0
+HOOD.US,Robinhood Markets,NASDAQ,Financials,0
+HPE.US,Hewlett Packard Enterprise,NYSE,Information Technology,0
+HPQ.US,HP Inc.,NYSE,Information Technology,0
+HRL.US,Hormel Foods,NYSE,Consumer Staples,0
+HSIC.US,Henry Schein,NASDAQ,Health Care,0
+HST.US,Host Hotels & Resorts,NASDAQ,Real Estate,0
+HSY.US,Hershey Company (The),NYSE,Consumer Staples,0
+HUBB.US,Hubbell Incorporated,NYSE,Industrials,0
+HUM.US,Humana,NYSE,Health Care,0
+HWM.US,Howmet Aerospace,NYSE,Industrials,0
+IBKR.US,Interactive Brokers,NASDAQ,Financials,0
+IBM.US,IBM,NYSE,Information Technology,0
+ICE.US,Intercontinental Exchange,NYSE,Financials,0
+IDXX.US,Idexx Laboratories,NASDAQ,Health Care,0
+IEX.US,IDEX Corporation,NYSE,Industrials,0
+IFF.US,International Flavors & Fragrances,NYSE,Materials,0
+ILMN.US,"Illumina, Inc.",NASDAQ,Health Care,0
+INCY.US,Incyte,NASDAQ,Health Care,0
+INTC.US,Intel,NASDAQ,Information Technology,0
+INTU.US,Intuit,NASDAQ,Information Technology,0
+INVH.US,Invitation Homes,NYSE,Real Estate,0
+IP.US,International Paper,NYSE,Materials,0
+IQV.US,IQVIA,NYSE,Health Care,0
+IR.US,Ingersoll Rand,NYSE,Industrials,0
+IRM.US,Iron Mountain,NYSE,Real Estate,0
+ISRG.US,Intuitive Surgical,NASDAQ,Health Care,0
+IT.US,Gartner,NYSE,Information Technology,0
+ITW.US,Illinois Tool Works,NYSE,Industrials,0
+IVZ.US,Invesco,NYSE,Financials,0
+J.US,Jacobs Solutions,NYSE,Industrials,0
+JBHT.US,J.B. Hunt,NASDAQ,Industrials,0
+JBL.US,Jabil,NYSE,Information Technology,0
+JCI.US,Johnson Controls,NYSE,Industrials,0
+JKHY.US,Jack Henry & Associates,NASDAQ,Financials,0
+JNJ.US,Johnson & Johnson,NYSE,Health Care,1
+JPM.US,JPMorgan Chase,NYSE,Financials,1
+KDP.US,Keurig Dr Pepper,NASDAQ,Consumer Staples,0
+KEY.US,KeyCorp,NYSE,Financials,0
+KEYS.US,Keysight Technologies,NYSE,Information Technology,0
+KHC.US,Kraft Heinz,NYSE,Consumer Staples,0
+KIM.US,Kimco Realty,NYSE,Real Estate,0
+KKR.US,KKR & Co.,NYSE,Financials,0
+KLAC.US,KLA Corporation,NASDAQ,Information Technology,0
+KMB.US,Kimberly-Clark,NASDAQ,Consumer Staples,0
+KMI.US,Kinder Morgan,NYSE,Energy,0
+KO.US,Coca-Cola Company (The),NYSE,Consumer Staples,1
+KR.US,Kroger,NYSE,Consumer Staples,0
+L.US,Loews Corporation,NYSE,Financials,0
+LDOS.US,Leidos,NYSE,Industrials,0
+LEN.US,Lennar,NYSE,Consumer Discretionary,0
+LH.US,Labcorp,NYSE,Health Care,0
+LHX.US,L3Harris,NYSE,Industrials,0
+LII.US,Lennox International,NYSE,Industrials,0
+LIN.US,Linde plc,NASDAQ,Materials,0
+LITE.US,Lumentum,NASDAQ,Information Technology,0
+LLY.US,Lilly (Eli),NYSE,Health Care,1
+LMT.US,Lockheed Martin,NYSE,Industrials,0
+LNT.US,Alliant Energy,NASDAQ,Utilities,0
+LOW.US,Lowe's,NYSE,Consumer Discretionary,0
+LRCX.US,Lam Research,NASDAQ,Information Technology,0
+LULU.US,Lululemon Athletica,NASDAQ,Consumer Discretionary,0
+LUV.US,Southwest Airlines,NYSE,Industrials,0
+LVS.US,Las Vegas Sands,NYSE,Consumer Discretionary,0
+LYB.US,LyondellBasell,NYSE,Materials,0
+LYV.US,Live Nation Entertainment,NYSE,Communication Services,0
+MA.US,Mastercard,NYSE,Financials,1
+MAA.US,Mid-America Apartment Communities,NYSE,Real Estate,0
+MAR.US,Marriott International,NASDAQ,Consumer Discretionary,0
+MAS.US,Masco,NYSE,Industrials,0
+MCD.US,McDonald's,NYSE,Consumer Discretionary,0
+MCHP.US,Microchip Technology,NASDAQ,Information Technology,0
+MCK.US,McKesson,NYSE,Health Care,0
+MCO.US,Moody's Corporation,NYSE,Financials,0
+MDLZ.US,Mondelez International,NASDAQ,Consumer Staples,0
+MDT.US,Medtronic,NYSE,Health Care,0
+MELI.US,"MercadoLibre, Inc.",NASDAQ,Consumer Discretionary,0
+MET.US,MetLife,NYSE,Financials,0
+META.US,Meta Platforms,NASDAQ,Communication Services,1
+MGM.US,MGM Resorts,NYSE,Consumer Discretionary,0
+MKC.US,McCormick & Company,NYSE,Consumer Staples,0
+MLM.US,Martin Marietta Materials,NYSE,Materials,0
+MMM.US,3M,NYSE,Industrials,0
+MNST.US,Monster Beverage,NASDAQ,Consumer Staples,0
+MO.US,Altria,NYSE,Consumer Staples,0
+MOS.US,Mosaic Company (The),NYSE,Materials,0
+MPC.US,Marathon Petroleum,NYSE,Energy,0
+MPWR.US,Monolithic Power Systems,NASDAQ,Information Technology,0
+MRK.US,Merck & Co.,NYSE,Health Care,1
+MRNA.US,Moderna,NASDAQ,Health Care,0
+MRSH.US,Marsh McLennan,NYSE,Financials,0
+MRVL.US,Marvell Technology,NASDAQ,Information Technology,0
+MS.US,Morgan Stanley,NYSE,Financials,0
+MSCI.US,MSCI,NYSE,Financials,0
+MSFT.US,Microsoft,NASDAQ,Information Technology,1
+MSI.US,Motorola Solutions,NYSE,Information Technology,0
+MSTR.US,Strategy Inc,NASDAQ,Information Technology,0
+MTB.US,M&T Bank,NYSE,Financials,0
+MTD.US,Mettler Toledo,NYSE,Health Care,0
+MU.US,Micron Technology,NASDAQ,Information Technology,1
+NBIS.US,Nebius Group N.V.,NASDAQ,Information Technology,0
+NCLH.US,Norwegian Cruise Line Holdings,NYSE,Consumer Discretionary,0
+NDAQ.US,"Nasdaq, Inc.",NASDAQ,Financials,0
+NDSN.US,Nordson Corporation,NASDAQ,Industrials,0
+NEE.US,NextEra Energy,NYSE,Utilities,0
+NEM.US,Newmont,NYSE,Materials,0
+NFLX.US,Netflix,NASDAQ,Communication Services,0
+NI.US,NiSource,NYSE,Utilities,0
+NKE.US,"Nike, Inc.",NYSE,Consumer Discretionary,0
+NOC.US,Northrop Grumman,NYSE,Industrials,0
+NOW.US,ServiceNow,NYSE,Information Technology,0
+NRG.US,NRG Energy,NYSE,Utilities,0
+NSC.US,Norfolk Southern,NYSE,Industrials,0
+NTAP.US,NetApp,NASDAQ,Information Technology,0
+NTRS.US,Northern Trust,NASDAQ,Financials,0
+NUE.US,Nucor,NYSE,Materials,0
+NVDA.US,Nvidia,NASDAQ,Information Technology,1
+NVR.US,"NVR, Inc.",NYSE,Consumer Discretionary,0
+NWS.US,News Corp (Class B),NASDAQ,Communication Services,0
+NWSA.US,News Corp (Class A),NASDAQ,Communication Services,0
+NXPI.US,NXP Semiconductors,NASDAQ,Information Technology,0
+O.US,Realty Income,NYSE,Real Estate,0
+ODFL.US,Old Dominion,NASDAQ,Industrials,0
+OKE.US,Oneok,NYSE,Energy,0
+OKTA.US,"Okta, Inc.",NASDAQ,Information Technology,0
+OMC.US,Omnicom Group,NYSE,Communication Services,0
+ON.US,ON Semiconductor,NASDAQ,Information Technology,0
+ORCL.US,Oracle Corporation,NYSE,Information Technology,0
+ORLY.US,O'Reilly Automotive,NASDAQ,Consumer Discretionary,0
+OTIS.US,Otis Worldwide,NYSE,Industrials,0
+OXY.US,Occidental Petroleum,NYSE,Energy,0
+P.US,Everpure,NYSE,Information Technology,0
+PANW.US,Palo Alto Networks,NASDAQ,Information Technology,1
+PAYX.US,Paychex,NASDAQ,Industrials,0
+PCAR.US,Paccar,NASDAQ,Industrials,0
+PCG.US,PG&E Corporation,NYSE,Utilities,0
+PDD.US,PDD Holdings Inc.,NASDAQ,Consumer Discretionary,0
+PEG.US,Public Service Enterprise Group,NYSE,Utilities,0
+PEP.US,PepsiCo,NASDAQ,Consumer Staples,0
+PFE.US,Pfizer,NYSE,Health Care,0
+PFG.US,Principal Financial Group,NASDAQ,Financials,0
+PG.US,Procter & Gamble,NYSE,Consumer Staples,1
+PGR.US,Progressive Corporation,NYSE,Financials,0
+PH.US,Parker Hannifin,NYSE,Industrials,0
+PHM.US,PulteGroup,NYSE,Consumer Discretionary,0
+PKG.US,Packaging Corporation of America,NYSE,Materials,0
+PLD.US,Prologis,NYSE,Real Estate,0
+PLTR.US,Palantir Technologies,NASDAQ,Information Technology,1
+PM.US,Philip Morris International,NYSE,Consumer Staples,0
+PNC.US,PNC Financial Services,NYSE,Financials,0
+PNR.US,Pentair,NYSE,Industrials,0
+PNW.US,Pinnacle West Capital,NYSE,Utilities,0
+PODD.US,Insulet Corporation,NASDAQ,Health Care,0
+PPG.US,PPG Industries,NYSE,Materials,0
+PPL.US,PPL Corporation,NYSE,Utilities,0
+PRU.US,Prudential Financial,NYSE,Financials,0
+PSA.US,Public Storage,NYSE,Real Estate,0
+PSX.US,Phillips 66,NYSE,Energy,0
+PTC.US,PTC Inc.,NASDAQ,Information Technology,0
+PWR.US,Quanta Services,NYSE,Industrials,0
+PYPL.US,PayPal,NASDAQ,Financials,0
+Q.US,Qnity Electronics,NYSE,Information Technology,0
+QCOM.US,Qualcomm,NASDAQ,Information Technology,0
+RCL.US,Royal Caribbean Group,NYSE,Consumer Discretionary,0
+RDDT.US,Reddit,NYSE,Communication Services,0
+REG.US,Regency Centers,NASDAQ,Real Estate,0
+REGN.US,Regeneron Pharmaceuticals,NASDAQ,Health Care,0
+RF.US,Regions Financial Corporation,NYSE,Financials,0
+RJF.US,Raymond James Financial,NYSE,Financials,0
+RKLB.US,Rocket Lab Corporation,NASDAQ,Industrials,0
+RKT.US,Rocket Companies,NYSE,Financials,0
+RL.US,Ralph Lauren Corporation,NYSE,Consumer Discretionary,0
+RMD.US,ResMed,NYSE,Health Care,0
+ROK.US,Rockwell Automation,NYSE,Industrials,0
+ROL.US,"Rollins, Inc.",NYSE,Industrials,0
+ROP.US,Roper Technologies,NASDAQ,Information Technology,0
+ROST.US,Ross Stores,NASDAQ,Consumer Discretionary,0
+RSG.US,Republic Services,NYSE,Industrials,0
+RTX.US,RTX Corporation,NYSE,Industrials,0
+RVTY.US,Revvity,NYSE,Health Care,0
+SBAC.US,SBA Communications,NASDAQ,Real Estate,0
+SBUX.US,Starbucks,NASDAQ,Consumer Discretionary,0
+SCHW.US,Charles Schwab Corporation,NYSE,Financials,0
+SHOP.US,Shopify Inc.,NASDAQ,Information Technology,0
+SHW.US,Sherwin-Williams,NYSE,Materials,0
+SJM.US,J.M. Smucker Company (The),NYSE,Consumer Staples,0
+SKYD.US,Skydance,NYSE,Communication Services,0
+SLB.US,Schlumberger,NYSE,Energy,0
+SMCI.US,Supermicro,NASDAQ,Information Technology,0
+SN.US,SharkNinja,NYSE,Consumer Discretionary,0
+SNA.US,Snap-on,NYSE,Industrials,0
+SNDK.US,Sandisk,NASDAQ,Information Technology,0
+SNPS.US,Synopsys,NASDAQ,Information Technology,0
+SO.US,Southern Company,NYSE,Utilities,0
+SOLV.US,Solventum,NYSE,Health Care,0
+SPCX.US,Space Exploration Technologies Corp.,NASDAQ,Information Technology,0
+SPG.US,Simon Property Group,NYSE,Real Estate,0
+SPGI.US,S&P Global,NYSE,Financials,0
+SRE.US,Sempra,NYSE,Utilities,0
+STE.US,Steris,NYSE,Health Care,0
+STLD.US,Steel Dynamics,NASDAQ,Materials,0
+STT.US,State Street Corporation,NYSE,Financials,0
+STX.US,Seagate Technology,NASDAQ,Information Technology,0
+STZ.US,Constellation Brands,NYSE,Consumer Staples,0
+SW.US,Smurfit Westrock,NYSE,Materials,0
+SWK.US,Stanley Black & Decker,NYSE,Industrials,0
+SWKS.US,Skyworks Solutions,NASDAQ,Information Technology,0
+SYF.US,Synchrony Financial,NYSE,Financials,0
+SYK.US,Stryker Corporation,NYSE,Health Care,0
+SYY.US,Sysco,NYSE,Consumer Staples,0
+T.US,AT&T,NYSE,Communication Services,0
+TDG.US,TransDigm Group,NYSE,Industrials,0
+TDY.US,Teledyne Technologies,NYSE,Information Technology,0
+TEL.US,TE Connectivity,NYSE,Information Technology,0
+TER.US,Teradyne,NASDAQ,Information Technology,0
+TFC.US,Truist Financial,NYSE,Financials,0
+TGT.US,Target Corporation,NYSE,Consumer Staples,0
+TJX.US,TJX Companies,NYSE,Consumer Discretionary,0
+TKO.US,TKO Group Holdings,NYSE,Communication Services,0
+TMO.US,Thermo Fisher Scientific,NYSE,Health Care,0
+TMUS.US,T-Mobile US,NASDAQ,Communication Services,0
+TPL.US,Texas Pacific Land Corporation,NYSE,Energy,0
+TPR.US,"Tapestry, Inc.",NYSE,Consumer Discretionary,0
+TRGP.US,Targa Resources,NYSE,Energy,0
+TRI.US,Thomson Reuters Corporation,NASDAQ,Consumer Discretionary,0
+TRMB.US,Trimble Inc.,NASDAQ,Information Technology,0
+TROW.US,T. Rowe Price,NASDAQ,Financials,0
+TRV.US,Travelers Companies (The),NYSE,Financials,0
+TSCO.US,Tractor Supply,NASDAQ,Consumer Discretionary,0
+TSLA.US,"Tesla, Inc.",NASDAQ,Consumer Discretionary,1
+TSN.US,Tyson Foods,NYSE,Consumer Staples,0
+TT.US,Trane Technologies,NYSE,Industrials,0
+TTWO.US,Take-Two Interactive,NASDAQ,Communication Services,0
+TWLO.US,Twilio,NYSE,Information Technology,0
+TXN.US,Texas Instruments,NASDAQ,Information Technology,0
+TXT.US,Textron,NYSE,Industrials,0
+TYL.US,Tyler Technologies,NYSE,Information Technology,0
+UAL.US,United Airlines Holdings,NASDAQ,Industrials,0
+UBER.US,Uber,NYSE,Industrials,0
+UDR.US,"UDR, Inc.",NYSE,Real Estate,0
+UHS.US,Universal Health Services,NYSE,Health Care,0
+ULTA.US,Ulta Beauty,NASDAQ,Consumer Discretionary,0
+UNH.US,UnitedHealth Group,NYSE,Health Care,0
+UNP.US,Union Pacific Corporation,NYSE,Industrials,0
+UPS.US,United Parcel Service,NYSE,Industrials,0
+URI.US,United Rentals,NYSE,Industrials,0
+USB.US,U.S. Bancorp,NYSE,Financials,0
+V.US,Visa Inc.,NYSE,Financials,1
+VEEV.US,Veeva Systems,NYSE,Health Care,0
+VICI.US,Vici Properties,NYSE,Real Estate,0
+VLO.US,Valero Energy,NYSE,Energy,0
+VLTO.US,Veralto,NYSE,Industrials,0
+VMC.US,Vulcan Materials Company,NYSE,Materials,0
+VMRK.US,Vivmark Residential,NYSE,Real Estate,0
+VRSK.US,Verisk Analytics,NASDAQ,Industrials,0
+VRSN.US,Verisign,NASDAQ,Information Technology,0
+VRT.US,Vertiv,NYSE,Industrials,0
+VRTX.US,Vertex Pharmaceuticals,NASDAQ,Health Care,0
+VST.US,Vistra Corp.,NYSE,Utilities,0
+VTR.US,Ventas,NYSE,Real Estate,0
+VTRS.US,Viatris,NASDAQ,Health Care,0
+VYLR.US,Vylor,NYSE,Consumer Staples,0
+VZ.US,Verizon,NYSE,Communication Services,0
+WAB.US,Wabtec,NYSE,Industrials,0
+WAT.US,Waters Corporation,NYSE,Health Care,0
+WDAY.US,"Workday, Inc.",NASDAQ,Information Technology,0
+WDC.US,Western Digital,NASDAQ,Information Technology,0
+WEC.US,WEC Energy Group,NYSE,Utilities,0
+WELL.US,Welltower,NYSE,Real Estate,0
+WFC.US,Wells Fargo,NYSE,Financials,0
+WM.US,Waste Management,NYSE,Industrials,0
+WMB.US,Williams Companies,NYSE,Energy,0
+WMT.US,Walmart,NASDAQ,Consumer Staples,1
+WRB.US,W. R. Berkley Corporation,NYSE,Financials,0
+WSM.US,"Williams-Sonoma, Inc.",NYSE,Consumer Discretionary,0
+WST.US,West Pharmaceutical Services,NYSE,Health Care,0
+WTW.US,Willis Towers Watson,NASDAQ,Financials,0
+WY.US,Weyerhaeuser,NYSE,Real Estate,0
+WYNN.US,Wynn Resorts,NASDAQ,Consumer Discretionary,0
+XEL.US,Xcel Energy,NASDAQ,Utilities,0
+XOM.US,ExxonMobil,NYSE,Energy,1
+XYL.US,Xylem Inc.,NYSE,Industrials,0
+XYZ.US,"Block, Inc.",NYSE,Financials,0
+YUM.US,Yum! Brands,NYSE,Consumer Discretionary,0
+ZBH.US,Zimmer Biomet,NYSE,Health Care,0
+ZBRA.US,Zebra Technologies,NASDAQ,Information Technology,0
+ZTS.US,Zoetis,NYSE,Health Care,0
