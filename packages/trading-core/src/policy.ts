@@ -22,11 +22,11 @@ export interface OrderDraft {
   readonly limitPrice: number | null;
 }
 
-export interface OrderCheckInput {
+export interface OrderCheckInput<TLimits = PriceLimits> {
   readonly draft: OrderDraft;
   readonly instrument: TradableInstrument;
   readonly phase: SessionPhase;
-  readonly limits: PriceLimits;
+  readonly limits: TLimits;
   readonly rules: RuleSet;
   readonly balances: {
     readonly cashAvailable: number;
@@ -46,7 +46,7 @@ export interface HoldInput {
   readonly holdCash: number;
 }
 
-export interface FillInput {
+export interface FillInput<TFees = FeeRuleParams> {
   readonly accountId: string;
   readonly symbol: string;
   readonly side: OrderSide;
@@ -57,7 +57,7 @@ export interface FillInput {
     readonly holdPrice: number | null;
     readonly heldCashRemaining: number;
   };
-  readonly fees: FeeRuleParams;
+  readonly fees: TFees;
   readonly lotSize: number;
   readonly availableOn: string;
 }
@@ -82,13 +82,13 @@ export interface SettlementInput {
   readonly dueLots: readonly PendingLot[];
 }
 
-export interface AccountPolicy {
+export interface AccountPolicy<TFees = FeeRuleParams, TLimits = PriceLimits> {
   readonly kind: AccountKind;
   readonly cashUnit: Currency;
   allowsInstrument(kind: TradableInstrument["kind"]): boolean;
-  checkOrder(input: OrderCheckInput): OrderCheckResult;
+  checkOrder(input: OrderCheckInput<TLimits>): OrderCheckResult;
   holdPostings(input: HoldInput): readonly PostingDraft[];
-  fillPostings(input: FillInput): FillOutcome;
+  fillPostings(input: FillInput<TFees>): FillOutcome;
   releasePostings(input: ReleaseInput): readonly PostingDraft[];
   settlementPostings(input: SettlementInput): readonly PostingDraft[];
 }

@@ -32,6 +32,36 @@ export {
 export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
 export {
+  applyFx,
+  FX_RATE_SCALE,
+  fxQuote,
+  parseFxRate,
+  type ApplyFxInput,
+  type FxRates,
+  type RationalRate,
+} from "./fx.js";
+export {
+  barFillCap,
+  isEligibleBar,
+  marketFillPrice,
+  matchInternationalOrder,
+  type BarFeed,
+  type InternationalFillDraft,
+  type MatchBar,
+  type PendingUsOrder,
+} from "./international-matching.js";
+export {
+  estimateUsBuyHold,
+  internationalPolicy,
+  internationalPolicyFor,
+  usBuyFee,
+  usSecFee,
+  usSellFee,
+  type InternationalFillInput,
+  type InternationalOrderCheckInput,
+  type InternationalPolicy,
+} from "./international-policy.js";
+export {
   applyFuturesFill,
   finalSettlementPnl,
   futuresFee,
@@ -117,6 +147,7 @@ export {
   type InstrumentRules,
   type RuleSet,
   type TradableInstrument,
+  type UsRules,
 } from "./rule-set.js";
 export { phaseRejection, type OrderPhaseRejection } from "./session.js";
 export { dueSettlementLots, settlementDate, type PendingLot } from "./settlement.js";
