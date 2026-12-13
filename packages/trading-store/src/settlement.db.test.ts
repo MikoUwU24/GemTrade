@@ -9,6 +9,7 @@ const DOMAIN = "ts-settle.example";
 const PREFIX = "TSST_";
 const SYMBOL = `${PREFIX}FPT`;
 const US_SYMBOL = `${PREFIX}AAPL.US`;
+const SETTLE_NEXT_DAY = "2026-11-24";
 const INITIAL_USD_CENTS = 10_000_000;
 const US_SETTLE_QTY = 10;
 const db = createDb(TEST_DATABASE_URL);
@@ -123,14 +124,14 @@ describe("international market settlement isolation", () => {
         occurredAt: NOW,
         idempotencyKey: `seed:intl:${intlAccountId}`,
         postings: [
-          { accountId: intlAccountId, bucket: "sec.pending", unit: US_SYMBOL, amount: US_SETTLE_QTY, availableOn: "2026-11-24" },
+          { accountId: intlAccountId, bucket: "sec.pending", unit: US_SYMBOL, amount: US_SETTLE_QTY, availableOn: SETTLE_NEXT_DAY },
           { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: US_SYMBOL, amount: -US_SETTLE_QTY, availableOn: null },
         ],
       }),
     );
 
     // Settling VN on 2026-11-24 must NOT settle the international account.
-    await settleDueSecurities(db, { tradingDate: "2026-11-24", now: NOW, market: "vn" });
+    await settleDueSecurities(db, { tradingDate: SETTLE_NEXT_DAY, now: NOW, market: "vn" });
     const posBefore = await db
       .selectFrom("positions")
       .select(["qty_pending", "qty_available"])
@@ -140,8 +141,10 @@ describe("international market settlement isolation", () => {
     expect(posBefore).toEqual({ qty_pending: US_SETTLE_QTY, qty_available: 0 });
 
     // Settling US on 2026-11-24 settles the international account cleanly.
-    const usRun = await settleDueSecurities(db, { tradingDate: "2026-11-24", now: NOW, market: "us" });
+    const usRun = await settleDueSecurities(db, { tradingDate: SETTLE_NEXT_DAY, now: NOW, market: "us" });
     expect(usRun.journalsPosted).toBeGreaterThanOrEqual(1);
+    const secondUsRun = await settleDueSecurities(db, { tradingDate: SETTLE_NEXT_DAY, now: NOW, market: "us" });
+    expect(secondUsRun.journalsPosted).toBe(0);
     const posAfter = await db
       .selectFrom("positions")
       .select(["qty_pending", "qty_available"])

@@ -321,7 +321,6 @@ async function runStartup(context: LoopContext): Promise<void> {
     await usSettlement.onMarketTime(now);
     await expireStaleOrders(runtime, vnToday, "vn");
     await expireStaleOrders(runtime, usToday, "us");
-    await expireUsOrdersIfClosed(runtime);
   }
   for (const orderId of await listUnfilledMarketOrderIds(runtime.db, vnToday)) {
     await fillMarketOrderNow(runtime, orderId);
@@ -453,7 +452,10 @@ function startUsCloseExpiryTimer(
   input: { readonly enqueue: Enqueue; readonly intervalMs: number },
 ): ReturnType<typeof setInterval> {
   let checkQueued = false;
-  let lastDrainedDate: string | null = null;
+  let lastStaleDate: string | null = null;
+  let lastExpiredDate: string | null = null;
+  const graceMs = context.runtime.graceMs ?? EXPIRY_GRACE_MS;
+
   return setInterval(() => {
     if (checkQueued) return;
     checkQueued = true;
@@ -461,13 +463,19 @@ function startUsCloseExpiryTimer(
       try {
         const now = context.runtime.now();
         const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
-        const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate: usTradingDate });
-        if (session === null || now.getTime() < session.closesAt.getTime()) return;
-        if (lastDrainedDate !== usTradingDate) {
-          await drainStreams(context);
-          lastDrainedDate = usTradingDate;
+        // Expire prior-day stale US orders once per US date rollover, including weekends/holidays.
+        if (lastStaleDate !== usTradingDate) {
+          await expireStaleOrders(context.runtime, usTradingDate, "us");
+          lastStaleDate = usTradingDate;
         }
-        await expireUsOrdersIfClosed(context.runtime);
+        if (lastExpiredDate === usTradingDate) return;
+
+        const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate: usTradingDate });
+        if (session === null || now.getTime() < session.closesAt.getTime() + graceMs) return;
+
+        await drainStreams(context);
+        await expireUsOrdersIfClosed(context.runtime, { now, session, graceMs });
+        lastExpiredDate = usTradingDate;
       } finally {
         checkQueued = false;
       }

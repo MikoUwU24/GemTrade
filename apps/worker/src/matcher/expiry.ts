@@ -8,6 +8,7 @@ import {
   loadMarketSessionWindow,
   lockAccount,
   lockOrder,
+  type MarketSessionWindow,
 } from "@gemtrade/trading-store";
 
 import { publishOrderChanged } from "../publish.js";
@@ -76,21 +77,35 @@ export async function expireStaleOrders(
   return count;
 }
 
+export interface ExpireUsOrdersOptions {
+  readonly now?: Date;
+  readonly session?: MarketSessionWindow | null;
+  readonly graceMs?: number;
+}
+
 /**
  * Expires every open US order for today (including orders whose symbol is `lost`) once the
- * injected clock reaches `trading_calendar.closes_at` for `market = 'us'` (including early closes).
+ * injected clock reaches `trading_calendar.closes_at + graceMs` for `market = 'us'` (including early closes).
  */
-export async function expireUsOrdersIfClosed(deps: MatcherDeps): Promise<number> {
-  const now = deps.now();
+export async function expireUsOrdersIfClosed(
+  deps: MatcherDeps,
+  options: ExpireUsOrdersOptions = {},
+): Promise<number> {
+  const now = options.now ?? deps.now();
   const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
-  const session = await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: usTradingDate });
-  if (session === null || now.getTime() < session.closesAt.getTime()) {
+  const session =
+    options.session !== undefined
+      ? options.session
+      : await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: usTradingDate });
+  const graceMs = options.graceMs ?? 0;
+  if (session === null || now.getTime() < session.closesAt.getTime() + graceMs) {
     return 0;
   }
   const ids = await listOpenUsOrderIds(deps.db, usTradingDate);
+  const pinnedDeps: MatcherDeps = { ...deps, now: () => now };
   let count = 0;
   for (const orderId of ids) {
-    if (await expireOrder(deps, orderId)) {
+    if (await expireOrder(pinnedDeps, orderId)) {
       count += 1;
     }
   }
