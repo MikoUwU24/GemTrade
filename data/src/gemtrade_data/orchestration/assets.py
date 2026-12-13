@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date
 
 import httpx
 import psycopg
@@ -17,6 +17,11 @@ from dagster import (
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.jobs.calendar_markets import (
+    US_CALENDAR_JOB_NAME,
+    default_us_calendar_window,
+    sync_us_calendar,
+)
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
@@ -65,6 +70,8 @@ CORPORATE_GROUP = "corporate"
 FUNDAMENTALS_GROUP = "fundamentals"
 SCREENER_GROUP = "screener"
 NEWS_GROUP = "news"
+INTERNATIONAL_GROUP = "international"
+US_CALENDAR_METADATA_KEYS = ("market", "start", "end", "trading_days")
 NEWS_METADATA_KEYS = ("sources", "inserted", "failed", "alerting")
 VOLUME_PROFILE_METADATA_KEYS = ("sessions", "symbols")
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
@@ -567,3 +574,21 @@ def screen_diff(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 SCREENER_ASSETS = [screener_snapshot, screen_diff]
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def trading_calendar_us(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """US (XNYS) trading calendar from exchange_calendars, including early closes (F-31, BR-177)."""
+    today = gemtrade.now().astimezone(UTC).date()
+    start, end = default_us_calendar_window(today)
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            US_CALENDAR_JOB_NAME,
+            f"{start}..{end}",
+            lambda: sync_us_calendar(conn, start=start, end=end),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, US_CALENDAR_METADATA_KEYS))
+
+
+INTERNATIONAL_ASSETS = [trading_calendar_us]

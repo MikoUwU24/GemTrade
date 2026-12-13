@@ -27,7 +27,8 @@ from gemtrade_data.orchestration.assets import (
     SCREENER_ASSETS,
     SCREENER_GROUP,
 )
-from gemtrade_data.orchestration.definitions import CHECKS, defs
+from gemtrade_data.orchestration.checks import EOD_CHECKS
+from gemtrade_data.orchestration.definitions import defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
 RUN_TIME = datetime.datetime(2026, 11, 24, 16, 0, tzinfo=VN_TIMEZONE)
@@ -165,7 +166,7 @@ def _records(skip: datetime.date | None = None) -> list[RawRecord]:
 
 def _materialize(source: HistoricalSource, bronze_dir: Path) -> ExecuteInProcessResult:
     return materialize(
-        [*EOD_ASSET_DEFS, *CHECKS],
+        [*EOD_ASSET_DEFS, *EOD_CHECKS],
         resources={"gemtrade": FakeGemtrade(source, bronze_dir)},
         raise_on_error=False,
     )
@@ -318,6 +319,7 @@ def test_definitions_load() -> None:
         "ohlc_valid",
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
+        "us_calendar_freshness",
     }
     preopen = defs.resolve_schedule_def("preopen_reference_schedule")
     assert preopen.cron_schedule == "0 6 * * 1-5"
@@ -764,3 +766,58 @@ def test_volume_profiles_runs_in_nightly_eod_after_ohlcv_1d() -> None:
     assert "volume_profiles" in {
         key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
     }
+
+
+def test_us_calendar_asset_schedule_and_definitions_load() -> None:
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    schedule = defs.resolve_schedule_def("us_calendar_sync_schedule")
+    assert schedule.cron_schedule == "0 1 1 * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("us_calendar_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "trading_calendar_us"
+    }
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    assert "trading_calendar_us" in asset_keys
+    assert asset_keys.isdisjoint(job_names)
+
+
+@pytest.mark.db
+def test_us_calendar_freshness_check_warns_when_under_90_days(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    from dagster import AssetCheckSeverity
+
+    from gemtrade_data.jobs.calendar_markets import sync_us_calendar
+    from gemtrade_data.orchestration.checks import us_calendar_freshness
+
+    db_conn.commit()
+    try:
+        last_date = datetime.date(2026, 12, 31)
+        sync_us_calendar(db_conn, start=datetime.date(2026, 11, 23), end=last_date)
+        db_conn.commit()
+
+        class ClockedGemtrade(FakeGemtrade):
+            def __init__(self, as_of: datetime.date) -> None:
+                super().__init__(RangedFakeSource({}), tmp_path)
+                self._as_of = as_of
+
+            def now(self) -> datetime.datetime:
+                return datetime.datetime.combine(
+                    self._as_of, datetime.time(1, 0), tzinfo=datetime.UTC
+                )
+
+        # 89 days before 2026-12-31 -> warns (< 90 days)
+        warn_eval = us_calendar_freshness(ClockedGemtrade(datetime.date(2026, 10, 3)))
+        assert warn_eval.passed is False
+        assert warn_eval.severity == AssetCheckSeverity.WARN
+
+        # 90 days before 2026-12-31 -> passes
+        ok_eval = us_calendar_freshness(ClockedGemtrade(datetime.date(2026, 10, 2)))
+        assert ok_eval.passed is True
+    finally:
+        db_conn.rollback()
+        db_conn.execute("DELETE FROM trading_calendar WHERE market = 'us'")
+        db_conn.commit()

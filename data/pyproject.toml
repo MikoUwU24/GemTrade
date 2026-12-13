@@ -20,6 +20,7 @@ dependencies = [
   "dbt-core>=1.12.8",
   "dbt-postgres>=1.11.0",
   "duckdb>=2.0.1",
+  "exchange-calendars==4.13.3",
 ]
 
 [project.scripts]
@@ -66,7 +67,15 @@ select = ["E", "F", "I", "B", "UP", "SIM", "N", "RUF"]
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["s3fs", "fsspec", "fsspec.*", "pyarrow", "pyarrow.*"]
+module = [
+  "s3fs",
+  "fsspec",
+  "fsspec.*",
+  "pyarrow",
+  "pyarrow.*",
+  "exchange_calendars",
+  "exchange_calendars.*",
+]
 ignore_missing_imports = true
 
 [tool.dagster]

@@ -33,6 +33,11 @@ from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
 from gemtrade_data.international.symbols import is_us_symbol
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
+from gemtrade_data.jobs.calendar_markets import (
+    US_CALENDAR_JOB_NAME,
+    default_us_calendar_window,
+    sync_us_calendar,
+)
 from gemtrade_data.jobs.corporate_actions import (
     read_corporate_actions,
     reconcile_corporate_actions,
@@ -190,7 +195,8 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
 
     calendar = commands.add_parser("build-calendar")
-    calendar.add_argument("--start", type=date.fromisoformat, required=True)
+    calendar.add_argument("--market", choices=["vn", "us"], default="vn")
+    calendar.add_argument("--start", type=date.fromisoformat, default=None)
     calendar.add_argument("--end", type=date.fromisoformat, default=None)
 
     ingest = commands.add_parser("ingest-daily")
@@ -394,7 +400,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     build.add_argument(
         "--bronze-dir", type=Path, default=None, help="default: from BRONZE_URI (file:// only)"
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "build-calendar" and args.market == "vn" and args.start is None:
+        parser.error("--start is required when --market is vn")
+    return args
 
 
 def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
@@ -975,6 +984,20 @@ def _build_calendar(
     )
 
 
+def _build_calendar_us(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    default_start, default_end = default_us_calendar_window()
+    start = args.start or default_start
+    end = args.end or default_end
+    outcome = run_job(
+        conn,
+        US_CALENDAR_JOB_NAME,
+        f"{start}..{end}",
+        lambda: sync_us_calendar(conn, start=start, end=end),
+    )
+    print(f"build-calendar (us): {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _ingest_daily(
     conn: psycopg.Connection,
     source: HistoricalSource,
@@ -1296,6 +1319,8 @@ def _run(
         if args.command == "export-gold":
             # Reads only the database, so no source credentials are required.
             return _export_gold(conn, settings)
+        if args.command == "build-calendar" and args.market == "us":
+            return _build_calendar_us(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

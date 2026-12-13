@@ -19,6 +19,7 @@ from gemtrade_data.orchestration.assets import (
     EOD_GROUP,
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
+    INTERNATIONAL_ASSETS,
     NEWS_ASSETS,
     PREOPEN_ASSETS,
     PREOPEN_GROUP,
@@ -26,8 +27,9 @@ from gemtrade_data.orchestration.assets import (
     SCREENER_GROUP,
     news_items,
     news_retention,
+    trading_calendar_us,
 )
-from gemtrade_data.orchestration.checks import EOD_CHECKS
+from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
 ASSETS = [
@@ -37,8 +39,9 @@ ASSETS = [
     *FUNDAMENTALS_ASSETS,
     *SCREENER_ASSETS,
     *NEWS_ASSETS,
+    *INTERNATIONAL_ASSETS,
 ]
-CHECKS = EOD_CHECKS
+CHECKS = [*EOD_CHECKS, *INTERNATIONAL_CHECKS]
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
 
@@ -117,6 +120,18 @@ news_purge_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
+us_calendar_sync = define_asset_job(
+    "us_calendar_sync", selection=AssetSelection.assets(trading_calendar_us)
+)
+
+# Day 1 at 01:00 UTC: refreshes US (XNYS) trading calendar & early-close schedule (F-31, BR-177).
+us_calendar_sync_schedule = ScheduleDefinition(
+    name="us_calendar_sync_schedule",
+    job=us_calendar_sync,
+    cron_schedule="0 1 1 * *",
+    execution_timezone="UTC",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
@@ -128,6 +143,7 @@ defs = Definitions(
         screener_build,
         news_fetch,
         news_purge,
+        us_calendar_sync,
     ],
     schedules=[
         nightly_eod_schedule,
@@ -137,6 +153,7 @@ defs = Definitions(
         screener_build_schedule,
         news_fetch_schedule,
         news_purge_schedule,
+        us_calendar_sync_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(
