@@ -23,6 +23,7 @@ from gemtrade_data.contracts._generated import (
     SessionEvent,
     Tick,
 )
+from gemtrade_data.international.symbols import is_us_symbol
 from gemtrade_data.marketdata.bus import (
     PHASE_FIELD_PREFIX,
     SYS_CHANNEL,
@@ -452,7 +453,7 @@ class Processor:
         for raw_key in self._valkey.scan_iter(match="quote:*"):
             key = _text(raw_key)
             sym = key.removeprefix("quote:")
-            if sym in listed:
+            if sym in listed or is_us_symbol(sym):
                 continue
             stored = self._read_hash(key)
             raw_json = stored.get(JSON_FIELD)
@@ -770,6 +771,8 @@ class Processor:
 
     def _restore_quotes(self) -> None:
         for key in self._valkey.scan_iter(match="quote:*"):
+            if is_us_symbol(_text(key).removeprefix("quote:")):
+                continue
             stored = self._read_hash(key)
             if JSON_FIELD not in stored:
                 continue
@@ -786,6 +789,8 @@ class Processor:
 
     def _restore_bars(self) -> None:
         for key in self._valkey.scan_iter(match="bar1m:*"):
+            if is_us_symbol(_text(key).removeprefix("bar1m:")):
+                continue
             raw = self._read_hash(key).get(JSON_FIELD)
             if raw is None:
                 continue

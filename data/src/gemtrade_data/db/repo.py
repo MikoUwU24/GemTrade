@@ -19,6 +19,7 @@ ON CONFLICT (symbol) DO UPDATE SET
   kind = EXCLUDED.kind,
   price_scale = EXCLUDED.price_scale,
   updated_at = now()
+WHERE instruments.market = 'vn'
 """
 
 _BAR_UPDATE_SET = """
@@ -88,7 +89,7 @@ def upsert_instruments(conn: psycopg.Connection, instruments: Sequence[Instrumen
         return 0
     with conn.cursor() as cur:
         cur.executemany(_UPSERT_INSTRUMENT_SQL, rows)
-    return len(rows)
+        return cur.rowcount
 
 
 def list_instruments(

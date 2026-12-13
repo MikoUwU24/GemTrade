@@ -41,8 +41,9 @@ export const MARKET_SUFFIX: Readonly<Record<Exclude<Market, "vn">, string>> = {
 };
 
 export const SYMBOL_MAX_LENGTH = 24;
+export const marketSymbolSchema = z.string().max(SYMBOL_MAX_LENGTH).regex(/^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$/);
 
-const SUFFIX_TO_MARKET: Readonly<Record<string, Market>> = Object.fromEntries(
+const SUFFIX_TO_MARKET = new Map<string, Market>(
   Object.entries(MARKET_SUFFIX).map(([market, suffix]) => [suffix, market as Market]),
 );
 
@@ -58,7 +59,7 @@ export function splitMarketSymbol(symbol: string): MarketSymbolParts {
     return { root: symbol, market: "vn" };
   }
   const suffix = symbol.slice(dotIndex + 1).toUpperCase();
-  const market = SUFFIX_TO_MARKET[suffix];
+  const market = SUFFIX_TO_MARKET.get(suffix);
   if (market === undefined) {
     return { root: symbol, market: "vn" };
   }

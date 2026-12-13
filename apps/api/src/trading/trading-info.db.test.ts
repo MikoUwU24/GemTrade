@@ -68,6 +68,17 @@ afterAll(async () => {
 });
 
 describe("GET /instruments/:symbol/trading-info", () => {
+  it("rejects a US stock before applying VN fees and price bands", async () => {
+    const symbol = `${PREFIX}AAPL.US`;
+    const unprocessable = 422;
+    await db.insertInto("instruments")
+      .values({ symbol, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD" })
+      .execute();
+    const response = await app.inject({ method: "GET", url: `${API_PREFIX}/instruments/${symbol}/trading-info` });
+    expect(response.statusCode).toBe(unprocessable);
+    expect(response.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+  });
+
   it("stock: lot 100, HOSE ticks, limits, fees 15/10, futures null", async () => {
     const response = await app.inject({ method: "GET", url: `${API_PREFIX}/instruments/${STOCK_SYM}/trading-info` });
     expect(response.statusCode).toBe(HTTP_OK);

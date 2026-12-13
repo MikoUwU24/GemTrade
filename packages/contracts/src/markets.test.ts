@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createAlertRequestSchema } from "./alerts.js";
 import { backtestSymbolUniverseSchema } from "./backtest.js";
 import { blogPostCreateSchema } from "./blog.js";
+import { chartLayoutSchema, DEFAULT_CHART_LAYOUT } from "./chart-layout.js";
 import { foreignFlowSchema } from "./foreign.js";
 import { barsQuerySchema, instrumentsQuerySchema } from "./market.js";
 import { tickSchema } from "./market-data.js";
@@ -20,10 +21,11 @@ import {
   SYMBOL_MAX_LENGTH,
   WALLET_CURRENCIES,
 } from "./markets.js";
+import { newsListQuerySchema } from "./news.js";
 import { cwScreenQuerySchema } from "./screener.js";
 import { orderPlaceBodySchema } from "./trading.js";
 import { watchlistWriteSchema } from "./watchlist.js";
-import { channelSchema } from "./ws.js";
+import { channelSchema, userEventSchema } from "./ws.js";
 
 const VALID_LENGTH = 24;
 const OVER_LENGTH = 25;
@@ -51,6 +53,8 @@ describe("markets and currencies", () => {
     ["BRK.B", { root: "BRK.B", market: "vn" }],
     [".US", { root: ".US", market: "vn" }],
     ["AAPL.", { root: "AAPL.", market: "vn" }],
+    ["ABC.__proto__", { root: "ABC.__proto__", market: "vn" }],
+    ["ABC.constructor", { root: "ABC.constructor", market: "vn" }],
   ])("splits %s on the last known suffix", (symbol, expected) => {
     expect(splitMarketSymbol(symbol)).toEqual(expected);
   });
@@ -77,6 +81,31 @@ describe("ws dotted/dashed symbols", () => {
     expect(channelSchema.safeParse("bar:AAPL.US:1m").success).toBe(true);
     expect(channelSchema.safeParse("bar15:AAPL.US").success).toBe(true);
     expect(channelSchema.safeParse("q:AAPL US").success).toBe(false);
+  });
+});
+
+describe("chart, news and channel symbols", () => {
+  it.each(["AAPL.US", "BRK.B.US", "BRK-B.US", SYMBOL_24])("accepts %s in layouts, events and news", (symbol) => {
+    const layout = { ...DEFAULT_CHART_LAYOUT, compare: [symbol] };
+    expect(chartLayoutSchema.parse(layout)).toEqual(layout);
+    const event = { evt: "chart_layout_changed", id: symbol, version: 1 };
+    expect(userEventSchema.parse(event)).toEqual(event);
+    expect(newsListQuerySchema.parse({ symbol: symbol.toLowerCase() }).symbol).toBe(symbol);
+  });
+
+  it.each([SYMBOL_25, ".US", "AAPL.", "BRK..B.US", "AAPL/US", "AAPL US", "AAPL:US"])(
+    "rejects %s in layouts, events and news",
+    (symbol) => {
+      expect(chartLayoutSchema.safeParse({ ...DEFAULT_CHART_LAYOUT, compare: [symbol] }).success).toBe(false);
+      expect(userEventSchema.safeParse({ evt: "chart_layout_changed", id: symbol, version: 1 }).success).toBe(false);
+      expect(newsListQuerySchema.safeParse({ symbol }).success).toBe(false);
+    },
+  );
+
+  it.each(["q", "bar", "bar15", "idx"])("enforces the symbol limit on %s channels", (channel) => {
+    const suffix = channel === "bar" ? ":1m" : "";
+    expect(channelSchema.safeParse(`${channel}:${SYMBOL_24}${suffix}`).success).toBe(true);
+    expect(channelSchema.safeParse(`${channel}:${SYMBOL_25}${suffix}`).success).toBe(false);
   });
 });
 

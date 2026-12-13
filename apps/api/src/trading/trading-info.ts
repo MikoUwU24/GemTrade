@@ -12,6 +12,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
+import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import { readMarketPhase } from "./market-phase.js";
 import type { RulesCache } from "./rules-cache.js";
@@ -114,6 +115,7 @@ export async function loadTradingInfo(
   if (instrument === undefined || rawRow === undefined) {
     throw new ProblemError(HTTP_NOT_FOUND, "INSTRUMENT_NOT_FOUND", `Instrument ${symbol} not found.`);
   }
+  assertVnInstrument(instrument);
 
   const phaseMarket = instrument.kind === "future" ? "DERIVATIVES" : instrument.exchange;
   const [phase, limits] = await Promise.all([

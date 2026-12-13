@@ -60,6 +60,7 @@ SELECT o.account_id::text,
        COUNT(DISTINCT o.symbol)::int AS symbol_count
 FROM public.fills f
 JOIN public.orders o ON o.id = f.order_id
+JOIN public.instruments i ON i.symbol = o.symbol AND i.market = 'vn'
 WHERE o.account_id = ANY(%s::uuid[])
   AND o.trading_date >= %s
   AND o.trading_date <= %s

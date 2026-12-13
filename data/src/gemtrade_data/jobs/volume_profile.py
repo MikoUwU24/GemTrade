@@ -3,7 +3,7 @@
 For each symbol and each 5-minute mark of the session (minutes since 09:00 VN), the average
 cumulative volume through the end of that 5-minute bucket over the last 20 sessions up to and
 including the run date (the nightly run after the close serves the next session). A symbol
-needs bars on all 20 sessions to get a profile. The table is replaced as a whole on every run.
+needs bars on all 20 sessions to get a profile. Each run replaces only VN profiles.
 """
 
 from datetime import date
@@ -72,7 +72,12 @@ def compute_volume_profiles(conn: psycopg.Connection, trading_date: date) -> Job
             {"d": trading_date, "lookback": LOOKBACK_DAYS, "sessions": VOLUME_PROFILE_SESSIONS},
         ).fetchall()
     ]
-    conn.execute("DELETE FROM volume_profiles")
+    conn.execute(
+        "DELETE FROM volume_profiles p "
+        "WHERE NOT EXISTS ("
+        "SELECT 1 FROM instruments i WHERE i.symbol = p.symbol AND i.market <> 'vn'"
+        ")"
+    )
     if len(days) < VOLUME_PROFILE_SESSIONS:
         return JobOutcome(rows=0, status="success", detail={"sessions": len(days), "symbols": 0})
     cursor = conn.execute(
@@ -88,7 +93,10 @@ def compute_volume_profiles(conn: psycopg.Connection, trading_date: date) -> Job
         },
     )
     rows = cursor.rowcount
-    symbols = conn.execute("SELECT count(DISTINCT symbol) FROM volume_profiles").fetchone()
+    symbols = conn.execute(
+        "SELECT count(DISTINCT symbol) FROM volume_profiles "
+        "JOIN instruments USING (symbol) WHERE market = 'vn'"
+    ).fetchone()
     detail: dict[str, object] = {
         "sessions": len(days),
         "symbols": 0 if symbols is None else symbols[0],

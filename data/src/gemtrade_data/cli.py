@@ -31,6 +31,7 @@ from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Setti
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.international.symbols import is_us_symbol
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.corporate_actions import (
     read_corporate_actions,
@@ -522,6 +523,16 @@ def load_vn_market(
     standby_requested: Sequence[str] | None = None,
 ) -> VnMarket:
     day = trading_date or vn_today()
+    excluded = [symbol for symbol in requested if is_us_symbol(symbol)]
+    if excluded:
+        _LOGGER.warning("DNSE ignoring international symbols: %s", ", ".join(excluded))
+        requested = [symbol for symbol in requested if not is_us_symbol(symbol)]
+        if not requested:
+            raise ValueError("DNSE requires at least one Vietnamese symbol")
+        if standby_requested is not None:
+            standby_requested = [s for s in standby_requested if not is_us_symbol(s)]
+            if not standby_requested:
+                raise ValueError("--standby-symbols requires at least one Vietnamese symbol")
     with connect(settings) as conn:
         instruments = load_instruments(conn)
         if alias_resolver is None:
@@ -1130,8 +1141,17 @@ def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace
     observations = read_corporate_actions(args.file)
 
     def _work() -> JobOutcome:
-        upsert_observations(conn, observations)
-        keys = [(o.symbol, o.kind, o.ex_date) for o in observations]
+        symbols = sorted({row.symbol for row in observations})
+        foreign = conn.execute(
+            "SELECT symbol FROM instruments WHERE market <> 'vn' AND symbol = ANY(%s)",
+            (symbols,),
+        ).fetchall()
+        excluded = {row[0] for row in foreign}
+        if excluded:
+            _LOGGER.warning("Skipping non-VN corporate actions for %s", sorted(excluded))
+        vn_rows = [row for row in observations if row.symbol not in excluded]
+        upsert_observations(conn, vn_rows)
+        keys = [(o.symbol, o.kind, o.ex_date) for o in vn_rows]
         return reconcile_corporate_actions(conn, keys)
 
     return run_job(conn, "import_corporate_actions", str(args.file), _work)

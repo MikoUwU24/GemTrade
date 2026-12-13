@@ -12,6 +12,18 @@ import {
 const NY = "America/New_York";
 
 describe("time-zone helpers", () => {
+  it("rejects the missing New York hour during spring forward without changing Vietnam times", () => {
+    const missingTime = "2027-03-14T02:30";
+    expect(zonedLocalToUtcMs(missingTime, NY)).toBeNaN();
+    expect(zonedWallTimeToUtcMs({ year: 2027, month: 3, day: 14, hour: 2, minute: 30 }, NY)).toBeNaN();
+    expect(zonedLocalToUtcMs(missingTime, "Asia/Ho_Chi_Minh")).toBe(Date.parse("2027-03-13T19:30:00Z"));
+  });
+
+  it("uses the earlier occurrence of a repeated New York hour and switches offset after it", () => {
+    expect(zonedLocalToUtcMs("2027-11-07T01:30", NY)).toBe(Date.parse("2027-11-07T05:30:00Z"));
+    expect(zonedLocalToUtcMs("2027-11-07T02:30", NY)).toBe(Date.parse("2027-11-07T07:30:00Z"));
+  });
+
   it("extracts wall-clock parts and date strings across America/New_York DST", () => {
     const standardTimeMs = Date.parse("2027-03-14T06:59:00Z"); // 01:59 EST (UTC-5)
     const daylightTimeMs = Date.parse("2027-03-14T07:01:00Z"); // 03:01 EDT (UTC-4)

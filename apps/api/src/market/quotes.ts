@@ -3,6 +3,7 @@ import {
   QUOTES_SYMBOLS_MAX,
   quoteSchema,
   sessionPhaseSchema,
+  splitMarketSymbol,
   type Quote,
   type SessionPhase,
   type SessionResponse,
@@ -329,7 +330,8 @@ function extractQuoteTimestamp(raw: unknown, log: WarnLogger): number {
   return typeof parsed?.ts === "number" ? parsed.ts : 0;
 }
 
-const QUOTE_KEY_PATTERN = "quote:*";
+const QUOTE_PREFIX = "quote:";
+const QUOTE_KEY_PATTERN = `${QUOTE_PREFIX}*`;
 const SCAN_BATCH = 1000;
 
 /** SCAN, not KEYS: KEYS blocks Valkey for the whole keyspace walk. Callers cache the result (I-8). */
@@ -342,9 +344,10 @@ export async function readLatestQuoteTimestamp(
   do {
     const [nextCursor, keys] = await redis.scan(cursor, "MATCH", QUOTE_KEY_PATTERN, "COUNT", SCAN_BATCH);
     cursor = nextCursor;
-    if (keys.length === 0) continue;
+    const vnKeys = keys.filter((key) => splitMarketSymbol(key.slice(QUOTE_PREFIX.length)).market === "vn");
+    if (vnKeys.length === 0) continue;
     const pipe = redis.pipeline();
-    for (const key of keys) pipe.hget(key, "json");
+    for (const key of vnKeys) pipe.hget(key, "json");
     for (const [, raw] of (await pipe.exec()) ?? []) {
       latest = Math.max(latest, extractQuoteTimestamp(raw, log));
     }

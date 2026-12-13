@@ -31,7 +31,11 @@ ZERO = Decimal("0")
 ONE = Decimal("1")
 TEN = Decimal("10")
 
-_LATEST_NAV_DATE_SQL = "SELECT max(date) FROM public.portfolio_nav_daily"
+_LATEST_NAV_DATE_SQL = """
+SELECT max(n.date) FROM public.portfolio_nav_daily n
+JOIN public.paper_accounts a ON a.id = n.account_id
+WHERE a.kind IN ('base', 'derivatives')
+"""
 
 _ACCOUNTS_SQL = """
 SELECT pa.id::text,

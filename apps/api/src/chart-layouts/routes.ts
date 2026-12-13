@@ -1,4 +1,4 @@
-import { chartLayoutResponseSchema, chartLayoutSchema, problemSchema } from "@gemtrade/contracts";
+import { chartLayoutResponseSchema, chartLayoutSchema, marketSymbolSchema, problemSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import { resolveFuturesAlias } from "@gemtrade/trading-store";
@@ -21,7 +21,7 @@ interface ChartLayoutRoutesOptions {
   readonly clock: () => Date;
 }
 
-const params = z.object({ symbol: z.string().regex(/^[A-Z0-9]{1,20}$/) });
+const params = z.object({ symbol: marketSymbolSchema });
 const HTTP = { ok: 200, created: 201, forbidden: 403, notFound: 404, unprocessable: 422 } as const;
 const ROUTE = "/chart-layouts/:symbol";
 const BODY_LIMIT = 262_144;

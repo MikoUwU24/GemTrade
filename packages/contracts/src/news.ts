@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { marketSymbolSchema } from "./markets.js";
+
 /** News regions (BR-160); only `vn` has enabled sources until BR-166 passes for the others. */
 export const NEWS_REGIONS = ["vn", "us", "eu", "jp"] as const;
 export const NEWS_LANGUAGES = ["vi", "en", "ja", "de", "fr"] as const;
@@ -12,7 +14,6 @@ export const NEWS_RETENTION_DAYS = 90;
 export const NEWS_REGION_ACTIVE_DAYS = 7;
 
 const SOURCE_ID_MAX_LENGTH = 64;
-const SYMBOL_FILTER_MAX_LENGTH = 20;
 const CURSOR_MAX_LENGTH = 200;
 
 export const newsRegionSchema = z.enum(NEWS_REGIONS);
@@ -21,7 +22,7 @@ export const newsLanguageSchema = z.enum(NEWS_LANGUAGES);
 export const newsListQuerySchema = z.object({
   region: newsRegionSchema.default("vn"),
   source: z.string().min(1).max(SOURCE_ID_MAX_LENGTH).optional(),
-  symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_FILTER_MAX_LENGTH).optional(),
+  symbol: z.string().trim().toUpperCase().pipe(marketSymbolSchema).optional(),
   /** Query strings carry text; only the literal "true" turns the watchlist filter on. */
   watchlist: z.enum(["true", "false"]).optional(),
   cursor: z.string().min(1).max(CURSOR_MAX_LENGTH).optional(),

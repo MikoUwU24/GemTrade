@@ -23,9 +23,16 @@ async function listReminderEvents(db: Kysely<DB>, date: string): Promise<Reminde
     .select(["ca.id", "ca.symbol", "ca.kind", "ca.cash_per_share", "ca.ratio_numerator", "ca.ratio_denominator"])
     .where("ca.ex_date", "=", date)
     .where("ca.status", "<>", "conflict")
+    .where("i.market", "=", "vn")
     .where("i.kind", "in", ["stock", "etf"])
     .execute();
-  const warrants = await db.selectFrom("cw_details").select("symbol").where("last_trading_date", "=", date).execute();
+  const warrants = await db
+    .selectFrom("cw_details as cw")
+    .innerJoin("instruments as i", "i.symbol", "cw.symbol")
+    .select("cw.symbol")
+    .where("i.market", "=", "vn")
+    .where("cw.last_trading_date", "=", date)
+    .execute();
   return [
     ...actions.map((action) => ({
       key: `ca:${String(action.id)}:ex_date`,

@@ -311,7 +311,8 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
             "run `gemtrade-data seed-instruments` first"
         )
     conn.execute(
-        "DELETE FROM instrument_groups WHERE code = %s AND symbol <> ALL(%s)",
+        "DELETE FROM instrument_groups g USING instruments i"
+        " WHERE i.symbol = g.symbol AND i.market = 'vn' AND g.code = %s AND g.symbol <> ALL(%s)",
         (VN30_GROUP, constituents),
     )
     with conn.cursor() as cur:
@@ -319,7 +320,11 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
             "INSERT INTO instrument_groups (code, symbol) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             [(VN30_GROUP, symbol) for symbol in constituents],
         )
-    conn.execute("DELETE FROM instrument_groups WHERE starts_with(code, %s)", (CW_GROUP_PREFIX,))
+    conn.execute(
+        "DELETE FROM instrument_groups g USING instruments i"
+        " WHERE i.symbol = g.symbol AND i.market = 'vn' AND starts_with(g.code, %s)",
+        (CW_GROUP_PREFIX,),
+    )
     cw_members = conn.execute(
         "INSERT INTO instrument_groups (code, symbol)"
         " SELECT %s || d.underlying, d.symbol FROM cw_details d"
@@ -328,7 +333,8 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
         (CW_GROUP_PREFIX,),
     ).rowcount
     cw_groups = conn.execute(
-        "SELECT count(DISTINCT code) FROM instrument_groups WHERE starts_with(code, %s)",
+        "SELECT count(DISTINCT code) FROM instrument_groups JOIN instruments USING (symbol)"
+        " WHERE market = 'vn' AND starts_with(code, %s)",
         (CW_GROUP_PREFIX,),
     ).fetchone()
     return JobOutcome(

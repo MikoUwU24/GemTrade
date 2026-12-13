@@ -166,26 +166,48 @@ describe("GET /market/foreign/top (F-23, BR-125)", () => {
 });
 
 describe("Foreign international symbol isolation", () => {
-  it("excludes US instruments from /market/foreign/top and returns empty foreign data for AAPL.US", async () => {
-    current = new Date(current.getTime() + PAST_TOP_CACHE_MS);
+  const usSymbol = "AAPL.US";
+  const pastSymbolCacheMs = 301_000;
+  const unprocessable = 422;
+
+  beforeAll(async () => {
     await db
       .insertInto("instruments")
-      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
-      .onConflict((oc) => oc.column("symbol").doNothing())
+      .values({ symbol: usSymbol, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD" })
       .execute();
-    await store(flow("AAPL.US", BN.nine));
-    try {
-      const top = await get("/market/foreign/top?limit=10");
-      expect(top.statusCode).toBe(HTTP.ok);
-      expect(top.json<ForeignTopResponse>().buy.map((item) => item.symbol)).not.toContain("AAPL.US");
+  });
 
-      await redis.del("foreign:AAPL.US");
-      const history = await get("/market/foreign/AAPL.US");
-      expect(history.statusCode).toBe(HTTP.ok);
-      expect(history.json()).toEqual({ symbol: "AAPL.US", intraday: null, days: [] });
-    } finally {
-      await redis.del("foreign:AAPL.US");
-      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
-    }
+  afterAll(async () => {
+    await redis.del(`foreign:${usSymbol}`);
+    await db.deleteFrom("foreign_flows_daily").where("symbol", "=", usSymbol).execute();
+    await db.deleteFrom("instruments").where("symbol", "=", usSymbol).execute();
+  });
+
+  it("rejects US history and filters US hashes out of latest and intraday rankings", async () => {
+    current = new Date(NOW.getTime() + pastSymbolCacheMs);
+    await store(flow(usSymbol, BN.nine));
+    await store(flow(BUYER, BILLION));
+    const history = await get(`/market/foreign/${usSymbol}`);
+    expect(history.statusCode).toBe(unprocessable);
+    expect(history.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+    const latest = await get(`/market/foreign/latest?symbols=${usSymbol},${BUYER}`);
+    expect(latest.json()).toEqual({ items: [flow(BUYER, BILLION)] });
+    const top = await get("/market/foreign/top?limit=1");
+    expect(top.json()).toMatchObject({ source: "intraday", buy: [{ symbol: BUYER }] });
+  });
+
+  it("chooses the latest VN day and ranks only VN symbols on that day", async () => {
+    current = new Date(NOW.getTime() + pastSymbolCacheMs + PAST_TOP_CACHE_MS);
+    const daily = { buy_volume: 1, buy_value: BN.nine, sell_volume: 1, sell_value: BILLION };
+    await db.insertInto("foreign_flows_daily").values([
+      { ...daily, symbol: usSymbol, date: "2030-03-08" },
+      { ...daily, symbol: usSymbol, date: LAST_DAY },
+      { ...daily, symbol: BUYER, date: LAST_DAY, buy_value: BN.two },
+    ]).execute();
+    const history = await get(`/market/foreign/${usSymbol}`);
+    expect(history.statusCode).toBe(unprocessable);
+    expect(history.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+    const top = await get("/market/foreign/top?limit=1");
+    expect(top.json()).toMatchObject({ source: "daily", asOf: LAST_DAY, buy: [{ symbol: BUYER }] });
   });
 });

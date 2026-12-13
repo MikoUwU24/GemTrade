@@ -94,8 +94,11 @@ export function zonedWallTimeToUtcMs(
   );
   const firstOffset = wallClockUtcMs(utcGuess, timeZone) - utcGuess;
   const candidate = utcGuess - firstOffset;
-  const secondOffset = wallClockUtcMs(candidate, timeZone) - candidate;
-  return utcGuess - secondOffset;
+  const candidateWallTime = wallClockUtcMs(candidate, timeZone);
+  if (candidateWallTime === utcGuess) return candidate;
+  // When the clocks jump forward, neither offset maps the missing hour back to itself.
+  const corrected = candidate + (utcGuess - candidateWallTime);
+  return wallClockUtcMs(corrected, timeZone) === utcGuess ? corrected : Number.NaN;
 }
 
 function isValidLocalComponents(parts: Required<ZonedDateTimeInput>): boolean {

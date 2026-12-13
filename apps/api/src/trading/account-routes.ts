@@ -30,6 +30,7 @@ const HTTP_OK = 200;
 const HTTP_CREATED = 201;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
+const HTTP_UNPROCESSABLE = 422;
 const HTTP_TOO_MANY = 429;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 
@@ -124,7 +125,7 @@ function registerTradingInfoRoute(app: FastifyInstance, deps: AccountRoutesDeps)
     {
       schema: {
         params: symbolParamsSchema,
-        response: { [HTTP_OK]: tradingInfoSchema, [HTTP_NOT_FOUND]: problemSchema },
+        response: { [HTTP_OK]: tradingInfoSchema, [HTTP_NOT_FOUND]: problemSchema, [HTTP_UNPROCESSABLE]: problemSchema },
       },
     },
     async (request) =>

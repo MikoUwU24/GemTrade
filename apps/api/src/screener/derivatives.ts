@@ -7,6 +7,8 @@ import type {
 import type { DB } from "@gemtrade/db";
 import { type Kysely, type RawBuilder, sql } from "kysely";
 
+import { assertVnInstrument, findInstrumentMarket } from "../market/guards.js";
+
 const DECIMAL_BASE = 10;
 const LAST_TRADING_DATE_COLUMN = "future_details.last_trading_date" as const;
 
@@ -95,7 +97,7 @@ async function runCwScreen(
       END AS underlying_raw_close
     FROM public.cw_details cw
     INNER JOIN public.instruments cw_inst ON cw_inst.symbol = cw.symbol AND cw_inst.market = 'vn'
-    INNER JOIN public.instruments underlying_inst ON underlying_inst.symbol = cw.underlying
+    INNER JOIN public.instruments underlying_inst ON underlying_inst.symbol = cw.underlying AND underlying_inst.market = 'vn'
     LEFT JOIN public.latest_prices lp ON lp.symbol = cw.underlying
     LEFT JOIN LATERAL (
       SELECT o.close, o.date
@@ -125,8 +127,10 @@ async function runFutureScreen(
   let builder = db
     .selectFrom("future_details")
     .innerJoin("instruments", "instruments.symbol", "future_details.symbol")
+    .innerJoin("instruments as underlying", "underlying.symbol", "future_details.underlying_index")
     .select(["future_details.symbol", "future_details.underlying_index", LAST_TRADING_DATE_COLUMN])
     .where("instruments.market", "=", "vn")
+    .where("underlying.market", "=", "vn")
     .where(LAST_TRADING_DATE_COLUMN, ">=", today);
 
   if (query.underlying !== undefined) {
@@ -162,6 +166,10 @@ export async function runDerivativeScreen(
   query: DerivativeScreenQuery,
   today: string,
 ): Promise<DerivativeScreenResult> {
+  if (query.underlying !== undefined) {
+    const underlying = await findInstrumentMarket(db, query.underlying);
+    if (underlying !== undefined) assertVnInstrument(underlying);
+  }
   if (query.kind === "cw") {
     return runCwScreen(db, query, today);
   }

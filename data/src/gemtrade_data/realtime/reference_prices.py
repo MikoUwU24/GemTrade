@@ -10,12 +10,15 @@ from gemtrade_data.realtime.quote_book import NO_LIMITS, PriceLimits
 _REFERENCE_SQL = """
 SELECT DISTINCT ON (symbol) symbol, close
 FROM ohlcv_1d
-WHERE date < %s
+JOIN instruments USING (symbol)
+WHERE market = 'vn' AND date < %s
 ORDER BY symbol, date DESC
 """
 
 _SEEDED_SQL = """
-SELECT symbol, ref, ceil, floor FROM reference_prices WHERE trading_date = %s
+SELECT symbol, ref, ceil, floor FROM reference_prices
+JOIN instruments USING (symbol)
+WHERE market = 'vn' AND trading_date = %s
 """
 
 

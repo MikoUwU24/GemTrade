@@ -111,6 +111,29 @@ afterAll(async () => {
   await closeDb(db);
 });
 
+describe("VN calendar reminder market isolation", () => {
+  it("skips US ex-dates even when a stale holding would qualify the user for a VN reminder", async () => {
+    const vnStock = `${PREFIX}VN`;
+    const usStock = `${PREFIX}EQ.US`;
+    const tuesday = "2030-03-12";
+    await createTestInstrument(db, { symbol: vnStock, exchange: "HOSE", kind: "stock" });
+    await db.insertInto("instruments").values({
+      symbol: usStock, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD",
+    }).execute();
+    await db.insertInto("corporate_actions").values([
+      { symbol: vnStock, kind: "cash_dividend", ex_date: tuesday, cash_per_share: 1_000, status: "confirmed", source: "dnse" },
+      { symbol: usStock, kind: "cash_dividend", ex_date: tuesday, cash_per_share: 27, status: "confirmed", source: "yahoo" },
+    ]).execute();
+    const mixedHolder = await holderOf("mixed-calendar", [vnStock, usStock]);
+    const job = createEodJobs({ ...deps, now: () => new Date("2030-03-11T09:00:00Z") })["calendar-reminders"];
+    await job(MONDAY);
+    await job(MONDAY);
+    expect(await calendarNotifications(mixedHolder)).toEqual([
+      { type: "calendar_event", payload: expect.objectContaining({ symbol: vnStock, kind: "ex_date", date: tuesday }) },
+    ]);
+  });
+});
+
 describe("calendar-reminders job (F-24, BR-129)", () => {
   it("reminds a holder on Friday of Monday's ex-date and CW last trading day; ignores conflicts and non-holders", async () => {
     const result = await createEodJobs(deps)["calendar-reminders"](FRIDAY);

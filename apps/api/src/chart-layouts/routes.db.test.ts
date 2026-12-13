@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { CHART_DRAWING_SYMBOLS_MAX, DEFAULT_CHART_LAYOUT, type ChartLayout, type Drawing } from "@gemtrade/contracts";
+import { CHART_DRAWING_SYMBOLS_MAX, DEFAULT_CHART_LAYOUT, SYMBOL_MAX_LENGTH, type ChartLayout, type Drawing } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { createTestFutureContract, createTestInstrument, createVerifiedTestUser, deleteTestInstruments, deleteTestUsers } from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
@@ -102,6 +102,24 @@ it("creates then reads a private layout with the same ETag", async () => {
   expect(found.headers.etag).toBe('"1"');
   expect(found.json()).toMatchObject({ symbol: SYMBOL, version: 1, layout });
   expect((await get(SYMBOL, other.cookie)).statusCode).toBe(HTTP.notFound);
+});
+
+it("saves a dotted US ticker and comparison and rejects overlong layout identifiers", async () => {
+  const { id, cookie } = await user("us-layout");
+  const ticker = "BRK.B.US";
+  const layout = { ...DEFAULT_CHART_LAYOUT, compare: ["AAPL.US", SYMBOL] };
+  await db.insertInto("instruments")
+    .values({ symbol: ticker, exchange: "NYSE", kind: "stock", price_scale: 2, market: "us", currency: "USD" })
+    .execute();
+  try {
+    expect((await put(ticker, layout, { cookie })).statusCode).toBe(HTTP.created);
+    expect((await get(ticker, cookie)).json()).toMatchObject({ symbol: ticker, layout });
+    const tooLong = "A".repeat(SYMBOL_MAX_LENGTH + 1);
+    expect((await get(tooLong, cookie)).statusCode).toBe(HTTP.badRequest);
+  } finally {
+    await db.deleteFrom("chart_layouts").where("user_id", "=", id).where("symbol", "=", ticker).execute();
+    await db.deleteFrom("instruments").where("symbol", "=", ticker).execute();
+  }
 });
 
 it("rejects a stale tab using the current cookie for another user at the same version", async () => {

@@ -16,7 +16,11 @@ export interface WarnLogger {
 function parseFlow(raw: string, context: { readonly symbol: string; readonly log: WarnLogger }): ForeignFlow | null {
   try {
     const parsed = foreignFlowSchema.safeParse(JSON.parse(raw));
-    if (parsed.success) return parsed.data;
+    if (parsed.success) {
+      if (parsed.data.symbol === context.symbol) return parsed.data;
+      context.log.warn({ key: `foreign:${context.symbol}`, symbol: parsed.data.symbol }, "foreign snapshot symbol mismatch; skipped");
+      return null;
+    }
     context.log.warn({ key: `foreign:${context.symbol}`, issues: parsed.error.issues }, "invalid foreign snapshot in Valkey; skipped");
   } catch (error) {
     context.log.warn({ err: error, key: `foreign:${context.symbol}` }, "corrupt foreign snapshot JSON in Valkey; skipped");
@@ -66,6 +70,17 @@ export async function listedStockSymbols(db: Kysely<DB>): Promise<string[]> {
   return rows.map((row) => row.symbol);
 }
 
+export async function filterVnSymbols(db: Kysely<DB>, symbols: readonly string[]): Promise<string[]> {
+  if (symbols.length === 0) return [];
+  const rows = await db.selectFrom("instruments")
+    .select("symbol")
+    .where("symbol", "in", symbols)
+    .where("market", "=", "vn")
+    .execute();
+  const allowed = new Set(rows.map((row) => row.symbol));
+  return symbols.filter((symbol) => allowed.has(symbol));
+}
+
 interface DailyRow {
   readonly symbol: string;
   readonly date: string;
@@ -90,25 +105,31 @@ function toDaily(row: DailyRow): ForeignDaily {
   };
 }
 
-const DAILY_COLUMNS = ["symbol", "date", "buy_volume", "buy_value", "sell_volume", "sell_value", "room_remaining"] as const;
+const DAILY_COLUMNS = ["foreign_flows_daily.symbol", "date", "buy_volume", "buy_value", "sell_volume", "sell_value", "room_remaining"] as const;
+
+function vnDailyFlows(db: Kysely<DB>) {
+  return db
+    .selectFrom("foreign_flows_daily")
+    .innerJoin("instruments", "instruments.symbol", "foreign_flows_daily.symbol")
+    .where("instruments.market", "=", "vn");
+}
 
 export async function listForeignDays(db: Kysely<DB>, symbol: string, days: number): Promise<ForeignDaily[]> {
-  const rows = await db
-    .selectFrom("foreign_flows_daily")
+  const rows = await vnDailyFlows(db)
     .select(DAILY_COLUMNS)
-    .where("symbol", "=", symbol)
+    .where("foreign_flows_daily.symbol", "=", symbol)
     .orderBy("date", "desc")
     .limit(days)
     .execute();
   return rows.map(toDaily);
 }
 
-/** Every stock's row on the latest stored date, as flows stamped at that day's close. */
+/** Every VN stock's row on the latest VN date, stamped at that day's close. */
 export async function latestDailyFlows(db: Kysely<DB>): Promise<{ readonly date: string | null; readonly flows: ForeignFlow[] }> {
-  const latest = await db.selectFrom("foreign_flows_daily").select((eb) => eb.fn.max("date").as("date")).executeTakeFirst();
-  const date = latest?.date ?? null;
-  if (date === null) return { date: null, flows: [] };
-  const rows = await db.selectFrom("foreign_flows_daily").select(DAILY_COLUMNS).where("date", "=", date).execute();
+  const latest = vnDailyFlows(db).select((eb) => eb.fn.max("date").as("date"));
+  const rows = await vnDailyFlows(db).select(DAILY_COLUMNS).where("date", "=", latest).execute();
+  const date = rows[0]?.date;
+  if (date === undefined) return { date: null, flows: [] };
   const ts = Date.parse(`${date}${DAILY_CLOSE_SUFFIX}`);
   return {
     date,

@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import argparse
 import datetime
 import json
 import os
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import nullcontext
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 import psycopg
 import pyarrow.parquet as pq
 import pytest
+import test_season_standings as season
 from conftest import (
     DEFAULT_TEST_DATABASE_URL,
     TRUNCATE_SQL,
@@ -21,6 +25,7 @@ from conftest import (
     seed_us_symbol,
 )
 
+from gemtrade_data import cli
 from gemtrade_data.adapters.corporate_events import CorporateEventSource
 from gemtrade_data.adapters.dnse_catalog import CatalogEntry, DerivativesCatalogSource
 from gemtrade_data.adapters.vietcap_financials import (
@@ -46,10 +51,10 @@ from gemtrade_data.db.repo import (
     upsert_daily_bars,
     upsert_instruments,
 )
-from gemtrade_data.domain import DailyBar, InstrumentInfo
+from gemtrade_data.domain import DailyBar, Exchange, InstrumentInfo
 from gemtrade_data.jobs.alerts_daily import evaluate_daily_alerts, run_alert_housekeeping
 from gemtrade_data.jobs.calendar import build_calendar
-from gemtrade_data.jobs.corporate_actions import Observation
+from gemtrade_data.jobs.corporate_actions import EXPECTED_HEADERS, Observation
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
@@ -73,7 +78,11 @@ from gemtrade_data.jobs.volume_profile import VOLUME_PROFILE_SESSIONS, compute_v
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
 from gemtrade_data.news.store import load_tag_vocabulary
 from gemtrade_data.realtime.dnse_foreign import map_foreign_row
-from gemtrade_data.realtime.reference_prices import load_instruments
+from gemtrade_data.realtime.reference_prices import (
+    load_instruments,
+    load_reference_prices,
+    load_seeded_limits,
+)
 from gemtrade_data.realtime.session_hours import (
     CachedTradingCalendar,
     hose_policy,
@@ -93,6 +102,17 @@ FOREIGN_FIXTURE = Path(__file__).parent / "fixtures" / "dnse" / "foreign_trading
 FOREIGN_ROW = json.loads(FOREIGN_FIXTURE.read_text(encoding="utf-8"))["foreigners"][0]
 
 
+@pytest.fixture(autouse=True)
+def _clean_committed_inputs(db_conn: psycopg.Connection) -> Iterator[None]:
+    # Several jobs commit their inputs. db_conn has already verified the database name.
+    try:
+        yield
+    finally:
+        db_conn.rollback()
+        db_conn.execute(TRUNCATE_SQL)
+        db_conn.commit()
+
+
 def _test_db_url() -> str:
     return os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
 
@@ -108,10 +128,12 @@ def _settings(tmp_path: Path) -> Settings:
     )
 
 
-def _seed_vn_stock(conn: psycopg.Connection, symbol: str = "FPT", exchange: str = "HOSE") -> None:
+def _seed_vn_stock(
+    conn: psycopg.Connection, symbol: str = "FPT", exchange: Exchange = "HOSE"
+) -> None:
     upsert_instruments(
         conn,
-        [InstrumentInfo(symbol, exchange, f"{symbol} Corp", "stock", 0)],  # type: ignore[arg-type]
+        [InstrumentInfo(symbol, exchange, f"{symbol} Corp", "stock", 0)],
     )
 
 
@@ -301,15 +323,20 @@ def test_derivatives_catalog_and_groups_ignore_us(db_conn: psycopg.Connection) -
 
     outcome = seed_derivatives(db_conn, FakeCatalog(), today=VN_DATE)
     assert outcome.status == "success"
+    db_conn.execute(
+        "INSERT INTO instrument_groups(code,symbol) VALUES ('VN30', %s), ('CW:USA', %s)",
+        (us_sym, us_sym),
+    )
     groups_outcome = seed_groups(db_conn, FakeCatalog())
     assert groups_outcome.status == "success"
+    assert groups_outcome.detail["cw_groups"] == 0
 
     assert db_conn.execute(
         "SELECT status FROM instruments WHERE symbol = 'USCW.US'"
     ).fetchone() == ("listed",)
     assert db_conn.execute(
-        "SELECT count(*) FROM instrument_groups WHERE symbol = %s", (us_sym,)
-    ).fetchone() == (0,)
+        "SELECT code FROM instrument_groups WHERE symbol = %s ORDER BY code", (us_sym,)
+    ).fetchall() == [("CW:USA",), ("VN30",)]
 
 
 def test_seed_reference_never_asks_secdef_for_us_symbol(
@@ -695,6 +722,12 @@ def test_portfolio_nav_ignores_us_positions_and_international_accounts(
             (vn_acct, vn_acct, us_sym),
         )
 
+        db_conn.execute(
+            """INSERT INTO portfolio_nav_daily
+                 (account_id, date, currency, cash, market_value, nav, net_flow, twr_index)
+               VALUES (%s, %s, 'USD', 10000000, 0, 10000000, 10000000, 1)""",
+            (intl_acct, VN_DATE_NEXT),
+        )
         # AAPL.US has NO bar in ohlcv_1d; if portfolio_nav read US positions it would skip vn_acct!
         outcome = compute_portfolio_nav(db_conn, VN_DATE)
         assert outcome.status == "success"
@@ -706,11 +739,10 @@ def test_portfolio_nav_ignores_us_positions_and_international_accounts(
         ).fetchone()
         assert nav_row == (Decimal("4500000"), Decimal("9500000"))
         assert db_conn.execute(
-            "SELECT count(*) FROM portfolio_nav_daily WHERE account_id = %s", (intl_acct,)
-        ).fetchone() == (0,)
+            "SELECT date, currency FROM portfolio_nav_daily WHERE account_id = %s", (intl_acct,)
+        ).fetchall() == [(VN_DATE_NEXT, "USD")]
     finally:
         db_conn.rollback()
-        db_conn.execute("DELETE FROM portfolio_nav_daily WHERE date = %s", (VN_DATE,))
         db_conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         db_conn.commit()
 
@@ -718,6 +750,17 @@ def test_portfolio_nav_ignores_us_positions_and_international_accounts(
 def test_volume_profile_ignores_us_bars_and_sessions(db_conn: psycopg.Connection) -> None:
     _seed_vn_stock(db_conn, "FPT")
     us_sym = seed_us_symbol(db_conn, trading_date=VN_DATE, is_trading_day=True)
+
+    db_conn.execute(
+        """INSERT INTO volume_profiles
+               (symbol, minute_of_session, avg_cum_volume, sessions, computed_for)
+           VALUES (%s, 0, 790, 20, %s)""",
+        (us_sym, VN_DATE),
+    )
+    assert compute_volume_profiles(db_conn, VN_DATE).rows == 0
+    assert db_conn.execute(
+        "SELECT avg_cum_volume FROM volume_profiles WHERE symbol = %s", (us_sym,)
+    ).fetchall() == [(790,)]
 
     # 20 VN weekdays ending 2030-04-30, plus an extra US-only bar on a later day.
     days: list[datetime.date] = []
@@ -749,8 +792,8 @@ def test_volume_profile_ignores_us_bars_and_sessions(db_conn: psycopg.Connection
     outcome = compute_volume_profiles(db_conn, run_date)
     assert outcome.detail["symbols"] == 1
     assert db_conn.execute(
-        "SELECT count(*) FROM volume_profiles WHERE symbol = %s", (us_sym,)
-    ).fetchone() == (0,)
+        "SELECT avg_cum_volume FROM volume_profiles WHERE symbol = %s", (us_sym,)
+    ).fetchall() == [(790,)]
     assert db_conn.execute(
         "SELECT avg_cum_volume FROM volume_profiles WHERE symbol = 'FPT' AND minute_of_session = 0"
     ).fetchone() == (1000,)
@@ -817,6 +860,8 @@ def test_realtime_session_hours_ignores_us_trading_calendar(db_conn: psycopg.Con
     replace_calendar(db_conn, VN_DATE, VN_DATE, set(), "test")
     seed_us_symbol(db_conn, trading_date=VN_DATE, is_trading_day=True)
 
+    seed_us_symbol(db_conn, trading_date=VN_DATE_NEXT)
+    assert load_trading_day(db_conn, VN_DATE_NEXT) is None
     assert load_trading_day(db_conn, VN_DATE) is False
     calendar = CachedTradingCalendar(lambda day: load_trading_day(db_conn, day))
     policy = hose_policy(calendar)
@@ -825,96 +870,162 @@ def test_realtime_session_hours_ignores_us_trading_calendar(db_conn: psycopg.Con
     assert in_session(vn_morning, calendar) is False
 
 
-def test_dbt_models_and_build_screener_ignore_us_instruments() -> None:
+def test_dbt_models_and_build_screener_ignore_us_instruments(db_conn: psycopg.Connection) -> None:
     url = _test_db_url()
+    conn = db_conn
     try:
-        conn = psycopg.connect(url, autocommit=False, connect_timeout=3)
-    except psycopg.OperationalError as exc:
-        pytest.skip(f"test database unreachable ({exc}); run `pnpm db:test:prepare`")
-    with conn:
-        try:
-            conn.execute("DROP SCHEMA IF EXISTS gold CASCADE")
-            conn.execute(TRUNCATE_SQL)
-            upsert_instruments(
-                conn,
-                [
-                    InstrumentInfo("VNINDEX", "INDEX", "VN-Index", "index", 2),
-                    InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0),
-                ],
-            )
-            us_sym = seed_us_symbol(conn, trading_date=VN_DATE, is_trading_day=True)
-            # Also seed a US index symbol to verify benchmark_daily only reads market='vn'.
+        conn.execute("DROP SCHEMA IF EXISTS gold CASCADE")
+        upsert_instruments(
+            conn,
+            [
+                InstrumentInfo("VNINDEX", "INDEX", "VN-Index", "index", 2),
+                InstrumentInfo("FPT", "HOSE", "FPT Corp", "stock", 0),
+            ],
+        )
+        us_sym = seed_us_symbol(conn, trading_date=VN_DATE, is_trading_day=True)
+        # Also seed a US index symbol to verify benchmark_daily only reads market='vn'.
+        conn.execute(
+            """
+            INSERT INTO instruments
+              (symbol, exchange, name, kind, price_scale, status, market, currency)
+            VALUES ('HNXINDEX', 'NYSE', 'S&P 500', 'index', 2, 'listed', 'us', 'USD')
+            """
+        )
+        upsert_daily_bars(
+            conn,
+            [
+                DailyBar("VNINDEX", VN_DATE, 125000, 126000, 124500, 125500, 1000, "test"),
+                DailyBar("FPT", VN_DATE, 45000, 46000, 44500, 45500, 1000, "test"),
+                DailyBar(us_sym, VN_DATE, 18000, 18500, 17900, 18200, 500, "test"),
+                DailyBar("HNXINDEX", VN_DATE, 500000, 501000, 499000, 500500, 1000, "test"),
+            ],
+        )
+        for sym in ("FPT", us_sym):
             conn.execute(
-                """
-                INSERT INTO instruments
-                  (symbol, exchange, name, kind, price_scale, status, market, currency)
-                VALUES ('SPX.US', 'NYSE', 'S&P 500', 'index', 2, 'listed', 'us', 'USD')
-                """
+                "INSERT INTO company_profiles (symbol, company_type, issue_shares, source)"
+                " VALUES (%s, 'normal', 1000000, 'vietcap')",
+                (sym,),
             )
-            upsert_daily_bars(
-                conn,
-                [
-                    DailyBar("VNINDEX", VN_DATE, 125000, 126000, 124500, 125500, 1000, "test"),
-                    DailyBar("FPT", VN_DATE, 45000, 46000, 44500, 45500, 1000, "test"),
-                    DailyBar(us_sym, VN_DATE, 18000, 18500, 17900, 18200, 500, "test"),
-                    DailyBar("SPX.US", VN_DATE, 500000, 501000, 499000, 500500, 1000, "test"),
-                ],
-            )
-            for sym in ("FPT", us_sym):
-                conn.execute(
-                    "INSERT INTO company_profiles (symbol, company_type, issue_shares, source)"
-                    " VALUES (%s, 'normal', 1000000, 'vietcap')",
-                    (sym,),
-                )
-                conn.execute(
-                    "INSERT INTO financial_statements ("
-                    " symbol, period_type, fiscal_year, fiscal_quarter,"
-                    " statement, item_code, value"
-                    ") VALUES (%s, 'quarter', 2030, 1, 'income_statement', 'isa22', 500000000)",
-                    (sym,),
-                )
-            # An old US cash dividend must not make VN dividend_coverage appear >= 365 days.
             conn.execute(
-                """
-                INSERT INTO corporate_actions
-                  (symbol, kind, ex_date, cash_per_share, source, status)
-                VALUES
-                  (%s, 'cash_dividend', %s, 25, 'manual', 'manual')
-                """,
-                (us_sym, VN_DATE - datetime.timedelta(days=400)),
+                "INSERT INTO financial_statements ("
+                " symbol, period_type, fiscal_year, fiscal_quarter,"
+                " statement, item_code, value"
+                ") VALUES (%s, 'quarter', 2030, 1, 'income_statement', 'isa22', 500000000)",
+                (sym,),
             )
-            conn.commit()
+        # An old US cash dividend must not make VN dividend_coverage appear >= 365 days.
+        conn.execute(
+            """
+            INSERT INTO corporate_actions
+              (symbol, kind, ex_date, cash_per_share, source, status)
+            VALUES
+              (%s, 'cash_dividend', %s, 25, 'manual', 'manual')
+            """,
+            (us_sym, VN_DATE - datetime.timedelta(days=400)),
+        )
+        conn.commit()
+        settings = Settings.from_env({"DATABASE_URL": url})
+        screener_outcome = build_screener(settings)
+        assert screener_outcome.status == "success"
+        bench_res = run_dbt(["build", "--select", "+benchmark_daily"], url)
+        assert bench_res.success is True, bench_res.failed_nodes
+        assert conn.execute(
+            "SELECT symbol FROM gold.screener_snapshot ORDER BY symbol"
+        ).fetchall() == [("FPT",)]
+        assert conn.execute(
+            "SELECT symbol FROM gold.screener_snapshot_history ORDER BY symbol"
+        ).fetchall() == [("FPT",)]
+        assert conn.execute(
+            "SELECT count(*) FROM gold.int_technicals WHERE symbol = %s", (us_sym,)
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT count(*) FROM gold.int_fundamentals_ttm WHERE symbol = %s", (us_sym,)
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT count(*) FROM gold.stg_quarterly_items WHERE symbol = %s", (us_sym,)
+        ).fetchone() == (0,)
+        assert conn.execute(
+            "SELECT dividend_ttm_per_share FROM gold.screener_snapshot WHERE symbol = 'FPT'"
+        ).fetchone() == (None,)
+        assert conn.execute(
+            "SELECT symbol FROM gold.benchmark_daily ORDER BY symbol"
+        ).fetchall() == [("VNINDEX",)]
+    finally:
+        conn.rollback()
+        conn.execute("DROP SCHEMA IF EXISTS gold CASCADE")
+        conn.commit()
 
-            settings = Settings.from_env({"DATABASE_URL": url})
-            screener_outcome = build_screener(settings)
-            assert screener_outcome.status == "success"
 
-            bench_res = run_dbt(["build", "--select", "+benchmark_daily"], url)
-            assert bench_res.success is True, bench_res.failed_nodes
+def test_vn_instrument_updates_do_not_reclassify_us_stock(db_conn: psycopg.Connection) -> None:
+    us_sym = seed_us_symbol(db_conn)
+    assert upsert_instruments(db_conn, [InstrumentInfo(us_sym, "HOSE", "bad", "stock", 0)]) == 0
+    assert db_conn.execute(
+        "SELECT market, exchange, price_scale FROM instruments WHERE symbol = %s", (us_sym,)
+    ).fetchone() == ("us", "NASDAQ", 2)
 
-            assert conn.execute(
-                "SELECT symbol FROM gold.screener_snapshot ORDER BY symbol"
-            ).fetchall() == [("FPT",)]
-            assert conn.execute(
-                "SELECT symbol FROM gold.screener_snapshot_history ORDER BY symbol"
-            ).fetchall() == [("FPT",)]
-            assert conn.execute(
-                "SELECT count(*) FROM gold.int_technicals WHERE symbol = %s", (us_sym,)
-            ).fetchone() == (0,)
-            assert conn.execute(
-                "SELECT count(*) FROM gold.int_fundamentals_ttm WHERE symbol = %s", (us_sym,)
-            ).fetchone() == (0,)
-            assert conn.execute(
-                "SELECT count(*) FROM gold.stg_quarterly_items WHERE symbol = %s", (us_sym,)
-            ).fetchone() == (0,)
-            assert conn.execute(
-                "SELECT dividend_ttm_per_share FROM gold.screener_snapshot WHERE symbol = 'FPT'"
-            ).fetchone() == (None,)
-            assert conn.execute(
-                "SELECT symbol FROM gold.benchmark_daily ORDER BY symbol"
-            ).fetchall() == [("VNINDEX",)]
-        finally:
-            conn.rollback()
-            conn.execute("DROP SCHEMA IF EXISTS gold CASCADE")
-            conn.execute(TRUNCATE_SQL)
-            conn.commit()
+
+def test_reference_loaders_ignore_us_data(db_conn: psycopg.Connection) -> None:
+    us_sym = seed_us_symbol(db_conn)
+    _seed_vn_stock(db_conn)
+    for symbol in ("FPT", us_sym):
+        upsert_daily_bars(db_conn, [DailyBar(symbol, VN_DATE, 110, 115, 95, 104, 20, "test")])
+        db_conn.execute(
+            """INSERT INTO reference_prices (symbol, trading_date, ref, ceil, floor, source)
+               VALUES (%s, %s, 104, 110, 98, 'test')""",
+            (symbol, VN_DATE_NEXT),
+        )
+    assert load_reference_prices(db_conn, VN_DATE_NEXT) == {"FPT": 104}
+    assert list(load_seeded_limits(db_conn, VN_DATE_NEXT)) == ["FPT"]
+
+
+def test_vn_stream_plan_excludes_us_before_seeding(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    us_sym = seed_us_symbol(db_conn)
+    _seed_vn_stock(db_conn)
+    with (
+        patch.object(cli, "connect", return_value=nullcontext(db_conn)),
+        patch.object(cli, "seed_missing_references") as seed,
+    ):
+        market = cli.load_vn_market(_settings(tmp_path), ["FPT", us_sym], trading_date=VN_DATE)
+        assert market.symbols == ["FPT"]
+        assert market.standby_symbols == ["FPT"]
+        assert seed.call_args.args[1] == ["FPT"]
+
+
+def test_vn_manual_actions_skip_us(db_conn: psycopg.Connection, tmp_path: Path) -> None:
+    us_sym = seed_us_symbol(db_conn)
+    _seed_vn_stock(db_conn)
+    path = tmp_path / "manual.csv"
+    path.write_text(
+        ",".join(EXPECTED_HEADERS)
+        + "\n"
+        + "".join(f"{symbol},cash_dividend,{VN_DATE},,,10,,,note\n" for symbol in ("FPT", us_sym)),
+        encoding="utf-8",
+    )
+    result = cli._import_corporate_actions(db_conn, argparse.Namespace(file=path))
+    assert result.status == "success"
+    assert db_conn.execute("SELECT symbol FROM corporate_action_observations").fetchall() == [
+        ("FPT",)
+    ]
+    assert db_conn.execute("SELECT symbol FROM corporate_actions").fetchall() == [("FPT",)]
+
+
+def test_vn_competition_eligibility_excludes_us_fills(db_conn: psycopg.Connection) -> None:
+    us_sym = seed_us_symbol(db_conn)
+    _seed_vn_stock(db_conn, "SEA01")
+    _seed_vn_stock(db_conn, "SEA02")
+    user_id = _create_user(db_conn)
+    season_id = season._create_season(db_conn, f"isolation-{uuid.uuid4().hex[:8]}")
+    try:
+        account_id = season._create_entry(db_conn, season_id, user_id)
+        season._seed_nav_series(db_conn, account_id, [(season.DAY_1, 100, 100, Decimal("1.0"))])
+        season._seed_fills(db_conn, account_id, ["SEA01", "SEA02", "SEA01", "SEA02", us_sym])
+        season.compute_season_standings(db_conn, season.DAY_1)
+        result = season._fetch_standings(db_conn, season_id, season.DAY_1)
+        assert result[user_id][3:] == (4, 2, False)
+    finally:
+        db_conn.rollback()
+        db_conn.execute("DELETE FROM seasons WHERE id = %s", (season_id,))
+        db_conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
+        db_conn.commit()
