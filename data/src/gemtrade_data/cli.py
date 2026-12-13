@@ -529,7 +529,12 @@ def load_vn_market(
         requested = [symbol for symbol in requested if not is_us_symbol(symbol)]
         if not requested:
             raise ValueError("DNSE requires at least one Vietnamese symbol")
-        if standby_requested is not None:
+    if standby_requested is not None:
+        excluded_standby = [s for s in standby_requested if is_us_symbol(s)]
+        if excluded_standby:
+            _LOGGER.warning(
+                "DNSE ignoring international standby symbols: %s", ", ".join(excluded_standby)
+            )
             standby_requested = [s for s in standby_requested if not is_us_symbol(s)]
             if not standby_requested:
                 raise ValueError("--standby-symbols requires at least one Vietnamese symbol")

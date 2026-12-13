@@ -992,6 +992,15 @@ def test_vn_stream_plan_excludes_us_before_seeding(
         assert market.standby_symbols == ["FPT"]
         assert seed.call_args.args[1] == ["FPT"]
 
+        standby_market = cli.load_vn_market(
+            _settings(tmp_path),
+            ["FPT"],
+            trading_date=VN_DATE,
+            standby_requested=["FPT", us_sym.lower()],
+        )
+        assert standby_market.symbols == ["FPT"]
+        assert standby_market.standby_symbols == ["FPT"]
+
 
 def test_vn_manual_actions_skip_us(db_conn: psycopg.Connection, tmp_path: Path) -> None:
     us_sym = seed_us_symbol(db_conn)

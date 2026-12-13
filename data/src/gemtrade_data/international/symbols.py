@@ -4,4 +4,4 @@ US_SUFFIX = ".US"
 
 
 def is_us_symbol(symbol: str) -> bool:
-    return symbol.endswith(US_SUFFIX)
+    return symbol.upper().endswith(US_SUFFIX)
