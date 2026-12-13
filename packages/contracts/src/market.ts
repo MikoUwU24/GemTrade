@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
-import { freshnessSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
+import { currencySchema, freshnessSchema, marketSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
 const BARS_LIMIT_MAX = 5000;
 const BARS_LIMIT_DEFAULT = 1000;
@@ -92,12 +92,17 @@ export const futureDetailSchema = z.object({
   multiplier: z.number().int(),
 });
 
+export const priceClassSchema = z.enum(["realtime", "delayed"]);
+
 export const instrumentDetailSchema = instrumentSchema.extend({
   liveSymbol: z
     .string()
     .describe(
       "Code the realtime channels (q:, bar:) and /quotes rows are keyed by: the front-month contract for VN30F1M/VN30F2M, otherwise equal to symbol",
     ),
+  market: marketSchema.optional(),
+  currency: currencySchema.optional(),
+  priceClass: priceClassSchema.optional(),
   cw: cwDetailSchema.optional(),
   future: futureDetailSchema.optional(),
 });
@@ -260,6 +265,7 @@ export type InstrumentsResponse = z.infer<typeof instrumentsResponseSchema>;
 export type CwDetail = z.infer<typeof cwDetailSchema>;
 export type FutureDetail = z.infer<typeof futureDetailSchema>;
 export type InstrumentDetail = z.infer<typeof instrumentDetailSchema>;
+export type PriceClass = z.infer<typeof priceClassSchema>;
 export type QuotesQuery = z.infer<typeof quotesQuerySchema>;
 export type QuoteWithFreshness = z.infer<typeof quoteWithFreshnessSchema>;
 export type QuotesResponse = z.infer<typeof quotesResponseSchema>;

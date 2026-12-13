@@ -11,6 +11,7 @@ interface Attachment {
 export function createAttachedDrawingLayer({ chart, series, candleKeys }: Attachment, create: DrawingLayerFactory) {
   let drawings: readonly Drawing[] = [];
   let locked = false;
+  let timeZone: string | undefined;
   let inner = create(chart, series, candleKeys);
   const callbacks = new Set<(drawings: readonly Drawing[]) => void>();
   const record = (next: readonly Drawing[]) => {
@@ -20,6 +21,7 @@ export function createAttachedDrawingLayer({ chart, series, candleKeys }: Attach
   let unsubscribe = inner.onChange(record);
   const port: DrawingLayer = {
     setDrawings(next) { drawings = next; inner.setDrawings(next); },
+    setTimeZone(next) { timeZone = next; inner.setTimeZone?.(next); },
     startTool(kind) { inner.startTool(kind); },
     cancelTool() { inner.cancelTool(); },
     removeSelected() { inner.removeSelected(); },
@@ -34,6 +36,7 @@ export function createAttachedDrawingLayer({ chart, series, candleKeys }: Attach
       unsubscribe();
       inner.dispose();
       inner = create(chart, nextSeries, candleKeys);
+      if (timeZone !== undefined) inner.setTimeZone?.(timeZone);
       inner.setDrawings(drawings);
       inner.setLocked(locked);
       unsubscribe = inner.onChange(record);

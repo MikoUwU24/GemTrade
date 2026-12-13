@@ -14,13 +14,20 @@ interface BadgesProperties {
   readonly drawings: readonly Drawing[];
   readonly candles: readonly Candle[];
   readonly surface: Pick<ChartSurface, "timeToX" | "priceToY" | "onViewportChange">;
+  readonly timeZone?: string | undefined;
 }
 
-export function AdjustedDrawingBadges({ adjustedSince, drawings, candles, surface }: BadgesProperties) {
+export function AdjustedDrawingBadges({
+  adjustedSince,
+  drawings,
+  candles,
+  surface,
+  timeZone = MARKET_TIME_ZONE.vn,
+}: BadgesProperties) {
   const [, redraw] = useReducer((revision: number) => revision + 1, 0);
   const project = useMemo(
-    () => createDrawingProjection(candles.map(({ time }) => time), MARKET_TIME_ZONE.vn),
-    [candles],
+    () => createDrawingProjection(candles.map(({ time }) => time), timeZone),
+    [candles, timeZone],
   );
   useEffect(() => {
     redraw();

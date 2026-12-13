@@ -1,9 +1,15 @@
-import { MAX_WATCHLISTS, type Watchlist, type WatchlistItem } from "@gemtrade/contracts";
+import { MARKET_CURRENCY, MAX_WATCHLISTS, splitMarketSymbol, type Watchlist, type WatchlistItem } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { formatMoney } from "../format/money";
+import { FreshnessBadge, FreshPrice } from "../international/FreshnessBadge";
+import { SourceAttribution } from "../international/SourceAttribution";
+import { createScaledPriceFormatter } from "../lib/format-number";
+import { useSeedQuotes } from "../market/use-seed-quotes";
+import { useQuote } from "../realtime/use-quote";
 import { useCreateWatchlist, useIsSavingWatchlist, useSaveWatchlist } from "./use-watchlists";
 
 const LIST_LIMIT_HINT = `Tối đa ${MAX_WATCHLISTS} danh sách`;
@@ -16,6 +22,11 @@ interface WatchlistRowProperties {
 function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
   const { mutate: saveList } = useSaveWatchlist();
   const isSaving = useIsSavingWatchlist();
+  const quote = useQuote(item.symbol);
+  const market = item.market ?? splitMarketSymbol(item.symbol).market;
+  const currency = item.currency ?? MARKET_CURRENCY[market];
+  const freshness = item.freshness ?? quote?.freshness;
+  const formatUsPrice = useCallback((value: number) => formatMoney(value, currency), [currency]);
   const handleRemove = useCallback(
     () =>
       saveList({
@@ -24,23 +35,43 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
       }),
     [saveList, watchlist, item.symbol],
   );
+  const vnPrice =
+    market === "vn" && quote && quote.px > 0
+      ? createScaledPriceFormatter(item.priceScale ?? 0)(quote.px)
+      : null;
 
   return (
-    <li className="flex items-center justify-between gap-2 text-sm">
-      <Link to="/symbol/$symbol" params={{ symbol: item.symbol }} className="font-medium hover:underline">
-        {item.symbol}
-      </Link>
-      {!item.tradable && <span className="text-xs text-muted-foreground">Không còn giao dịch</span>}
-      <Button variant="ghost" size="icon-xs" aria-label={`Xóa ${item.symbol}`} disabled={isSaving} onClick={handleRemove}>
-        <X />
-      </Button>
+    <li className="flex flex-wrap items-center justify-between gap-2 text-sm">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Link to="/symbol/$symbol" params={{ symbol: item.symbol }} className="font-medium hover:underline">
+          {item.symbol}
+        </Link>
+        <span className="text-xs text-muted-foreground">{currency}</span>
+        <FreshnessBadge freshness={freshness} market={market} />
+        {!item.tradable && <span className="text-xs text-muted-foreground">Không còn giao dịch</span>}
+      </div>
+      <div className="flex items-center gap-1.5 tabular-nums">
+        {market === "us" && quote && (
+          <FreshPrice
+            price={quote.px > 0 ? quote.px : null}
+            freshness={freshness}
+            formatPrice={formatUsPrice}
+            className="text-xs font-medium"
+          />
+        )}
+        {vnPrice !== null && <span className="text-xs font-medium">{vnPrice}</span>}
+        <Button variant="ghost" size="icon-xs" aria-label={`Xóa ${item.symbol}`} disabled={isSaving} onClick={handleRemove}>
+          <X />
+        </Button>
+      </div>
     </li>
   );
 }
 
 function WatchlistItems({ watchlist }: { readonly watchlist: Watchlist }) {
-  if (watchlist.items.length === 0) return <p className="text-sm text-muted-foreground">Danh sách trống.</p>;
   const items = [...watchlist.items].sort((first, second) => first.position - second.position);
+  useSeedQuotes(items.map((item) => item.symbol).join(","));
+  if (items.length === 0) return <p className="text-sm text-muted-foreground">Danh sách trống.</p>;
   return (
     <ul className="flex flex-col gap-1">
       {items.map((item) => (
@@ -102,6 +133,8 @@ interface WatchlistPanelProperties {
 
 export function WatchlistPanel({ watchlists, active, onSelect }: WatchlistPanelProperties) {
   const handleSelect = useCallback((event: ChangeEvent<HTMLSelectElement>) => onSelect(event.target.value), [onSelect]);
+  const hasInternational =
+    active?.items.some((item) => (item.market ?? splitMarketSymbol(item.symbol).market) === "us") ?? false;
   return (
     <section aria-label="Danh sách theo dõi" className="flex flex-col gap-3">
       {active && (
@@ -119,6 +152,7 @@ export function WatchlistPanel({ watchlists, active, onSelect }: WatchlistPanelP
             ))}
           </select>
           <WatchlistItems watchlist={active} />
+          {hasInternational && <SourceAttribution />}
         </>
       )}
       <NewWatchlistForm isAtLimit={watchlists.length >= MAX_WATCHLISTS} onCreated={onSelect} />

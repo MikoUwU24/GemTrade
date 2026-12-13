@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { freshnessSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
+import { currencySchema, freshnessSchema, marketSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const MAX_WATCHLISTS = 10;
 export const MAX_WATCHLIST_SYMBOLS = 100;
@@ -13,6 +13,9 @@ export const watchlistItemSchema = z.object({
   position: z.int().nonnegative(),
   tradable: z.boolean(),
   freshness: freshnessSchema.optional(),
+  market: marketSchema.optional(),
+  currency: currencySchema.optional(),
+  priceScale: z.int().nonnegative().optional(),
 });
 
 export const watchlistSchema = z.object({

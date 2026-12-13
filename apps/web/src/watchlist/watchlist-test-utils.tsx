@@ -11,6 +11,8 @@ import { render } from "@testing-library/react";
 import { ApiProvider } from "../api/context";
 import { createFakeClient, type FakeRoute } from "../auth/test-utils";
 import { ToastProvider } from "../components/Toaster";
+import { createMarketStore } from "../realtime/market-store";
+import { RealtimeProvider } from "../realtime/RealtimeProvider";
 import { SymbolWatchlist } from "./SymbolWatchlist";
 
 export const LIST_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -42,9 +44,11 @@ export function renderSymbolWatchlist(routes: readonly FakeRoute[]) {
   render(
     <ApiProvider client={fake.client}>
       <QueryClientProvider client={queryClient}>
-        <ToastProvider>
-          <RouterProvider router={router} />
-        </ToastProvider>
+        <RealtimeProvider store={createMarketStore()}>
+          <ToastProvider>
+            <RouterProvider router={router} />
+          </ToastProvider>
+        </RealtimeProvider>
       </QueryClientProvider>
     </ApiProvider>,
   );

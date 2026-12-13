@@ -3,7 +3,7 @@ import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
 import { toHeikinAshi, type Candle, type IndicatorSeries } from "../../chart-data";
-import type { ChartType, Drawing, TickTable } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type ChartType, type Drawing, type TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
 import { OrderLineHandles } from "./overlay/OrderLineHandles";
 import { DrawingToolbar } from "./layout/DrawingToolbar";
@@ -52,11 +52,13 @@ interface PriceChartProperties {
   readonly adjustedSince: Readonly<Record<string, string>>;
   readonly symbol: string;
   readonly comparison: readonly CompareCandles[];
+  readonly timeZone?: string | undefined;
 }
 
 export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, pendingIds, conditionalOrders,
   onCancelOrder, onCancelConditional, replaceableIds, tickTable, onReplaceOrder, onReplaceConditional,
-  drawings, updateLayout, chartType, symbol, comparison, layoutReady, adjustedSince }: PriceChartProperties) {
+  drawings, updateLayout, chartType, symbol, comparison, layoutReady, adjustedSince,
+  timeZone = MARKET_TIME_ZONE.vn }: PriceChartProperties) {
   const chartContainer = useRef<HTMLDivElement>(null);
   const surface = useChartSurface(chartContainer);
   const { theme } = useTheme();
@@ -69,6 +71,9 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
   useEffect(() => {
     surface?.setPriceScale(priceScale);
   }, [surface, priceScale]);
+  useEffect(() => {
+    surface?.setTimeZone?.(timeZone);
+  }, [surface, timeZone]);
   useEffect(() => {
     surface?.setChartType(chartType);
     surface?.setCandles(chartType === "heikin_ashi" ? toHeikinAshi(candles) : candles);
@@ -84,7 +89,7 @@ export function PriceChart({ candles, series, priceScale, onCrosshair, overlay, 
     {drawingLayer && layoutReady && <DrawingToolbar layer={drawingLayer} drawingCount={drawings.length} />}
     <div className="relative">
       <div ref={chartContainer} className="h-[420px] w-full lg:h-[calc(100vh-300px)] lg:min-h-[480px]" />
-      {surface && <AdjustedDrawingBadges surface={surface} candles={candles} drawings={drawings} adjustedSince={adjustedSince} />}
+      {surface && <AdjustedDrawingBadges surface={surface} candles={candles} drawings={drawings} adjustedSince={adjustedSince} timeZone={timeZone} />}
       {surface && <OrderLineHandles surface={surface} lines={overlay.lines} pendingIds={pendingIds} conditionalOrders={conditionalOrders}
         onCancelOrder={onCancelOrder} onCancelConditional={onCancelConditional} replaceableIds={replaceableIds}
         tickTable={tickTable} priceScale={priceScale} onReplaceOrder={onReplaceOrder} onReplaceConditional={onReplaceConditional} />}

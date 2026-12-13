@@ -31,6 +31,8 @@ export interface ChartSurface {
   setPalette(palette: ChartPalette): void;
   /** Number of decimals prices are shown with on the price axis (the instrument's priceScale). */
   setPriceScale(priceScale: number): void;
+  /** Exchange IANA timezone used to map bar timestamps to chart wall-clock time. */
+  setTimeZone?(timeZone: string): void;
   setChartType(type: ChartType): void;
   setCompare(series: readonly CompareSeries[]): void;
   firstVisibleTime(): string | null;

@@ -1,26 +1,89 @@
-import type { Quote } from "@gemtrade/contracts";
+import type { Currency, Market, QuoteWithFreshness } from "@gemtrade/contracts";
+import { useMemo } from "react";
+import { formatMoney } from "../../format/money";
+import { canRenderFreshPrice, FreshnessBadge, FreshPrice } from "../../international/FreshnessBadge";
 import { createScaledPriceFormatter, formatNumber } from "../../lib/format-number";
 import { quoteTexts } from "../../market/format-quote";
 import { LimitScale } from "../../market/LimitScale";
 import { priceColor, priceColorClass } from "../board/price-color";
 
 interface QuoteHeaderProperties {
-  readonly quote: Quote;
+  readonly quote: QuoteWithFreshness;
   readonly priceScale: number;
+  readonly market?: Market | undefined;
+  readonly currency?: Currency | undefined;
 }
 
-function statRows(quote: Quote, priceScale: number): readonly (readonly [string, string])[] {
+function statRows(
+  quote: QuoteWithFreshness,
+  priceScale: number,
+  showPrices: boolean,
+): readonly (readonly [string, string])[] {
   const formatPrice = createScaledPriceFormatter(priceScale);
-  const priceOrDash = (value: number) => (value > 0 ? formatPrice(value) : "—");
+  const priceOrDash = (value: number) => (showPrices && value > 0 ? formatPrice(value) : "—");
   return [
     ["Mở cửa", priceOrDash(quote.open)],
     ["Cao", priceOrDash(quote.high)],
     ["Thấp", priceOrDash(quote.low)],
-    ["Khối lượng", formatNumber(quote.vol)],
+    ["Khối lượng", showPrices ? formatNumber(quote.vol) : "—"],
   ];
 }
 
-export function QuoteHeader({ quote, priceScale }: QuoteHeaderProperties) {
+function StatList({ rows }: { readonly rows: readonly (readonly [string, string])[] }) {
+  return (
+    <dl className="flex flex-wrap gap-x-5 gap-y-1">
+      {rows.map(([label, value]) => (
+        <div key={label}>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="text-sm">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function UsQuoteHeader({
+  quote,
+  priceScale,
+  currency,
+}: {
+  readonly quote: QuoteWithFreshness;
+  readonly priceScale: number;
+  readonly currency: Currency;
+}) {
+  const fresh = canRenderFreshPrice(quote.freshness);
+  const formatPrice = useMemo(() => (value: number) => formatMoney(value, currency), [currency]);
+  const texts = quoteTexts(quote, priceScale);
+  const colorClass = fresh && quote.px > 0 ? priceColorClass(priceColor(quote.px, quote)) : "";
+  const price = quote.px > 0 ? quote.px : null;
+
+  return (
+    <>
+      <div className="flex flex-col gap-1">
+        <p className={`flex items-baseline gap-3 ${colorClass}`}>
+          <FreshPrice
+            price={price}
+            freshness={quote.freshness}
+            formatPrice={formatPrice}
+            className="text-4xl font-semibold tracking-tight"
+          />
+          {fresh && quote.px > 0 && (
+            <span className="text-sm font-semibold whitespace-nowrap">
+              {texts.change} ({texts.changePercent})
+            </span>
+          )}
+        </p>
+        <FreshnessBadge freshness={quote.freshness} market="us" />
+      </div>
+      <StatList rows={statRows(quote, priceScale, fresh)} />
+    </>
+  );
+}
+
+export function QuoteHeader({ quote, priceScale, market, currency }: QuoteHeaderProperties) {
+  if (market === "us") {
+    return <UsQuoteHeader quote={quote} priceScale={priceScale} currency={currency ?? "USD"} />;
+  }
   const texts = quoteTexts(quote, priceScale);
   const colorClass = priceColorClass(priceColor(quote.px, quote));
   return (
@@ -34,14 +97,7 @@ export function QuoteHeader({ quote, priceScale }: QuoteHeaderProperties) {
       <div className="w-full sm:w-72">
         <LimitScale quote={quote} priceScale={priceScale} />
       </div>
-      <dl className="flex flex-wrap gap-x-5 gap-y-1">
-        {statRows(quote, priceScale).map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs text-muted-foreground">{label}</dt>
-            <dd className="text-sm">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <StatList rows={statRows(quote, priceScale, true)} />
     </>
   );
 }

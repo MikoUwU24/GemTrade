@@ -1,4 +1,5 @@
 import {
+  MARKET_TIME_ZONE,
   SYMBOL_MAX_LENGTH,
   barsQuerySchema,
   barsResponseSchema,
@@ -9,6 +10,7 @@ import {
   quotesQuerySchema,
   quotesResponseSchema,
   sessionResponseSchema,
+  type Market,
   type Timeframe,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -23,6 +25,7 @@ import {
   findInstrumentDetail,
   isIntradayTimeframe,
   loadBars,
+  resolveUsPriceClass,
   searchInstruments,
 } from "./queries.js";
 import { loadQuotesSnapshot, loadSessionStatus, readLatestQuoteTimestamp, vnTradingDate } from "./quotes.js";
@@ -60,10 +63,17 @@ function validateRangeParameter(value: string | undefined, tf: Timeframe, name: 
   }
 }
 
-function barsCacheControl(to: string | undefined, tf: Timeframe, now: Date): string {
+function barsCacheControl(options: {
+  readonly to: string | undefined;
+  readonly tf: Timeframe;
+  readonly now: Date;
+  readonly market: Market;
+}): string {
+  const { to, tf, now, market } = options;
   if (to === undefined) return "no-store";
-  const today = vnTradingDate(now);
-  const toDate = isIntradayTimeframe(tf) ? vnTradingDate(new Date(Number(to))) : to;
+  const timeZone = MARKET_TIME_ZONE[market];
+  const today = vnTradingDate(now, timeZone);
+  const toDate = isIntradayTimeframe(tf) ? vnTradingDate(new Date(Number(to)), timeZone) : to;
   return toDate < today ? "public, max-age=86400" : "no-store";
 }
 
@@ -74,7 +84,7 @@ function registerBarsRoute(app: MarketApp, { db, clock }: MarketRoutesOptions): 
       schema: {
         summary: "Intraday, daily, weekly or monthly OHLCV bars, oldest first",
         querystring: barsQuerySchema,
-        response: { 200: barsResponseSchema, 404: problemSchema, ...PROBLEM_RESPONSES },
+        response: { 200: barsResponseSchema, 404: problemSchema, 422: problemSchema, ...PROBLEM_RESPONSES },
       },
     },
     async (request, reply) => {
@@ -84,8 +94,17 @@ function registerBarsRoute(app: MarketApp, { db, clock }: MarketRoutesOptions): 
       const symbol = request.query.symbol.toUpperCase();
       const found = await findInstrument(db, symbol);
       if (found === undefined) throw new InstrumentNotFound(symbol);
-      const bars = await loadBars(db, { symbol: found.actualSymbol, tf, from, to, limit });
-      void reply.header("Cache-Control", barsCacheControl(to, tf, clock()));
+      const priceClass = found.market === "us" ? await resolveUsPriceClass(db, found.actualSymbol) : undefined;
+      const bars = await loadBars(db, {
+        symbol: found.actualSymbol,
+        tf,
+        from,
+        to,
+        limit,
+        market: found.market,
+        priceClass,
+      });
+      void reply.header("Cache-Control", barsCacheControl({ to, tf, now: clock(), market: found.market }));
       return { symbol, priceScale: found.instrument.priceScale, timeframe: tf, bars };
     },
   );

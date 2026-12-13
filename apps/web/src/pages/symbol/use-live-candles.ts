@@ -1,4 +1,4 @@
-import type { Bar1m, Timeframe } from "@gemtrade/contracts";
+import type { Bar1m, PriceClass, Timeframe } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useApi } from "../../api/context";
@@ -95,6 +95,8 @@ export interface UseLiveCandlesOptions {
   readonly tf: Timeframe;
   readonly baseCandles: readonly Candle[] | undefined;
   readonly priceScale: number;
+  readonly timeZone?: string | undefined;
+  readonly priceClass?: PriceClass | undefined;
 }
 
 export interface LiveCandlesResult {
@@ -121,11 +123,13 @@ function useMergedOneMinuteCandles(
 }
 
 export function useLiveCandles(options: UseLiveCandlesOptions): LiveCandlesResult {
-  const { symbol, liveSymbol, tf, priceScale } = options;
+  const { symbol, liveSymbol, tf, priceScale, timeZone, priceClass } = options;
+  const isDelayed = priceClass === "delayed";
   const isOneMinute = tf === "1m";
+  const effectiveLiveSymbol = isDelayed ? "" : liveSymbol;
   // Every timeframe listens to bar:{sym}:1m; higher ones fold it into their forming bucket.
-  const liveBar = useLiveBar(liveSymbol);
-  const closedBars = useClosedBars(liveSymbol);
+  const liveBar = useLiveBar(effectiveLiveSymbol);
+  const closedBars = useClosedBars(effectiveLiveSymbol);
   const bucket = useLiveBucketCandles({
     symbol,
     tf: isOneMinute ? null : tf,
@@ -133,6 +137,8 @@ export function useLiveCandles(options: UseLiveCandlesOptions): LiveCandlesResul
     priceScale,
     liveBar,
     closedBars,
+    timeZone,
+    priceClass,
   });
   const oneMinute = useOneMinuteCandles({ ...options, liveBar, closedBars });
   return isOneMinute ? oneMinute : bucket;
@@ -144,8 +150,8 @@ function useOneMinuteCandles(
     readonly closedBars: readonly Bar1m[];
   },
 ): LiveCandlesResult {
-  const { symbol, tf, priceScale, liveBar, closedBars } = options;
-  const isOneMinute = tf === "1m";
+  const { symbol, tf, priceScale, liveBar, closedBars, priceClass } = options;
+  const isOneMinute = tf === "1m" && priceClass !== "delayed";
   const [gapCandles, setGapCandles] = useState<readonly Candle[]>([]);
   const latestCandlesReference = useRef<readonly Candle[]>([]);
 

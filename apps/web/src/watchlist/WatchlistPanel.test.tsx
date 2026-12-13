@@ -178,3 +178,87 @@ describe("WatchlistPanel list", () => {
     expect(send).not.toHaveBeenCalledWith("GET", WATCHLISTS_URL);
   });
 });
+
+const AS_OF = "2026-06-15T19:30:00Z";
+const MIXED_WATCHLIST = {
+  ...makeWatchlist(),
+  items: [
+    { symbol: "FPT", position: 0, tradable: true, market: "vn" as const, currency: "VND" as const, priceScale: 0 },
+    {
+      symbol: "AAPL.US",
+      position: 1,
+      tradable: true,
+      market: "us" as const,
+      currency: "USD" as const,
+      priceScale: 2,
+      freshness: { class: "delayed" as const, asOf: AS_OF },
+    },
+  ],
+};
+const LOST_WATCHLIST = {
+  ...makeWatchlist(),
+  items: [
+    {
+      symbol: "AAPL.US",
+      position: 0,
+      tradable: true,
+      market: "us" as const,
+      currency: "USD" as const,
+      priceScale: 2,
+      freshness: { class: "lost" as const, asOf: AS_OF },
+    },
+  ],
+};
+
+describe("WatchlistPanel mixed VN + US (F-31)", () => {
+  it("renders currency, FreshnessBadge, scaled/money prices, and SourceAttribution on mixed VN + US rows", async () => {
+    renderSymbolWatchlist([
+      verifiedMe,
+      listRoute(MIXED_WATCHLIST),
+      route("GET", "/quotes?symbols=FPT%2CAAPL.US", () => ({
+        session: "CLOSED",
+        priceScales: { FPT: 0, "AAPL.US": 2 },
+        quotes: [
+          {
+            v: 1, sym: "FPT", ts: 0, px: 45_000, ref: 45_000, ceil: 48_150, floor: 41_850,
+            open: 45_000, high: 45_000, low: 45_000, chg: 0, chgPct: 0, vol: 1000, bid: [], ask: [], session: "CLOSED",
+          },
+          {
+            v: 1, sym: "AAPL.US", ts: 0, px: 33_865, ref: 33_500, ceil: 0, floor: 0,
+            open: 33_600, high: 34_000, low: 33_400, chg: 365, chgPct: 1.09, vol: 1000, bid: [], ask: [], session: "CLOSED",
+            freshness: { class: "delayed", asOf: AS_OF },
+          },
+        ],
+      })),
+    ]);
+
+    expect(await screen.findByRole("link", { name: "AAPL.US" })).toBeTruthy();
+    expect(screen.getByText("VND")).toBeTruthy();
+    expect(screen.getByText("USD")).toBeTruthy();
+    expect(screen.getByText("Trễ ~15 phút · giá lúc 15:30 (ET)")).toBeTruthy();
+    expect(await screen.findByText("45.000")).toBeTruthy();
+    expect(await screen.findByText(/338,65/)).toBeTruthy();
+    expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();
+  });
+
+  it("hides US numeric price when freshness is lost or missing (BR-174)", async () => {
+    renderSymbolWatchlist([
+      verifiedMe,
+      listRoute(LOST_WATCHLIST),
+      route("GET", "/quotes?symbols=AAPL.US", () => ({
+        session: "CLOSED",
+        priceScales: { "AAPL.US": 2 },
+        quotes: [
+          {
+            v: 1, sym: "AAPL.US", ts: 0, px: 33_865, ref: 33_500, ceil: 0, floor: 0,
+            open: 0, high: 0, low: 0, chg: 0, chgPct: 0, vol: 0, bid: [], ask: [], session: "CLOSED",
+            freshness: { class: "lost", asOf: AS_OF },
+          },
+        ],
+      })),
+    ]);
+
+    expect(await screen.findByText("Mất dữ liệu")).toBeTruthy();
+    expect(screen.queryByText(/338,65/)).toBeNull();
+  });
+});

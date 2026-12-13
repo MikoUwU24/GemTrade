@@ -27,6 +27,12 @@ export function barsQuery(api: ApiClient, { symbol, tf, limit }: BarsQuery) {
   };
 }
 
-export function useBars(symbol: string, tf: Timeframe, limit: number) {
-  return useQuery(barsQuery(useApi(), { symbol, tf, limit }));
+export function useBars(
+  request: BarsQuery,
+  options?: { readonly enabled?: boolean | undefined },
+) {
+  return useQuery({
+    ...barsQuery(useApi(), request),
+    enabled: options?.enabled ?? true,
+  });
 }

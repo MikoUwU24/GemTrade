@@ -1,13 +1,22 @@
 import {
   INTRADAY_TIMEFRAMES,
+  currencySchema,
   isContinuousFuturesAlias,
+  marketSchema,
   type Bar,
+  type Currency,
   type Instrument,
   type InstrumentDetail,
+  type Market,
+  type PriceClass,
   type Timeframe,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { type Kysely, sql } from "kysely";
+
+import { ProblemError } from "../problem.js";
+
+const HTTP_UNPROCESSABLE = 422;
 
 export interface BarsRequest {
   readonly symbol: string;
@@ -15,6 +24,8 @@ export interface BarsRequest {
   readonly from?: string | undefined;
   readonly to?: string | undefined;
   readonly limit: number;
+  readonly market?: Market | undefined;
+  readonly priceClass?: PriceClass | undefined;
 }
 
 export interface InstrumentSearch {
@@ -56,31 +67,53 @@ export async function resolveActualSymbol(db: Kysely<DB>, symbol: string): Promi
   return row?.symbol ?? symbol;
 }
 
+export interface FoundInstrument {
+  readonly instrument: Instrument;
+  readonly actualSymbol: string;
+  readonly market: Market;
+  readonly currency: Currency;
+}
+
 export async function findInstrument(
   db: Kysely<DB>,
   symbol: string,
-): Promise<{ readonly instrument: Instrument; readonly actualSymbol: string } | undefined> {
+): Promise<FoundInstrument | undefined> {
   const actualSymbol = await resolveActualSymbol(db, symbol);
   const row = await db
     .selectFrom("instruments")
-    .select(["symbol", "exchange", "name", "kind", "price_scale as priceScale"])
+    .select(["symbol", "exchange", "name", "kind", "price_scale as priceScale", "market", "currency"])
     .where("symbol", "=", actualSymbol)
     .executeTakeFirst();
   if (row === undefined) return undefined;
   return {
-    instrument: { ...row, symbol },
+    instrument: {
+      symbol,
+      exchange: row.exchange,
+      name: row.name,
+      kind: row.kind,
+      priceScale: row.priceScale,
+    },
     actualSymbol,
+    market: marketSchema.parse(row.market),
+    currency: currencySchema.parse(row.currency),
   };
 }
 
-export async function findInstrumentDetail(
+export async function resolveUsPriceClass(db: Kysely<DB>, symbol: string): Promise<PriceClass> {
+  const row = await db
+    .selectFrom("instrument_groups")
+    .select("symbol")
+    .where("code", "=", "US_REALTIME")
+    .where("symbol", "=", symbol)
+    .executeTakeFirst();
+  return row === undefined ? "delayed" : "realtime";
+}
+
+async function attachDerivativeDetail(
   db: Kysely<DB>,
-  symbol: string,
-): Promise<InstrumentDetail | undefined> {
-  const resolved = await findInstrument(db, symbol);
-  if (resolved === undefined) return undefined;
-  const { actualSymbol } = resolved;
-  const instrument = { ...resolved.instrument, liveSymbol: actualSymbol };
+  actualSymbol: string,
+  instrument: InstrumentDetail,
+): Promise<InstrumentDetail> {
   if (instrument.kind === "cw") {
     const cw = await db
       .selectFrom("cw_details")
@@ -94,12 +127,7 @@ export async function findInstrumentDetail(
       ])
       .where("symbol", "=", actualSymbol)
       .executeTakeFirst();
-    if (cw !== undefined) {
-      return {
-        ...instrument,
-        cw: { ...cw, conversionRatio: Number(cw.conversionRatio) },
-      };
-    }
+    return cw === undefined ? instrument : { ...instrument, cw: { ...cw, conversionRatio: Number(cw.conversionRatio) } };
   }
   if (instrument.kind === "future") {
     const future = await db
@@ -112,11 +140,27 @@ export async function findInstrumentDetail(
       ])
       .where("symbol", "=", actualSymbol)
       .executeTakeFirst();
-    if (future !== undefined) {
-      return { ...instrument, future };
-    }
+    return future === undefined ? instrument : { ...instrument, future };
   }
   return instrument;
+}
+
+export async function findInstrumentDetail(
+  db: Kysely<DB>,
+  symbol: string,
+): Promise<InstrumentDetail | undefined> {
+  const resolved = await findInstrument(db, symbol);
+  if (resolved === undefined) return undefined;
+  const { actualSymbol, market, currency } = resolved;
+  const priceClass = market === "us" ? await resolveUsPriceClass(db, actualSymbol) : undefined;
+  const instrument: InstrumentDetail = {
+    ...resolved.instrument,
+    liveSymbol: actualSymbol,
+    market,
+    currency,
+    ...(priceClass === undefined ? {} : { priceClass }),
+  };
+  return attachDerivativeDetail(db, actualSymbol, instrument);
 }
 
 function escapeLikePattern(text: string): string {
@@ -183,23 +227,16 @@ async function loadBucketedBars(
   return rows.toReversed();
 }
 
-async function loadIntradayBars(
-  db: Kysely<DB>,
-  request: BarsRequest & { readonly tf: IntradayTimeframe },
-): Promise<Bar[]> {
-  const { symbol, tf, from, to, limit } = request;
-  const tableName = INTRADAY_TABLES[tf];
-  const fromDate = from === undefined ? null : new Date(Number(from));
-  const toDate = to === undefined ? null : new Date(Number(to));
-  const rows = await db
-    .selectFrom(tableName)
-    .select(["ts", "open", "high", "low", "close", "volume"])
-    .where("symbol", "=", symbol)
-    .$if(fromDate !== null, (query) => query.where("ts", ">=", fromDate as Date))
-    .$if(toDate !== null, (query) => query.where("ts", "<=", toDate as Date))
-    .orderBy("ts", "desc")
-    .limit(limit)
-    .execute();
+interface IntradayRow {
+  readonly ts: Date | null;
+  readonly open: number | null;
+  readonly high: number | null;
+  readonly low: number | null;
+  readonly close: number | null;
+  readonly volume: number | null;
+}
+
+function mapIntradayRows(rows: readonly IntradayRow[]): Bar[] {
   return rows.toReversed().flatMap((row) => {
     if (
       row.ts === null ||
@@ -224,9 +261,86 @@ async function loadIntradayBars(
   });
 }
 
+async function loadIntradayBars(
+  db: Kysely<DB>,
+  request: BarsRequest & { readonly tf: IntradayTimeframe },
+): Promise<Bar[]> {
+  const { symbol, tf, from, to, limit } = request;
+  const tableName = INTRADAY_TABLES[tf];
+  const fromDate = from === undefined ? null : new Date(Number(from));
+  const toDate = to === undefined ? null : new Date(Number(to));
+  const rows = await db
+    .selectFrom(tableName)
+    .select(["ts", "open", "high", "low", "close", "volume"])
+    .where("symbol", "=", symbol)
+    .$if(fromDate !== null, (query) => query.where("ts", ">=", fromDate as Date))
+    .$if(toDate !== null, (query) => query.where("ts", "<=", toDate as Date))
+    .orderBy("ts", "desc")
+    .limit(limit)
+    .execute();
+  return mapIntradayRows(rows);
+}
+
+async function loadDelayed15mBars(db: Kysely<DB>, request: BarsRequest): Promise<Bar[]> {
+  const { symbol, from, to, limit } = request;
+  const fromDate = from === undefined ? null : new Date(Number(from));
+  const toDate = to === undefined ? null : new Date(Number(to));
+  const rows = await db
+    .selectFrom("ohlcv_15m_delayed")
+    .select(["ts", "open", "high", "low", "close", "volume"])
+    .where("symbol", "=", symbol)
+    .$if(fromDate !== null, (query) => query.where("ts", ">=", fromDate as Date))
+    .$if(toDate !== null, (query) => query.where("ts", "<=", toDate as Date))
+    .orderBy("ts", "desc")
+    .limit(limit)
+    .execute();
+  return mapIntradayRows(rows);
+}
+
+async function loadDelayed1hBars(db: Kysely<DB>, request: BarsRequest): Promise<Bar[]> {
+  const { symbol, from, to, limit } = request;
+  const fromDate = from === undefined ? null : new Date(Number(from));
+  const toDate = to === undefined ? null : new Date(Number(to));
+  const { rows } = await sql<IntradayRow>`
+    SELECT time_bucket('1 hour'::interval, ts) AS ts,
+           first(open, ts) AS open,
+           max(high) AS high,
+           min(low) AS low,
+           last(close, ts) AS close,
+           sum(volume)::bigint AS volume
+    FROM ohlcv_15m_delayed
+    WHERE symbol = ${symbol}
+      AND (${fromDate}::timestamptz IS NULL OR ts >= ${fromDate}::timestamptz)
+      AND (${toDate}::timestamptz IS NULL OR ts <= ${toDate}::timestamptz)
+    GROUP BY 1
+    ORDER BY 1 DESC
+    LIMIT ${limit}
+  `.execute(db);
+  return mapIntradayRows(rows);
+}
+
+async function loadDelayedIntradayBars(
+  db: Kysely<DB>,
+  request: BarsRequest & { readonly tf: IntradayTimeframe },
+): Promise<Bar[]> {
+  if (request.tf === "1m" || request.tf === "5m") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "INSTRUMENT_MARKET_UNSUPPORTED",
+      `Delayed US instrument ${request.symbol} does not support ${request.tf} bars; use 15m or higher.`,
+    );
+  }
+  return request.tf === "15m" ? loadDelayed15mBars(db, request) : loadDelayed1hBars(db, request);
+}
+
 export async function loadBars(db: Kysely<DB>, request: BarsRequest): Promise<Bar[]> {
-  const { tf } = request;
-  if (isIntradayTimeframe(tf)) return loadIntradayBars(db, { ...request, tf });
+  const { tf, market, priceClass } = request;
+  if (isIntradayTimeframe(tf)) {
+    if (market === "us" && priceClass === "delayed") {
+      return loadDelayedIntradayBars(db, { ...request, tf });
+    }
+    return loadIntradayBars(db, { ...request, tf });
+  }
   if (tf === "1D") return loadDailyBars(db, request);
   return loadBucketedBars(db, { ...request, tf });
 }
