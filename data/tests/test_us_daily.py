@@ -14,7 +14,10 @@ import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, TRUNCATE_SQL
 
 from gemtrade_data import cli
+from gemtrade_data.adapters.base import SourceAuthError, SourceUnavailable
+from gemtrade_data.db.job_runs import run_job
 from gemtrade_data.international.alpaca_client import AlpacaBar
+from gemtrade_data.international.delayed_poller import PollOutcome
 from gemtrade_data.international.yahoo_client import YahooClient
 from gemtrade_data.jobs import us_daily as us_daily_module
 from gemtrade_data.jobs.calendar_markets import MarketCalendarRow, upsert_market_calendar
@@ -167,8 +170,6 @@ def test_sync_us_daily_one_symbol_failure_logs_skips_marks_partial_and_records_j
         YahooClient(transport=httpx.MockTransport(handler)) as yahoo,
         caplog.at_level("WARNING"),
     ):
-        from gemtrade_data.db.job_runs import run_job
-
         outcome = run_job(
             db_conn,
             "sync_us_daily",
@@ -308,3 +309,209 @@ def test_sync_us_daily_backfills_missing_15m_delayed_bars_for_previous_session(
     # Also verify CLI parser recognizes `sync-us-daily`.
     parsed = cli._parse_args(["sync-us-daily"])
     assert parsed.command == "sync-us-daily"
+
+
+class _FailingAlpacaClient:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    async def bars(
+        self,
+        symbols: Sequence[str],
+        timeframe: str,
+        start: datetime,
+        end: datetime,
+        feed: str = "sip",
+    ) -> dict[str, list[AlpacaBar]]:
+        del symbols, timeframe, start, end, feed
+        raise self._exc
+
+
+def _seed_prev_us_session(db_conn: psycopg.Connection) -> None:
+    prev_day = date(2026, 12, 11)
+    opens_at = datetime(2026, 12, 11, 9, 30, tzinfo=ET).astimezone(UTC)
+    closes_at = datetime(2026, 12, 11, 16, 0, tzinfo=ET).astimezone(UTC)
+    upsert_market_calendar(
+        db_conn,
+        [MarketCalendarRow("us", prev_day, True, opens_at, closes_at, "test")],
+    )
+
+
+@pytest.mark.db
+@pytest.mark.parametrize(
+    ("mode", "expected_delayed_prefix"),
+    [
+        ("auth_error", "failed:"),
+        ("unavailable", "failed"),
+        ("partial", "partial"),
+        ("psycopg_error", "failed:"),
+    ],
+)
+def test_sync_us_daily_delayed_backfill_failure_marks_partial_and_logs_warning(
+    db_conn: psycopg.Connection,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mode: str,
+    expected_delayed_prefix: str,
+) -> None:
+    _seed_us_instruments(db_conn, ("AAPL.US", "NASDAQ", "stock"))
+    _seed_prev_us_session(db_conn)
+    aapl_payload = _load_fixture("chart_aapl_1d.json")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=aapl_payload)
+
+    alpaca: Any
+    if mode == "auth_error":
+        alpaca = _FailingAlpacaClient(SourceAuthError("invalid alpaca credentials"))
+    elif mode == "unavailable":
+        alpaca = _FailingAlpacaClient(SourceUnavailable("alpaca 503"))
+    elif mode == "partial":
+        alpaca = _FakeAlpacaClient({})
+
+        async def _partial_backfill(*_args: Any, **_kwargs: Any) -> PollOutcome:
+            return PollOutcome(
+                status="partial",
+                requested=2,
+                bars_fetched=1,
+                bars_written=1,
+                symbols_ok=1,
+                symbols_failed=1,
+                market_status="closed",
+            )
+
+        monkeypatch.setattr(us_daily_module, "backfill_delayed_session", _partial_backfill)
+    else:
+        alpaca = _FakeAlpacaClient({})
+
+        async def _db_error_backfill(*_args: Any, **_kwargs: Any) -> PollOutcome:
+            raise psycopg.OperationalError("simulated delayed db error")
+
+        monkeypatch.setattr(us_daily_module, "backfill_delayed_session", _db_error_backfill)
+
+    with (
+        YahooClient(transport=httpx.MockTransport(handler)) as yahoo,
+        caplog.at_level("WARNING", logger="gemtrade_data.jobs.us_daily"),
+    ):
+        outcome = run_job(
+            db_conn,
+            "sync_us_daily",
+            f"2026-12-12-{mode}",
+            lambda: sync_us_daily(
+                db_conn,
+                yahoo=yahoo,
+                now=datetime(2026, 12, 12, 0, 30, tzinfo=UTC),
+                sleep=lambda _s: None,
+                alpaca_client=alpaca,
+            ),
+        )
+
+    assert outcome.status == "partial"
+    assert outcome.rows == 3
+    assert str(outcome.detail["delayed_status"]).startswith(expected_delayed_prefix)
+    us_daily_warnings = [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.name == "gemtrade_data.jobs.us_daily" and rec.levelname == "WARNING"
+    ]
+    assert us_daily_warnings, f"expected warning from gemtrade_data.jobs.us_daily for mode={mode}"
+    job_row = db_conn.execute(
+        "SELECT status, rows FROM job_runs WHERE job = 'sync_us_daily' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert job_row == ("partial", 3)
+
+
+@pytest.mark.db
+def test_sync_us_daily_rejects_non_usd_and_missing_currency_charts(
+    db_conn: psycopg.Connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _seed_us_instruments(
+        db_conn,
+        ("AAPL.US", "NASDAQ", "stock"),
+        ("GBP.US", "NYSE", "stock"),
+        ("NOCURR.US", "NYSE", "stock"),
+    )
+    aapl_payload = _load_fixture("chart_aapl_1d.json")
+    gbp_payload = json.loads(json.dumps(aapl_payload))
+    gbp_payload["chart"]["result"][0]["meta"]["currency"] = "GBp"
+    nocorr_payload = json.loads(json.dumps(aapl_payload))
+    nocorr_payload["chart"]["result"][0]["meta"].pop("currency", None)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sym = request.url.path.rsplit("/", 1)[-1]
+        if sym == "GBP":
+            return httpx.Response(200, json=gbp_payload)
+        if sym == "NOCURR":
+            return httpx.Response(200, json=nocorr_payload)
+        return httpx.Response(200, json=aapl_payload)
+
+    with (
+        YahooClient(transport=httpx.MockTransport(handler)) as yahoo,
+        caplog.at_level("WARNING", logger="gemtrade_data.jobs.us_daily"),
+    ):
+        outcome = sync_us_daily(
+            db_conn,
+            yahoo=yahoo,
+            now=datetime(2026, 12, 12, 0, 30, tzinfo=UTC),
+            sleep=lambda _s: None,
+        )
+
+    assert outcome.status == "partial"
+    assert outcome.rows == 3
+    assert outcome.detail["symbols_ok"] == 1
+    assert outcome.detail["symbols_failed"] == ["GBP.US", "NOCURR.US"]
+    assert "GBP.US" in caplog.text
+    assert "NOCURR.US" in caplog.text
+    assert db_conn.execute("SELECT count(*) FROM ohlcv_1d WHERE symbol = 'AAPL.US'").fetchone() == (
+        3,
+    )
+    assert db_conn.execute("SELECT count(*) FROM ohlcv_1d WHERE symbol = 'GBP.US'").fetchone() == (
+        0,
+    )
+    assert db_conn.execute(
+        "SELECT count(*) FROM ohlcv_1d WHERE symbol = 'NOCURR.US'"
+    ).fetchone() == (0,)
+
+
+@pytest.mark.db
+def test_sync_us_daily_empty_daily_bars_logs_warning_with_symbol_yahoo_and_start_date(
+    db_conn: psycopg.Connection,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _seed_us_instruments(
+        db_conn,
+        ("AAPL.US", "NASDAQ", "stock"),
+        ("GSPC.US", "INDEX", "index"),
+    )
+    aapl_payload = _load_fixture("chart_aapl_1d.json")
+    empty_gspc_payload = json.loads(json.dumps(_load_fixture("chart_gspc_1d.json")))
+    empty_gspc_payload["chart"]["result"][0]["timestamp"] = []
+    empty_gspc_payload["chart"]["result"][0]["indicators"]["quote"] = [{}]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.rsplit("/", 1)[-1] == "^GSPC":
+            return httpx.Response(200, json=empty_gspc_payload)
+        return httpx.Response(200, json=aapl_payload)
+
+    with (
+        YahooClient(transport=httpx.MockTransport(handler)) as yahoo,
+        caplog.at_level("WARNING", logger="gemtrade_data.jobs.us_daily"),
+    ):
+        outcome = sync_us_daily(
+            db_conn,
+            yahoo=yahoo,
+            now=datetime(2026, 12, 12, 0, 30, tzinfo=UTC),
+            sleep=lambda _s: None,
+        )
+
+    assert outcome.status == "success"
+    assert outcome.detail["symbols_empty"] == ["GSPC.US"]
+    us_daily_warnings = [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.name == "gemtrade_data.jobs.us_daily" and rec.levelname == "WARNING"
+    ]
+    assert any(
+        "GSPC.US" in msg and "^GSPC" in msg and "2021-12-12" in msg for msg in us_daily_warnings
+    ), f"expected warning containing symbol, yahoo_sym, and start_date; got {us_daily_warnings!r}"

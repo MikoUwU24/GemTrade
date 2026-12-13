@@ -217,7 +217,7 @@ def _to_daily_bars(
     *,
     start_date: date,
 ) -> list[DailyBar]:
-    if chart.currency is not None and chart.currency != inst.currency:
+    if chart.currency != inst.currency:
         raise ValueError(
             f"currency mismatch for {inst.symbol}: "
             f"expected {inst.currency!r}, got {chart.currency!r}"
@@ -281,17 +281,39 @@ def _backfill_previous_session(
         )
         if not conn.autocommit:
             conn.commit()
-    except (SourceAuthError, SourceUnavailable, redis.exceptions.RedisError) as exc:
+    except (
+        SourceAuthError,
+        SourceUnavailable,
+        redis.exceptions.RedisError,
+        psycopg.Error,
+    ) as exc:
         if not conn.autocommit:
             conn.rollback()
         logger.warning("US previous-session delayed backfill failed: %s", exc)
         return 0, f"failed:{exc}"
+    if outcome.status != "success":
+        logger.warning(
+            "US previous-session delayed backfill finished with status=%s "
+            "(ok=%d, failed=%d, bars_written=%d)",
+            outcome.status,
+            outcome.symbols_ok,
+            outcome.symbols_failed,
+            outcome.bars_written,
+        )
     return outcome.bars_written, outcome.status
 
 
-def _job_status(symbols_ok: int, symbols_failed: Sequence[str]) -> JobStatus:
+def _delayed_backfill_failed(delayed_status: str) -> bool:
+    return delayed_status in ("partial", "failed") or delayed_status.startswith("failed:")
+
+
+def _job_status(
+    symbols_ok: int,
+    symbols_failed: Sequence[str],
+    delayed_status: str,
+) -> JobStatus:
     if not symbols_failed:
-        return "success"
+        return "partial" if _delayed_backfill_failed(delayed_status) else "success"
     return "partial" if symbols_ok > 0 else "failed"
 
 
@@ -353,6 +375,12 @@ def sync_us_daily(
             )
             daily_bars = _to_daily_bars(inst, chart, start_date=start_date)
             if not daily_bars:
+                logger.warning(
+                    "US daily sync returned no bars for %s (%s) from %s; skipping",
+                    inst.symbol,
+                    yahoo_sym,
+                    start_date.isoformat(),
+                )
                 symbols_empty.append(inst.symbol)
                 continue
             with conn.transaction():
@@ -384,7 +412,7 @@ def sync_us_daily(
 
     return JobOutcome(
         rows=bars_written,
-        status=_job_status(symbols_ok, symbols_failed),
+        status=_job_status(symbols_ok, symbols_failed, delayed_status),
         detail={
             "symbols_ok": symbols_ok,
             "symbols_empty": symbols_empty,
