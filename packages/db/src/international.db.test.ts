@@ -343,3 +343,28 @@ describe("corporate_actions yahoo and split", () => {
     expect(row.rows).toEqual([{ kind: "split", kind_class: "shares", source: "yahoo" }]);
   });
 });
+
+describe("wallet_balances schema", () => {
+  it("stores independent wallet currency rows and rejects invalid currencies or negative balances", async () => {
+    for (const currency of ["USD", "EUR", "GBP", "JPY"]) {
+      await sql`
+        INSERT INTO wallet_balances (account_id, currency, available, held)
+        VALUES (${internationalAccountId}, ${currency}, ${POSTING_AMOUNT}, 0)
+      `.execute(database);
+    }
+
+    await expect(
+      sql`
+        INSERT INTO wallet_balances (account_id, currency, available, held)
+        VALUES (${internationalAccountId}, 'VND', 100, 0)
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+
+    await expect(
+      sql`
+        INSERT INTO wallet_balances (account_id, currency, available, held)
+        VALUES (${internationalAccountId}, 'USD', -1, 0)
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+});

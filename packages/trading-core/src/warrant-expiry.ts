@@ -50,7 +50,7 @@ export function warrantSettlementPrice(closes: readonly number[]): number {
   );
 }
 
-/** Compute gross CW cash payout floored to VND. */
+/** Compute gross CW cash payout floored to the paying currency's minor unit. */
 export function warrantPayout(input: {
   readonly settlementPrice: number;
   readonly exercisePrice: number;

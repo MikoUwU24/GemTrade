@@ -1,8 +1,10 @@
 import {
+  type AccountKind,
   BASE_INITIAL_CASH,
   type Currency,
   DERIVATIVES_INITIAL_CASH,
   INITIAL_CASH_BY_KIND,
+  MARKET_CURRENCY,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
@@ -39,7 +41,7 @@ export const RESET_COOLDOWN_MS = 604_800_000;
 export interface LockedAccount {
   readonly id: string;
   readonly userId: string | null;
-  readonly kind: "system" | "base" | "derivatives";
+  readonly kind: "system" | AccountKind;
   readonly purpose: "system" | "personal" | "competition";
   readonly seasonId: string | null;
   readonly periodNo: number;
@@ -132,19 +134,21 @@ export async function lockAccount(
 
 function openingPostingsForKind(
   accountId: string,
-  kind: "base" | "derivatives",
+  kind: AccountKind,
   initialCash: number,
 ) {
-  return kind === "base"
-    ? openingPostings({ accountId, initialCash, cashUnit: basePolicy.cashUnit })
-    : derivativesPolicy.openingPostings({ accountId, initialCash });
+  if (kind === "derivatives") {
+    return derivativesPolicy.openingPostings({ accountId, initialCash });
+  }
+  const cashUnit = kind === "international" ? MARKET_CURRENCY.us : basePolicy.cashUnit;
+  return openingPostings({ accountId, initialCash, cashUnit });
 }
 
 async function postAccountOpeningJournal(
   trx: Transaction<DB>,
   input: {
     readonly accountId: string;
-    readonly kind: "base" | "derivatives";
+    readonly kind: AccountKind;
     readonly initialCash: number;
     readonly now: Date;
   },
@@ -330,7 +334,7 @@ export async function resetAccount(
   return db.transaction().execute(async (trx) => {
     const current = await lockAccount(trx, input.accountId);
     const availableAt = resetAvailableAt(current);
-    if (availableAt === null || current.kind === "system" || current.userId === null) {
+    if (availableAt === null || current.kind === "system" || current.kind === "international" || current.userId === null) {
       throw new AccountNotResettable(input.accountId);
     }
     // Period 1 has no cooldown; its created_at is DB now(), a different clock from wallNow.
