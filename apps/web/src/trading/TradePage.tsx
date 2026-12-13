@@ -32,7 +32,11 @@ function buildTicketContext(detail: AccountDetail, info: TradingInfo, symbol: st
     return { info, cashAvailable: detail.margin.marginAvailable, position: undefined };
   }
   const position = detail.positions.find((item) => item.symbol === symbol);
-  return { info, cashAvailable: detail.cash.available, position };
+  const cashAvailable =
+    detail.kind === "international"
+      ? (detail.wallets.find((wallet) => wallet.currency === "USD")?.available ?? 0)
+      : detail.cash.available;
+  return { info, cashAvailable, position };
 }
 
 function tradingInfoErrorMessage(error: Error, symbol: string): string {

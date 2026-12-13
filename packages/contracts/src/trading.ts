@@ -2,7 +2,8 @@ import { z } from "zod";
 
 import { tickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
-import { SYMBOL_MAX_LENGTH } from "./markets.js";
+import { walletBalanceSchema } from "./international.js";
+import { marketStatusValueSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
@@ -212,9 +213,22 @@ export const derivativesAccountDetailSchema = z.object({
   positions: z.array(futuresPositionSchema),
 });
 
+export const internationalAccountDetailSchema = z.object({
+  kind: z.literal("international"),
+  id: z.uuid(),
+  status: accountStatusSchema,
+  periodNo: z.int().min(1),
+  initialCash: z.int().nonnegative(),
+  wallets: z.array(walletBalanceSchema),
+  navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  positions: z.array(positionSchema),
+  marketStatus: marketStatusValueSchema,
+});
+
 export const accountDetailSchema = z.discriminatedUnion("kind", [
   baseAccountDetailSchema,
   derivativesAccountDetailSchema,
+  internationalAccountDetailSchema,
 ]);
 
 export const tradingInfoSchema = z.object({
@@ -284,6 +298,7 @@ export type BaseAccountDetail = z.infer<typeof baseAccountDetailSchema>;
 export type FuturesPosition = z.infer<typeof futuresPositionSchema>;
 export type Margin = z.infer<typeof marginSchema>;
 export type DerivativesAccountDetail = z.infer<typeof derivativesAccountDetailSchema>;
+export type InternationalAccountDetail = z.infer<typeof internationalAccountDetailSchema>;
 export type AccountDetail = z.infer<typeof accountDetailSchema>;
 export type TradingInfo = z.infer<typeof tradingInfoSchema>;
 export type TradeOrderEvent = z.infer<typeof tradeOrderEventSchema>;

@@ -76,8 +76,11 @@ export async function replaceOrder(
     assertReplaceable(old);
     const cancelled = await closeOrder(trx, { order: old, status: "cancelled", now });
     const context = await loadOrderContext(deps, {
-      symbol: old.symbol, tradingDate, accountKind: "base", unresolvedAlias: false,
+      symbol: old.symbol, tradingDate, accountKind: "base", unresolvedAlias: false, now,
     });
+    if (context.kind !== "vn") {
+      throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_REPLACE_UNSUPPORTED", "Drag-to-reprice is available on base accounts only.");
+    }
     const placed = await placeBaseOrderInTx(trx, {
       account, draft: {
         clientOrderId: request.body.clientOrderId, side: old.side as "buy" | "sell", type: "LO",

@@ -3,6 +3,7 @@ import {
   accountDetailSchema,
   accountResetResponseSchema,
   accountsResponseSchema,
+  openInternationalAccountResponseSchema,
   problemSchema,
   tradingInfoSchema,
 } from "@gemtrade/contracts";
@@ -20,6 +21,7 @@ import { z } from "zod";
 import { requireVerifiedUser } from "../auth/session.js";
 import { ProblemError } from "../problem.js";
 import { loadAccountDetail } from "./account-detail.js";
+import { openPersonalInternationalAccount } from "./international-account.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { resetPersonalAccount } from "./reset-account.js";
 import type { RulesCache } from "./rules-cache.js";
@@ -70,7 +72,7 @@ function registerAccountReadRoutes(app: FastifyInstance, deps: AccountRoutesDeps
     async (request) => {
       const account = await requireOwnedAccount(deps.db, request.params.accountId, request.auth!.userId);
       return loadAccountDetail(
-        { db: deps.db, redis: deps.redis, marketClock: deps.marketClock },
+        { db: deps.db, redis: deps.redis, marketClock: deps.marketClock, log: request.log },
         account,
       );
     },
@@ -142,8 +144,37 @@ function registerTradingInfoRoute(app: FastifyInstance, deps: AccountRoutesDeps)
   );
 }
 
+function registerInternationalAccountRoute(app: FastifyInstance, deps: AccountRoutesDeps): void {
+  const typed = app.withTypeProvider<ZodTypeProvider>();
+  typed.post(
+    "/trading/accounts/international",
+    {
+      preValidation: requireVerifiedUser,
+      schema: {
+        response: {
+          [HTTP_CREATED]: openInternationalAccountResponseSchema,
+          [HTTP_CONFLICT]: problemSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const result = await openPersonalInternationalAccount(
+        {
+          db: deps.db,
+          marketClock: deps.marketClock,
+          rulesCache: deps.rulesCache,
+          log: request.log,
+        },
+        request.auth!.userId,
+      );
+      return reply.code(HTTP_CREATED).send(result);
+    },
+  );
+}
+
 export function registerAccountRoutes(app: FastifyInstance, deps: AccountRoutesDeps): void {
   registerAccountReadRoutes(app, deps);
+  registerInternationalAccountRoute(app, deps);
   registerAccountResetRoute(app, deps);
   registerTradingInfoRoute(app, deps);
 }

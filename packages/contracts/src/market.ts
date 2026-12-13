@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
-import { SYMBOL_MAX_LENGTH } from "./markets.js";
+import { freshnessSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
 const BARS_LIMIT_MAX = 5000;
 const BARS_LIMIT_DEFAULT = 1000;
@@ -102,7 +102,8 @@ export const instrumentDetailSchema = instrumentSchema.extend({
   future: futureDetailSchema.optional(),
 });
 
-export const QUOTE_GROUP_PATTERN = /^(VN30|HOSE|HNX|UPCOM|CW|FUT|watchlist:[0-9a-fA-F-]{36})$/;
+export const QUOTE_GROUP_PATTERN =
+  /^(VN30|HOSE|HNX|UPCOM|CW|FUT|US_UNIVERSE|US_REALTIME|NYSE|NASDAQ|watchlist:[0-9a-fA-F-]{36})$/;
 
 export const quotesQuerySchema = z
   .object({
@@ -111,14 +112,18 @@ export const quotesQuerySchema = z
       .string()
       .regex(QUOTE_GROUP_PATTERN)
       .optional()
-      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | watchlist:{id}"),
+      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | US_UNIVERSE | US_REALTIME | NYSE | NASDAQ | watchlist:{id}"),
   })
   .refine((query) => (query.symbols !== undefined) !== (query.group !== undefined), {
     message: "Provide exactly one of symbols or group",
   });
 
+export const quoteWithFreshnessSchema = quoteSchema.extend({
+  freshness: freshnessSchema.optional(),
+});
+
 export const quotesResponseSchema = z.object({
-  quotes: z.array(quoteSchema),
+  quotes: z.array(quoteWithFreshnessSchema),
   session: sessionPhaseSchema,
   priceScales: z.record(z.string(), z.number().int()).optional(),
 });
@@ -256,6 +261,7 @@ export type CwDetail = z.infer<typeof cwDetailSchema>;
 export type FutureDetail = z.infer<typeof futureDetailSchema>;
 export type InstrumentDetail = z.infer<typeof instrumentDetailSchema>;
 export type QuotesQuery = z.infer<typeof quotesQuerySchema>;
+export type QuoteWithFreshness = z.infer<typeof quoteWithFreshnessSchema>;
 export type QuotesResponse = z.infer<typeof quotesResponseSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type ProblemCode = z.infer<typeof problemCodeSchema>;

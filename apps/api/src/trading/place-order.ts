@@ -1,6 +1,19 @@
-import type { AccountKind, Order, OrderPlaceBody } from "@gemtrade/contracts";
+import {
+  type AccountKind,
+  MARKET_TIME_ZONE,
+  type Order,
+  type OrderPlaceBody,
+  type OrderSide,
+  type OrderType,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { basePolicy, derivativesPolicy, orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
+import {
+  type InternationalPolicy,
+  orderRequestFingerprint,
+  type PriceLimits,
+  type RuleSet,
+  tradingDateOf,
+} from "@gemtrade/trading-core";
 import {
   AccountLockTimeout,
   checkAccountCanTrade,
@@ -11,13 +24,16 @@ import {
   loadLastTradingDate,
   loadPriceLimits,
   loadTradableInstrument,
+  type LoadedInstrument,
   lockAccount,
   type LockedAccount,
   placeBaseOrderInTx,
+  placeInternationalOrderInTx,
   resolveFuturesAlias,
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
+import { readMarketStatus, readSymbolFreshnessClass } from "../market/freshness.js";
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
@@ -28,7 +44,8 @@ import {
   conditionalExpiryDate,
   legsOf,
 } from "./conditional-orders.js";
-import { readMarketPhase } from "./market-phase.js";
+import { policyForAccount } from "./international-account.js";
+import { marketPhase } from "./market-phase.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
 import { publishOrderPlaced } from "./publish.js";
@@ -38,6 +55,7 @@ import { toOrderDto } from "./views.js";
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_SERVICE_UNAVAILABLE = 503;
+const US_UNIVERSE_GROUP = "US_UNIVERSE";
 
 export interface PlaceOrderRequest {
   readonly accountId: string;
@@ -61,61 +79,179 @@ async function lockAccountOrThrow(trx: Transaction<DB>, accountId: string) {
   }
 }
 
-export async function loadOrderContext(
-  deps: TradingDeps,
-  input: { readonly symbol: string; readonly tradingDate: string; readonly accountKind: AccountKind; readonly unresolvedAlias: boolean },
-) {
-  if (input.unresolvedAlias) {
+interface LoadOrderContextInput {
+  readonly symbol: string;
+  readonly tradingDate: string;
+  readonly accountKind: AccountKind;
+  readonly unresolvedAlias: boolean;
+  readonly now?: Date;
+  readonly side?: OrderSide;
+  readonly orderType?: OrderType;
+}
+
+interface InternationalOrderPrefetch {
+  readonly kind: "international";
+  readonly instrument: LoadedInstrument;
+  readonly rules: RuleSet;
+  readonly phase: Awaited<ReturnType<typeof marketPhase>>;
+  readonly limits: Pick<PriceLimits, "ref">;
+  readonly policy: InternationalPolicy;
+}
+
+interface VnOrderPrefetch {
+  readonly kind: "vn";
+  readonly instrument: LoadedInstrument;
+  readonly rules: RuleSet;
+  readonly phase: Awaited<ReturnType<typeof marketPhase>>;
+  readonly limits: PriceLimits;
+}
+
+type OrderContext = VnOrderPrefetch | InternationalOrderPrefetch;
+
+async function assertUsBasketForBuy(db: Kysely<DB>, symbol: string, side: OrderSide): Promise<void> {
+  if (side !== "buy") return;
+  const member = await db
+    .selectFrom("instrument_groups")
+    .select("symbol")
+    .where("code", "=", US_UNIVERSE_GROUP)
+    .where("symbol", "=", symbol)
+    .executeTakeFirst();
+  if (member === undefined) {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
-      "ORDER_CONTRACT_UNRESOLVED",
-      `No live futures contract for ${input.symbol} on ${input.tradingDate}.`,
+      "ORDER_INSTRUMENT_OUT_OF_BASKET",
+      `Instrument ${symbol} is outside the ${US_UNIVERSE_GROUP} basket; only sells of held positions are allowed.`,
     );
+  }
+}
+
+function assertUsHealthGates(input: {
+  readonly symbol: string;
+  readonly phase: Awaited<ReturnType<typeof marketPhase>>;
+  readonly marketStatus: Awaited<ReturnType<typeof readMarketStatus>>;
+  readonly freshnessClass: Awaited<ReturnType<typeof readSymbolFreshnessClass>>;
+}): void {
+  if (input.phase !== "CONT") {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_SESSION_CLOSED", `US market session is closed (${input.phase}).`);
+  }
+  if (input.marketStatus === "degraded") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "ORDER_MARKET_DEGRADED",
+      "US market data feed is degraded; new orders are temporarily rejected.",
+    );
+  }
+  if (input.freshnessClass === "lost") {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_PRICE_LOST", `Price feed for ${input.symbol} is lost; order rejected.`);
+  }
+}
+
+async function loadInternationalOrderContext(
+  deps: TradingDeps,
+  input: {
+    readonly instrument: LoadedInstrument;
+    readonly tradingDate: string;
+    readonly now: Date;
+    readonly side: OrderSide;
+    readonly orderType: OrderType;
+    readonly policy: InternationalPolicy;
+  },
+): Promise<InternationalOrderPrefetch> {
+  const { instrument, tradingDate, now, side, orderType, policy } = input;
+  const [rules, phase, marketStatus, freshnessClass, latestPrice] = await Promise.all([
+    deps.rules.forDate(tradingDate),
+    marketPhase({ db: deps.db, redis: deps.redis, log: deps.log }, { market: "us", exchange: instrument.exchange, now }),
+    readMarketStatus(deps.redis, "us", deps.log),
+    readSymbolFreshnessClass(deps.redis, instrument.symbol, deps.log),
+    deps.db.selectFrom("latest_prices").select("close").where("symbol", "=", instrument.symbol).executeTakeFirst(),
+  ]);
+
+  assertUsHealthGates({ symbol: instrument.symbol, phase, marketStatus, freshnessClass });
+  await assertUsBasketForBuy(deps.db, instrument.symbol, side);
+
+  const latestClose = latestPrice?.close ?? null;
+  if (orderType === "MKT" && (latestClose === null || latestClose <= 0)) {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_PRICE_LOST", `No latest price available for ${instrument.symbol}; MKT order rejected.`);
+  }
+  return { kind: "international", instrument, rules, phase, limits: { ref: latestClose ?? 0 }, policy };
+}
+
+function assertAccountMarketCompatibility(accountKind: AccountKind, instrument: LoadedInstrument): void {
+  if (accountKind !== "international") {
+    assertVnInstrument(instrument);
+    return;
+  }
+  if (instrument.market !== "us") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "INSTRUMENT_MARKET_UNSUPPORTED",
+      `Instrument ${instrument.symbol} is in market "${instrument.market}"; international accounts trade US instruments only.`,
+    );
+  }
+}
+
+async function loadVnOrderContext(
+  deps: TradingDeps,
+  input: { readonly instrument: LoadedInstrument; readonly tradingDate: string; readonly now: Date },
+): Promise<VnOrderPrefetch> {
+  const { instrument, tradingDate, now } = input;
+  const phaseMarket = instrument.kind === "future" ? "DERIVATIVES" : instrument.exchange;
+  const [rules, phase] = await Promise.all([
+    deps.rules.forDate(tradingDate),
+    marketPhase({ db: deps.db, redis: deps.redis, log: deps.log }, { market: "vn", exchange: phaseMarket, now }),
+  ]);
+  const limits = await loadPriceLimits(deps.db, { instrument, tradingDate, rules });
+  if (limits === null) {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "ORDER_PRICE_LIMITS_UNAVAILABLE",
+      `Price limits are unavailable for ${instrument.symbol} on ${tradingDate}.`,
+    );
+  }
+  return { kind: "vn", instrument, rules, phase, limits };
+}
+
+export async function loadOrderContext(
+  deps: TradingDeps,
+  input: LoadOrderContextInput,
+): Promise<OrderContext> {
+  if (input.unresolvedAlias) {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_CONTRACT_UNRESOLVED", `No live futures contract for ${input.symbol} on ${input.tradingDate}.`);
   }
   const instrument = await loadTradableInstrument(deps.db, input.symbol);
   if (instrument === undefined) {
     throw new ProblemError(HTTP_UNPROCESSABLE, "UNKNOWN_SYMBOL", `Unknown symbol ${input.symbol}.`);
   }
-  if (input.accountKind !== "international") {
-    assertVnInstrument(instrument);
-  }
-  const policyAllows =
-    input.accountKind === "derivatives"
-      ? derivativesPolicy.allowsInstrument(instrument.kind)
-      : basePolicy.allowsInstrument(instrument.kind);
+  assertAccountMarketCompatibility(input.accountKind, instrument);
+
+  const policy = policyForAccount(input.accountKind, { currency: instrument.market === "us" ? "USD" : "VND" });
   const lastTradingDate = await loadLastTradingDate(deps.db, instrument.symbol);
   const pastLastTradingDate = lastTradingDate !== null && input.tradingDate > lastTradingDate;
-  if (!policyAllows || instrument.status !== "listed" || instrument.exchange === "INDEX" || pastLastTradingDate) {
-    throw new ProblemError(
-      HTTP_UNPROCESSABLE,
-      "ORDER_INSTRUMENT_NOT_TRADABLE",
-      `Instrument ${instrument.symbol} is not tradable.`,
-    );
+  if (!policy.allowsInstrument(instrument.kind) || instrument.status !== "listed" || instrument.exchange === "INDEX" || pastLastTradingDate) {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_INSTRUMENT_NOT_TRADABLE", `Instrument ${instrument.symbol} is not tradable.`);
   }
-  const phaseMarket = instrument.kind === "future" ? "DERIVATIVES" : instrument.exchange;
-  const [rules, phase] = await Promise.all([
-    deps.rules.forDate(input.tradingDate),
-    readMarketPhase(deps.redis, phaseMarket, deps.log),
-  ]);
-  const limits = await loadPriceLimits(deps.db, { instrument, tradingDate: input.tradingDate, rules });
-  if (limits === null) {
-    throw new ProblemError(
-      HTTP_UNPROCESSABLE,
-      "ORDER_PRICE_LIMITS_UNAVAILABLE",
-      `Price limits are unavailable for ${instrument.symbol} on ${input.tradingDate}.`,
-    );
+
+  const now = input.now ?? deps.marketClock();
+  if (input.accountKind === "international") {
+    return loadInternationalOrderContext(deps, {
+      instrument,
+      tradingDate: input.tradingDate,
+      now,
+      side: input.side ?? "buy",
+      orderType: input.orderType ?? "LO",
+      policy: policy as InternationalPolicy,
+    });
   }
-  return { instrument, rules, phase, limits };
+  return loadVnOrderContext(deps, { instrument, tradingDate: input.tradingDate, now });
 }
 
-type OrderContext = Awaited<ReturnType<typeof loadOrderContext>>;
 type SettledContext =
   | { readonly ok: true; readonly value: OrderContext }
   | { readonly ok: false; readonly error: unknown };
 
 async function prefetchOrderContext(
   deps: TradingDeps,
-  input: { readonly symbol: string; readonly tradingDate: string; readonly accountKind: AccountKind; readonly unresolvedAlias: boolean },
+  input: LoadOrderContextInput,
 ): Promise<SettledContext> {
   try {
     return { ok: true, value: await loadOrderContext(deps, input) };
@@ -129,7 +265,7 @@ async function insertBaseOrder(
   input: {
     readonly account: LockedAccount;
     readonly body: OrderPlaceBody;
-    readonly context: OrderContext;
+    readonly context: VnOrderPrefetch;
     readonly fingerprint: string;
     readonly now: Date;
     readonly tradingDate: string;
@@ -150,6 +286,36 @@ async function insertBaseOrder(
     now: input.now,
     tradingDate: input.tradingDate,
     origin: "user",
+  });
+  if (!result.ok) throw new ProblemError(result.status, result.code, result.detail);
+  return toOrderDto(result.order);
+}
+
+async function insertInternationalOrder(
+  trx: Transaction<DB>,
+  input: {
+    readonly account: LockedAccount;
+    readonly body: OrderPlaceBody;
+    readonly context: InternationalOrderPrefetch;
+    readonly fingerprint: string;
+    readonly now: Date;
+    readonly tradingDate: string;
+  },
+): Promise<Order> {
+  const { body } = input;
+  const result = await placeInternationalOrderInTx(trx, {
+    account: input.account,
+    draft: {
+      clientOrderId: body.clientOrderId,
+      side: body.side,
+      type: body.type,
+      quantity: body.quantity,
+      limitPrice: body.limitPrice ?? null,
+    },
+    context: input.context,
+    fingerprint: input.fingerprint,
+    now: input.now,
+    tradingDate: input.tradingDate,
   });
   if (!result.ok) throw new ProblemError(result.status, result.code, result.detail);
   return toOrderDto(result.order);
@@ -263,6 +429,38 @@ function sameExits(
   );
 }
 
+async function dispatchInsertOrder(
+  trx: Transaction<DB>,
+  input: {
+    readonly account: LockedAccount;
+    readonly body: OrderPlaceBody;
+    readonly context: OrderContext;
+    readonly fingerprint: string;
+    readonly now: Date;
+    readonly tradingDate: string;
+    readonly marks: ReadonlyMap<string, number>;
+    readonly requestedSymbol: string | null;
+  },
+): Promise<Order> {
+  const { account, body, context, fingerprint, now, tradingDate, marks, requestedSymbol } = input;
+  if (context.kind === "international") {
+    return insertInternationalOrder(trx, { account, body, context, fingerprint, now, tradingDate });
+  }
+  if (account.kind === "derivatives") {
+    return insertFuturesOrder(trx, {
+      accountId: account.id,
+      body,
+      ...context,
+      fingerprint,
+      now,
+      tradingDate,
+      marks,
+      requestedSymbol,
+    });
+  }
+  return insertBaseOrder(trx, { account, body, context, fingerprint, now, tradingDate });
+}
+
 async function executePlaceOrderTx(
   db: Kysely<DB>,
   context: {
@@ -286,27 +484,12 @@ async function executePlaceOrderTx(
     if (replayed !== undefined) return { order: replayed, created: false };
     if (!prefetched.ok) throw prefetched.error;
     assertExitsAllowed(account, body);
-    const order =
-      account.kind === "derivatives"
-        ? await insertFuturesOrder(trx, {
-            accountId,
-            body,
-            ...prefetched.value,
-            fingerprint,
-            now,
-            tradingDate,
-            marks,
-            requestedSymbol,
-          })
-        : await insertBaseOrder(trx, { account, body, context: prefetched.value, fingerprint, now, tradingDate });
+    const order = await dispatchInsertOrder(trx, {
+      account, body, context: prefetched.value, fingerprint, now, tradingDate, marks, requestedSymbol,
+    });
     if (exitsExpireOn === null) return { order, created: true };
     const exitConditionalOrderIds = await insertAttachedExits(trx, {
-      account,
-      body,
-      order,
-      context: prefetched.value,
-      now,
-      expiresOn: exitsExpireOn,
+      account, body, order, context: prefetched.value, now, expiresOn: exitsExpireOn,
     });
     return { order: { ...order, exitConditionalOrderIds }, created: true };
   });
@@ -317,49 +500,31 @@ export async function placeOrder(
   request: PlaceOrderRequest,
 ): Promise<{ readonly order: Order; readonly created: boolean }> {
   const now = deps.marketClock();
-  const tradingDate = tradingDateOf(now);
   const { body, accountId, accountKind, userId } = request;
+  const tradingDate = tradingDateOf(now, accountKind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn);
   const resolved = await resolveFuturesAlias(deps.db, { symbol: body.symbol, tradingDate });
   const orderSymbol = resolved?.contract ?? body.symbol;
-  const requestedSymbol = resolved?.alias ?? null;
   const fingerprint = orderRequestFingerprint({
-    symbol: orderSymbol,
-    side: body.side,
-    type: body.type,
-    quantity: body.quantity,
-    limitPrice: body.limitPrice ?? null,
+    symbol: orderSymbol, side: body.side, type: body.type, quantity: body.quantity, limitPrice: body.limitPrice ?? null,
   });
 
   const [prefetched, marks] = await Promise.all([
     prefetchOrderContext(deps, {
-      symbol: orderSymbol,
-      tradingDate,
-      accountKind,
-      unresolvedAlias: resolved === null,
+      symbol: orderSymbol, tradingDate, accountKind, unresolvedAlias: resolved === null,
+      now, side: body.side, orderType: body.type,
     }),
     prefetchAccountMarks(deps, { accountId, accountKind, tradingDate }),
   ]);
 
   const exitsExpireOn = body.exits === undefined ? null : await conditionalExpiryDate(deps.db, tradingDate);
   const outcome = await executePlaceOrderTx(deps.db, {
-    accountId,
-    body,
-    fingerprint,
-    prefetched,
-    now,
-    tradingDate,
-    marks,
-    requestedSymbol,
-    exitsExpireOn,
+    accountId, body, fingerprint, prefetched, now, tradingDate, marks,
+    requestedSymbol: resolved?.alias ?? null, exitsExpireOn,
   });
 
   if (outcome.created) {
     await publishOrderPlaced({
-      redis: deps.redis,
-      userId,
-      orderId: outcome.order.id,
-      status: outcome.order.status,
-      log: deps.log,
+      redis: deps.redis, userId, orderId: outcome.order.id, status: outcome.order.status, log: deps.log,
     });
   }
   return outcome;

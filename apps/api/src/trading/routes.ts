@@ -1,5 +1,6 @@
 import {
   type AccountKind,
+  MARKET_TIME_ZONE,
   orderDetailSchema,
   orderPlaceBodySchema,
   orderReplaceBodySchema,
@@ -111,7 +112,8 @@ function registerOrderRoutes(
     },
     async (request) => {
       const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
-      const tradingDate = request.query.tradingDate ?? tradingDateOf(options.marketClock());
+      const timeZone = account.kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
+      const tradingDate = request.query.tradingDate ?? tradingDateOf(options.marketClock(), timeZone);
       const rows = await listOrders(options.db, { accountId: account.id, tradingDate });
       return { orders: rows.map(toOrderDto) };
     },

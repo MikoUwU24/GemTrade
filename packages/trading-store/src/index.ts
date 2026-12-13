@@ -1,4 +1,5 @@
 export {
+  AccountInternationalExists,
   AccountLockTimeout,
   AccountNotResettable,
   AccountResetTooSoon,
@@ -8,6 +9,7 @@ export {
   findOwnedAccount,
   listUserAccounts,
   lockAccount,
+  openInternationalAccount,
   readBalances,
   RESET_COOLDOWN_MS,
   resetAccount,
@@ -78,8 +80,10 @@ export {
 export {
   checkAccountCanTrade,
   placeBaseOrderInTx,
+  placeInternationalOrderInTx,
   type BaseOrderContext,
   type BaseOrderDraft,
+  type InternationalOrderContext,
   type PlaceBaseOrderFailure,
   type PlaceBaseOrderResult,
 } from "./place-base-order.js";
