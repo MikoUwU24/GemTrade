@@ -1,10 +1,12 @@
 import {
   BASE_INITIAL_CASH,
+  type Currency,
   DERIVATIVES_INITIAL_CASH,
   INITIAL_CASH_BY_KIND,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
+  basePolicy,
   derivativesPolicy,
   openingPostings,
   tradingDateOf,
@@ -134,7 +136,7 @@ function openingPostingsForKind(
   initialCash: number,
 ) {
   return kind === "base"
-    ? openingPostings({ accountId, initialCash })
+    ? openingPostings({ accountId, initialCash, cashUnit: basePolicy.cashUnit })
     : derivativesPolicy.openingPostings({ accountId, initialCash });
 }
 
@@ -386,14 +388,14 @@ export async function findOwnedAccount(
 
 export async function readBalances(
   trx: Transaction<DB>,
-  input: { readonly accountId: string; readonly symbol: string },
+  input: { readonly accountId: string; readonly symbol: string; readonly cashUnit?: Currency },
 ): Promise<{ readonly cashAvailable: number; readonly positionAvailable: number }> {
+  const cashUnit = input.cashUnit ?? basePolicy.cashUnit;
   const [cashRow, positionRow] = await Promise.all([
-    trx
-      .selectFrom("cash_balances")
-      .select("available")
-      .where("account_id", "=", input.accountId)
-      .executeTakeFirst(),
+    cashUnit === basePolicy.cashUnit
+      ? trx.selectFrom("cash_balances").select("available").where("account_id", "=", input.accountId).executeTakeFirst()
+      : trx.selectFrom("wallet_balances").select("available")
+        .where("account_id", "=", input.accountId).where("currency", "=", cashUnit).executeTakeFirst(),
     trx
       .selectFrom("positions")
       .select("qty_available")

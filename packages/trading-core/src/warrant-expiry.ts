@@ -1,4 +1,6 @@
-import { CASH_UNIT, nonZeroPostings, type PostingDraft, SYSTEM_ACCOUNT_ID } from "./ledger.js";
+import type { Currency } from "@gemtrade/contracts";
+
+import { nonZeroPostings, type PostingDraft, SYSTEM_ACCOUNT_ID, VN_CASH_UNIT } from "./ledger.js";
 import { assertSafeInt } from "./money.js";
 import type { PendingLot } from "./settlement.js";
 
@@ -66,7 +68,14 @@ export function warrantPayout(input: {
   return Math.floor(numerator / input.conversionRatioScaled);
 }
 
-function warrantPayoutPostings(accountId: string, payout: number, tax: number): PostingDraft[] {
+interface WarrantPayment {
+  readonly accountId: string;
+  readonly payout: number;
+  readonly tax: number;
+  readonly cashUnit?: Currency;
+}
+
+function warrantPayoutPostings({ accountId, payout, tax, cashUnit: unit = VN_CASH_UNIT }: WarrantPayment): PostingDraft[] {
   if (payout <= 0) {
     return [];
   }
@@ -74,21 +83,21 @@ function warrantPayoutPostings(accountId: string, payout: number, tax: number): 
     {
       accountId: SYSTEM_ACCOUNT_ID,
       bucket: "sys.corporate",
-      unit: CASH_UNIT,
+      unit,
       amount: -payout,
       availableOn: null,
     },
     {
       accountId,
       bucket: "cash.available",
-      unit: CASH_UNIT,
+      unit,
       amount: payout - tax,
       availableOn: null,
     },
     {
       accountId: SYSTEM_ACCOUNT_ID,
       bucket: "sys.tax",
-      unit: CASH_UNIT,
+      unit,
       amount: tax,
       availableOn: null,
     },
@@ -96,14 +105,11 @@ function warrantPayoutPostings(accountId: string, payout: number, tax: number): 
 }
 
 /** Balanced ledger postings closing all CW buckets and paying net cash if ITM. */
-export function warrantExpiryPostings(input: {
-  readonly accountId: string;
+export function warrantExpiryPostings(input: WarrantPayment & {
   readonly symbol: string;
   readonly holdings: WarrantHoldings;
-  readonly payout: number;
-  readonly tax: number;
 }): readonly PostingDraft[] {
-  const { accountId, symbol, holdings, payout, tax } = input;
+  const { accountId, symbol, holdings } = input;
   const pendingTotal = holdings.pendingLots.reduce((sum, lot) => sum + lot.quantity, 0);
   const totalShares = holdings.available + holdings.held + pendingTotal;
 
@@ -118,6 +124,6 @@ export function warrantExpiryPostings(input: {
       availableOn: lot.availableOn,
     })),
     { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.corporate", unit: symbol, amount: totalShares, availableOn: null },
-    ...warrantPayoutPostings(accountId, payout, tax),
+    ...warrantPayoutPostings(input),
   ]);
 }

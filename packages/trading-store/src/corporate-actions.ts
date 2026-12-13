@@ -1,6 +1,7 @@
 import type { DB } from "@gemtrade/db";
 import {
   averageCostAfterStockDividend,
+  basePolicy,
   cashDividendAmount,
   cashDividendPostings,
   type RuleSet,
@@ -84,7 +85,7 @@ async function applyCashActionToAccount(
     quantity: holding.quantity,
     cashPerShare: requireCashPerShare(action),
   });
-  const postings = cashDividendPostings({ accountId: holding.accountId, amount });
+  const postings = cashDividendPostings({ accountId: holding.accountId, amount, cashUnit: basePolicy.cashUnit });
   if (postings.length === 0) return false;
 
   return db.transaction().execute(async (trx) => {
@@ -203,7 +204,9 @@ export async function applyCorporateActions(
 ): Promise<CorporateActionRun> {
   const unapplied = await db
     .selectFrom("corporate_actions")
-    .selectAll()
+    .innerJoin("instruments", "instruments.symbol", "corporate_actions.symbol")
+    .selectAll("corporate_actions")
+    .where("instruments.market", "=", "vn")
     .where("applied_at", "is", null)
     .orderBy("ex_date", "asc")
     .orderBy("id", "asc")

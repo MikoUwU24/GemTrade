@@ -92,6 +92,7 @@ export {
 export { loadRuleSet } from "./rules.js";
 export { addTradingSessions } from "./session-count.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
+export { readWallets } from "./wallets.js";
 export {
   createTestFutureContract,
   createTestInstrument,

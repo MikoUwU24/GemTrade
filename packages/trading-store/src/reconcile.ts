@@ -1,5 +1,5 @@
 import type { DB } from "@gemtrade/db";
-import { CASH_UNIT, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import { assertSafeInt, basePolicy, derivativesPolicy, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import { type Kysely, sql } from "kysely";
 
 export interface ProjectionMismatch {
@@ -25,8 +25,8 @@ function ledgerHolds(ledgerRows: readonly { bucket: string; unit: string; total:
 }
 
 /**
- * Held buckets must equal what open orders still reserve: Σ held_cash_remaining
- * of open buys = ledger cash.held, Σ unfilled qty of open sells = ledger
+ * Held buckets must equal what open orders still reserve: open buys plus
+ * pending FX debits = cash.held per currency, Σ unfilled qty of open sells = ledger
  * sec.held per symbol. Reported as buckets `orders.held_cash` / `orders.held_qty`
  * with `ledger` = ledger total and `projection` = the open-order sum.
  */
@@ -36,16 +36,26 @@ async function openOrderMismatches(
 ): Promise<ProjectionMismatch[]> {
   const openOrders = await db
     .selectFrom("orders")
-    .select(["side", "symbol", "held_cash_remaining", "qty", "filled_qty"])
+    .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+    .select(["orders.side", "orders.symbol", "orders.held_cash_remaining", "orders.qty", "orders.filled_qty", "instruments.currency"])
+    .where("orders.account_id", "=", input.accountId)
+    .where("orders.market", "<>", "DERIVATIVES")
+    .where("orders.status", "in", [...OPEN_STATUSES])
+    .execute();
+  const pendingExchanges = await db
+    .selectFrom("fx_orders")
+    .select(["from_currency", "amount_from"])
     .where("account_id", "=", input.accountId)
-    .where("market", "<>", "DERIVATIVES")
-    .where("status", "in", [...OPEN_STATUSES])
+    .where("status", "=", "pending")
     .execute();
   const reserved = new Map<string, number>();
-  const add = (key: string, amount: number) => reserved.set(key, (reserved.get(key) ?? 0) + amount);
+  const add = (key: string, amount: number) => reserved.set(key, assertSafeInt((reserved.get(key) ?? 0) + amount, key));
   for (const order of openOrders) {
-    if (order.side === "buy") add(`orders.held_cash|${CASH_UNIT}`, order.held_cash_remaining);
+    if (order.side === "buy") add(`orders.held_cash|${order.currency}`, order.held_cash_remaining);
     else add(`orders.held_qty|${order.symbol}`, order.qty - order.filled_qty);
+  }
+  for (const exchange of pendingExchanges) {
+    add(`orders.held_cash|${exchange.from_currency}`, exchange.amount_from);
   }
   return diffMaps(ledgerHolds(input.ledgerRows), reserved);
 }
@@ -72,7 +82,11 @@ function loadAccountProjectionData(db: Kysely<DB>, accountId: string) {
       .where("account_id", "=", accountId)
       .groupBy(["bucket", "unit"])
       .execute(),
-    db.selectFrom("cash_balances").select(["available", "held"]).where("account_id", "=", accountId).executeTakeFirst(),
+    db.selectFrom("cash_balances")
+      .select(["available", "held", sql<string>`${basePolicy.cashUnit}::text`.as("currency")])
+      .where("account_id", "=", accountId)
+      .unionAll(db.selectFrom("wallet_balances").select(["available", "held", "currency"]).where("account_id", "=", accountId))
+      .execute(),
     db.selectFrom("positions").select(["symbol", "qty_available", "qty_held", "qty_pending"]).where("account_id", "=", accountId).execute(),
     db.selectFrom("futures_balances").select("cash").where("account_id", "=", accountId).executeTakeFirst(),
     db.selectFrom("futures_positions").select(["symbol", "net_qty"]).where("account_id", "=", accountId).execute(),
@@ -99,7 +113,7 @@ async function reconcileAccountInSnapshot(
   db: Kysely<DB>,
   accountId: string,
 ): Promise<ProjectionMismatch[]> {
-  const [ledgerRows, cashRow, positionRows, futCashRow, futPositionRows] =
+  const [ledgerRows, cashRows, positionRows, futCashRow, futPositionRows] =
     await loadAccountProjectionData(db, accountId);
 
   const ledgerMap = new Map<string, number>();
@@ -108,9 +122,9 @@ async function reconcileAccountInSnapshot(
   }
 
   const projectionMap = new Map<string, number>();
-  if (cashRow !== undefined) {
-    projectionMap.set(`cash.available|${CASH_UNIT}`, cashRow.available);
-    projectionMap.set(`cash.held|${CASH_UNIT}`, cashRow.held);
+  for (const cashRow of cashRows) {
+    projectionMap.set(`cash.available|${cashRow.currency}`, cashRow.available);
+    projectionMap.set(`cash.held|${cashRow.currency}`, cashRow.held);
   }
   for (const pos of positionRows) {
     projectionMap.set(`sec.available|${pos.symbol}`, pos.qty_available);
@@ -118,7 +132,7 @@ async function reconcileAccountInSnapshot(
     projectionMap.set(`sec.pending|${pos.symbol}`, pos.qty_pending);
   }
   if (futCashRow !== undefined) {
-    projectionMap.set(`fut.cash|${CASH_UNIT}`, futCashRow.cash);
+    projectionMap.set(`fut.cash|${derivativesPolicy.cashUnit}`, futCashRow.cash);
   }
   for (const futPos of futPositionRows) {
     projectionMap.set(`fut.position|${futPos.symbol}`, futPos.net_qty);

@@ -51,6 +51,7 @@ export {
 } from "./futures.js";
 export {
   CASH_UNIT,
+  VN_CASH_UNIT,
   derivativesOpeningPostings,
   isBalanced,
   nonZeroPostings,

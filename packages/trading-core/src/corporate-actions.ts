@@ -1,8 +1,10 @@
+import type { Currency } from "@gemtrade/contracts";
+
 import { nextAverageCost } from "./average-cost.js";
-import { CASH_UNIT, nonZeroPostings, type PostingDraft, SYSTEM_ACCOUNT_ID } from "./ledger.js";
+import { nonZeroPostings, type PostingDraft, SYSTEM_ACCOUNT_ID, VN_CASH_UNIT } from "./ledger.js";
 import { assertSafeInt } from "./money.js";
 
-/** Compute gross cash dividend VND for an entitled share quantity. */
+/** Gross dividend in the minor unit of the paying currency. */
 export function cashDividendAmount(input: {
   readonly quantity: number;
   readonly cashPerShare: number;
@@ -48,22 +50,24 @@ export function averageCostAfterStockDividend(input: {
 export function cashDividendPostings(input: {
   readonly accountId: string;
   readonly amount: number;
+  readonly cashUnit?: Currency;
 }): readonly PostingDraft[] {
   if (input.amount <= 0) {
     return [];
   }
+  const unit = input.cashUnit ?? VN_CASH_UNIT;
   return nonZeroPostings([
     {
       accountId: SYSTEM_ACCOUNT_ID,
       bucket: "sys.corporate",
-      unit: CASH_UNIT,
+      unit,
       amount: -input.amount,
       availableOn: null,
     },
     {
       accountId: input.accountId,
       bucket: "cash.available",
-      unit: CASH_UNIT,
+      unit,
       amount: input.amount,
       availableOn: null,
     },

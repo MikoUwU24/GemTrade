@@ -1,4 +1,4 @@
-import type { FeeRuleParams, OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
+import type { AccountKind, Currency, FeeRuleParams, OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
 
 import type { PostingDraft } from "./ledger.js";
 import type { PriceLimits } from "./price-limits.js";
@@ -83,7 +83,8 @@ export interface SettlementInput {
 }
 
 export interface AccountPolicy {
-  readonly kind: "base" | "derivatives";
+  readonly kind: AccountKind;
+  readonly cashUnit: Currency;
   allowsInstrument(kind: TradableInstrument["kind"]): boolean;
   checkOrder(input: OrderCheckInput): OrderCheckResult;
   holdPostings(input: HoldInput): readonly PostingDraft[];

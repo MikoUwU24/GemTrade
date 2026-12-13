@@ -781,6 +781,14 @@ export interface VolumeProfiles {
   symbol: string;
 }
 
+export interface WalletBalances {
+  account_id: string;
+  available: Generated<number>;
+  currency: string;
+  held: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface WatchlistItems {
   position: number;
   symbol: string;
@@ -868,6 +876,7 @@ export interface DB {
   user_settings: UserSettings;
   users: Users;
   volume_profiles: VolumeProfiles;
+  wallet_balances: WalletBalances;
   watchlist_items: WatchlistItems;
   watchlists: Watchlists;
 }

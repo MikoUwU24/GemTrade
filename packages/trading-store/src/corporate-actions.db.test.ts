@@ -105,6 +105,35 @@ afterAll(async () => {
 
 const DATE_JAN_02 = "2030-01-02";
 
+describe("VN corporate action market isolation", () => {
+  it("applies a VN dividend once while leaving a confirmed US split and manual US dividend unclaimed", async () => {
+    const usStock = `${PREFIX}EQ.US`;
+    const vnStock = `${PREFIX}VN`;
+    try {
+      await createTestInstrument(db, { symbol: vnStock, exchange: "HOSE", kind: "stock" });
+      await db.insertInto("instruments").values({
+        symbol: usStock, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD",
+      }).execute();
+      const userId = await createVerifiedTestUser(db, `mixed-events@${DOMAIN}`);
+      const accountId = (await ensurePersonalAccounts(db, { userId, now: NOW })).base.id;
+      await seedHoldings(accountId, vnStock, { bucket: SEC_AVAIL, qty: QTY_100, tradingDate: DATE_JAN_02, availableOn: null });
+      await db.insertInto("corporate_actions").values([
+        { symbol: vnStock, kind: CASH_DIVIDEND, ex_date: EX_DATE, payment_date: EX_DATE, cash_per_share: CASH_PER_SHARE, status: "confirmed", source: "dnse" },
+        { symbol: usStock, kind: CASH_DIVIDEND, ex_date: EX_DATE, payment_date: EX_DATE, cash_per_share: 27, status: MANUAL_SRC, source: MANUAL_SRC },
+        { symbol: usStock, kind: "split", ex_date: EX_DATE, ratio_numerator: 4, ratio_denominator: 1, status: "confirmed", source: "yahoo" },
+      ]).execute();
+      await applyCorporateActions(db, { tradingDate: EX_DATE, now: NOW, rules });
+      await applyCorporateActions(db, { tradingDate: EX_DATE, now: NOW, rules });
+      expect(await cashDelta(accountId)).toBe(EXPECTED_PAY_A);
+      const usActions = await db.selectFrom("corporate_actions").select(["kind", "applied_at"])
+        .where("symbol", "=", usStock).orderBy("kind").execute();
+      expect(usActions).toEqual([{ kind: CASH_DIVIDEND, applied_at: null }, { kind: "split", applied_at: null }]);
+    } finally {
+      await db.deleteFrom("corporate_actions").where("symbol", "in", [usStock, vnStock]).execute();
+    }
+  });
+});
+
 describe("corporate-actions entitlement & cash dividend", () => {
   it("entitlement is as of the session before the ex-date and pays on payment date once (Review Focus 1, BR-47)", async () => {
     const [uA, uB, uC] = await Promise.all([
