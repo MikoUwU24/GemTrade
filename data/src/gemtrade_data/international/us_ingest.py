@@ -6,13 +6,14 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import psycopg
 import redis
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent
+from gemtrade_data.international.alpaca_client import wait_or_stop
 from gemtrade_data.international.delayed_poller import PollOutcome
 from gemtrade_data.international.freshness import (
     Freshness,
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 
 DELAYED_POLL_MINUTES = frozenset({1, 16, 31, 46})
 FX_POLL_INTERVAL_SECONDS = 900
+RECOVERY_RETRY_INTERVAL = timedelta(minutes=15)
 WEEKEND_START_WEEKDAY = 5
 DEFAULT_TICK_INTERVAL_S = 60.0
 MS_PER_SECOND = 1_000
@@ -132,34 +134,6 @@ async def _safe_poll_fx(poll_fx: FxPollFn, now_utc: datetime) -> None:
         logger.warning("FX poll raised unexpected error: %s", exc)
 
 
-async def _wait_tick(
-    sleep: Callable[[float], Awaitable[None]], delay_s: float, stop: asyncio.Event
-) -> None:
-    async def _do_sleep() -> None:
-        await sleep(delay_s)
-
-    sleep_task: asyncio.Task[None] = asyncio.create_task(_do_sleep())
-    stop_task: asyncio.Task[bool] = asyncio.create_task(stop.wait())
-    try:
-        done, pending = await asyncio.wait(
-            {sleep_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
-        )
-        for task in pending:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        for task in done:
-            if task is sleep_task:
-                task.result()
-    except BaseException:
-        for task in (sleep_task, stop_task):
-            if not task.done():
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-        raise
-
-
 def _emit_switch(bus: SysBus, from_source: str, to_source: str, now_utc: datetime) -> None:
     bus.publish_sys(
         SourceSwitchEvent.model_validate(
@@ -216,13 +190,26 @@ async def run_us_ingest(
     prev_status = _read_prev_status(valkey)
     last_delayed_slot: tuple[int, int, int, int, int] | None = None
     last_fx_slot: int | None = None
+    last_failed_recovery_at: datetime | None = None
+    stream_handled = False
     ticks = 0
 
     try:
         while not stop.is_set():
-            if stream_task is not None and stream_task.done():
-                # Stream exited (e.g. 401 or 406 fallback): ensure realtime symbols stay in delayed.
+            if stream_task is not None and stream_task.done() and not stream_handled:
+                stream_handled = True
+                if stream_task.cancelled():
+                    logger.warning(
+                        "US realtime stream task was cancelled; keeping delayed poller alive"
+                    )
+                elif (stream_exc := stream_task.exception()) is not None:
+                    logger.error(
+                        "US realtime stream task failed (%r); keeping delayed poller alive",
+                        stream_exc,
+                        exc_info=stream_exc,
+                    )
                 active_delayed.update(realtime_symbols)
+                freshness.mark_delayed(realtime_symbols)
 
             now_utc = clock().astimezone(UTC)
             session = session_lookup(US_MARKET, now_utc)
@@ -247,6 +234,7 @@ async def run_us_ingest(
             if prev_status == "degraded":
                 if session is None:
                     prev_status = freshness.market_status(US_MARKET, now_utc)
+                    last_failed_recovery_at = None
                 else:
                     recovered_ok = False
                     if delayed_ran:
@@ -254,8 +242,15 @@ async def run_us_ingest(
                             "success",
                             "partial",
                         )
-                    elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at):
-                        # Back-fill missing 15m bars BEFORE clearing `degraded`.
+                        if recovered_ok:
+                            last_failed_recovery_at = None
+                        elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at):
+                            last_failed_recovery_at = now_utc
+                    elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at) and (
+                        last_failed_recovery_at is None
+                        or (now_utc - last_failed_recovery_at) >= RECOVERY_RETRY_INTERVAL
+                    ):
+                        # Back-fill missing 15m bars BEFORE clearing `degraded`, throttled on fail.
                         backfill = await _safe_poll_delayed(
                             poll_delayed, now_utc, sorted(active_delayed)
                         )
@@ -263,6 +258,7 @@ async def run_us_ingest(
                             "success",
                             "partial",
                         )
+                        last_failed_recovery_at = None if recovered_ok else now_utc
                     if recovered_ok:
                         new_status = freshness.market_status(US_MARKET, now_utc)
                         if new_status == "open":
@@ -274,6 +270,7 @@ async def run_us_ingest(
                         # Keep `market:us:status` degraded until 15m backfill actually succeeds.
                         valkey.set(market_status_key(US_MARKET), DEGRADED_SOURCE_NAME)
             else:
+                last_failed_recovery_at = None
                 new_status = freshness.market_status(US_MARKET, now_utc)
                 if new_status == "degraded":
                     _emit_switch(bus, ALPACA_SOURCE_NAME, DEGRADED_SOURCE_NAME, now_utc)
@@ -282,7 +279,7 @@ async def run_us_ingest(
             ticks += 1
             if max_ticks is not None and ticks >= max_ticks:
                 break
-            await _wait_tick(sleep, _next_sleep_s(now_utc, tick_interval_s), stop)
+            await wait_or_stop(sleep, _next_sleep_s(now_utc, tick_interval_s), stop)
     finally:
         stream_stop.set()
         if stream_task is not None and not stream_task.done():

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -78,21 +78,46 @@ class SessionBarSummary:
 
 
 class UsBarsRepo:
-    """Stateless repository over `ohlcv_15m_delayed`, `latest_prices`, and US `trading_calendar`."""
+    """Repository over `ohlcv_15m_delayed`, `latest_prices`, and US `trading_calendar`.
 
-    def __init__(self, conn: psycopg.Connection) -> None:
+    Accepts either an existing `conn` (used by test fixtures) or a `connect` factory
+    (used by long-lived daemons with `autocommit=True` so `conn.transaction()` commits).
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection | None = None,
+        *,
+        connect: Callable[[], psycopg.Connection] | None = None,
+    ) -> None:
+        if conn is None and connect is None:
+            raise ValueError("UsBarsRepo requires either `conn` or `connect`")
         self._conn = conn
+        self._connect = connect
+
+    def _connection(self) -> psycopg.Connection:
+        if self._connect is not None and (
+            self._conn is None or self._conn.closed or self._conn.broken
+        ):
+            self._conn = self._connect()
+        assert self._conn is not None
+        return self._conn
+
+    def close(self) -> None:
+        if self._connect is not None and self._conn is not None and not self._conn.closed:
+            self._conn.close()
+            self._conn = None
 
     def session_for(self, market: str, moment: datetime) -> SessionWindow | None:
         """Return the active regular session bounds containing `moment`, or None when closed."""
-        return load_market_session(self._conn, market, moment)
+        return load_market_session(self._connection(), market, moment)
 
     def last_bar_times(self, symbols: Sequence[str]) -> dict[str, datetime]:
         """Return the latest stored `ts` (UTC) per symbol in `ohlcv_15m_delayed`."""
         unique = list(dict.fromkeys(symbols))
         if not unique:
             return {}
-        rows = self._conn.execute(_LAST_BAR_TIMES_SQL, (unique,)).fetchall()
+        rows = self._connection().execute(_LAST_BAR_TIMES_SQL, (unique,)).fetchall()
         return {str(sym): ts.astimezone(UTC) for sym, ts in rows}
 
     def upsert_bars(self, bars: Sequence[DelayedBarRow]) -> list[DelayedBarRow]:
@@ -121,8 +146,9 @@ class UsBarsRepo:
         closes = [b.close for b in ordered]
         volumes = [b.volume for b in ordered]
 
-        with self._conn.transaction():
-            inserted_rows = self._conn.execute(
+        conn = self._connection()
+        with conn.transaction():
+            inserted_rows = conn.execute(
                 _INSERT_DELAYED_BARS_SQL,
                 (symbols, timestamps, opens, highs, lows, closes, volumes),
             ).fetchall()
@@ -133,7 +159,7 @@ class UsBarsRepo:
                     Bar1mRow(b.symbol, b.ts, b.open, b.high, b.low, b.close, b.volume)
                     for b in newly_written
                 ]
-                upsert_latest_prices(self._conn, latest_rows)
+                upsert_latest_prices(conn, latest_rows)
         return newly_written
 
     def session_summaries(
@@ -143,10 +169,14 @@ class UsBarsRepo:
         unique = list(dict.fromkeys(symbols))
         if not unique:
             return {}
-        rows = self._conn.execute(
-            _SESSION_SUMMARIES_SQL,
-            (unique, opens_at.astimezone(UTC), closes_at.astimezone(UTC)),
-        ).fetchall()
+        rows = (
+            self._connection()
+            .execute(
+                _SESSION_SUMMARIES_SQL,
+                (unique, opens_at.astimezone(UTC), closes_at.astimezone(UTC)),
+            )
+            .fetchall()
+        )
         return {
             str(sym): SessionBarSummary(
                 symbol=str(sym),

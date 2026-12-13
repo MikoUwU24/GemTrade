@@ -612,3 +612,126 @@ def test_stream_406_backs_off_retries_once_then_switches_to_delayed(
     assert sleeps[0] > 0
     assert set(US_REALTIME_SYMBOLS).issubset(active_delayed)
     assert valkey_us.hget("fresh:AAPL.US", "class") == "delayed"
+
+
+@pytest.mark.redis
+def test_stream_backfill_skips_forming_bar_clamps_to_session_open_and_runs_mid_session(
+    valkey_us: redis.Redis,
+) -> None:
+    session_open = datetime(2026, 12, 11, 14, 30, tzinfo=UTC)
+    now = datetime(2026, 12, 11, 14, 31, 30, tzinfo=UTC)
+    stale_prior_day = datetime(2026, 12, 10, 20, 59, tzinfo=UTC)
+    store = InMemoryBarsStore(last_bars={"AAPL.US": stale_prior_day})
+
+    # REST returns a completed bar (14:30 -> 14:31 <= now) and a forming bar (14:31 -> 14:32 > now).
+    rest_client = RecordingRestClient(
+        {
+            "AAPL.US": [
+                AlpacaBar(
+                    datetime(2026, 12, 11, 14, 30, tzinfo=UTC), 34100, 34150, 34080, 34120, 500
+                ),
+                AlpacaBar(
+                    datetime(2026, 12, 11, 14, 31, tzinfo=UTC), 34120, 34200, 34110, 34190, 250
+                ),
+            ],
+            "BRK.B.US": [
+                AlpacaBar(
+                    datetime(2026, 12, 11, 14, 30, tzinfo=UTC), 56200, 56300, 56150, 56250, 120
+                ),
+            ],
+        }
+    )
+    stop = asyncio.Event()
+    sock = FakeWebSocket(
+        [
+            [{"T": "success", "msg": "connected"}],
+            [{"T": "success", "msg": "authenticated"}],
+            [{"T": "subscription", "trades": ["AAPL", "BRK.B"], "bars": ["AAPL", "BRK.B"]}],
+        ],
+        on_empty=stop.set,
+    )
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US", "BRK.B.US"],
+        rest_client=rest_client,
+        store=store,
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=valkey_us,
+        clock=lambda: now,
+        connect=FakeWsConnector([sock]),
+        sleep=asyncio.sleep,
+        session_open_lookup=lambda _moment: session_open,
+    )
+    outcome = asyncio.run(stream.run(stop_event=stop))
+
+    assert outcome == "stopped"
+    assert len(rest_client.calls) == 1
+    syms_called, tf, start, end, feed = rest_client.calls[0]
+    assert set(syms_called) == {"AAPL.US", "BRK.B.US"}
+    assert tf == "1Min"
+    assert feed == "iex"
+    # Clamped to today's session_open (not prior-day 2026-12-10T21:00Z).
+    assert start == session_open
+    assert end == now
+
+    # Only completed 14:30 bars are persisted/published; forming 14:31 bar is excluded.
+    assert [(r.symbol, r.ts) for r in store.upserted] == [
+        ("AAPL.US", datetime(2026, 12, 11, 14, 30, tzinfo=UTC)),
+        ("BRK.B.US", datetime(2026, 12, 11, 14, 30, tzinfo=UTC)),
+    ]
+    assert valkey_us.hgetall("fresh:AAPL.US") == {
+        "class": "realtime",
+        "asOf": "2026-12-11T14:31:00Z",
+    }
+
+
+@pytest.mark.redis
+def test_stream_quotebook_rolls_over_across_us_trading_days(valkey_us: redis.Redis) -> None:
+    stop = asyncio.Event()
+    day1_trade = [{"T": "t", "S": "AAPL", "p": 100.0, "s": 50, "t": "2030-01-02T20:00:00Z"}]
+    day2_trade = [{"T": "t", "S": "AAPL", "p": 105.0, "s": 20, "t": "2030-01-03T14:35:00Z"}]
+    sock = FakeWebSocket(
+        [
+            [{"T": "success", "msg": "connected"}],
+            [{"T": "success", "msg": "authenticated"}],
+            [{"T": "subscription", "trades": ["AAPL"], "bars": ["AAPL"]}],
+            day1_trade,
+            day2_trade,
+        ],
+        on_empty=stop.set,
+    )
+    pubsub = valkey_us.pubsub()
+    pubsub.subscribe("q:AAPL.US")
+    pubsub.get_message(timeout=2)
+
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=RecordingRestClient(),
+        store=InMemoryBarsStore(),
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=valkey_us,
+        clock=lambda: datetime(2030, 1, 3, 14, 35, 1, tzinfo=UTC),
+        connect=FakeWsConnector([sock]),
+        sleep=asyncio.sleep,
+    )
+    asyncio.run(stream.run(stop_event=stop))
+
+    quotes: list[Quote] = []
+    for _ in range(6):
+        msg = pubsub.get_message(timeout=0.2)
+        if msg and msg.get("type") == "message":
+            quotes.append(Quote.model_validate_json(msg["data"]))
+
+    assert len(quotes) == 2
+    assert (quotes[0].open, quotes[0].px, quotes[0].vol) == (10000, 10000, 50)
+    # Day 2 resets QuoteBook cleanly instead of accumulating Day 1 volume/open/low.
+    assert (quotes[1].open, quotes[1].high, quotes[1].low, quotes[1].px, quotes[1].vol) == (
+        10500,
+        10500,
+        10500,
+        10500,
+        20,
+    )

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,36 @@ _HTTP_CLIENT_ERROR = 400
 _ONE = Decimal("1")
 
 Sleep = Callable[[float], Awaitable[None]]
+
+
+async def wait_or_stop(sleep: Sleep, seconds: float, stop: asyncio.Event) -> None:
+    """Await `sleep(seconds)` unless `stop` is set first, cancelling the loser cleanly."""
+    if stop.is_set():
+        return
+
+    async def _do_sleep() -> None:
+        await sleep(seconds)
+
+    sleep_task: asyncio.Task[None] = asyncio.create_task(_do_sleep())
+    stop_task: asyncio.Task[bool] = asyncio.create_task(stop.wait())
+    try:
+        done, pending = await asyncio.wait(
+            {sleep_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for task in pending:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        for task in done:
+            if task is sleep_task:
+                task.result()
+    except BaseException:
+        for task in (sleep_task, stop_task):
+            if not task.done():
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        raise
 
 
 @dataclass(frozen=True, slots=True)

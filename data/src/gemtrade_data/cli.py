@@ -831,77 +831,91 @@ async def _run_ingest_us_async(
     previous_sigterm = signal.signal(
         signal.SIGTERM, lambda _signum, _frame: loop.call_soon_threadsafe(stop_event.set)
     )
+    us_repo: UsBarsRepo | None = None
+    bars_1m_store: PgRealtimeBarsStore | None = None
     try:
-        with connect(settings) as delayed_conn, connect(settings) as stream_conn:
-            realtime_symbols, delayed_only_symbols = load_us_baskets(delayed_conn)
-            us_repo = UsBarsRepo(delayed_conn)
-            freshness = Freshness(valkey, conn=delayed_conn)
-            active_delayed: set[str] = set(delayed_only_symbols)
-            if not realtime_enabled:
-                active_delayed.update(realtime_symbols)
+        with connect(settings, autocommit=True) as basket_conn:
+            realtime_symbols, delayed_only_symbols = load_us_baskets(basket_conn)
+        us_repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
+        bars_1m_store = PgRealtimeBarsStore(connect=lambda: connect(settings, autocommit=True))
+        freshness = Freshness(valkey, session_window=us_repo.session_for)
+        active_delayed: set[str] = set(delayed_only_symbols)
+        if not realtime_enabled:
+            active_delayed.update(realtime_symbols)
 
-            async with httpx.AsyncClient(timeout=30.0) as http:
-                alpaca_client = AlpacaClient(http, key_id, secret)
+        def _session_open_for(moment: datetime) -> datetime | None:
+            assert us_repo is not None
+            window = us_repo.session_for(US_MARKET, moment)
+            return window.opens_at if window is not None else None
 
-                async def run_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
-                    if not key_id or not secret:
-                        _LOGGER.warning(
-                            "US delayed poll skipped: missing ALPACA_API_KEY / ALPACA_API_SECRET"
-                        )
-                        return PollOutcome(
-                            status="failed",
-                            requested=len(symbols),
-                            bars_fetched=0,
-                            bars_written=0,
-                            symbols_ok=0,
-                            symbols_failed=len(symbols),
-                            market_status=freshness.market_status(US_MARKET, now),
-                        )
-                    return await poll_delayed(
-                        now,
-                        client=alpaca_client,
-                        repo=us_repo,
-                        freshness=freshness,
-                        bus=valkey,
-                        symbols=symbols,
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            alpaca_client = AlpacaClient(http, key_id, secret)
+
+            async def run_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+                assert us_repo is not None
+                if not key_id or not secret:
+                    _LOGGER.warning(
+                        "US delayed poll skipped: missing ALPACA_API_KEY / ALPACA_API_SECRET"
                     )
-
-                async def run_fx(_now: datetime) -> None:
-                    # FX poller lands in Task 10; placeholder keeps schedule wired cleanly.
-                    return None
-
-                stream_runner = None
-                if realtime_enabled and realtime_symbols:
-                    stream = AlpacaIexStream(
-                        key_id,
-                        secret,
-                        symbols=realtime_symbols,
-                        rest_client=alpaca_client,
-                        store=PgRealtimeBarsStore(stream_conn),
-                        freshness=freshness,
-                        valkey=valkey,
-                        active_delayed_symbols=active_delayed,
+                    return PollOutcome(
+                        status="failed",
+                        requested=len(symbols),
+                        bars_fetched=0,
+                        bars_written=0,
+                        symbols_ok=0,
+                        symbols_failed=len(symbols),
+                        market_status=freshness.market_status(US_MARKET, now),
                     )
-                    stream_runner = stream.run
-
-                await run_us_ingest(
-                    clock=lambda: datetime.now(UTC),
-                    sleep=asyncio.sleep,
-                    poll_delayed=run_delayed,
-                    poll_fx=run_fx,
-                    session_lookup=us_repo.session_for,
+                return await poll_delayed(
+                    now,
+                    client=alpaca_client,
+                    repo=us_repo,
                     freshness=freshness,
-                    bus=TickBus(valkey),
-                    valkey=valkey,
-                    realtime_symbols=realtime_symbols,
-                    delayed_symbols=delayed_only_symbols,
-                    active_delayed_symbols=active_delayed,
-                    stream_runner=stream_runner,
-                    stop_event=stop_event,
+                    bus=valkey,
+                    symbols=symbols,
                 )
+
+            async def run_fx(_now: datetime) -> None:
+                # FX poller lands in Task 10; placeholder keeps schedule wired cleanly.
+                return None
+
+            stream_runner = None
+            if realtime_enabled and realtime_symbols:
+                stream = AlpacaIexStream(
+                    key_id,
+                    secret,
+                    symbols=realtime_symbols,
+                    rest_client=alpaca_client,
+                    store=bars_1m_store,
+                    freshness=freshness,
+                    valkey=valkey,
+                    active_delayed_symbols=active_delayed,
+                    session_open_lookup=_session_open_for,
+                )
+                stream_runner = stream.run
+
+            await run_us_ingest(
+                clock=lambda: datetime.now(UTC),
+                sleep=asyncio.sleep,
+                poll_delayed=run_delayed,
+                poll_fx=run_fx,
+                session_lookup=us_repo.session_for,
+                freshness=freshness,
+                bus=TickBus(valkey),
+                valkey=valkey,
+                realtime_symbols=realtime_symbols,
+                delayed_symbols=delayed_only_symbols,
+                active_delayed_symbols=active_delayed,
+                stream_runner=stream_runner,
+                stop_event=stop_event,
+            )
         return EXIT_SUCCESS
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
+        if us_repo is not None:
+            us_repo.close()
+        if bars_1m_store is not None:
+            bars_1m_store.close()
 
 
 def _run_ingest_us(args: argparse.Namespace) -> int:

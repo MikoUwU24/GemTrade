@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -240,10 +241,12 @@ def test_us_ingest_degraded_transition_and_recovery_backfills_before_clearing(
 def test_us_ingest_stop_event_drains_stream_cleanly() -> None:
     clock = FakeClock(datetime(2030, 1, 2, 8, 0, tzinfo=ET))
     stop = asyncio.Event()
+    started = asyncio.Event()
     stream_drained = False
 
     async def fake_stream(stream_stop: asyncio.Event) -> None:
         nonlocal stream_drained
+        started.set()
         await stream_stop.wait()
         stream_drained = True
 
@@ -259,6 +262,9 @@ def test_us_ingest_stop_event_drains_stream_cleanly() -> None:
 
         def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
             return False
+
+        def mark_delayed(self, _symbols: Sequence[str]) -> None:
+            return None
 
     class _NoopBus:
         def publish_sys(self, _msg: object) -> int:
@@ -286,12 +292,99 @@ def test_us_ingest_stop_event_drains_stream_cleanly() -> None:
                 stop_event=stop,
             )
         )
-        await asyncio.sleep(0.02)
+        await asyncio.wait_for(started.wait(), timeout=2.0)
         stop.set()
         await asyncio.wait_for(task, timeout=2.0)
 
     asyncio.run(_run())
     assert stream_drained
+
+
+@pytest.mark.redis
+def test_us_ingest_logs_crashed_stream_task_and_marks_delayed(
+    valkey_us: redis.Redis, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    freshness = Freshness(valkey_us, session_window=_session_2030_01_02)
+    freshness.mark_success("AAPL.US", "realtime", clock.now())
+    active_delayed: set[str] = set()
+
+    async def crashing_stream(_stream_stop: asyncio.Event) -> None:
+        raise RuntimeError("boom-stream-crash")
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    async def yield_then_sleep(seconds: float) -> None:
+        await asyncio.sleep(0)
+        await clock.sleep(seconds)
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(
+            run_us_ingest(
+                clock=clock.now,
+                sleep=yield_then_sleep,
+                poll_delayed=fake_poll_delayed,
+                poll_fx=fake_poll_fx,
+                session_lookup=_session_2030_01_02,
+                freshness=freshness,
+                bus=TickBus(valkey_us),
+                valkey=valkey_us,
+                realtime_symbols=["AAPL.US"],
+                delayed_symbols=["ABT.US"],
+                active_delayed_symbols=active_delayed,
+                stream_runner=crashing_stream,
+                max_ticks=3,
+            )
+        )
+
+    assert "US realtime stream task failed" in caplog.text
+    assert "boom-stream-crash" in caplog.text
+    assert "AAPL.US" in active_delayed
+    assert valkey_us.hget("fresh:AAPL.US", "class") == "delayed"
+
+
+@pytest.mark.redis
+def test_us_ingest_recovery_throttles_failed_backfill_between_15m_slots(
+    valkey_us: redis.Redis,
+) -> None:
+    clock = FakeClock(datetime(2030, 1, 2, 10, 35, tzinfo=ET))
+    freshness = Freshness(valkey_us, session_window=_session_2030_01_02)
+    valkey_us.set("market:us:status", "degraded")
+    freshness.mark_success("AAPL.US", "realtime", clock.now(), at=clock.now())
+
+    poll_calls: list[datetime] = []
+
+    async def failing_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        poll_calls.append(now.astimezone(ET))
+        return PollOutcome("failed", len(symbols), 0, 0, 0, len(symbols), "degraded")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    # Step 10 ticks: 10:35..10:44 ET (all between :31 and :46 slots while has_recent_ok=True).
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=clock.sleep,
+            poll_delayed=failing_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=freshness,
+            bus=TickBus(valkey_us),
+            valkey=valkey_us,
+            delayed_symbols=["ABT.US"],
+            realtime_symbols=["AAPL.US"],
+            max_ticks=10,
+        )
+    )
+
+    # Immediate attempt at 10:35, then throttled across 10:36..10:44 instead of hammering every 60s.
+    assert [dt.minute for dt in poll_calls] == [35]
+    assert valkey_us.get("market:us:status") == "degraded"
 
 
 def test_cli_ingest_us_arg_parsing_and_delayed_only_logging() -> None:

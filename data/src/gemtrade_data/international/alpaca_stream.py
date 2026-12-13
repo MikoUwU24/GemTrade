@@ -7,11 +7,12 @@ import contextlib
 import json
 import logging
 import random
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 import psycopg
 import redis
@@ -23,9 +24,11 @@ from gemtrade_data.contracts._generated import Session, Side, Tick
 from gemtrade_data.international.alpaca_client import (
     MAX_SYMBOLS_PER_REQUEST,
     AlpacaBar,
+    Sleep,
     parse_bar,
     parse_utc,
     to_cents,
+    wait_or_stop,
 )
 from gemtrade_data.international.freshness import Freshness
 from gemtrade_data.international.symbols import from_alpaca, to_alpaca
@@ -65,8 +68,8 @@ GROUP BY symbol
 """
 
 Connect = Callable[[str], AbstractAsyncContextManager[Any]]
-Sleep = Callable[[float], Awaitable[None]]
 StreamOutcome = Literal["auth_failed", "limit_fallback", "stopped"]
+US_TZ = ZoneInfo("America/New_York")
 
 
 class AlpacaBarClient(Protocol):
@@ -87,24 +90,50 @@ class RealtimeBarsStore(Protocol):
 
 
 class PgRealtimeBarsStore:
-    """Postgres persistence for 1m IEX bars (`ohlcv_1m` and `latest_prices`)."""
+    """Postgres persistence for 1m IEX bars (`ohlcv_1m` and `latest_prices`).
 
-    def __init__(self, conn: psycopg.Connection) -> None:
+    Accepts either an existing `conn` (test fixtures) or a `connect` factory
+    (long-lived daemons using `autocommit=True` so `conn.transaction()` commits).
+    """
+
+    def __init__(
+        self,
+        conn: psycopg.Connection | None = None,
+        *,
+        connect: Callable[[], psycopg.Connection] | None = None,
+    ) -> None:
+        if conn is None and connect is None:
+            raise ValueError("PgRealtimeBarsStore requires either `conn` or `connect`")
         self._conn = conn
+        self._connect = connect
+
+    def _connection(self) -> psycopg.Connection:
+        if self._connect is not None and (
+            self._conn is None or self._conn.closed or self._conn.broken
+        ):
+            self._conn = self._connect()
+        assert self._conn is not None
+        return self._conn
+
+    def close(self) -> None:
+        if self._connect is not None and self._conn is not None and not self._conn.closed:
+            self._conn.close()
+            self._conn = None
 
     def last_1m_bar_times(self, symbols: Sequence[str]) -> dict[str, datetime]:
         unique = list(dict.fromkeys(symbols))
         if not unique:
             return {}
-        rows = self._conn.execute(_LAST_1M_BAR_TIMES_SQL, (unique,)).fetchall()
+        rows = self._connection().execute(_LAST_1M_BAR_TIMES_SQL, (unique,)).fetchall()
         return {str(sym): ts.astimezone(UTC) for sym, ts in rows}
 
     def upsert_bars_1m(self, rows: Sequence[Bar1mRow]) -> None:
         if not rows:
             return
-        with self._conn.transaction():
-            upsert_bars_1m(self._conn, rows)
-            upsert_latest_prices(self._conn, rows)
+        conn = self._connection()
+        with conn.transaction():
+            upsert_bars_1m(conn, rows)
+            upsert_latest_prices(conn, rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +142,7 @@ class AlpacaStreamOptions:
     coalesce_interval_ms: int = COALESCE_INTERVAL_MS
     handshake_timeout_s: float = STREAM_HANDSHAKE_TIMEOUT_S
     backoff_cap_s: float = STREAM_BACKOFF_CAP_S
+    healthy_reset_s: float = 60.0
     max_406_retries: int = MAX_406_RETRIES
     bars_stream: str = BARS_STREAM
     bars_stream_maxlen: int = BARS_STREAM_MAXLEN
@@ -196,9 +226,11 @@ class AlpacaIexStream:
         self._session_open_lookup = session_open_lookup
         self._coalescer = Coalescer(min_interval_ms=self._options.coalesce_interval_ms)
         self._quotes = QuoteBook(session_of=lambda _sym: Session.CONT)
+        self._quote_trading_date: date | None = None
         self._last_as_of: dict[str, datetime] = {}
         self._pending_trade_as_of: dict[str, datetime] = {}
         self._was_connected = False
+        self._err_406_retries = 0
 
     def _redact(self, text: str) -> str:
         cleaned = text
@@ -222,9 +254,10 @@ class AlpacaIexStream:
         """Run the Alpaca IEX stream until stopped, auth fails (401/403), or 406 retries exhaust."""
         stop = stop_event or asyncio.Event()
         delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
-        err_406_retries = 0
+        self._err_406_retries = 0
 
         while not stop.is_set():
+            started_mono = asyncio.get_running_loop().time()
             try:
                 await self._run_connection(stop)
                 if stop.is_set():
@@ -232,7 +265,7 @@ class AlpacaIexStream:
                 # Stream ended cleanly without stop_event (EOF): treat as disconnect and reconnect.
                 self._mark_delayed()
                 delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
-                await self._wait_or_stop(next(delays), stop)
+                await wait_or_stop(self._sleep, next(delays), stop)
             except InvalidStatus as exc:
                 status = exc.response.status_code
                 if status in _AUTH_ERROR_CODES:
@@ -243,19 +276,19 @@ class AlpacaIexStream:
                     return "auth_failed"
                 logger.warning("Alpaca stream rejected HTTP handshake (%d)", status)
                 self._mark_delayed()
-                await self._wait_or_stop(next(delays), stop)
+                await wait_or_stop(self._sleep, next(delays), stop)
             except (_StreamAuthError, SourceAuthError):
                 logger.error("Alpaca stream authentication failed; check ALPACA_API_KEY")
                 self._mark_delayed()
                 return "auth_failed"
             except _StreamLimitError:
                 self._mark_delayed()
-                if err_406_retries < self._options.max_406_retries:
-                    err_406_retries += 1
+                if self._err_406_retries < self._options.max_406_retries:
+                    self._err_406_retries += 1
                     logger.warning(
                         "Alpaca stream connection limit exceeded (406); retrying once after backoff"
                     )
-                    await self._wait_or_stop(next(delays), stop)
+                    await wait_or_stop(self._sleep, next(delays), stop)
                     continue
                 logger.warning(
                     "Alpaca stream connection limit exceeded (406) after retry; "
@@ -271,41 +304,18 @@ class AlpacaIexStream:
                     self._redact(repr(exc)),
                 )
                 self._mark_delayed()
-                await self._wait_or_stop(next(delays), stop)
+                if (
+                    asyncio.get_running_loop().time() - started_mono
+                    >= self._options.healthy_reset_s
+                ):
+                    delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
+                await wait_or_stop(self._sleep, next(delays), stop)
         return "stopped"
-
-    async def _wait_or_stop(self, seconds: float, stop: asyncio.Event) -> None:
-        if stop.is_set():
-            return
-
-        async def _do_sleep() -> None:
-            await self._sleep(seconds)
-
-        sleep_task: asyncio.Task[None] = asyncio.create_task(_do_sleep())
-        stop_task: asyncio.Task[bool] = asyncio.create_task(stop.wait())
-        try:
-            done, pending = await asyncio.wait(
-                {sleep_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
-            )
-            for task in pending:
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-            for task in done:
-                if task is sleep_task:
-                    task.result()
-        except BaseException:
-            for task in (sleep_task, stop_task):
-                if not task.done():
-                    task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await task
-            raise
 
     async def _run_connection(self, stop: asyncio.Event) -> None:
         async with self._connect(self._options.url) as socket:
             await self._authenticate(socket)
-            if self._was_connected:
+            if self._was_connected or self._session_open_lookup is not None:
                 await self._backfill_missing_1m()
             await self._subscribe(socket)
             self._was_connected = True
@@ -348,12 +358,14 @@ class AlpacaIexStream:
         now_utc = self._clock().astimezone(UTC)
         last_bars = self._store.last_1m_bar_times(self._symbols)
         session_open = self._session_open_lookup(now_utc) if self._session_open_lookup else None
+        session_open_utc = session_open.astimezone(UTC) if session_open is not None else None
         by_start: dict[datetime, list[str]] = {}
         for sym in self._symbols:
             if sym in last_bars:
-                start = last_bars[sym] + timedelta(minutes=1)
-            elif session_open is not None:
-                start = session_open.astimezone(UTC)
+                candidate = last_bars[sym] + timedelta(minutes=1)
+                start = max(candidate, session_open_utc) if session_open_utc else candidate
+            elif session_open_utc is not None:
+                start = session_open_utc
             else:
                 continue
             if start <= now_utc:
@@ -380,7 +392,8 @@ class AlpacaIexStream:
                 for sym in batch:
                     for bar in sorted(fetched.get(sym, ()), key=lambda b: b.ts):
                         bar_ts = bar.ts.astimezone(UTC)
-                        if start_ts <= bar_ts <= now_utc:
+                        # Only completed 1m bars belong in closed `ohlcv_1m` / `md:bars:1m`.
+                        if start_ts <= bar_ts and bar_ts + timedelta(minutes=1) <= now_utc:
                             rows.append(
                                 Bar1mRow(
                                     sym,
@@ -435,12 +448,16 @@ class AlpacaIexStream:
         for item in _decode_frames(raw):
             msg_type = item.get("T")
             if msg_type == "b":
+                self._err_406_retries = 0
                 self._handle_bar(item, now_utc)
             elif msg_type == "t":
+                self._err_406_retries = 0
                 self._handle_trade(item, now_utc)
             elif msg_type == "error":
                 self._raise_protocol_error(item)
             elif msg_type in ("success", "subscription"):
+                if msg_type == "subscription":
+                    self._err_406_retries = 0
                 logger.debug("Alpaca WS control frame: %s", item.get("T"))
 
     def _handle_bar(self, item: Mapping[str, Any], now_utc: datetime) -> None:
@@ -486,6 +503,13 @@ class AlpacaIexStream:
         if isinstance(size_raw, bool) or not isinstance(size_raw, int | float):
             raise ValueError(f"invalid Alpaca trade size: {size_raw!r}")
         trade_ts = parse_utc(item.get("t"))
+        trade_day = trade_ts.astimezone(US_TZ).date()
+        if self._quote_trading_date != trade_day:
+            if self._quote_trading_date is not None:
+                self._flush_quotes(force=True)
+                self._coalescer = Coalescer(min_interval_ms=self._options.coalesce_interval_ms)
+            self._quotes.start_day({})
+            self._quote_trading_date = trade_day
         trade_ms = _to_ms(trade_ts)
         tick = Tick(
             v=1,
