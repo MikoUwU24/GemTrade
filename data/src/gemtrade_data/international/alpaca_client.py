@@ -71,16 +71,18 @@ class AlpacaBar:
     volume: int
 
 
-def to_cents(value: object) -> int:
+def to_cents(value: object, scale: int = 2) -> int:
     if isinstance(value, bool) or value is None:
-        raise ValueError(f"invalid Alpaca price: {value!r}")
+        raise ValueError(f"invalid price: {value!r}")
+    if scale < 0:
+        raise ValueError(f"invalid price scale: {scale}")
     try:
         dec = Decimal(str(value))
     except InvalidOperation as exc:
-        raise ValueError(f"invalid Alpaca price: {value!r}") from exc
+        raise ValueError(f"invalid price: {value!r}") from exc
     if not dec.is_finite():
-        raise ValueError(f"non-finite Alpaca price: {value!r}")
-    return int(dec.scaleb(2).quantize(_ONE, rounding=ROUND_HALF_UP))
+        raise ValueError(f"non-finite price: {value!r}")
+    return int(dec.scaleb(scale).quantize(_ONE, rounding=ROUND_HALF_UP))
 
 
 def parse_utc(raw: object) -> datetime:

@@ -59,7 +59,7 @@ def seed_us_symbol(
 # committing test left behind, and truncating ohlcv_1m does not clear those.
 TRUNCATE_SQL = (
     "TRUNCATE ohlcv_1m, ohlcv_5m, ohlcv_15m, ohlcv_1h, instrument_groups, ohlcv_1d,"
-    " ohlcv_1d_raw, adjustment_events,"
+    " ohlcv_1d_raw, adjustment_events, fx_rates,"
     " indicators_daily, cw_details, future_details, reference_prices, instruments,"
     " trading_calendar, job_runs CASCADE"
 )

@@ -35,6 +35,7 @@ from gemtrade_data.international.alpaca_client import AlpacaClient
 from gemtrade_data.international.alpaca_stream import AlpacaIexStream, PgRealtimeBarsStore
 from gemtrade_data.international.delayed_poller import PollOutcome, poll_delayed
 from gemtrade_data.international.freshness import Freshness
+from gemtrade_data.international.fx_poller import FxPollOutcome, FxRatesRepo, poll_fx
 from gemtrade_data.international.seed import seed_international
 from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
 from gemtrade_data.international.us_bars_repo import UsBarsRepo
@@ -43,6 +44,7 @@ from gemtrade_data.international.us_ingest import (
     resolve_us_realtime_mode,
     run_us_ingest,
 )
+from gemtrade_data.international.yahoo_client import AsyncYahooClient, YahooClient
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_JOB_NAME,
@@ -96,6 +98,11 @@ from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
+from gemtrade_data.jobs.us_daily import (
+    US_DAILY_JOB_NAME,
+    build_optional_alpaca_client,
+    sync_us_daily,
+)
 from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
 from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.logging_setup import configure_logging
@@ -216,6 +223,12 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     seed_intl.add_argument("--market", choices=["us"], required=True)
     seed_intl.add_argument("--csv", type=Path, default=None)
+
+    sync_us = commands.add_parser(
+        "sync-us-daily",
+        help="sync US daily bars, ^GSPC index, and previous-session 15m delayed backfill",
+    )
+    sync_us.add_argument("--symbols", type=_parse_symbols, default=None)
 
     ingest = commands.add_parser("ingest-daily")
     ingest.add_argument("--start", type=date.fromisoformat, required=True)
@@ -833,11 +846,13 @@ async def _run_ingest_us_async(
     )
     us_repo: UsBarsRepo | None = None
     bars_1m_store: PgRealtimeBarsStore | None = None
+    fx_repo: FxRatesRepo | None = None
     try:
         with connect(settings, autocommit=True) as basket_conn:
             realtime_symbols, delayed_only_symbols = load_us_baskets(basket_conn)
         us_repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
         bars_1m_store = PgRealtimeBarsStore(connect=lambda: connect(settings, autocommit=True))
+        fx_repo = FxRatesRepo(connect=lambda: connect(settings, autocommit=True))
         freshness = Freshness(valkey, session_window=us_repo.session_for)
         active_delayed: set[str] = set(delayed_only_symbols)
         if not realtime_enabled:
@@ -850,6 +865,7 @@ async def _run_ingest_us_async(
 
         async with httpx.AsyncClient(timeout=30.0) as http:
             alpaca_client = AlpacaClient(http, key_id, secret)
+            yahoo_client = AsyncYahooClient(http)
 
             async def run_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
                 assert us_repo is not None
@@ -875,9 +891,9 @@ async def _run_ingest_us_async(
                     symbols=symbols,
                 )
 
-            async def run_fx(_now: datetime) -> None:
-                # FX poller lands in Task 10; placeholder keeps schedule wired cleanly.
-                return None
+            async def run_fx(now: datetime) -> FxPollOutcome:
+                assert fx_repo is not None
+                return await poll_fx(now, client=yahoo_client, repo=fx_repo)
 
             stream_runner = None
             if realtime_enabled and realtime_symbols:
@@ -916,6 +932,8 @@ async def _run_ingest_us_async(
             us_repo.close()
         if bars_1m_store is not None:
             bars_1m_store.close()
+        if fx_repo is not None:
+            fx_repo.close()
 
 
 def _run_ingest_us(args: argparse.Namespace) -> int:
@@ -1155,6 +1173,27 @@ def _seed_international(conn: psycopg.Connection, args: argparse.Namespace) -> J
         f"seed-international ({args.market}): {outcome.status}, {outcome.rows} rows, "
         f"{outcome.detail}"
     )
+    return outcome
+
+
+def _sync_us_daily(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    now = datetime.now(UTC)
+    alpaca = build_optional_alpaca_client()
+    with httpx.Client(timeout=20.0) as http_client:
+        yahoo = YahooClient(http_client)
+        outcome = run_job(
+            conn,
+            US_DAILY_JOB_NAME,
+            now.date().isoformat(),
+            lambda: sync_us_daily(
+                conn,
+                yahoo=yahoo,
+                now=now,
+                symbols=args.symbols,
+                alpaca_client=alpaca,
+            ),
+        )
+    print(f"sync-us-daily: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
     return outcome
 
 
@@ -1483,6 +1522,8 @@ def _run(
             return _build_calendar_us(conn, args)
         if args.command == "seed-international":
             return _seed_international(conn, args)
+        if args.command == "sync-us-daily":
+            return _sync_us_daily(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

@@ -14,7 +14,7 @@ import redis
 from gemtrade_data.adapters.base import SourceAuthError, SourceRateLimited, SourceUnavailable
 from gemtrade_data.contracts._generated import BarEvent, Quote, Session
 from gemtrade_data.international.alpaca_client import MAX_SYMBOLS_PER_REQUEST, AlpacaBar
-from gemtrade_data.international.freshness import Freshness, MarketStatus, SessionWindow
+from gemtrade_data.international.freshness import FreshnessClass, MarketStatus, SessionWindow
 from gemtrade_data.international.symbols import US_MARKET
 from gemtrade_data.international.us_bars_repo import DelayedBarRow, SessionBarSummary
 from gemtrade_data.marketdata.bus import BusFullError
@@ -51,6 +51,31 @@ class UsBarsStore(Protocol):
     def session_summaries(
         self, symbols: Sequence[str], opens_at: datetime, closes_at: datetime
     ) -> dict[str, SessionBarSummary]: ...
+
+
+class DelayedUpdatesBus(Protocol):
+    def publish_updates(
+        self,
+        new_bars: Sequence[DelayedBarRow],
+        summaries: dict[str, SessionBarSummary],
+    ) -> None: ...
+
+
+class FreshnessTracker(Protocol):
+    def mark_success(
+        self,
+        sym: str,
+        cls: FreshnessClass,
+        as_of: datetime,
+        *,
+        at: datetime | None = None,
+    ) -> None: ...
+
+    def record_poll_ok(self, sym: str, at: datetime) -> None: ...
+
+    def mark_failure(self, sym: str) -> int: ...
+
+    def market_status(self, market: str, now: datetime) -> MarketStatus: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,8 +192,8 @@ class DelayedBarBus:
             raise
 
 
-def _as_bus(bus: redis.Redis | DelayedBarBus) -> DelayedBarBus:
-    return bus if isinstance(bus, DelayedBarBus) else DelayedBarBus(bus)
+def _as_bus(bus: redis.Redis | DelayedUpdatesBus) -> DelayedUpdatesBus:
+    return DelayedBarBus(bus) if isinstance(bus, redis.Redis) else bus
 
 
 def _group_batches(
@@ -226,33 +251,21 @@ def _poll_status(symbols_ok: int, symbols_failed: int) -> Literal["success", "pa
     return "partial"
 
 
-async def poll_delayed(
-    now: datetime,
+async def _poll_session_bars(
+    now_utc: datetime,
+    session: SessionWindow,
     *,
     client: AlpacaBarClient,
     repo: UsBarsStore,
-    freshness: Freshness,
-    bus: redis.Redis | DelayedBarBus,
+    freshness: FreshnessTracker,
+    bus: redis.Redis | DelayedUpdatesBus,
     symbols: Sequence[str],
-    market: str = US_MARKET,
-    feed: str = "sip",
-    timeframe: str = "15Min",
+    last_bars: dict[str, datetime],
+    cutoff: datetime,
+    market: str,
+    feed: str,
+    timeframe: str,
 ) -> PollOutcome:
-    """Poll 15-minute SIP delayed bars during regular US session and publish closed bars."""
-    now_utc = now.astimezone(UTC)
-    session = repo.session_for(market, now_utc)
-    if session is None:
-        m_status = freshness.market_status(market, now_utc)
-        return PollOutcome(
-            status="closed",
-            requested=0,
-            bars_fetched=0,
-            bars_written=0,
-            symbols_ok=0,
-            symbols_failed=0,
-            market_status=m_status,
-        )
-
     unique_symbols = list(dict.fromkeys(symbols))
     if not unique_symbols:
         m_status = freshness.market_status(market, now_utc)
@@ -266,9 +279,7 @@ async def poll_delayed(
             market_status=m_status,
         )
 
-    cutoff = now_utc - DELAY_WINDOW
     end = floor_15(cutoff)
-    last_bars = repo.last_bar_times(unique_symbols)
     batches = _group_batches(unique_symbols, last_bars, session.opens_at, end)
     bar_bus = _as_bus(bus)
 
@@ -327,4 +338,79 @@ async def poll_delayed(
         symbols_ok=symbols_ok,
         symbols_failed=symbols_failed,
         market_status=m_status,
+    )
+
+
+async def poll_delayed(
+    now: datetime,
+    *,
+    client: AlpacaBarClient,
+    repo: UsBarsStore,
+    freshness: FreshnessTracker,
+    bus: redis.Redis | DelayedUpdatesBus,
+    symbols: Sequence[str],
+    market: str = US_MARKET,
+    feed: str = "sip",
+    timeframe: str = "15Min",
+) -> PollOutcome:
+    """Poll 15-minute SIP delayed bars during regular US session and publish closed bars."""
+    now_utc = now.astimezone(UTC)
+    session = repo.session_for(market, now_utc)
+    if session is None:
+        m_status = freshness.market_status(market, now_utc)
+        return PollOutcome(
+            status="closed",
+            requested=0,
+            bars_fetched=0,
+            bars_written=0,
+            symbols_ok=0,
+            symbols_failed=0,
+            market_status=m_status,
+        )
+
+    unique_symbols = list(dict.fromkeys(symbols))
+    last_bars = repo.last_bar_times(unique_symbols) if unique_symbols else {}
+    return await _poll_session_bars(
+        now_utc,
+        session,
+        client=client,
+        repo=repo,
+        freshness=freshness,
+        bus=bus,
+        symbols=unique_symbols,
+        last_bars=last_bars,
+        cutoff=now_utc - DELAY_WINDOW,
+        market=market,
+        feed=feed,
+        timeframe=timeframe,
+    )
+
+
+async def backfill_delayed_session(
+    session: SessionWindow,
+    *,
+    now: datetime,
+    client: AlpacaBarClient,
+    repo: UsBarsStore,
+    freshness: FreshnessTracker,
+    bus: redis.Redis | DelayedUpdatesBus,
+    symbols: Sequence[str],
+    market: str = US_MARKET,
+    feed: str = "sip",
+    timeframe: str = "15Min",
+) -> PollOutcome:
+    """Back-fill any missing 15-minute delayed bars across a closed regular session."""
+    return await _poll_session_bars(
+        now.astimezone(UTC),
+        session,
+        client=client,
+        repo=repo,
+        freshness=freshness,
+        bus=bus,
+        symbols=symbols,
+        last_bars={},
+        cutoff=session.closes_at.astimezone(UTC),
+        market=market,
+        feed=feed,
+        timeframe=timeframe,
     )

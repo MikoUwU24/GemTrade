@@ -1,0 +1,46 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "^GSPC",
+          "exchangeName": "SNP",
+          "fullExchangeName": "SNP",
+          "instrumentType": "INDEX",
+          "exchangeTimezoneName": "America/New_York",
+          "gmtoffset": -18000,
+          "priceHint": 2,
+          "dataGranularity": "1d",
+          "regularMarketTime": 1797025192,
+          "currentTradingPeriod": {
+            "regular": {
+              "timezone": "EST",
+              "start": 1796999400,
+              "end": 1797022800,
+              "gmtoffset": -18000
+            }
+          }
+        },
+        "timestamp": [1796913000, 1796999400],
+        "indicators": {
+          "quote": [
+            {
+              "open": [7030.5, 7050.25],
+              "high": [7062.0, 7075.8],
+              "low": [7020.1, 7045.0],
+              "close": [7049.75, 7066.169921875],
+              "volume": [3100000000, 3250000000]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [7049.75, 7066.169921875]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

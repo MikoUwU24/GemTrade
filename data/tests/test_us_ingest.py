@@ -5,6 +5,8 @@ import json
 import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -421,3 +423,73 @@ def test_cli_ingest_us_arg_parsing_and_delayed_only_logging() -> None:
     )
     assert enabled_ok is True
     assert json.loads(json.dumps({"ok": True})) == {"ok": True}
+
+
+def test_cli_ingest_us_async_wires_real_fx_poller(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    fx_fixture = json.loads(
+        (Path(__file__).parent / "fixtures" / "yahoo" / "chart_eurusd_15m.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    upserted: list[object] = []
+
+    class _FakeFxRepo:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+
+        def upsert_rate(self, row: object) -> None:
+            upserted.append(row)
+
+        def close(self) -> None:
+            return None
+
+    class _FakeRepo:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            del args, kwargs
+
+        def session_for(self, _market: str, _moment: datetime) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+    async def fake_run_us_ingest(**kwargs: Any) -> None:
+        await kwargs["poll_fx"](datetime(2026, 12, 12, 0, 0, tzinfo=UTC))
+
+    def handler(_request: Any) -> Any:
+        import httpx
+
+        return httpx.Response(200, json=fx_fixture)
+
+    import httpx
+
+    monkeypatch.setattr(cli, "connect", lambda *_a, **_kw: nullcontext(object()))
+    monkeypatch.setattr(cli, "load_us_baskets", lambda _conn: ([], ["AAPL.US"]))
+    monkeypatch.setattr(cli, "UsBarsRepo", _FakeRepo)
+    monkeypatch.setattr(cli, "PgRealtimeBarsStore", _FakeRepo)
+    monkeypatch.setattr(cli, "FxRatesRepo", _FakeFxRepo)
+    monkeypatch.setattr(cli, "run_us_ingest", fake_run_us_ingest)
+    real_async_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        cli.httpx,
+        "AsyncClient",
+        lambda *args, **kwargs: real_async_client(
+            *args, transport=httpx.MockTransport(handler), **kwargs
+        ),
+    )
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    from gemtrade_data.config import Settings
+
+    settings = Settings.from_env({"DATABASE_URL": "postgres://unused"})
+    rc = asyncio.run(cli._run_ingest_us_async(settings, _FakeValkey(), "", "", False))  # type: ignore[arg-type]
+    assert rc == cli.EXIT_SUCCESS
+    assert len(upserted) == 3

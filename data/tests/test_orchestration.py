@@ -821,3 +821,64 @@ def test_us_calendar_freshness_check_warns_when_under_90_days(
         db_conn.rollback()
         db_conn.execute("DELETE FROM trading_calendar WHERE market = 'us'")
         db_conn.commit()
+
+
+def test_us_daily_asset_schedule_and_definitions_load() -> None:
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    schedule = defs.resolve_schedule_def("us_daily_sync_schedule")
+    assert schedule.cron_schedule == "30 0 * * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("us_daily_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "us_ohlcv_1d"
+    }
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    schedule_names = {sched.name for sched in repo.schedule_defs}
+    assert "us_ohlcv_1d" in asset_keys
+    assert "us_daily_sync" in job_names
+    assert "us_daily_sync_schedule" in schedule_names
+    assert asset_keys.isdisjoint(job_names)
+
+
+def test_us_ohlcv_1d_asset_invokes_sync_us_daily(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gemtrade_data.orchestration.assets import us_ohlcv_1d
+
+    captured: list[datetime.datetime] = []
+
+    def fake_sync(
+        conn: object, *, yahoo: object, now: datetime.datetime, **kwargs: object
+    ) -> JobOutcome:
+        del conn, yahoo, kwargs
+        captured.append(now)
+        return JobOutcome(
+            rows=12,
+            status="success",
+            detail={
+                "symbols_ok": 2,
+                "symbols_failed": [],
+                "delayed_bars_written": 0,
+                "delayed_status": "skipped_no_alpaca",
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_us_daily", fake_sync)
+    monkeypatch.setattr(
+        assets_module,
+        "run_recorded",
+        lambda _conn, _job, _partition, work: work(),
+    )
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize([us_ohlcv_1d], resources={"gemtrade": gemtrade}, raise_on_error=False)
+
+    assert result.success
+    assert len(captured) == 1
+    mat = result.asset_materializations_for_node("us_ohlcv_1d")[0]
+    assert mat.metadata["rows"].value == 12
+    assert mat.metadata["status"].value == "success"
+    assert mat.metadata["symbols_ok"].value == 2

@@ -1,0 +1,41 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "GBp",
+          "symbol": "VOD.L",
+          "exchangeName": "LSE",
+          "fullExchangeName": "LSE",
+          "instrumentType": "EQUITY",
+          "exchangeTimezoneName": "Europe/London",
+          "gmtoffset": 0,
+          "priceHint": 2,
+          "dataGranularity": "15m",
+          "regularMarketTime": 1797007487,
+          "currentTradingPeriod": {
+            "regular": {
+              "timezone": "GMT",
+              "start": 1796976000,
+              "end": 1797006600,
+              "gmtoffset": 0
+            }
+          }
+        },
+        "timestamp": [1797005700, 1797006600],
+        "indicators": {
+          "quote": [
+            {
+              "open": [114.8, 115.2],
+              "high": [115.4, 115.7],
+              "low": [114.6, 115.1],
+              "close": [115.2, 115.5],
+              "volume": [450000, 520000]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

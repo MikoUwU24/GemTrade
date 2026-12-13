@@ -28,6 +28,7 @@ from gemtrade_data.orchestration.assets import (
     news_items,
     news_retention,
     trading_calendar_us,
+    us_ohlcv_1d,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
@@ -132,6 +133,16 @@ us_calendar_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
+us_daily_sync = define_asset_job("us_daily_sync", selection=AssetSelection.assets(us_ohlcv_1d))
+
+# 00:30 UTC daily: after US regular close (20:00/21:00 UTC), syncs daily bars, ^GSPC, 15m backfill.
+us_daily_sync_schedule = ScheduleDefinition(
+    name="us_daily_sync_schedule",
+    job=us_daily_sync,
+    cron_schedule="30 0 * * *",
+    execution_timezone="UTC",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
@@ -144,6 +155,7 @@ defs = Definitions(
         news_fetch,
         news_purge,
         us_calendar_sync,
+        us_daily_sync,
     ],
     schedules=[
         nightly_eod_schedule,
@@ -154,6 +166,7 @@ defs = Definitions(
         news_fetch_schedule,
         news_purge_schedule,
         us_calendar_sync_schedule,
+        us_daily_sync_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(
