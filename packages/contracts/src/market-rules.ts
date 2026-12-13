@@ -34,7 +34,7 @@ const tickEntrySchema = z.object({
   tick: z.int().positive(),
 });
 
-const ascendingTickTableSchema = z
+export const ascendingTickTableSchema = z
   .array(tickEntrySchema)
   .min(1)
   .refine(

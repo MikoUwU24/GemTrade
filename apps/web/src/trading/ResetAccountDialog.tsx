@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { useToast } from "../components/Toaster";
+import { formatMoney } from "../format/money";
 import { formatNumber } from "../lib/format-number";
 import { useResetAccount } from "./use-trading";
 import { useUnlocked } from "./use-unlocked";
@@ -50,6 +51,10 @@ export function ResetAccountDialog({ account, timeZone = MARKET_TIME_ZONE.vn, on
   const toast = useToast();
   const locked = !useUnlocked(account.resetAvailableAt);
   const disabled = account.status !== "active" || locked || resetMutation.isPending;
+  const initialCashLabel =
+    account.kind === "international"
+      ? formatMoney(account.initialCash, "USD")
+      : `${formatNumber(account.initialCash)} đ`;
   const handleOpen = useCallback(() => setOpen(true), []);
   const handleClose = useCallback(() => setOpen(false), []);
   // mutate (not mutateAsync): the hook already toasts failures such as 429 from another tab,
@@ -79,7 +84,7 @@ export function ResetAccountDialog({ account, timeZone = MARKET_TIME_ZONE.vn, on
           <DialogHeader>
             <DialogTitle>Xác nhận đặt lại tài khoản</DialogTitle>
             <DialogDescription>
-              {`Tài khoản sẽ về ${formatNumber(account.initialCash)} đ, lệnh đang chờ bị hủy. Lịch sử giai đoạn cũ vẫn xem được.`}
+              {`Tài khoản sẽ về ${initialCashLabel}, lệnh đang chờ bị hủy. Lịch sử giai đoạn cũ vẫn xem được.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

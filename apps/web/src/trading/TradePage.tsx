@@ -1,12 +1,29 @@
-import { MARKET_TIME_ZONE, type AccountDetail, type AccountKind, type AccountSummary, type Order, type OrderSide, type TradingInfo } from "@gemtrade/contracts";
+import {
+  MARKET_TIME_ZONE,
+  type AccountDetail,
+  type AccountKind,
+  type AccountSummary,
+  type InternationalAccountDetail,
+  type Order,
+  type OrderSide,
+  type TradingInfo,
+} from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { SourceAttribution } from "../international/SourceAttribution";
 import { useMySeasons } from "../pages/seasons/use-seasons";
+import { useQuote } from "../realtime/use-quote";
 import { ConditionalOrdersPanel } from "./ConditionalOrdersPanel";
 import { DerivativesPanel } from "./DerivativesPanel";
 import { InitialSideContext } from "./initial-side";
+import { DegradedBanner } from "./international/DegradedBanner";
+import { FxDialog } from "./international/FxDialog";
+import { FxOrdersList } from "./international/FxOrdersList";
+import { OpenInternationalCard } from "./international/OpenInternationalCard";
+import { UsOrderForm } from "./international/UsOrderForm";
+import { WalletsPanel } from "./international/WalletsPanel";
 import { OrderBook } from "./OrderBook";
 import { OrderForm } from "./OrderForm";
 import { PeriodSelect } from "./PeriodSelect";
@@ -14,7 +31,7 @@ import { Portfolio } from "./PortfolioPanel";
 import { TicketQuote } from "./TicketQuote";
 import { ResetAccountDialog } from "./ResetAccountDialog";
 import type { TicketContext } from "./order-ticket";
-import { useAccountDetail, useAccounts, useOrderEvents, useOrders, useTradingInfo } from "./use-trading";
+import { useAccountDetail, useAccounts, useFxOrders, useOrderEvents, useOrders, useTradingInfo } from "./use-trading";
 
 export interface TradePageProperties {
   readonly initialSymbol?: string;
@@ -26,6 +43,7 @@ export interface TradePageProperties {
 
 const DEFAULT_BASE_SYMBOL = "FPT";
 const DEFAULT_DERIVATIVES_SYMBOL = "VN30F1M";
+const DEFAULT_INTERNATIONAL_SYMBOL = "AAPL.US";
 
 function buildTicketContext(detail: AccountDetail, info: TradingInfo, symbol: string): TicketContext {
   if (detail.kind === "derivatives") {
@@ -54,6 +72,7 @@ function KindToggle({
 }) {
   const selectBase = useCallback(() => onChange("base"), [onChange]);
   const selectDerivatives = useCallback(() => onChange("derivatives"), [onChange]);
+  const selectInternational = useCallback(() => onChange("international"), [onChange]);
   return (
     <div className="flex gap-1 rounded-md border p-0.5 text-xs">
       <button
@@ -72,6 +91,14 @@ function KindToggle({
       >
         Phái sinh
       </button>
+      <button
+        type="button"
+        aria-pressed={kind === "international"}
+        onClick={selectInternational}
+        className={`rounded px-3 py-1 font-medium ${kind === "international" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}
+      >
+        Quốc tế
+      </button>
     </div>
   );
 }
@@ -88,17 +115,18 @@ function AccountToolbar({
   readonly kind: AccountKind;
   readonly onKindChange: (nextKind: AccountKind) => void;
   readonly kindAccounts: readonly AccountSummary[];
-  readonly selectedAccount: AccountSummary;
+  readonly selectedAccount: AccountSummary | undefined;
   readonly seasonNamesById: ReadonlyMap<string, string>;
   readonly onSelectPeriod: (accountId: string) => void;
   readonly onResetSuccess: (newAccountId: string) => void;
 }) {
-  // Ruling 16: periods and reset belong to personal base accounts; competition accounts
+  // Ruling 16: periods and reset belong to personal base/international accounts; competition accounts
   // can appear for either kind and cannot be reset.
-  const isBase = kind === "base";
+  const isBaseOrIntl = kind === "base" || kind === "international";
   const hasCompetition = kindAccounts.some((account) => account.purpose === "competition");
-  const showAccountSelect = isBase || hasCompetition;
-  const showReset = isBase && selectedAccount.purpose === "personal";
+  const showAccountSelect = selectedAccount !== undefined && (isBaseOrIntl || hasCompetition);
+  const showReset = selectedAccount !== undefined && isBaseOrIntl && selectedAccount.purpose === "personal";
+  const resetTimeZone = kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap items-center gap-3">
@@ -115,7 +143,7 @@ function AccountToolbar({
       {showReset && (
         <ResetAccountDialog
           account={selectedAccount}
-          timeZone={MARKET_TIME_ZONE.vn}
+          timeZone={resetTimeZone}
           onResetSuccess={onResetSuccess}
         />
       )}
@@ -178,6 +206,21 @@ function inactiveTicketMessage(
   return null;
 }
 
+function ConnectedUsOrderForm({
+  accountId,
+  symbol,
+  info,
+  detail,
+}: {
+  readonly accountId: string;
+  readonly symbol: string;
+  readonly info: TradingInfo;
+  readonly detail: InternationalAccountDetail;
+}) {
+  const quote = useQuote(symbol, { subscribe: false });
+  return <UsOrderForm accountId={accountId} symbol={symbol} info={info} detail={detail} quote={quote} />;
+}
+
 function TicketColumn({
   kind,
   symbol,
@@ -210,7 +253,9 @@ function TicketColumn({
         <span className="text-sm font-medium">Phiếu lệnh</span>
         <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
       </div>
-      {canTrade && ticketContext ? (
+      {canTrade && kind === "international" && detail?.kind === "international" && info ? (
+        <ConnectedUsOrderForm accountId={selectedAccount.id} symbol={symbol} info={info} detail={detail} />
+      ) : canTrade && kind !== "international" && ticketContext ? (
         <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
       ) : canTrade && infoError ? (
         <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
@@ -239,8 +284,30 @@ function conditionalTabFor(input: {
   };
 }
 
+function InternationalOverview({
+  detail,
+  canTrade,
+}: {
+  readonly detail: InternationalAccountDetail;
+  readonly canTrade: boolean;
+}) {
+  const [fxOpen, setFxOpen] = useState(false);
+  const fxOrdersQuery = useFxOrders();
+  const handleOpenFx = useCallback(() => setFxOpen(true), []);
+  return (
+    <>
+      <WalletsPanel account={detail} onOpenFx={canTrade ? handleOpenFx : undefined} />
+      <FxOrdersList orders={fxOrdersQuery.data ?? []} canCancel={canTrade} />
+      <FxDialog open={fxOpen} onOpenChange={setFxOpen} wallets={detail.wallets} />
+    </>
+  );
+}
+
 function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; readonly detail: AccountDetail | undefined; readonly canTrade: boolean }) {
   if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} /> : null;
+  if (kind === "international") {
+    return detail?.kind === "international" ? <InternationalOverview detail={detail} canTrade={canTrade} /> : null;
+  }
   return detail?.kind === "base" ? <Portfolio account={detail} canTrade={canTrade} /> : null;
 }
 
@@ -269,31 +336,36 @@ function TradeWorkspace({
   const isActive = inactiveTicketMessage(selectedAccount, selectedSeasonStatus) === null;
   const orders = ordersQuery.data ?? [];
   const conditionalTab = conditionalTabFor({ kind, accountId: selectedAccount.id, orders, canCancel: isActive });
+  const orderBookTimeZone = kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
-      <TicketColumn
-        kind={kind}
-        symbol={symbol}
-        onSymbolChange={onSymbolChange}
-        selectedAccount={selectedAccount}
-        selectedSeasonStatus={selectedSeasonStatus}
-        detail={detail}
-        info={info}
-        infoError={infoError}
-      />
-      <div className="flex flex-col gap-4">
-        <div data-tour="portfolio">
-          <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
-        </div>
-        <OrderBook
-          accountId={selectedAccount.id}
-          accountKind={kind}
-          orders={orders}
-          canCancel={isActive}
-          timeZone={MARKET_TIME_ZONE.vn}
-          extraTab={conditionalTab}
+    <div className="flex flex-col gap-3">
+      {detail?.kind === "international" && <DegradedBanner marketStatus={detail.marketStatus} />}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <TicketColumn
+          kind={kind}
+          symbol={symbol}
+          onSymbolChange={onSymbolChange}
+          selectedAccount={selectedAccount}
+          selectedSeasonStatus={selectedSeasonStatus}
+          detail={detail}
+          info={info}
+          infoError={infoError}
         />
+        <div className="flex flex-col gap-4">
+          <div data-tour="portfolio" className="flex flex-col gap-4">
+            <AccountPanel kind={kind} detail={detail} canTrade={isActive} />
+          </div>
+          <OrderBook
+            accountId={selectedAccount.id}
+            accountKind={kind}
+            orders={orders}
+            canCancel={isActive}
+            timeZone={orderBookTimeZone}
+            extraTab={conditionalTab}
+          />
+          {kind === "international" && <SourceAttribution />}
+        </div>
       </div>
     </div>
   );
@@ -343,7 +415,7 @@ function useTicketSymbol(
   const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>({
     base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
     derivatives: DEFAULT_DERIVATIVES_SYMBOL,
-    international: DEFAULT_BASE_SYMBOL,
+    international: DEFAULT_INTERNATIONAL_SYMBOL,
   });
   useEffect(() => {
     if (!initialSymbol) return;
@@ -359,6 +431,44 @@ function useTicketSymbol(
   return [symbols[kind], setSymbol];
 }
 
+function MissingAccountView({
+  kind,
+  onKindChange,
+  kindAccounts,
+  seasonNamesById,
+  onSelectPeriod,
+  isLoading,
+}: {
+  readonly kind: AccountKind;
+  readonly onKindChange: (nextKind: AccountKind) => void;
+  readonly kindAccounts: readonly AccountSummary[];
+  readonly seasonNamesById: ReadonlyMap<string, string>;
+  readonly onSelectPeriod: (accountId: string) => void;
+  readonly isLoading: boolean;
+}) {
+  if (kind === "international" && !isLoading) {
+    return (
+      <main className="flex flex-col gap-3 p-3">
+        <AccountToolbar
+          kind={kind}
+          onKindChange={onKindChange}
+          kindAccounts={kindAccounts}
+          selectedAccount={undefined}
+          seasonNamesById={seasonNamesById}
+          onSelectPeriod={onSelectPeriod}
+          onResetSuccess={onSelectPeriod}
+        />
+        <OpenInternationalCard />
+      </main>
+    );
+  }
+  return (
+    <main className="p-4 text-sm text-muted-foreground">
+      {isLoading ? "Đang tải tài khoản…" : "Không có tài khoản giao dịch."}
+    </main>
+  );
+}
+
 export function TradePage(properties: TradePageProperties) {
   const { me } = useMe();
   useOrderEvents(me?.id);
@@ -367,13 +477,18 @@ export function TradePage(properties: TradePageProperties) {
   const { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod } =
     useAccountSelection(kind);
   const detailQuery = useAccountDetail(selectedAccount?.id);
-  const infoQuery = useTradingInfo(symbol);
+  const infoQuery = useTradingInfo(selectedAccount ? symbol : undefined);
 
   if (!selectedAccount) {
     return (
-      <main className="p-4 text-sm text-muted-foreground">
-        {accountsQuery.isLoading ? "Đang tải tài khoản…" : "Không có tài khoản giao dịch."}
-      </main>
+      <MissingAccountView
+        kind={kind}
+        onKindChange={setKind}
+        kindAccounts={kindAccounts}
+        seasonNamesById={seasonNamesById}
+        onSelectPeriod={selectPeriod}
+        isLoading={accountsQuery.isLoading}
+      />
     );
   }
 

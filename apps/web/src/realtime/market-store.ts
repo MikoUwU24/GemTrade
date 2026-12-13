@@ -1,8 +1,8 @@
 import {
   barEventSchema,
-  quoteSchema,
+  quoteWithFreshnessSchema,
   type Bar1m,
-  type Quote,
+  type QuoteWithFreshness,
   type SessionPhase,
 } from "@gemtrade/contracts";
 
@@ -21,12 +21,12 @@ export interface SessionState {
 }
 
 export interface MarketStore {
-  seedQuotes(quotes: readonly Quote[]): void;
+  seedQuotes(quotes: readonly QuoteWithFreshness[]): void;
   applySnap(channel: string, data: unknown): void;
   applyQ(ts: number, rows: readonly QuoteTupleRow[]): void;
   applyBar(channel: string, bar: Bar1m, closed: boolean): void;
   applySession(update: Partial<SessionState>): void;
-  getQuote(symbol: string): Quote | undefined;
+  getQuote(symbol: string): QuoteWithFreshness | undefined;
   getBar(symbol: string): LiveBarState | undefined;
   /** Final 1m bars seen live, oldest first: frames with `closed:true`, or a bar superseded by a newer bucket. */
   getClosedBars(symbol: string): readonly Bar1m[];
@@ -77,10 +77,10 @@ function addListener(
 }
 
 function mergeQuoteRow(
-  existing: Quote | undefined,
+  existing: QuoteWithFreshness | undefined,
   row: QuoteTupleRow,
   context: { readonly ts: number; readonly phase: SessionPhase },
-): Quote {
+): QuoteWithFreshness {
   const [sym, px, chg, chgPct, vol] = row;
   if (existing !== undefined) {
     return {
@@ -116,7 +116,7 @@ function mergeQuoteRow(
 }
 
 class ExternalMarketStore implements MarketStore {
-  private readonly quotes = new Map<string, Quote>();
+  private readonly quotes = new Map<string, QuoteWithFreshness>();
   private readonly bars = new Map<string, LiveBarState>();
   private readonly closedBars = new Map<string, readonly Bar1m[]>();
   private readonly quoteListeners = new Map<string, Set<() => void>>();
@@ -124,7 +124,7 @@ class ExternalMarketStore implements MarketStore {
   private readonly sessionListeners = new Set<() => void>();
   private sessionState: SessionState = { phase: "CLOSED" };
 
-  seedQuotes(initialQuotes: readonly Quote[]): void {
+  seedQuotes(initialQuotes: readonly QuoteWithFreshness[]): void {
     for (const quote of initialQuotes) {
       const current = this.quotes.get(quote.sym);
       if (current === undefined || quote.ts >= current.ts) {
@@ -135,8 +135,15 @@ class ExternalMarketStore implements MarketStore {
 
   applySnap(channel: string, data: unknown): void {
     if (channel.startsWith(QUOTE_PREFIX) || channel.startsWith(IDX_PREFIX)) {
-      const parsed = quoteSchema.safeParse(data);
-      if (parsed.success) this.setQuote(parsed.data);
+      const parsed = quoteWithFreshnessSchema.safeParse(data);
+      if (parsed.success) {
+        const existing = this.quotes.get(parsed.data.sym);
+        const next =
+          parsed.data.freshness === undefined && existing?.freshness !== undefined
+            ? { ...parsed.data, freshness: existing.freshness }
+            : parsed.data;
+        this.setQuote(next);
+      }
       return;
     }
     if (channel.startsWith(BAR_PREFIX) && channel.endsWith(BAR_SUFFIX)) {
@@ -171,7 +178,7 @@ class ExternalMarketStore implements MarketStore {
     if (changed) notifySet(this.sessionListeners);
   }
 
-  getQuote(symbol: string): Quote | undefined {
+  getQuote(symbol: string): QuoteWithFreshness | undefined {
     return this.quotes.get(symbol);
   }
 
@@ -206,7 +213,7 @@ class ExternalMarketStore implements MarketStore {
     this.closedBars.set(symbol, upsertClosedBar(this.getClosedBars(symbol), bar));
   }
 
-  private setQuote(quote: Quote): void {
+  private setQuote(quote: QuoteWithFreshness): void {
     this.quotes.set(quote.sym, quote);
     notifySet(this.quoteListeners.get(quote.sym));
   }

@@ -1,4 +1,11 @@
-import type { ConditionalOrderCreateBody, ConditionalReplaceBody, OrderPlaceBody, OrderReplaceBody, TradingInfo } from "@gemtrade/contracts";
+import type {
+  ConditionalOrderCreateBody,
+  ConditionalReplaceBody,
+  FxOrderCreate,
+  OrderPlaceBody,
+  OrderReplaceBody,
+  TradingInfo,
+} from "@gemtrade/contracts";
 import { phaseRejection } from "@gemtrade/trading-core";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
@@ -19,6 +26,8 @@ const TRADING_QUERY_KEYS = {
   info: (symbol: string) => ["trading", "info", symbol],
   conditionalRoot: ["trading", "conditional"],
   conditional: (id: string) => ["trading", "conditional", id],
+  fxOrders: ["trading", "fx-orders"],
+  fxRates: ["trading", "fx-rates"],
 } as const;
 const OVERLAY_QUERY_KEY = ["chart-overlay"] as const;
 
@@ -177,6 +186,51 @@ export function useResetAccount(accountId: string) {
     mutationFn: () => api.resetAccount(accountId),
     onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
     onError: (error) => toast(messageForError(error)),
+  });
+}
+
+export function useOpenInternationalAccount() {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.openInternationalAccount(),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
+  });
+}
+
+export function useFxOrders(enabled = true) {
+  const api = useTradingApi();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.fxOrders,
+    queryFn: api.listFxOrders,
+    enabled,
+  });
+}
+
+export function useFxRates(enabled = true) {
+  const api = useTradingApi();
+  return useQuery({
+    queryKey: TRADING_QUERY_KEYS.fxRates,
+    queryFn: api.getFxRates,
+    enabled,
+  });
+}
+
+export function usePlaceFxOrder() {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FxOrderCreate) => api.placeFxOrder(body),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
+  });
+}
+
+export function useCancelFxOrder() {
+  const api = useTradingApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (orderId: string) => api.cancelFxOrder(orderId),
+    onSuccess: () => invalidateAfterTradingWrite(queryClient, TRADING_QUERY_KEYS.all),
   });
 }
 

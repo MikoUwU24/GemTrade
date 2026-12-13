@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { tickTableSchema } from "./market-rules.js";
+import { ascendingTickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
 import { walletBalanceSchema } from "./international.js";
 import { marketStatusValueSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
@@ -243,7 +243,7 @@ export const tradingInfoSchema = z.object({
   tradable: z.boolean(),
   lastTradingDate: z.iso.date().nullable(),
   lotSize: z.int().positive(),
-  tickSizes: tickTableSchema,
+  tickSizes: ascendingTickTableSchema,
   limits: z
     .object({
       ref: z.int().positive(),
@@ -265,6 +265,15 @@ export const tradingInfoSchema = z.object({
       taxBps: z.int().nonnegative(),
     })
     .nullable(),
+  us: z
+    .object({
+      minTradablePrice: z.int().positive(),
+      mktHoldBps: z.int().nonnegative(),
+      secFeeSellPerMillion: z.int().nonnegative(),
+      refPrice: z.int().positive().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const tradeOrderEventSchema = z.object({

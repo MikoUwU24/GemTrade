@@ -22,12 +22,12 @@ export interface OrderDraft {
   readonly limitPrice: number | null;
 }
 
-export interface OrderCheckInput<TLimits = PriceLimits> {
+export interface OrderCheckInput<TLimits = PriceLimits, TRules = RuleSet> {
   readonly draft: OrderDraft;
   readonly instrument: TradableInstrument;
   readonly phase: SessionPhase;
   readonly limits: TLimits;
-  readonly rules: RuleSet;
+  readonly rules: TRules;
   readonly balances: {
     readonly cashAvailable: number;
     readonly positionAvailable: number;
@@ -82,11 +82,11 @@ export interface SettlementInput {
   readonly dueLots: readonly PendingLot[];
 }
 
-export interface AccountPolicy<TFees = FeeRuleParams, TLimits = PriceLimits> {
+export interface AccountPolicy<TFees = FeeRuleParams, TLimits = PriceLimits, TRules = RuleSet> {
   readonly kind: AccountKind;
   readonly cashUnit: Currency;
   allowsInstrument(kind: TradableInstrument["kind"]): boolean;
-  checkOrder(input: OrderCheckInput<TLimits>): OrderCheckResult;
+  checkOrder(input: OrderCheckInput<TLimits, TRules>): OrderCheckResult;
   holdPostings(input: HoldInput): readonly PostingDraft[];
   fillPostings(input: FillInput<TFees>): FillOutcome;
   releasePostings(input: ReleaseInput): readonly PostingDraft[];

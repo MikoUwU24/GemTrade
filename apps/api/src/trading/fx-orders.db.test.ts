@@ -324,3 +324,31 @@ describe("DELETE filled FX order & GET account detail after fill", () => {
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
+
+describe("GET /api/v1/trading/fx-rates", () => {
+  it("returns the latest fx_rates per pair and max asOf timestamp", async () => {
+    const { cookie } = await createUserCookie("fx-rates");
+    const olderTs = new Date("2030-05-06T12:00:00.000Z");
+    const newerTs = new Date("2030-05-06T14:10:00.000Z");
+    await db
+      .insertInto("fx_rates")
+      .values([
+        { pair: "EURUSD", ts: olderTs, rate: "1.08000000", source: TEST_SOURCE },
+        { pair: "EURUSD", ts: newerTs, rate: RATE_EURUSD, source: TEST_SOURCE },
+        { pair: "GBPUSD", ts: olderTs, rate: "1.25000000", source: TEST_SOURCE },
+        { pair: "USDJPY", ts: newerTs, rate: "150.50000000", source: TEST_SOURCE },
+      ])
+      .execute();
+
+    const response = await call("GET", "/trading/fx-rates", { cookie });
+    expect(response.statusCode).toBe(HTTP.ok);
+    expect(response.json()).toEqual({
+      rates: {
+        EURUSD: RATE_EURUSD,
+        GBPUSD: "1.25000000",
+        USDJPY: "150.50000000",
+      },
+      asOf: newerTs.toISOString(),
+    });
+  });
+});

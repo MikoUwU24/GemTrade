@@ -39,13 +39,27 @@ export const fxOrderSchema = z
   })
   .meta({ title: "FxOrder" });
 
+const fxRateStringSchema = z.string().regex(/^\d+(\.\d+)?$/);
+
 export const fxOrderListResponseSchema = z
   .object({
     orders: z.array(fxOrderSchema),
   })
   .meta({ title: "FxOrderListResponse" });
 
+export const fxRatesResponseSchema = z
+  .object({
+    rates: z.object({
+      EURUSD: fxRateStringSchema.nullable(),
+      GBPUSD: fxRateStringSchema.nullable(),
+      USDJPY: fxRateStringSchema.nullable(),
+    }),
+    asOf: z.iso.datetime().nullable(),
+  })
+  .meta({ title: "FxRatesResponse" });
+
 export type FxOrderStatus = z.infer<typeof fxOrderStatusSchema>;
 export type FxOrderCreate = z.infer<typeof fxOrderCreateSchema>;
 export type FxOrder = z.infer<typeof fxOrderSchema>;
 export type FxOrderListResponse = z.infer<typeof fxOrderListResponseSchema>;
+export type FxRatesResponse = z.infer<typeof fxRatesResponseSchema>;

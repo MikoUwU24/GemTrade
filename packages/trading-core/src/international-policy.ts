@@ -18,7 +18,7 @@ import type {
   OrderRejectCode,
 } from "./policy.js";
 import type { PriceLimits } from "./price-limits.js";
-import type { TradableInstrument } from "./rule-set.js";
+import type { RuleSet, TradableInstrument } from "./rule-set.js";
 import { isOnTick, tickSizeAt } from "./tick-size.js";
 
 const PER_MILLION_DENOMINATOR = 1_000_000n;
@@ -26,9 +26,9 @@ const ONE_BIGINT = 1n;
 const INTERNATIONAL_ALLOWED_KINDS = new Set<TradableInstrument["kind"]>(["stock", "etf"]);
 const US_EXCHANGES = new Set<TradableInstrument["exchange"]>(["NYSE", "NASDAQ"]);
 
-export type InternationalOrderCheckInput = OrderCheckInput<Pick<PriceLimits, "ref">>;
+export type InternationalOrderCheckInput = OrderCheckInput<Pick<PriceLimits, "ref">, Pick<RuleSet, "us" | "usFees">>;
 export type InternationalFillInput = FillInput<UsFeeRuleParams>;
-export type InternationalPolicy = AccountPolicy<UsFeeRuleParams, Pick<PriceLimits, "ref">>;
+export type InternationalPolicy = AccountPolicy<UsFeeRuleParams, Pick<PriceLimits, "ref">, Pick<RuleSet, "us" | "usFees">>;
 
 export function usBuyFee(notional: number, fees: UsFeeRuleParams): number {
   return ceilBps(notional, fees.buyFeeBps);

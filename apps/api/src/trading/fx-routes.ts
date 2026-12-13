@@ -2,6 +2,7 @@ import {
   fxOrderCreateSchema,
   fxOrderListResponseSchema,
   fxOrderSchema,
+  fxRatesResponseSchema,
   problemSchema,
 } from "@gemtrade/contracts";
 import type { FastifyInstance } from "fastify";
@@ -9,7 +10,7 @@ import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 
 import { requireVerifiedUser } from "../auth/session.js";
-import { cancelFxOrder, type FxOrdersDeps, listFxOrders, placeFxOrder } from "./fx-orders.js";
+import { cancelFxOrder, type FxOrdersDeps, listFxOrders, listLatestFxRates, placeFxOrder } from "./fx-orders.js";
 
 const HTTP_OK = 200;
 const HTTP_CREATED = 201;
@@ -87,6 +88,19 @@ function registerDeleteAndListFxOrderRoutes(typed: TypedFastify, deps: FxOrdersD
       },
     },
     async (request) => ({ orders: await listFxOrders(deps, request.auth!.userId) }),
+  );
+
+  typed.get(
+    "/trading/fx-rates",
+    {
+      preValidation: requireVerifiedUser,
+      schema: {
+        response: {
+          [HTTP_OK]: fxRatesResponseSchema,
+        },
+      },
+    },
+    async () => listLatestFxRates(deps.db),
   );
 }
 

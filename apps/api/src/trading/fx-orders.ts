@@ -1,10 +1,11 @@
 import {
   type FxOrder,
   type FxOrderCreate,
+  type FxRatesResponse,
   MARKET_TIME_ZONE,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { tradingDateOf } from "@gemtrade/trading-core";
+import { type FxRates, tradingDateOf } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout,
   findActiveInternationalAccount,
@@ -22,7 +23,7 @@ import {
   releaseFxOrderInTx,
   toFxOrderDto,
 } from "@gemtrade/trading-store";
-import type { Kysely, Transaction } from "kysely";
+import { type Kysely, sql, type Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
 
@@ -179,4 +180,27 @@ export async function listFxOrders(deps: FxOrdersDeps, userId: string): Promise<
   if (account === undefined) return [];
   const rows = await listAccountFxOrders(deps.db, account.id);
   return rows.map(toFxOrderDto);
+}
+
+export async function listLatestFxRates(db: Kysely<DB>): Promise<FxRatesResponse> {
+  const { rows } = await sql<{ pair: keyof FxRates; rate: string; ts: Date | string }>`
+    SELECT DISTINCT ON (pair) pair, rate::text AS rate, ts
+    FROM fx_rates
+    ORDER BY pair, ts DESC
+  `.execute(db);
+  const byPair = new Map<keyof FxRates, string>();
+  let latestMs: number | null = null;
+  for (const row of rows) {
+    byPair.set(row.pair, row.rate);
+    const tsMs = new Date(row.ts).getTime();
+    if (latestMs === null || tsMs > latestMs) latestMs = tsMs;
+  }
+  return {
+    rates: {
+      EURUSD: byPair.get("EURUSD") ?? null,
+      GBPUSD: byPair.get("GBPUSD") ?? null,
+      USDJPY: byPair.get("USDJPY") ?? null,
+    },
+    asOf: latestMs === null ? null : new Date(latestMs).toISOString(),
+  };
 }

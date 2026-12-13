@@ -1,6 +1,7 @@
 import { MARKET_TIME_ZONE, type AccountKind, type Order } from "@gemtrade/contracts";
 import { useCallback, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { formatMoney } from "../format/money";
 import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 import {
   groupOrdersByTab,
@@ -59,13 +60,17 @@ function FuturesPriceCell({ symbol, limitPrice }: PriceCellProperties) {
   return <>{createScaledPriceFormatter(info.data.priceScale)(limitPrice)}</>;
 }
 
+/** US equities trade in USD cents (`priceScale = 2`). */
+function UsPriceCell({ limitPrice }: PriceCellProperties) {
+  return <>{formatMoney(limitPrice, "USD")}</>;
+}
+
 type PriceRenderer = (cell: PriceCellProperties) => ReactNode;
 
 const PRICE_RENDERER_BY_KIND: Readonly<Record<AccountKind, PriceRenderer>> = {
   base: (cell) => <StockPriceCell {...cell} />,
   derivatives: (cell) => <FuturesPriceCell {...cell} />,
-  // Placeholder until international order book price formatting (P9.2).
-  international: (cell) => <StockPriceCell {...cell} />,
+  international: (cell) => <UsPriceCell {...cell} />,
 };
 
 function OrderRow({

@@ -1,17 +1,25 @@
 import {
   accountDetailSchema,
   accountResetResponseSchema,
-  chartOverlaySchema,
-  type OrderReplaceBody,
   accountsResponseSchema,
+  chartOverlaySchema,
+  fxOrderListResponseSchema,
+  fxOrderSchema,
+  fxRatesResponseSchema,
+  openInternationalAccountResponseSchema,
   orderSchema,
   ordersResponseSchema,
   tradingInfoSchema,
   type AccountDetail,
   type AccountSummary,
   type ChartOverlay,
+  type FxOrder,
+  type FxOrderCreate,
+  type FxRatesResponse,
+  type InternationalAccount,
   type Order,
   type OrderPlaceBody,
+  type OrderReplaceBody,
   type TradingInfo,
 } from "@gemtrade/contracts";
 import { useMemo } from "react";
@@ -28,6 +36,11 @@ export interface TradingApi {
   getTradingInfo(symbol: string): Promise<TradingInfo>;
   getChartOverlay(input: { readonly accountId: string; readonly symbol: string }): Promise<ChartOverlay>;
   replaceOrder(input: { readonly accountId: string; readonly orderId: string; readonly body: OrderReplaceBody }): Promise<Order>;
+  openInternationalAccount(): Promise<InternationalAccount>;
+  listFxOrders(): Promise<FxOrder[]>;
+  placeFxOrder(body: FxOrderCreate): Promise<FxOrder>;
+  cancelFxOrder(orderId: string): Promise<FxOrder>;
+  getFxRates(): Promise<FxRatesResponse>;
 }
 
 export function replacementBody(limitPrice: number): OrderReplaceBody {
@@ -69,6 +82,18 @@ export function createTradingApi(client: ApiClient): TradingApi {
       chartOverlaySchema.parse(await client.send("GET", `/accounts/${encodeURIComponent(accountId)}/chart-overlay?symbol=${encodeURIComponent(symbol)}`)),
     replaceOrder: async ({ accountId, orderId, body }) =>
       orderSchema.parse(await client.send("POST", `/accounts/${encodeURIComponent(accountId)}/orders/${encodeURIComponent(orderId)}/replace`, { body })),
+    openInternationalAccount: async () =>
+      openInternationalAccountResponseSchema.parse(
+        await client.send("POST", "/trading/accounts/international"),
+      ).account,
+    listFxOrders: async () =>
+      fxOrderListResponseSchema.parse(await client.send("GET", "/trading/fx-orders")).orders,
+    placeFxOrder: async (body) =>
+      fxOrderSchema.parse(await client.send("POST", "/trading/fx-orders", { body })),
+    cancelFxOrder: async (orderId) =>
+      fxOrderSchema.parse(await client.send("DELETE", `/trading/fx-orders/${encodeURIComponent(orderId)}`)),
+    getFxRates: async () =>
+      fxRatesResponseSchema.parse(await client.send("GET", "/trading/fx-rates")),
   };
 }
 
