@@ -264,7 +264,11 @@ class AlpacaIexStream:
                     return "stopped"
                 # Stream ended cleanly without stop_event (EOF): treat as disconnect and reconnect.
                 self._mark_delayed()
-                delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
+                if (
+                    asyncio.get_running_loop().time() - started_mono
+                    >= self._options.healthy_reset_s
+                ):
+                    delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
                 await wait_or_stop(self._sleep, next(delays), stop)
             except InvalidStatus as exc:
                 status = exc.response.status_code
@@ -356,9 +360,11 @@ class AlpacaIexStream:
         if not self._symbols:
             return
         now_utc = self._clock().astimezone(UTC)
-        last_bars = self._store.last_1m_bar_times(self._symbols)
         session_open = self._session_open_lookup(now_utc) if self._session_open_lookup else None
+        if self._session_open_lookup is not None and session_open is None:
+            return
         session_open_utc = session_open.astimezone(UTC) if session_open is not None else None
+        last_bars = self._store.last_1m_bar_times(self._symbols)
         by_start: dict[datetime, list[str]] = {}
         for sym in self._symbols:
             if sym in last_bars:
@@ -504,7 +510,9 @@ class AlpacaIexStream:
             raise ValueError(f"invalid Alpaca trade size: {size_raw!r}")
         trade_ts = parse_utc(item.get("t"))
         trade_day = trade_ts.astimezone(US_TZ).date()
-        if self._quote_trading_date != trade_day:
+        if self._quote_trading_date is not None and trade_day < self._quote_trading_date:
+            return
+        if self._quote_trading_date is None or trade_day > self._quote_trading_date:
             if self._quote_trading_date is not None:
                 self._flush_quotes(force=True)
                 self._coalescer = Coalescer(min_interval_ms=self._options.coalesce_interval_ms)

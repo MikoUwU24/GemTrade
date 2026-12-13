@@ -691,6 +691,7 @@ def test_stream_quotebook_rolls_over_across_us_trading_days(valkey_us: redis.Red
     stop = asyncio.Event()
     day1_trade = [{"T": "t", "S": "AAPL", "p": 100.0, "s": 50, "t": "2030-01-02T20:00:00Z"}]
     day2_trade = [{"T": "t", "S": "AAPL", "p": 105.0, "s": 20, "t": "2030-01-03T14:35:00Z"}]
+    stale_day1_trade = [{"T": "t", "S": "AAPL", "p": 99.0, "s": 999, "t": "2030-01-02T20:05:00Z"}]
     sock = FakeWebSocket(
         [
             [{"T": "success", "msg": "connected"}],
@@ -698,6 +699,7 @@ def test_stream_quotebook_rolls_over_across_us_trading_days(valkey_us: redis.Red
             [{"T": "subscription", "trades": ["AAPL"], "bars": ["AAPL"]}],
             day1_trade,
             day2_trade,
+            stale_day1_trade,
         ],
         on_empty=stop.set,
     )
@@ -727,7 +729,7 @@ def test_stream_quotebook_rolls_over_across_us_trading_days(valkey_us: redis.Red
 
     assert len(quotes) == 2
     assert (quotes[0].open, quotes[0].px, quotes[0].vol) == (10000, 10000, 50)
-    # Day 2 resets QuoteBook cleanly instead of accumulating Day 1 volume/open/low.
+    # Day 2 resets QuoteBook cleanly and ignores out-of-order prior-day trades.
     assert (quotes[1].open, quotes[1].high, quotes[1].low, quotes[1].px, quotes[1].vol) == (
         10500,
         10500,
@@ -735,3 +737,82 @@ def test_stream_quotebook_rolls_over_across_us_trading_days(valkey_us: redis.Red
         10500,
         20,
     )
+
+
+@pytest.mark.redis
+def test_stream_backfill_skips_when_session_closed_with_prior_day_bar(
+    valkey_us: redis.Redis,
+) -> None:
+    prior_day_bar = datetime(2026, 12, 10, 20, 59, tzinfo=UTC)
+    store = InMemoryBarsStore(last_bars={"AAPL.US": prior_day_bar})
+    rest_client = RecordingRestClient()
+    stop = asyncio.Event()
+    sock = FakeWebSocket(
+        [
+            [{"T": "success", "msg": "connected"}],
+            [{"T": "success", "msg": "authenticated"}],
+            [{"T": "subscription", "trades": ["AAPL"], "bars": ["AAPL"]}],
+        ],
+        on_empty=stop.set,
+    )
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=rest_client,
+        store=store,
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=valkey_us,
+        clock=lambda: datetime(2026, 12, 11, 13, 0, tzinfo=UTC),
+        connect=FakeWsConnector([sock]),
+        sleep=asyncio.sleep,
+        session_open_lookup=lambda _moment: None,
+    )
+    outcome = asyncio.run(stream.run(stop_event=stop))
+
+    assert outcome == "stopped"
+    assert rest_client.calls == []
+    assert store.upserted == []
+
+
+@pytest.mark.redis
+def test_stream_clean_eof_keeps_backoff_progression_before_healthy_reset(
+    valkey_us: redis.Redis,
+) -> None:
+    import random
+
+    def _eof_sock() -> FakeWebSocket:
+        return FakeWebSocket(
+            [
+                [{"T": "success", "msg": "connected"}],
+                [{"T": "success", "msg": "authenticated"}],
+                [{"T": "subscription", "trades": ["AAPL"], "bars": ["AAPL"]}],
+            ]
+        )
+
+    stop = asyncio.Event()
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) >= 2:
+            stop.set()
+
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=RecordingRestClient(),
+        store=InMemoryBarsStore(),
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=valkey_us,
+        clock=lambda: datetime(2026, 12, 11, 15, 0, tzinfo=UTC),
+        connect=FakeWsConnector([_eof_sock(), _eof_sock()]),
+        sleep=fake_sleep,
+        rng=random.Random(0),
+        options=AlpacaStreamOptions(healthy_reset_s=60.0),
+    )
+    asyncio.run(stream.run(stop_event=stop))
+
+    assert len(sleeps) == 2
+    assert sleeps[1] > sleeps[0]
