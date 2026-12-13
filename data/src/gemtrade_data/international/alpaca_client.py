@@ -40,7 +40,7 @@ class AlpacaBar:
     volume: int
 
 
-def _to_cents(value: object) -> int:
+def to_cents(value: object) -> int:
     if isinstance(value, bool) or value is None:
         raise ValueError(f"invalid Alpaca price: {value!r}")
     try:
@@ -52,7 +52,7 @@ def _to_cents(value: object) -> int:
     return int(dec.scaleb(2).quantize(_ONE, rounding=ROUND_HALF_UP))
 
 
-def _parse_utc(raw: object) -> datetime:
+def parse_utc(raw: object) -> datetime:
     if not isinstance(raw, str) or not raw:
         raise ValueError(f"invalid Alpaca bar timestamp: {raw!r}")
     dt = datetime.fromisoformat(raw)
@@ -66,16 +66,16 @@ def _format_utc(dt: datetime) -> str:
     return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _parse_bar(raw: Mapping[str, Any]) -> AlpacaBar:
+def parse_bar(raw: Mapping[str, Any]) -> AlpacaBar:
     volume_raw = raw.get("v")
     if isinstance(volume_raw, bool) or not isinstance(volume_raw, int | float):
         raise ValueError(f"invalid Alpaca bar volume: {volume_raw!r}")
     return AlpacaBar(
-        ts=_parse_utc(raw.get("t")),
-        open=_to_cents(raw.get("o")),
-        high=_to_cents(raw.get("h")),
-        low=_to_cents(raw.get("l")),
-        close=_to_cents(raw.get("c")),
+        ts=parse_utc(raw.get("t")),
+        open=to_cents(raw.get("o")),
+        high=to_cents(raw.get("h")),
+        low=to_cents(raw.get("l")),
+        close=to_cents(raw.get("c")),
         volume=int(volume_raw),
     )
 
@@ -193,7 +193,7 @@ class AlpacaClient:
                     internal_sym = from_alpaca(str(raw_sym))
                     target = out.setdefault(internal_sym, [])
                     try:
-                        target.extend(_parse_bar(item) for item in raw_bars)
+                        target.extend(parse_bar(item) for item in raw_bars)
                     except (TypeError, ValueError) as exc:
                         raise SourceUnavailable(
                             f"Alpaca returned malformed bar for {internal_sym}: {exc}"

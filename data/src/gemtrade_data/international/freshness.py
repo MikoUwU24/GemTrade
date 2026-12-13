@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
@@ -166,6 +166,25 @@ class Freshness:
             pipe.expire(fresh_key(sym), self._ttl_s)
         pipe.execute()
         return count
+
+    def mark_delayed(self, symbols: Sequence[str]) -> None:
+        """Downgrade `fresh:{sym}.class` to `'delayed'` while preserving existing `asOf`."""
+        unique = list(dict.fromkeys(symbols))
+        if not unique:
+            return
+        pipe = self._valkey.pipeline(transaction=True)
+        for sym in unique:
+            pipe.hset(fresh_key(sym), "class", "delayed")
+            pipe.expire(fresh_key(sym), self._ttl_s)
+        pipe.execute()
+
+    def has_recent_ok(self, market: str, now: datetime, opens_at: datetime) -> bool:
+        """True when `market:last_ok` is inside the current session and < `degraded_after`."""
+        now_utc = now.astimezone(UTC)
+        last_ok = _parse_iso_utc(self._valkey.get(market_last_ok_key(market.lower())))
+        if last_ok is None or last_ok < opens_at.astimezone(UTC):
+            return False
+        return (now_utc - last_ok) < self._degraded_after
 
     def market_status(self, market: str, now: datetime) -> MarketStatus:
         """Evaluate and persist `market:{market}:status` ('open' | 'closed' | 'degraded')."""

@@ -5,11 +5,28 @@ from typing import TYPE_CHECKING
 
 import psycopg
 
+from gemtrade_data.contracts._generated import BarEvent
+from gemtrade_data.realtime.bar_builder import Bar1m
+
 if TYPE_CHECKING:
     from gemtrade_data.alerts.model import BarInput
 
 MS_PER_SECOND = 1_000
 DEFAULT_RECENT_BARS_LIMIT = 600
+BARS_STREAM = "md:bars:1m"
+BARS_STREAM_MAXLEN = 1_000_000
+JSON_FIELD = "json"
+
+
+def bar_channel(sym: str) -> str:
+    return f"bar:{sym}:1m"
+
+
+def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
+    return BarEvent.model_validate(
+        {"v": 1, "sym": sym, "b": list(bar.as_tuple()), "closed": closed}
+    )
+
 
 _UPSERT_BAR_1M_SQL = """
 INSERT INTO ohlcv_1m (symbol, ts, open, high, low, close, volume)

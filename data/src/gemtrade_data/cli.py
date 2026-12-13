@@ -31,8 +31,18 @@ from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Setti
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.international.alpaca_client import AlpacaClient
+from gemtrade_data.international.alpaca_stream import AlpacaIexStream, PgRealtimeBarsStore
+from gemtrade_data.international.delayed_poller import PollOutcome, poll_delayed
+from gemtrade_data.international.freshness import Freshness
 from gemtrade_data.international.seed import seed_international
-from gemtrade_data.international.symbols import is_us_symbol
+from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
+from gemtrade_data.international.us_bars_repo import UsBarsRepo
+from gemtrade_data.international.us_ingest import (
+    load_us_baskets,
+    resolve_us_realtime_mode,
+    run_us_ingest,
+)
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_JOB_NAME,
@@ -303,6 +313,16 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "rest_poll seconds between rounds; "
             "default max(5, ~0.514 x symbols) to share the DNSE REST quota"
         ),
+    )
+
+    ingest_us = commands.add_parser(
+        "ingest-us",
+        help="US market data ingestor (15m delayed SIP + optional Alpaca IEX 30-symbol realtime)",
+    )
+    ingest_us.add_argument(
+        "--us-realtime",
+        action="store_true",
+        help="enable Alpaca IEX WebSocket stream for the 30 US_REALTIME symbols",
     )
 
     process = commands.add_parser(
@@ -797,6 +817,110 @@ def _run_ingest(args: argparse.Namespace) -> int:
     # run_ingestor only returns once every source has ended for good.
     print("ingest stopped: every source was lost", file=sys.stderr)
     return EXIT_FAILED
+
+
+async def _run_ingest_us_async(
+    settings: Settings,
+    valkey: redis.Redis,
+    key_id: str,
+    secret: str,
+    realtime_enabled: bool,
+) -> int:
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    previous_sigterm = signal.signal(
+        signal.SIGTERM, lambda _signum, _frame: loop.call_soon_threadsafe(stop_event.set)
+    )
+    try:
+        with connect(settings) as delayed_conn, connect(settings) as stream_conn:
+            realtime_symbols, delayed_only_symbols = load_us_baskets(delayed_conn)
+            us_repo = UsBarsRepo(delayed_conn)
+            freshness = Freshness(valkey, conn=delayed_conn)
+            active_delayed: set[str] = set(delayed_only_symbols)
+            if not realtime_enabled:
+                active_delayed.update(realtime_symbols)
+
+            async with httpx.AsyncClient(timeout=30.0) as http:
+                alpaca_client = AlpacaClient(http, key_id, secret)
+
+                async def run_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+                    if not key_id or not secret:
+                        _LOGGER.warning(
+                            "US delayed poll skipped: missing ALPACA_API_KEY / ALPACA_API_SECRET"
+                        )
+                        return PollOutcome(
+                            status="failed",
+                            requested=len(symbols),
+                            bars_fetched=0,
+                            bars_written=0,
+                            symbols_ok=0,
+                            symbols_failed=len(symbols),
+                            market_status=freshness.market_status(US_MARKET, now),
+                        )
+                    return await poll_delayed(
+                        now,
+                        client=alpaca_client,
+                        repo=us_repo,
+                        freshness=freshness,
+                        bus=valkey,
+                        symbols=symbols,
+                    )
+
+                async def run_fx(_now: datetime) -> None:
+                    # FX poller lands in Task 10; placeholder keeps schedule wired cleanly.
+                    return None
+
+                stream_runner = None
+                if realtime_enabled and realtime_symbols:
+                    stream = AlpacaIexStream(
+                        key_id,
+                        secret,
+                        symbols=realtime_symbols,
+                        rest_client=alpaca_client,
+                        store=PgRealtimeBarsStore(stream_conn),
+                        freshness=freshness,
+                        valkey=valkey,
+                        active_delayed_symbols=active_delayed,
+                    )
+                    stream_runner = stream.run
+
+                await run_us_ingest(
+                    clock=lambda: datetime.now(UTC),
+                    sleep=asyncio.sleep,
+                    poll_delayed=run_delayed,
+                    poll_fx=run_fx,
+                    session_lookup=us_repo.session_for,
+                    freshness=freshness,
+                    bus=TickBus(valkey),
+                    valkey=valkey,
+                    realtime_symbols=realtime_symbols,
+                    delayed_symbols=delayed_only_symbols,
+                    active_delayed_symbols=active_delayed,
+                    stream_runner=stream_runner,
+                    stop_event=stop_event,
+                )
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+
+
+def _run_ingest_us(args: argparse.Namespace) -> int:
+    configure_logging()
+    settings = Settings.from_env()
+    key_id = os.environ.get("ALPACA_API_KEY", "").strip()
+    secret = os.environ.get("ALPACA_API_SECRET", "").strip()
+    realtime_enabled, reason = resolve_us_realtime_mode(bool(args.us_realtime), os.environ)
+    if not realtime_enabled:
+        _LOGGER.info("%s", reason)
+    valkey = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    try:
+        return asyncio.run(_run_ingest_us_async(settings, valkey, key_id, secret, realtime_enabled))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        valkey.close()
 
 
 def _run_process(args: argparse.Namespace) -> int:
@@ -1374,6 +1498,12 @@ def main(
             return _run_ingest(args)
         except Exception as exc:
             print(f"ingest failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "ingest-us":
+        try:
+            return _run_ingest_us(args)
+        except Exception as exc:
+            print(f"ingest-us failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     if args.command == "archive":
         try:

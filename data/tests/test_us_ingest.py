@@ -1,0 +1,330 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+import redis
+
+from gemtrade_data import cli
+from gemtrade_data.contracts._generated import SourceSwitchEvent
+from gemtrade_data.international.delayed_poller import PollOutcome
+from gemtrade_data.international.freshness import Freshness, MarketStatus, SessionWindow
+from gemtrade_data.international.us_ingest import (
+    resolve_us_realtime_mode,
+    run_us_ingest,
+)
+from gemtrade_data.marketdata.bus import SYS_CHANNEL, SYS_STATE_KEY, TickBus
+
+ET = ZoneInfo("America/New_York")
+
+
+def _session_2030_01_02(_market: str, moment: datetime) -> SessionWindow | None:
+    utc = moment.astimezone(UTC)
+    opens = datetime(2030, 1, 2, 9, 30, tzinfo=ET).astimezone(UTC)
+    closes = datetime(2030, 1, 2, 16, 0, tzinfo=ET).astimezone(UTC)
+    if opens <= utc < closes:
+        return SessionWindow(opens_at=opens, closes_at=closes)
+    return None
+
+
+class FakeClock:
+    def __init__(self, start: datetime) -> None:
+        self.current = start.astimezone(UTC)
+
+    def now(self) -> datetime:
+        return self.current
+
+    async def sleep(self, seconds: float) -> None:
+        self.current += timedelta(seconds=seconds)
+
+
+def test_us_ingest_polls_delayed_at_1_16_31_46_and_fx_every_15m_in_session() -> None:
+    # Wednesday 2030-01-02 10:00..10:59 ET (inside session)
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    delayed_calls: list[tuple[datetime, list[str]]] = []
+    fx_calls: list[datetime] = []
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append((now.astimezone(ET), list(symbols)))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def fake_poll_fx(now: datetime) -> None:
+        fx_calls.append(now.astimezone(ET))
+
+    class _NoopFreshness:
+        def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+            return "open"
+
+        def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+            return True
+
+    class _NoopBus:
+        def publish_sys(self, _msg: object) -> int:
+            return 0
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_NoopFreshness(),  # type: ignore[arg-type]
+            bus=_NoopBus(),  # type: ignore[arg-type]
+            valkey=_FakeValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US", "ACN.US"],
+            realtime_symbols=["AAPL.US"],
+            max_ticks=60,
+        )
+    )
+
+    assert [dt.minute for dt, _ in delayed_calls] == [1, 16, 31, 46]
+    assert all(syms == ["AAPL.US", "ABT.US", "ACN.US"] for _, syms in delayed_calls)
+    assert [dt.minute for dt in fx_calls] == [0, 15, 30, 45]
+
+
+def test_us_ingest_idle_outside_session_and_fx_skips_weekend() -> None:
+    # Weekday pre-open (Wednesday 08:00..08:59 ET): FX polls, delayed is idle.
+    weekday_clock = FakeClock(datetime(2030, 1, 2, 8, 0, tzinfo=ET))
+    delayed_calls: list[datetime] = []
+    fx_calls: list[datetime] = []
+
+    async def fake_poll_delayed(now: datetime, _symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(now)
+        return PollOutcome("closed", 0, 0, 0, 0, 0, "closed")
+
+    async def fake_poll_fx(now: datetime) -> None:
+        fx_calls.append(now)
+
+    class _ClosedFreshness:
+        def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+            return "closed"
+
+        def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+            return False
+
+    class _NoopBus:
+        def publish_sys(self, _msg: object) -> int:
+            return 0
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    asyncio.run(
+        run_us_ingest(
+            clock=weekday_clock.now,
+            sleep=weekday_clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_ClosedFreshness(),  # type: ignore[arg-type]
+            bus=_NoopBus(),  # type: ignore[arg-type]
+            valkey=_FakeValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US"],
+            max_ticks=60,
+        )
+    )
+    assert delayed_calls == []
+    assert len(fx_calls) == 4
+
+    # Saturday 2030-01-05: neither delayed nor FX runs.
+    weekend_clock = FakeClock(datetime(2030, 1, 5, 10, 0, tzinfo=ET))
+    fx_calls.clear()
+    asyncio.run(
+        run_us_ingest(
+            clock=weekend_clock.now,
+            sleep=weekend_clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_ClosedFreshness(),  # type: ignore[arg-type]
+            bus=_NoopBus(),  # type: ignore[arg-type]
+            valkey=_FakeValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US"],
+            max_ticks=60,
+        )
+    )
+    assert delayed_calls == []
+    assert fx_calls == []
+
+
+@pytest.mark.redis
+def test_us_ingest_degraded_transition_and_recovery_backfills_before_clearing(
+    valkey_us: redis.Redis,
+) -> None:
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    freshness = Freshness(valkey_us, session_window=_session_2030_01_02)
+    freshness.mark_success("AAPL.US", "delayed", datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    bus = TickBus(valkey_us)
+
+    pubsub = valkey_us.pubsub()
+    pubsub.subscribe(SYS_CHANNEL)
+    pubsub.get_message(timeout=2)
+
+    backfill_status_at_call: list[str | None] = []
+    outage_active = True
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        if outage_active:
+            for sym in symbols:
+                freshness.mark_failure(sym)
+            m_status = freshness.market_status("us", now)
+            return PollOutcome("failed", len(symbols), 0, 0, 0, len(symbols), m_status)
+        # Recovery: must be called BEFORE market:us:status is cleared from 'degraded'!
+        backfill_status_at_call.append(valkey_us.get("market:us:status"))
+        for sym in symbols:
+            freshness.mark_success(sym, "delayed", now, at=now)
+        m_status = freshness.market_status("us", now)
+        return PollOutcome("success", len(symbols), 2, 2, len(symbols), 0, m_status)
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    async def scenario_sleep(seconds: float) -> None:
+        nonlocal outage_active
+        await clock.sleep(seconds)
+        # At 10:35 ET (after degraded transition at 10:30), source recovers mid-interval!
+        if clock.now() >= datetime(2030, 1, 2, 10, 35, tzinfo=ET) and outage_active:
+            outage_active = False
+            freshness.mark_success("AAPL.US", "realtime", clock.now(), at=clock.now())
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=scenario_sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=freshness,
+            bus=bus,
+            valkey=valkey_us,
+            delayed_symbols=["ABT.US"],
+            realtime_symbols=["AAPL.US"],
+            max_ticks=40,
+        )
+    )
+
+    events: list[SourceSwitchEvent] = []
+    for _ in range(10):
+        msg = pubsub.get_message(timeout=0.1)
+        if msg and msg.get("type") == "message":
+            events.append(SourceSwitchEvent.model_validate_json(msg["data"]))
+
+    assert len(events) == 2
+    assert events[0].from_ == "alpaca"
+    assert events[0].to == "degraded"
+    assert events[0].ts == int(datetime(2030, 1, 2, 10, 30, tzinfo=ET).timestamp() * 1000)
+
+    assert backfill_status_at_call[0] == "degraded"
+    assert events[1].from_ == "degraded"
+    assert events[1].to == "alpaca"
+    assert valkey_us.get("market:us:status") == "open"
+    assert valkey_us.hget(SYS_STATE_KEY, "source") == "alpaca"
+
+
+def test_us_ingest_stop_event_drains_stream_cleanly() -> None:
+    clock = FakeClock(datetime(2030, 1, 2, 8, 0, tzinfo=ET))
+    stop = asyncio.Event()
+    stream_drained = False
+
+    async def fake_stream(stream_stop: asyncio.Event) -> None:
+        nonlocal stream_drained
+        await stream_stop.wait()
+        stream_drained = True
+
+    async def fake_poll_delayed(now: datetime, _symbols: Sequence[str]) -> PollOutcome:
+        return PollOutcome("closed", 0, 0, 0, 0, 0, "closed")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    class _ClosedFreshness:
+        def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+            return "closed"
+
+        def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+            return False
+
+    class _NoopBus:
+        def publish_sys(self, _msg: object) -> int:
+            return 0
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    async def _run() -> None:
+        task = asyncio.create_task(
+            run_us_ingest(
+                clock=clock.now,
+                sleep=asyncio.sleep,
+                poll_delayed=fake_poll_delayed,
+                poll_fx=fake_poll_fx,
+                session_lookup=_session_2030_01_02,
+                freshness=_ClosedFreshness(),  # type: ignore[arg-type]
+                bus=_NoopBus(),  # type: ignore[arg-type]
+                valkey=_FakeValkey(),  # type: ignore[arg-type]
+                stream_runner=fake_stream,
+                stop_event=stop,
+            )
+        )
+        await asyncio.sleep(0.02)
+        stop.set()
+        await asyncio.wait_for(task, timeout=2.0)
+
+    asyncio.run(_run())
+    assert stream_drained
+
+
+def test_cli_ingest_us_arg_parsing_and_delayed_only_logging() -> None:
+    args_default = cli._parse_args(["ingest-us"])
+    assert args_default.command == "ingest-us"
+    assert args_default.us_realtime is False
+
+    args_rt = cli._parse_args(["ingest-us", "--us-realtime"])
+    assert args_rt.command == "ingest-us"
+    assert args_rt.us_realtime is True
+
+    enabled, msg_no_flag = resolve_us_realtime_mode(
+        False, {"ALPACA_API_KEY": "k1", "ALPACA_API_SECRET": "s1"}
+    )
+    assert enabled is False
+    assert msg_no_flag == "running delayed-only (--us-realtime not set)"
+
+    enabled_no_key, msg_no_key = resolve_us_realtime_mode(
+        True, {"ALPACA_API_KEY": "", "ALPACA_API_SECRET": "secret_val"}
+    )
+    assert enabled_no_key is False
+    assert "ALPACA_API_KEY" in msg_no_key
+    assert "secret_val" not in msg_no_key
+
+    enabled_no_secret, msg_no_secret = resolve_us_realtime_mode(
+        True, {"ALPACA_API_KEY": "key_val", "ALPACA_API_SECRET": ""}
+    )
+    assert enabled_no_secret is False
+    assert "ALPACA_API_SECRET" in msg_no_secret
+    assert "key_val" not in msg_no_secret
+
+    enabled_ok, _ = resolve_us_realtime_mode(
+        True, {"ALPACA_API_KEY": "k1", "ALPACA_API_SECRET": "s1"}
+    )
+    assert enabled_ok is True
+    assert json.loads(json.dumps({"ok": True})) == {"ok": True}
