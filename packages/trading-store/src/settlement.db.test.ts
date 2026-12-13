@@ -2,12 +2,15 @@ import { closeDb, createDb } from "@gemtrade/db";
 import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ensureBaseAccount, postJournal, reconcileAccount, settleAccount, settleDueSecurities } from "./index.js";
+import { ensureBaseAccount, openInternationalAccount, postJournal, reconcileAccount, settleAccount, settleDueSecurities } from "./index.js";
 import { createTestInstrument, createVerifiedTestUser, deleteTestInstruments, deleteTestUsers, TEST_DATABASE_URL } from "./test-support.js";
 
 const DOMAIN = "ts-settle.example";
 const PREFIX = "TSST_";
 const SYMBOL = `${PREFIX}FPT`;
+const US_SYMBOL = `${PREFIX}AAPL.US`;
+const INITIAL_USD_CENTS = 10_000_000;
+const US_SETTLE_QTY = 10;
 const db = createDb(TEST_DATABASE_URL);
 const NOW = new Date("2026-11-23T03:00:00.000Z");
 
@@ -36,6 +39,11 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("instruments")
+    .values({ symbol: US_SYMBOL, exchange: "NASDAQ", name: "Test US Stock", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+    .onConflict((oc) => oc.column("symbol").doNothing())
+    .execute();
   const u1 = await createVerifiedTestUser(db, `u1@${DOMAIN}`);
   const u2 = await createVerifiedTestUser(db, `u2@${DOMAIN}`);
   accountId = (await ensureBaseAccount(db, { userId: u1, now: NOW })).id;
@@ -96,5 +104,51 @@ describe("settlement", () => {
       accountsChecked: 0,
       journalsPosted: 0,
     });
+  });
+});
+
+describe("international market settlement isolation", () => {
+  it("settleDueSecurities isolates market='vn' from market='us' international accounts", async () => {
+    const intlUserId = await createVerifiedTestUser(db, `u3@${DOMAIN}`);
+    const intlAccountId = (
+      await openInternationalAccount(db, { userId: intlUserId, initialCash: INITIAL_USD_CENTS, now: NOW })
+    ).id;
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId: intlAccountId,
+        kind: "order_fill",
+        refType: "order",
+        refId: "00000000-0000-0000-0000-000000000011",
+        tradingDate: "2026-11-23",
+        occurredAt: NOW,
+        idempotencyKey: `seed:intl:${intlAccountId}`,
+        postings: [
+          { accountId: intlAccountId, bucket: "sec.pending", unit: US_SYMBOL, amount: US_SETTLE_QTY, availableOn: "2026-11-24" },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: US_SYMBOL, amount: -US_SETTLE_QTY, availableOn: null },
+        ],
+      }),
+    );
+
+    // Settling VN on 2026-11-24 must NOT settle the international account.
+    await settleDueSecurities(db, { tradingDate: "2026-11-24", now: NOW, market: "vn" });
+    const posBefore = await db
+      .selectFrom("positions")
+      .select(["qty_pending", "qty_available"])
+      .where("account_id", "=", intlAccountId)
+      .where("symbol", "=", US_SYMBOL)
+      .executeTakeFirstOrThrow();
+    expect(posBefore).toEqual({ qty_pending: US_SETTLE_QTY, qty_available: 0 });
+
+    // Settling US on 2026-11-24 settles the international account cleanly.
+    const usRun = await settleDueSecurities(db, { tradingDate: "2026-11-24", now: NOW, market: "us" });
+    expect(usRun.journalsPosted).toBeGreaterThanOrEqual(1);
+    const posAfter = await db
+      .selectFrom("positions")
+      .select(["qty_pending", "qty_available"])
+      .where("account_id", "=", intlAccountId)
+      .where("symbol", "=", US_SYMBOL)
+      .executeTakeFirstOrThrow();
+    expect(posAfter).toEqual({ qty_pending: 0, qty_available: US_SETTLE_QTY });
+    expect(await reconcileAccount(db, intlAccountId)).toEqual([]);
   });
 });

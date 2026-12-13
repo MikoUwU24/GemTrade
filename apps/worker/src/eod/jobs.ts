@@ -21,7 +21,7 @@ export type EodJobRegistry = Readonly<Record<InternalJobName, EodJob>>;
 const MAX_REPORTED_MISMATCHES = 50;
 
 async function runSettleT2(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
-  const result = await settleDueSecurities(deps.db, { tradingDate, now: deps.now() });
+  const result = await settleDueSecurities(deps.db, { tradingDate, now: deps.now(), market: "vn" });
   return {
     job: "settle-t2",
     tradingDate,

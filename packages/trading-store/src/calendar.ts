@@ -34,3 +34,29 @@ export async function loadSettlementDate(
     nonTradingDates: new Set(rows.map((row) => row.date)),
   });
 }
+
+export interface MarketSessionWindow {
+  readonly date: string;
+  readonly opensAt: Date;
+  readonly closesAt: Date;
+}
+
+/** Loads the regular trading session window for a market trading date, or null on non-trading days. */
+export async function loadMarketSessionWindow(
+  db: Kysely<DB>,
+  input: { readonly market: Market; readonly tradingDate: string },
+): Promise<MarketSessionWindow | null> {
+  const row = await db
+    .selectFrom("trading_calendar")
+    .select(["date", "opens_at", "closes_at"])
+    .where("market", "=", input.market)
+    .where("date", "=", input.tradingDate)
+    .where("is_trading_day", "=", true)
+    .where("opens_at", "is not", null)
+    .where("closes_at", "is not", null)
+    .executeTakeFirst();
+  if (row === undefined || row.opens_at === null || row.closes_at === null) {
+    return null;
+  }
+  return { date: row.date, opensAt: row.opens_at, closesAt: row.closes_at };
+}

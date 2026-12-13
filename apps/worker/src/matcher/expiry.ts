@@ -1,7 +1,11 @@
+import { type Market, MARKET_TIME_ZONE } from "@gemtrade/contracts";
+import { tradingDateOf } from "@gemtrade/trading-core";
 import {
   closeOrder,
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
+  listOpenUsOrderIds,
+  loadMarketSessionWindow,
   lockAccount,
   lockOrder,
 } from "@gemtrade/trading-store";
@@ -57,13 +61,41 @@ export async function expireOpenOrders(
   return count;
 }
 
-export async function expireStaleOrders(deps: MatcherDeps, today: string): Promise<number> {
-  const ids = await listOpenOrderIdsBefore(deps.db, today);
+export async function expireStaleOrders(
+  deps: MatcherDeps,
+  today: string,
+  market?: Market,
+): Promise<number> {
+  const ids = await listOpenOrderIdsBefore(deps.db, today, market);
   let count = 0;
   for (const orderId of ids) {
     if (await expireOrder(deps, orderId)) {
       count += 1;
     }
+  }
+  return count;
+}
+
+/**
+ * Expires every open US order for today (including orders whose symbol is `lost`) once the
+ * injected clock reaches `trading_calendar.closes_at` for `market = 'us'` (including early closes).
+ */
+export async function expireUsOrdersIfClosed(deps: MatcherDeps): Promise<number> {
+  const now = deps.now();
+  const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
+  const session = await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: usTradingDate });
+  if (session === null || now.getTime() < session.closesAt.getTime()) {
+    return 0;
+  }
+  const ids = await listOpenUsOrderIds(deps.db, usTradingDate);
+  let count = 0;
+  for (const orderId of ids) {
+    if (await expireOrder(deps, orderId)) {
+      count += 1;
+    }
+  }
+  if (count > 0) {
+    deps.log.info({ usTradingDate, closesAt: session.closesAt.toISOString(), count }, "expired US orders at session close");
   }
   return count;
 }

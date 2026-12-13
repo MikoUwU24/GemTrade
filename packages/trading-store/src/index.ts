@@ -16,7 +16,7 @@ export {
   resetAvailableAt,
   type LockedAccount,
 } from "./accounts.js";
-export { loadSettlementDate } from "./calendar.js";
+export { loadMarketSessionWindow, loadSettlementDate, type MarketSessionWindow } from "./calendar.js";
 export {
   cancelConditionalOrders,
   cancelOrphanedChildren,
@@ -67,6 +67,7 @@ export {
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
   listOpenOrderIdsOnInactiveInstruments,
+  listOpenUsOrderIds,
   listOrders,
   listUnfilledMarketOrderIds,
   lockAccountOrder,

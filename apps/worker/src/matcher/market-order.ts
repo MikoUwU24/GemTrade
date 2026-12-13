@@ -108,10 +108,12 @@ export async function fillMarketOrderNow(deps: MatcherDeps, orderId: string): Pr
     return "closed";
   }
 
-  const marketInputs = await loadMarketInputs(deps, orderHead.symbol, orderHead.trading_date);
-  if (marketInputs === null) return "no_match";
   const instrument = await loadTradableInstrument(deps.db, orderHead.symbol);
   if (instrument === undefined) return "closed";
+  // US MKT orders fill strictly on the next eligible bar (BR-182/BR-184, RF8), never immediately on placement.
+  if (instrument.market !== "vn") return "no_match";
+  const marketInputs = await loadMarketInputs(deps, orderHead.symbol, orderHead.trading_date);
+  if (marketInputs === null) return "no_match";
   const rules = await deps.rules(orderHead.trading_date);
   const limits = await loadPriceLimits(deps.db, { instrument, tradingDate: orderHead.trading_date, rules });
   if (limits === null) return "no_match";

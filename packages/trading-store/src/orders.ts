@@ -1,4 +1,4 @@
-import type { OrderType } from "@gemtrade/contracts";
+import type { Market, OrderType } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Insertable, Kysely, Selectable, Transaction } from "kysely";
 
@@ -73,13 +73,45 @@ export async function listOpenOrderIdsByMarket(
   return rows.map((row) => row.id);
 }
 
-export async function listOpenOrderIdsBefore(db: Kysely<DB>, tradingDate: string): Promise<string[]> {
+export async function listOpenOrderIdsBefore(
+  db: Kysely<DB>,
+  tradingDate: string,
+  market?: Market,
+): Promise<string[]> {
+  if (market !== undefined) {
+    const rows = await db
+      .selectFrom("orders")
+      .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+      .select("orders.id")
+      .where("instruments.market", "=", market)
+      .where("orders.trading_date", "<", tradingDate)
+      .where("orders.status", "in", [...OPEN_STATUSES])
+      .orderBy("orders.placed_at", "asc")
+      .execute();
+    return rows.map((row) => row.id);
+  }
   const rows = await db
     .selectFrom("orders")
     .select("id")
     .where("trading_date", "<", tradingDate)
     .where("status", "in", [...OPEN_STATUSES])
     .orderBy("placed_at", "asc")
+    .execute();
+  return rows.map((row) => row.id);
+}
+
+export async function listOpenUsOrderIds(
+  db: Kysely<DB>,
+  throughTradingDate: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("orders")
+    .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+    .select("orders.id")
+    .where("instruments.market", "=", "us")
+    .where("orders.trading_date", "<=", throughTradingDate)
+    .where("orders.status", "in", [...OPEN_STATUSES])
+    .orderBy("orders.placed_at", "asc")
     .execute();
   return rows.map((row) => row.id);
 }

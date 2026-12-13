@@ -1,7 +1,7 @@
 import { closeDb, createDb } from "@gemtrade/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { loadSettlementDate } from "./index.js";
+import { loadMarketSessionWindow, loadSettlementDate } from "./index.js";
 import { TEST_DATABASE_URL } from "./test-support.js";
 
 const db = createDb(TEST_DATABASE_URL);
@@ -50,5 +50,28 @@ describe("calendar", () => {
     expect(await loadSettlementDate(db, { tradeDate: "2031-01-27", days: 1 })).toBe(US_NON_TRADING_ON_VN_TRADING_DAY);
     // 2031-01-29..31 are VN holidays even though US has is_trading_day = true on 2031-01-29.
     expect(await loadSettlementDate(db, { tradeDate: "2031-01-27", days: 2 })).toBe("2031-02-05");
+  });
+
+  it("loadSettlementDate with market='us' skips US holidays and ignores VN holidays", async () => {
+    // 2031-01-28 is a US holiday; 2031-01-29 is a VN holiday but US trading day.
+    expect(await loadSettlementDate(db, { tradeDate: "2031-01-27", days: 1, market: "us" })).toBe("2031-01-29");
+  });
+
+  it("loadMarketSessionWindow returns opensAt/closesAt on trading days and null on holidays", async () => {
+    const earlyOpen = new Date("2031-01-29T14:30:00.000Z");
+    const earlyClose = new Date("2031-01-29T18:00:00.000Z");
+    await db
+      .updateTable("trading_calendar")
+      .set({ opens_at: earlyOpen, closes_at: earlyClose })
+      .where("market", "=", "us")
+      .where("date", "=", HOLIDAYS[0])
+      .execute();
+
+    expect(await loadMarketSessionWindow(db, { market: "us", tradingDate: HOLIDAYS[0] })).toEqual({
+      date: HOLIDAYS[0],
+      opensAt: earlyOpen,
+      closesAt: earlyClose,
+    });
+    expect(await loadMarketSessionWindow(db, { market: "us", tradingDate: US_NON_TRADING_ON_VN_TRADING_DAY })).toBeNull();
   });
 });

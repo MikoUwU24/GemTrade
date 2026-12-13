@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { EodJobRegistry } from "../eod/jobs.js";
 import { buildJobsServer } from "../eod/server.js";
-import { BARS_STREAM, MATCHER_GROUP } from "../matcher/bar-stream.js";
+import { BARS_15M_STREAM, BARS_STREAM, MATCHER_15M_GROUP, MATCHER_GROUP } from "../matcher/bar-stream.js";
 import type { WorkerLogger } from "../publish.js";
 import { createWorkerMetrics, pollStreamConsumerLag } from "./registry.js";
 import { startMetricsServer, type MetricsServerHandle } from "./server.js";
@@ -15,6 +15,7 @@ const DEFAULT_HOST = "127.0.0.1";
 const TOKEN_LEN = 32;
 const TOKEN = "x".repeat(TOKEN_LEN);
 const SAMPLE_LAG = 7;
+const SAMPLE_LAG_15M = 3;
 const SAMPLE_ENTRIES_READ = 10;
 
 const silentLog: WorkerLogger = {
@@ -99,8 +100,28 @@ describe("Worker metrics server", () => {
   });
 });
 
+function makeGroupInfo(group: string, lag: number) {
+  return [
+    [
+      "name", group, "consumers", 1, "pending", 0,
+      "last-delivered-id", "1700000000000-0", "entries-read", SAMPLE_ENTRIES_READ, "lag", lag,
+    ],
+  ];
+}
+
+function makeValidLagRedis(): Redis {
+  return {
+    xinfo: async (subcommand: string, stream: string) => {
+      expect(subcommand).toBe("GROUPS");
+      if (stream === BARS_STREAM) return makeGroupInfo(MATCHER_GROUP, SAMPLE_LAG);
+      expect(stream).toBe(BARS_15M_STREAM);
+      return makeGroupInfo(MATCHER_15M_GROUP, SAMPLE_LAG_15M);
+    },
+  } as unknown as Redis;
+}
+
 describe("Worker stream_consumer_lag polling", () => {
-  it("updates stream_consumer_lag from XINFO GROUPS and handles NOGROUP/errors gracefully", async () => {
+  it("updates stream_consumer_lag for 1m and 15m groups and handles NOGROUP/errors gracefully", async () => {
     const metrics = createWorkerMetrics();
     const warnMessages: string[] = [];
     const capturingLog: WorkerLogger = {
@@ -110,45 +131,15 @@ describe("Worker stream_consumer_lag polling", () => {
       },
     };
 
-    const validRedis = {
-      xinfo: async (subcommand: string, stream: string) => {
-        expect(subcommand).toBe("GROUPS");
-        expect(stream).toBe(BARS_STREAM);
-        return [
-          [
-            "name",
-            MATCHER_GROUP,
-            "consumers",
-            1,
-            "pending",
-            0,
-            "last-delivered-id",
-            "1700000000000-0",
-            "entries-read",
-            SAMPLE_ENTRIES_READ,
-            "lag",
-            SAMPLE_LAG,
-          ],
-        ];
-      },
-    } as unknown as Redis;
-
-    await pollStreamConsumerLag(validRedis, metrics, capturingLog);
+    await pollStreamConsumerLag(makeValidLagRedis(), metrics, capturingLog);
     const text = await metrics.registry.metrics();
-    expect(text).toContain(`stream_consumer_lag ${String(SAMPLE_LAG)}`);
+    expect(text).toContain(`stream_consumer_lag{stream="${BARS_STREAM}",group="${MATCHER_GROUP}"} ${String(SAMPLE_LAG)}`);
+    expect(text).toContain(`stream_consumer_lag{stream="${BARS_15M_STREAM}",group="${MATCHER_15M_GROUP}"} ${String(SAMPLE_LAG_15M)}`);
 
-    const noGroupRedis = {
-      xinfo: async () => {
-        throw new Error("ERR no such key");
-      },
-    } as unknown as Redis;
+    const noGroupRedis = { xinfo: async () => { throw new Error("ERR no such key"); } } as unknown as Redis;
     await expect(pollStreamConsumerLag(noGroupRedis, metrics, capturingLog)).resolves.toBeUndefined();
 
-    const brokenRedis = {
-      xinfo: async () => {
-        throw new Error("Connection is closed");
-      },
-    } as unknown as Redis;
+    const brokenRedis = { xinfo: async () => { throw new Error("Connection is closed"); } } as unknown as Redis;
     await expect(pollStreamConsumerLag(brokenRedis, metrics, capturingLog)).resolves.toBeUndefined();
     expect(warnMessages.length).toBeGreaterThanOrEqual(1);
   });

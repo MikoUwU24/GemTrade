@@ -1,0 +1,668 @@
+import { randomUUID } from "node:crypto";
+
+import { MARKET_TIME_ZONE } from "@gemtrade/contracts";
+import { closeDb, createDb, type DB } from "@gemtrade/db";
+import {
+  internationalPolicy,
+  marketFillPrice,
+  orderRequestFingerprint,
+  SYSTEM_ACCOUNT_ID,
+  tradingDateOf,
+  usBuyFee,
+  usSecFee,
+  usSellFee,
+} from "@gemtrade/trading-core";
+import {
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  ensureBaseAccount,
+  listPendingLots,
+  loadRuleSet,
+  loadTradableInstrument,
+  lockAccount,
+  openInternationalAccount,
+  placeInternationalOrderInTx,
+  postJournal,
+  readWallets,
+  reconcileAccount,
+} from "@gemtrade/trading-store";
+import { Redis } from "ioredis";
+import type { Kysely } from "kysely";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+import { SettlementTrigger } from "../settlement.js";
+import { applyBarFill } from "./apply-bar-fill.js";
+import { expireUsOrdersIfClosed } from "./expiry.js";
+import { runMatcher } from "./matcher.js";
+import {
+  placeTestOrder,
+  silentLog,
+  TEST_DATABASE_URL,
+  TEST_VALKEY_DB,
+  TEST_VALKEY_URL,
+  waitForSubscriber,
+  waitUntil,
+} from "./test-support.js";
+
+const DOMAIN = "wk-us-intl.example";
+const PREFIX = "WKU_";
+const REALTIME_SYMBOL = `${PREFIX}AAPL.US`;
+const DELAYED_SYMBOL = `${PREFIX}BRK.B.US`;
+const LOST_SYMBOL = `${PREFIX}LOST.US`;
+const VN_SYMBOL = `${PREFIX}FPT`;
+const CALENDAR_SOURCE = "test-wk-us-s15";
+
+const TRADE_DATE = "2026-11-23";
+const PLACED_AT = new Date("2026-11-23T14:31:30.000Z");
+const BAR_BEFORE_MS = Date.parse("2026-11-23T14:31:00.000Z");
+const BAR_ELIGIBLE_1M_MS = Date.parse("2026-11-23T14:32:00.000Z");
+const BAR_15M_BEFORE_MS = Date.parse("2026-11-23T14:30:00.000Z");
+const BAR_15M_ELIGIBLE_MS = Date.parse("2026-11-23T14:45:00.000Z");
+
+const EARLY_CLOSE_DATE = "2026-11-27";
+const EARLY_OPEN_AT = new Date("2026-11-27T14:30:00.000Z");
+const EARLY_CLOSE_AT = new Date("2026-11-27T18:00:00.000Z");
+const BEFORE_EARLY_CLOSE = new Date("2026-11-27T17:59:00.000Z");
+const VN_DATE_AT_US_EARLY_CLOSE = tradingDateOf(BEFORE_EARLY_CLOSE, MARKET_TIME_ZONE.vn);
+
+const FRI_DATE = "2031-03-07";
+const MON_DATE = "2031-03-10";
+const FRI_AFTERNOON_UTC = new Date("2031-03-07T19:35:00.000Z");
+const FRI_NEXT_BAR_MS = Date.parse("2031-03-07T19:36:00.000Z");
+
+const PRE_HOLIDAY_DATE = "2031-11-26";
+const US_HOLIDAY_DATE = "2031-11-27";
+const POST_HOLIDAY_DATE = "2031-11-28";
+const PRE_HOLIDAY_PLACED_AT = new Date("2031-11-26T15:00:00.000Z");
+const PRE_HOLIDAY_BAR_MS = Date.parse("2031-11-26T15:01:00.000Z");
+const US_HOLIDAY_NOON = new Date("2031-11-27T17:00:00.000Z");
+const POST_HOLIDAY_OPEN = new Date("2031-11-28T14:30:00.000Z");
+const POST_HOLIDAY_BAR_MS = Date.parse("2031-11-28T14:31:00.000Z");
+
+const INITIAL_USD_CENTS = 10_000_000;
+const AAPL_LIMIT = 20_000;
+const AAPL_TOUCH_LOW = 19_900;
+const AAPL_HIGH = 20_200;
+const AAPL_CLOSE = 20_050;
+const AAPL_SELL_LIMIT = 21_000;
+const BRK_LIMIT = 45_000;
+const BRK_TOUCH_LOW = 44_000;
+const BRK_HIGH = 45_500;
+const BRK_CLOSE = 44_900;
+const REALTIME_ORDER_QTY = 400;
+const REALTIME_BAR_VOLUME = 100;
+const EXPECTED_IEX_CAP_QTY = 310;
+const DELAYED_ORDER_QTY = 50;
+const DELAYED_BAR_VOLUME = 200;
+const EXPECTED_SIP_CAP_QTY = 20;
+const SMALL_QTY = 10;
+const HIGH_VOLUME = 10_000;
+const VN_REF = 45_000;
+const VN_CEIL = 48_150;
+const VN_FLOOR = 41_850;
+const VN_QTY = 100;
+const MATCHER_BLOCK_MS = 50;
+const EXPIRY_POLL_MS = 50;
+const TWO_ENTRIES = 2;
+const FIELD_PAIR_STEP = 2;
+const FRESH_AS_OF = "2026-11-23T14:30:00Z";
+const KEY_PREFIX = "test:wk-us:";
+
+const db = createDb(TEST_DATABASE_URL);
+const redis = new Redis(TEST_VALKEY_URL);
+const sub = new Redis(TEST_VALKEY_URL);
+const createdStreams: string[] = [];
+
+type SavedCalendarRow = {
+  readonly market: string;
+  readonly date: string;
+  readonly is_trading_day: boolean;
+  readonly opens_at: Date | null;
+  readonly closes_at: Date | null;
+  readonly source: string;
+};
+
+const savedCalendarRows: SavedCalendarRow[] = [];
+const SEEDED_CALENDAR_KEYS: readonly { readonly market: string; readonly date: string }[] = [
+  { market: "us", date: EARLY_CLOSE_DATE },
+  { market: "us", date: FRI_DATE },
+  { market: "us", date: MON_DATE },
+  { market: "vn", date: MON_DATE },
+  { market: "us", date: PRE_HOLIDAY_DATE },
+  { market: "us", date: US_HOLIDAY_DATE },
+  { market: "us", date: POST_HOLIDAY_DATE },
+];
+
+async function upsertCalendarRow(row: SavedCalendarRow): Promise<void> {
+  await db
+    .insertInto("trading_calendar")
+    .values(row)
+    .onConflict((oc) =>
+      oc.columns(["market", "date"]).doUpdateSet({
+        is_trading_day: row.is_trading_day,
+        opens_at: row.opens_at,
+        closes_at: row.closes_at,
+        source: row.source,
+      }),
+    )
+    .execute();
+}
+
+async function seedCalendarRows(): Promise<void> {
+  for (const key of SEEDED_CALENDAR_KEYS) {
+    const existing = await db
+      .selectFrom("trading_calendar")
+      .select(["market", "date", "is_trading_day", "opens_at", "closes_at", "source"])
+      .where("market", "=", key.market)
+      .where("date", "=", key.date)
+      .executeTakeFirst();
+    if (existing !== undefined) savedCalendarRows.push(existing);
+  }
+  const rows: readonly SavedCalendarRow[] = [
+    { market: "us", date: EARLY_CLOSE_DATE, is_trading_day: true, opens_at: EARLY_OPEN_AT, closes_at: EARLY_CLOSE_AT, source: CALENDAR_SOURCE },
+    { market: "us", date: FRI_DATE, is_trading_day: true, opens_at: new Date("2031-03-07T14:30:00.000Z"), closes_at: new Date("2031-03-07T21:00:00.000Z"), source: CALENDAR_SOURCE },
+    { market: "us", date: MON_DATE, is_trading_day: true, opens_at: new Date("2031-03-10T13:30:00.000Z"), closes_at: new Date("2031-03-10T20:00:00.000Z"), source: CALENDAR_SOURCE },
+    { market: "vn", date: MON_DATE, is_trading_day: false, opens_at: null, closes_at: null, source: CALENDAR_SOURCE },
+    { market: "us", date: PRE_HOLIDAY_DATE, is_trading_day: true, opens_at: new Date("2031-11-26T14:30:00.000Z"), closes_at: new Date("2031-11-26T21:00:00.000Z"), source: CALENDAR_SOURCE },
+    { market: "us", date: US_HOLIDAY_DATE, is_trading_day: false, opens_at: null, closes_at: null, source: CALENDAR_SOURCE },
+    { market: "us", date: POST_HOLIDAY_DATE, is_trading_day: true, opens_at: POST_HOLIDAY_OPEN, closes_at: new Date("2031-11-28T18:00:00.000Z"), source: CALENDAR_SOURCE },
+  ];
+  for (const row of rows) await upsertCalendarRow(row);
+}
+
+async function restoreCalendarRows(): Promise<void> {
+  const savedByKey = new Map(savedCalendarRows.map((row) => [`${row.market}|${row.date}`, row]));
+  for (const key of SEEDED_CALENDAR_KEYS) {
+    const previous = savedByKey.get(`${key.market}|${key.date}`);
+    if (previous === undefined) {
+      await db.deleteFrom("trading_calendar").where("market", "=", key.market).where("date", "=", key.date).execute();
+    } else {
+      await upsertCalendarRow(previous);
+    }
+  }
+}
+
+async function cleanupTestSymbols(): Promise<void> {
+  await db.deleteFrom("instrument_groups").where("symbol", "in", [REALTIME_SYMBOL, DELAYED_SYMBOL, LOST_SYMBOL]).execute();
+  await db.deleteFrom("latest_prices").where("symbol", "in", [REALTIME_SYMBOL, DELAYED_SYMBOL, LOST_SYMBOL]).execute();
+  await deleteTestInstruments(db, PREFIX);
+}
+
+async function placeUsOrder(
+  database: Kysely<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly side: "buy" | "sell";
+    readonly type: "LO" | "MKT";
+    readonly quantity: number;
+    readonly limitPrice: number | null;
+    readonly refPrice?: number;
+    readonly placedAt: Date;
+  },
+) {
+  const tradingDate = tradingDateOf(input.placedAt, MARKET_TIME_ZONE.us);
+  const instrument = (await loadTradableInstrument(database, input.symbol))!;
+  const rules = await loadRuleSet(database, tradingDate);
+  const clientOrderId = `us-${randomUUID().slice(0, SMALL_QTY)}`;
+  const fingerprint = orderRequestFingerprint({
+    symbol: input.symbol,
+    side: input.side,
+    type: input.type,
+    quantity: input.quantity,
+    limitPrice: input.limitPrice,
+  });
+  return database.transaction().execute(async (trx) => {
+    const account = await lockAccount(trx, input.accountId);
+    return placeInternationalOrderInTx(trx, {
+      account,
+      draft: { clientOrderId, side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice },
+      context: { instrument, phase: "CONT", limits: { ref: input.refPrice ?? input.limitPrice ?? AAPL_LIMIT }, rules, policy: internationalPolicy },
+      fingerprint,
+      now: input.placedAt,
+      tradingDate,
+    });
+  });
+}
+
+async function addStreamBar(
+  stream: string,
+  symbol: string,
+  bar: readonly [number, number, number, number, number, number],
+): Promise<void> {
+  await redis.xadd(stream, "*", "v", "1", "sym", symbol, "b", JSON.stringify(bar), "closed", "true");
+}
+
+async function waitForStreamAck(stream: string, group: string, expectedEntriesRead: number): Promise<void> {
+  await waitUntil(async () => {
+    const groups = (await redis.xinfo("GROUPS", stream)) as unknown[];
+    for (const raw of groups) {
+      if (!Array.isArray(raw)) continue;
+      let name = "";
+      let pending = -1;
+      let entriesRead = 0;
+      for (let index = 0; index + 1 < raw.length; index += FIELD_PAIR_STEP) {
+        if (raw[index] === "name") name = String(raw[index + 1]);
+        if (raw[index] === "pending") pending = Number(raw[index + 1]);
+        if (raw[index] === "entries-read") entriesRead = Number(raw[index + 1]);
+      }
+      if (name === group && pending === 0 && entriesRead >= expectedEntriesRead) return true;
+    }
+    return false;
+  }, `stream ${stream} group ${group} to ack ${String(expectedEntriesRead)} entries`);
+}
+
+async function startDualStreamMatcher(now: () => Date, usExpiryCheckIntervalMs = EXPIRY_POLL_MS) {
+  const stream1m = `${KEY_PREFIX}1m:${randomUUID()}`;
+  const group1m = `g1m-${randomUUID()}`;
+  const stream15m = `${KEY_PREFIX}15m:${randomUUID()}`;
+  const group15m = `g15m-${randomUUID()}`;
+  createdStreams.push(stream1m, stream15m);
+  await redis.xgroup("CREATE", stream1m, group1m, "0", "MKSTREAM");
+  await redis.xgroup("CREATE", stream15m, group15m, "0", "MKSTREAM");
+  const tradeOrdersChannel = `${KEY_PREFIX}to:${randomUUID()}`;
+  const controller = new AbortController();
+  const run = runMatcher(
+    {
+      db, redis, subscriber: sub, rules: (date) => loadRuleSet(db, date),
+      now, marketClockMode: "live", log: silentLog,
+      stream: stream1m, group: group1m, stream15m, group15m,
+      consumer: "us-test-1", blockMs: MATCHER_BLOCK_MS, graceMs: 0, usExpiryCheckIntervalMs,
+      channels: { tradeOrders: tradeOrdersChannel, sysSession: `${KEY_PREFIX}sys:${randomUUID()}` },
+    },
+    controller.signal,
+  );
+  await waitForSubscriber(redis, tradeOrdersChannel);
+  return {
+    stream1m,
+    group1m,
+    stream15m,
+    group15m,
+    tradeOrdersChannel,
+    stop: async () => { controller.abort(); await run; },
+  };
+}
+
+async function loadOrderFills(orderId: string) {
+  return db
+    .selectFrom("fills")
+    .select(["bar_ts", "qty", "price", "fee", "tax"])
+    .where("order_id", "=", orderId)
+    .orderBy("bar_ts", "asc")
+    .execute();
+}
+
+async function openTestIntlAccount(emailPrefix: string, now: Date): Promise<string> {
+  const userId = await createVerifiedTestUser(db, `${emailPrefix}-${randomUUID().slice(0, SMALL_QTY)}@${DOMAIN}`);
+  const account = await openInternationalAccount(db, { userId, initialCash: INITIAL_USD_CENTS, now });
+  return account.id;
+}
+
+async function drainUsdWallet(accountId: string, tradingDate: string, now: Date): Promise<void> {
+  const wallets = await readWallets(db, accountId);
+  const usdAvailable = wallets.find((wallet) => wallet.currency === "USD")!.available;
+  await db.transaction().execute((trx) =>
+    postJournal(trx, {
+      accountId,
+      kind: "corporate_action",
+      refType: "account",
+      refId: accountId,
+      tradingDate,
+      occurredAt: now,
+      idempotencyKey: `drain-usd:${accountId}`,
+      postings: [
+        { accountId, bucket: "cash.available", unit: "USD", amount: -usdAvailable, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: "USD", amount: usdAvailable, availableOn: null },
+      ],
+    }),
+  );
+}
+
+beforeAll(async () => {
+  await redis.select(TEST_VALKEY_DB);
+  await sub.select(TEST_VALKEY_DB);
+  await deleteTestUsers(db, DOMAIN);
+  await cleanupTestSymbols();
+  await seedCalendarRows();
+  await db
+    .insertInto("instruments")
+    .values([
+      { symbol: REALTIME_SYMBOL, exchange: "NASDAQ", name: "Test US Apple", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
+      { symbol: DELAYED_SYMBOL, exchange: "NYSE", name: "Test US Berkshire", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
+      { symbol: LOST_SYMBOL, exchange: "NASDAQ", name: "Test US Lost", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
+    ])
+    .execute();
+  await createTestInstrument(db, { symbol: VN_SYMBOL, exchange: "HOSE", kind: "stock" });
+  await db
+    .insertInto("instrument_groups")
+    .values([
+      { code: "US_UNIVERSE", symbol: REALTIME_SYMBOL },
+      { code: "US_UNIVERSE", symbol: DELAYED_SYMBOL },
+      { code: "US_UNIVERSE", symbol: LOST_SYMBOL },
+      { code: "US_REALTIME", symbol: REALTIME_SYMBOL },
+    ])
+    .execute();
+  await db
+    .insertInto("reference_prices")
+    .values({ symbol: VN_SYMBOL, trading_date: VN_DATE_AT_US_EARLY_CLOSE, ref: VN_REF, ceil: VN_CEIL, floor: VN_FLOOR, source: "test" })
+    .execute();
+});
+
+beforeEach(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "realtime", asOf: FRESH_AS_OF });
+  await redis.hset(`fresh:${DELAYED_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
+  await redis.hset(`fresh:${LOST_SYMBOL}`, { class: "lost", asOf: FRESH_AS_OF });
+});
+
+afterEach(async () => {
+  if (createdStreams.length > 0) {
+    await redis.del(...createdStreams);
+    createdStreams.length = 0;
+  }
+  await redis.del(`fresh:${REALTIME_SYMBOL}`, `fresh:${DELAYED_SYMBOL}`, `fresh:${LOST_SYMBOL}`);
+});
+
+afterAll(async () => {
+  await deleteTestUsers(db, DOMAIN);
+  await cleanupTestSymbols();
+  await restoreCalendarRows();
+  await sub.quit();
+  await redis.quit();
+  await closeDb(db);
+});
+
+describe("US matcher: realtime stream & RF8", () => {
+  it("realtime symbol skips bar starting before placedAt (RF8) and fills on eligible 1m bar with IEX 31x cap", async () => {
+    const accountId = await openTestIntlAccount("rt", PLACED_AT);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: REALTIME_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_AT,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => PLACED_AT);
+    try {
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_BEFORE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, REALTIME_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+      expect(await loadOrderFills(placed.order.id)).toEqual([]);
+
+      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_15M_ELIGIBLE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+      expect(await loadOrderFills(placed.order.id)).toEqual([]);
+
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_ELIGIBLE_1M_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, REALTIME_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, TWO_ENTRIES);
+    } finally {
+      await matcher.stop();
+    }
+
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const expectedFee = usBuyFee(EXPECTED_IEX_CAP_QTY * AAPL_LIMIT, rules.usFees);
+    expect(await loadOrderFills(placed.order.id)).toEqual([
+      { bar_ts: new Date(BAR_ELIGIBLE_1M_MS), qty: EXPECTED_IEX_CAP_QTY, price: AAPL_LIMIT, fee: expectedFee, tax: 0 },
+    ]);
+    const order = await db.selectFrom("orders").select(["status", "filled_qty"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+    expect(order).toEqual({ status: "partially_filled", filled_qty: EXPECTED_IEX_CAP_QTY });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US matcher: delayed stream & fallback", () => {
+  it("delayed symbol ignores 1m bars and fills from 15m stream with SIP 1x cap; MKT fills at open + slippage", async () => {
+    const accountId = await openTestIntlAccount("del", PLACED_AT);
+    const placedLo = await placeUsOrder(db, {
+      accountId, symbol: DELAYED_SYMBOL, side: "buy", type: "LO",
+      quantity: DELAYED_ORDER_QTY, limitPrice: BRK_LIMIT, placedAt: PLACED_AT,
+    });
+    const placedMkt = await placeUsOrder(db, {
+      accountId, symbol: DELAYED_SYMBOL, side: "buy", type: "MKT",
+      quantity: SMALL_QTY, limitPrice: null, refPrice: BRK_LIMIT, placedAt: PLACED_AT,
+    });
+    expect(placedLo.ok && placedMkt.ok).toBe(true);
+    if (!placedLo.ok || !placedMkt.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => PLACED_AT);
+    try {
+      await addStreamBar(matcher.stream1m, DELAYED_SYMBOL, [BAR_ELIGIBLE_1M_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+      expect(await loadOrderFills(placedLo.order.id)).toEqual([]);
+
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15M_BEFORE_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+      expect(await loadOrderFills(placedLo.order.id)).toEqual([]);
+
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15M_ELIGIBLE_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, TWO_ENTRIES);
+    } finally {
+      await matcher.stop();
+    }
+
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const loFills = await loadOrderFills(placedLo.order.id);
+    expect(loFills[0]?.qty).toBe(EXPECTED_SIP_CAP_QTY);
+    expect(loFills[0]?.price).toBe(BRK_LIMIT);
+    const mktFills = await loadOrderFills(placedMkt.order.id);
+    expect(mktFills[0]?.qty).toBe(SMALL_QTY);
+    expect(mktFills[0]?.price).toBe(marketFillPrice("buy", BRK_LIMIT, rules.us));
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US matcher: realtime fallback to delayed", () => {
+  it("realtime symbol degraded to delayed class ignores 1m bars and fills from 15m stream with SIP cap", async () => {
+    await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
+    const accountId = await openTestIntlAccount("fb", PLACED_AT);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: DELAYED_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_AT,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => PLACED_AT);
+    try {
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_ELIGIBLE_1M_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+      expect(await loadOrderFills(placed.order.id)).toEqual([]);
+
+      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_15M_ELIGIBLE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+    } finally {
+      await matcher.stop();
+    }
+
+    const fills = await loadOrderFills(placed.order.id);
+    expect(fills[0]?.qty).toBe(EXPECTED_SIP_CAP_QTY);
+    expect(fills[0]?.price).toBe(AAPL_LIMIT);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US matcher: RF7 lost symbol & idempotency", () => {
+  it("RF7 (worker): fresh:{sym}.class = lost skips matching on both streams and does not expire before close", async () => {
+    const accountId = await openTestIntlAccount("lost", PLACED_AT);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: LOST_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_AT,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => PLACED_AT);
+    try {
+      await addStreamBar(matcher.stream1m, LOST_SYMBOL, [BAR_ELIGIBLE_1M_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await addStreamBar(matcher.stream15m, LOST_SYMBOL, [BAR_15M_ELIGIBLE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+    } finally {
+      await matcher.stop();
+    }
+
+    const order = await db.selectFrom("orders").select(["status", "filled_qty"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+    expect(order).toEqual({ status: "open", filled_qty: 0 });
+    expect(await loadOrderFills(placed.order.id)).toEqual([]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+
+  it("replaying the same US bar twice produces exactly one fill (idempotency)", async () => {
+    const accountId = await openTestIntlAccount("idem", PLACED_AT);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: REALTIME_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_AT,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const deps = {
+      db, redis, rules: (date: string) => loadRuleSet(db, date),
+      now: () => PLACED_AT, log: silentLog, channels: { tradeOrders: "test:idem" },
+    };
+    const bar = { startMs: BAR_ELIGIBLE_1M_MS, open: AAPL_LIMIT, high: AAPL_HIGH, low: AAPL_TOUCH_LOW, close: AAPL_CLOSE, volume: REALTIME_BAR_VOLUME };
+    expect(await applyBarFill(deps, { orderId: placed.order.id, bar, feed: "iex" })).toBe("filled");
+    expect(await applyBarFill(deps, { orderId: placed.order.id, bar, feed: "iex" })).toBe("duplicate");
+    expect(await loadOrderFills(placed.order.id)).toHaveLength(1);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US close expiry (including early close)", () => {
+  it("does not expire US orders before 18:00Z on early-close day 2026-11-27, expires all (including lost) at 18:00Z, and leaves VN open", async () => {
+    const intlAccountId = await openTestIntlAccount("exp-us", BEFORE_EARLY_CLOSE);
+    const vnUserId = await createVerifiedTestUser(db, `exp-vn-${randomUUID().slice(0, SMALL_QTY)}@${DOMAIN}`);
+    const vnAccountId = (await ensureBaseAccount(db, { userId: vnUserId, now: BEFORE_EARLY_CLOSE })).id;
+    const usRealtime = await placeUsOrder(db, {
+      accountId: intlAccountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: BEFORE_EARLY_CLOSE,
+    });
+    const usLost = await placeUsOrder(db, {
+      accountId: intlAccountId, symbol: LOST_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: BEFORE_EARLY_CLOSE,
+    });
+    expect(usRealtime.ok && usLost.ok).toBe(true);
+    if (!usRealtime.ok || !usLost.ok) return;
+
+    const vnRules = await loadRuleSet(db, VN_DATE_AT_US_EARLY_CLOSE);
+    const vnOrderId = await placeTestOrder(db, {
+      accountId: vnAccountId, symbol: VN_SYMBOL, side: "buy", type: "LO", quantity: VN_QTY, limitPrice: VN_REF,
+      placedAt: BEFORE_EARLY_CLOSE, tradingDate: VN_DATE_AT_US_EARLY_CLOSE, rules: vnRules,
+    });
+
+    let currentNow = BEFORE_EARLY_CLOSE;
+    const matcher = await startDualStreamMatcher(() => currentNow, EXPIRY_POLL_MS);
+    try {
+      const beforeCount = await expireUsOrdersIfClosed({
+        db, redis, rules: (date) => loadRuleSet(db, date),
+        now: () => currentNow, log: silentLog, channels: { tradeOrders: matcher.tradeOrdersChannel },
+      });
+      expect(beforeCount).toBe(0);
+
+      currentNow = EARLY_CLOSE_AT;
+      await waitUntil(async () => {
+        const rows = await db.selectFrom("orders").select(["id", "status"]).where("id", "in", [usRealtime.order.id, usLost.order.id]).execute();
+        return rows.length === TWO_ENTRIES && rows.every((row) => row.status === "expired");
+      }, "both US orders (realtime and lost) to expire at 18:00Z early close");
+    } finally {
+      await matcher.stop();
+    }
+
+    const vnOrder = await db.selectFrom("orders").select("status").where("id", "=", vnOrderId).executeTakeFirstOrThrow();
+    expect(vnOrder.status).toBe("open");
+    const usdWallet = (await readWallets(db, intlAccountId)).find((wallet) => wallet.currency === "USD");
+    expect(usdWallet).toEqual({ currency: "USD", available: INITIAL_USD_CENTS, held: 0 });
+    expect(await reconcileAccount(db, intlAccountId)).toEqual([]);
+  });
+});
+
+describe("US T+1 settlement by US calendar (RF14)", () => {
+  it("Friday US buy settles Monday by US calendar (ignoring VN Monday holiday) and does not settle prematurely on Friday afternoon UTC", async () => {
+    const accountId = await openTestIntlAccount("fri", FRI_AFTERNOON_UTC);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: FRI_AFTERNOON_UTC,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => FRI_AFTERNOON_UTC);
+    try {
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [FRI_NEXT_BAR_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+    } finally {
+      await matcher.stop();
+    }
+
+    expect(await listPendingLots(db, accountId)).toEqual([
+      { symbol: REALTIME_SYMBOL, availableOn: MON_DATE, quantity: SMALL_QTY },
+    ]);
+    const vnTrigger = new SettlementTrigger({ db, log: silentLog, market: "vn" });
+    await vnTrigger.onMarketTime(new Date("2031-03-10T02:00:00.000Z"));
+    const pos = await db
+      .selectFrom("positions")
+      .select(["qty_available", "qty_pending"])
+      .where("account_id", "=", accountId)
+      .where("symbol", "=", REALTIME_SYMBOL)
+      .executeTakeFirstOrThrow();
+    expect(pos).toEqual({ qty_available: 0, qty_pending: SMALL_QTY });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US T+1 holiday skip & immediate sell proceeds (RF14)", () => {
+  it("pre-holiday US buy skips US holiday, rejects early sell, settles next US session, and makes sell proceeds immediately spendable", async () => {
+    const accountId = await openTestIntlAccount("hol", PRE_HOLIDAY_PLACED_AT);
+    const buyResult = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: PRE_HOLIDAY_PLACED_AT,
+    });
+    expect(buyResult.ok).toBe(true);
+    if (!buyResult.ok) return;
+
+    const deps = {
+      db, redis, rules: (date: string) => loadRuleSet(db, date),
+      now: () => PRE_HOLIDAY_PLACED_AT, log: silentLog, channels: { tradeOrders: "test:rf14" },
+    };
+    const buyBar = { startMs: PRE_HOLIDAY_BAR_MS, open: AAPL_LIMIT, high: AAPL_HIGH, low: AAPL_TOUCH_LOW, close: AAPL_CLOSE, volume: HIGH_VOLUME };
+    expect(await applyBarFill(deps, { orderId: buyResult.order.id, bar: buyBar, feed: "iex" })).toBe("filled");
+    expect(await listPendingLots(db, accountId)).toEqual([
+      { symbol: REALTIME_SYMBOL, availableOn: POST_HOLIDAY_DATE, quantity: SMALL_QTY },
+    ]);
+
+    const usTrigger = new SettlementTrigger({ db, log: silentLog, market: "us" });
+    await usTrigger.onMarketTime(US_HOLIDAY_NOON);
+    const earlySell = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "sell", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_SELL_LIMIT, placedAt: US_HOLIDAY_NOON,
+    });
+    expect(earlySell.ok).toBe(false);
+    if (!earlySell.ok) expect(earlySell.code).toBe("ORDER_POSITION_INSUFFICIENT");
+
+    await usTrigger.onMarketTime(POST_HOLIDAY_OPEN);
+    await drainUsdWallet(accountId, POST_HOLIDAY_DATE, POST_HOLIDAY_OPEN);
+    const sellResult = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "sell", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_SELL_LIMIT, placedAt: POST_HOLIDAY_OPEN,
+    });
+    expect(sellResult.ok).toBe(true);
+    if (!sellResult.ok) return;
+
+    const sellBar = { startMs: POST_HOLIDAY_BAR_MS, open: AAPL_SELL_LIMIT, high: AAPL_SELL_LIMIT, low: AAPL_LIMIT, close: AAPL_SELL_LIMIT, volume: HIGH_VOLUME };
+    expect(await applyBarFill({ ...deps, now: () => POST_HOLIDAY_OPEN }, { orderId: sellResult.order.id, bar: sellBar, feed: "iex" })).toBe("filled");
+
+    const rules = await loadRuleSet(db, POST_HOLIDAY_DATE);
+    const sellNotional = SMALL_QTY * AAPL_SELL_LIMIT;
+    const expectedProceeds = sellNotional - usSellFee(sellNotional, rules.usFees) - usSecFee(sellNotional, rules.usFees);
+    const usdWallet = (await readWallets(db, accountId)).find((wallet) => wallet.currency === "USD");
+    expect(usdWallet).toEqual({ currency: "USD", available: expectedProceeds, held: 0 });
+
+    const immediateRebuy = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: new Date(POST_HOLIDAY_BAR_MS),
+    });
+    expect(immediateRebuy.ok).toBe(true);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
