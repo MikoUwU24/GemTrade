@@ -27,6 +27,7 @@ import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
 import { registerChartOverlayRoute } from "./chart-overlay.js";
 import { registerConditionalRoutes } from "./conditional-routes.js";
+import { registerFxRoutes } from "./fx-routes.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
 import { replaceOrder } from "./replace-order.js";
@@ -217,4 +218,5 @@ export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
   registerReplaceOrderRoute(typed, options, rulesCache);
   registerChartOverlayRoute(app, options);
   registerConditionalRoutes(app, { db: options.db, redis: options.redis, marketClock: options.marketClock, rulesCache });
+  registerFxRoutes(app, { db: options.db, marketClock: options.marketClock });
 };

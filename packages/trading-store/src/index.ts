@@ -99,6 +99,26 @@ export { addTradingSessions } from "./session-count.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
 export { readWallets } from "./wallets.js";
 export {
+  fillFxOrderInTx,
+  findActiveInternationalAccount,
+  findFxOrderByClientId,
+  findOwnedFxOrderAccount,
+  formatFxRate,
+  fxFillIdempotencyKey,
+  fxFillPostings,
+  fxHoldIdempotencyKey,
+  fxHoldPostings,
+  fxReleaseIdempotencyKey,
+  fxReleasePostings,
+  insertFxOrder,
+  listAccountFxOrders,
+  lockAccountFxOrder,
+  readWalletAvailable,
+  releaseFxOrderInTx,
+  toFxOrderDto,
+  type FxOrderRow,
+} from "./fx-orders.js";
+export {
   createTestFutureContract,
   createTestInstrument,
   createTestWarrant,
