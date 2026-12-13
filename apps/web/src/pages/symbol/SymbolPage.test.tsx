@@ -485,4 +485,18 @@ describe("US symbol timeframes by priceClass (BR-197)", () => {
       expect(legendText).toContain("Giờ New York (ET)");
     });
   });
+
+  it("surfaces 404 instrument error instead of hanging when visiting /symbol/UNKNOWN.US?tf=1m", async () => {
+    const send = vi.fn(async () => {
+      throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
+    });
+    const getBars = vi.fn(async () => {
+      throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
+    });
+    const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({ instruments: [] }));
+    renderAt("/symbol/UNKNOWN.US?tf=1m", { send, getBars, searchInstruments });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(NOT_FOUND_TEXT);
+  });
 });

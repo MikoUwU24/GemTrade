@@ -19,6 +19,7 @@ import type { OverlayDrawing } from "../../chart/surface";
 import { barsLimit, formatInd, type Candle, type IndicatorSeries } from "../../chart-data";
 import type { CompareCandles } from "../../chart-data/compare";
 import { displaySymbolRoot, formatSymbolExchange } from "../../international/exchange-label";
+import { canRenderFreshPrice } from "../../international/FreshnessBadge";
 import { SourceAttribution } from "../../international/SourceAttribution";
 import { DepthLadder } from "../../market/DepthLadder";
 import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
@@ -121,11 +122,20 @@ function SymbolSummary({ symbol, market, instrument, quote }: SymbolSummaryPrope
   );
 }
 
-function DepthPanel({ quote, priceScale }: { readonly quote: QuoteWithFreshness | undefined; readonly priceScale: number }) {
+function DepthPanel({
+  quote,
+  priceScale,
+  market,
+}: {
+  readonly quote: QuoteWithFreshness | undefined;
+  readonly priceScale: number;
+  readonly market: Market;
+}) {
+  const visibleQuote = market === "us" && !canRenderFreshPrice(quote?.freshness) ? undefined : quote;
   return (
     <section aria-label="Sổ lệnh" className="panel">
       <h2 className="border-b px-3 py-2 text-sm font-semibold">Sổ lệnh</h2>
-      <DepthLadder quote={quote} priceScale={priceScale} />
+      <DepthLadder quote={visibleQuote} priceScale={priceScale} />
     </section>
   );
 }
@@ -277,7 +287,7 @@ function SymbolChartSection(props: SymbolPageBodyProperties) {
         <ChartPanel key={symbol} symbol={symbol} market={market} timeZone={timeZone} kind={instrument?.kind} priced={priced} series={series} chartLayout={chartLayout} comparison={comparison} />
       </section>
       <div className="flex flex-col gap-3 lg:w-72 lg:shrink-0">
-        <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} />
+        <DepthPanel quote={quote} priceScale={instrument?.priceScale ?? 0} market={market} />
         {chartLayout.ready && <IndicatorPicker active={indicators} onChange={changeIndicators} />}
         <SymbolWatchlist symbol={symbol} />
       </div>
@@ -303,12 +313,12 @@ function SymbolPageBody(props: SymbolPageBodyProperties) {
 
 export function SymbolPage() {
   const { symbol: routeSymbol, tf: routeTf } = useSymbolRoute();
-  const instrument = useInstrument(routeSymbol);
+  const { instrument, settled: instrumentSettled } = useInstrument(routeSymbol);
   const market: Market = instrument?.market ?? splitMarketSymbol(routeSymbol).market;
   const timeZone = MARKET_TIME_ZONE[market];
   const route = useSymbolLayoutRoute(instrument?.priceClass === "delayed");
   const liveSymbol = instrument?.liveSymbol ?? "";
-  const waitingForUsPriceClass = market === "us" && instrument === undefined && (routeTf === "1m" || routeTf === "5m");
+  const waitingForUsPriceClass = market === "us" && !instrumentSettled && (routeTf === "1m" || routeTf === "5m");
   const { priced, series, error } = useChartData({
     symbol: route.symbol,
     liveSymbol,

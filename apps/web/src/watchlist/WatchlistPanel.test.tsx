@@ -262,3 +262,30 @@ describe("WatchlistPanel mixed VN + US (F-31)", () => {
     expect(screen.queryByText(/338,65/)).toBeNull();
   });
 });
+
+describe("WatchlistPanel live freshness override (BR-174)", () => {
+  it("prefers live quote freshness over stale watchlist item freshness when transitioning to lost", async () => {
+    const staleRealtimeList = {
+      ...makeWatchlist(),
+      items: [MIXED_WATCHLIST.items[1]!],
+    };
+    renderSymbolWatchlist([
+      verifiedMe,
+      listRoute(staleRealtimeList),
+      route("GET", "/quotes?symbols=AAPL.US", () => ({
+        session: "CLOSED",
+        priceScales: { "AAPL.US": 2 },
+        quotes: [
+          {
+            v: 1, sym: "AAPL.US", ts: 0, px: 33_865, ref: 33_500, ceil: 0, floor: 0,
+            open: 0, high: 0, low: 0, chg: 0, chgPct: 0, vol: 0, bid: [], ask: [], session: "CLOSED",
+            freshness: { class: "lost", asOf: AS_OF },
+          },
+        ],
+      })),
+    ]);
+
+    expect(await screen.findByText("Mất dữ liệu")).toBeTruthy();
+    expect(screen.queryByText(/338,65/)).toBeNull();
+  });
+});

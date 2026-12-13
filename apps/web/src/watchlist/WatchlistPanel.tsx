@@ -25,7 +25,7 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
   const quote = useQuote(item.symbol);
   const market = item.market ?? splitMarketSymbol(item.symbol).market;
   const currency = item.currency ?? MARKET_CURRENCY[market];
-  const freshness = item.freshness ?? quote?.freshness;
+  const freshness = quote?.freshness ?? item.freshness;
   const formatUsPrice = useCallback((value: number) => formatMoney(value, currency), [currency]);
   const handleRemove = useCallback(
     () =>

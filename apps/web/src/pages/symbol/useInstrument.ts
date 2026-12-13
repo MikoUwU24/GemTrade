@@ -5,7 +5,10 @@ import { useApi } from "../../api/context";
 const SEARCH_LIMIT = 10;
 
 /** Looks up exchange, name, live channel code and optional CW/Futures details for the symbol page. */
-export function useInstrument(symbol: string): InstrumentDetail | undefined {
+export function useInstrument(symbol: string): {
+  readonly instrument: InstrumentDetail | undefined;
+  readonly settled: boolean;
+} {
   const api = useApi();
   const detailQuery = useQuery({
     queryKey: ["instrument-detail", symbol],
@@ -21,10 +24,13 @@ export function useInstrument(symbol: string): InstrumentDetail | undefined {
   const searchQuery = useQuery({
     queryKey: ["instrument", symbol],
     queryFn: () => api.searchInstruments({ q: symbol, limit: SEARCH_LIMIT }),
-    enabled: !detailQuery.data,
+    enabled: !detailQuery.isPending && !detailQuery.data,
   });
 
-  if (detailQuery.data) return detailQuery.data;
+  if (detailQuery.data) return { instrument: detailQuery.data, settled: true };
   const found = searchQuery.data?.instruments.find((instrument) => instrument.symbol === symbol);
-  return found === undefined ? undefined : { ...found, liveSymbol: found.symbol };
+  return {
+    instrument: found === undefined ? undefined : { ...found, liveSymbol: found.symbol },
+    settled: !detailQuery.isPending && !searchQuery.isPending,
+  };
 }
