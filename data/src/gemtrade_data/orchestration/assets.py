@@ -17,6 +17,7 @@ from dagster import (
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.international.alpaca_stream import US_TZ
 from gemtrade_data.international.yahoo_client import YahooClient
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_JOB_NAME,
@@ -275,7 +276,12 @@ def alerts_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_name: str) -> None:
-    trading_date = gemtrade.now().date()
+    _run_trading_job_for(context, gemtrade, job_name, gemtrade.now().date())
+
+
+def _run_trading_job_for(
+    context: AssetExecutionContext, gemtrade: EodServices, job_name: str, trading_date: date
+) -> None:
     recorded_name = f"trading_{job_name.replace('-', '_')}"
     try:
         jobs = gemtrade.trading_jobs()
@@ -621,6 +627,17 @@ def us_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 @asset(group_name=INTERNATIONAL_GROUP, deps=[us_ohlcv_1d])
+def trading_us_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """US splits/dividends for the US session just closed, before that night's NAV (F-31, I1).
+
+    Yahoo reports an event with the bars `us_ohlcv_1d` just stored, so applying here, ahead of
+    `international_portfolio_nav`, keeps the NAV from pricing old quantities at post-split closes.
+    """
+    session_date = gemtrade.now().astimezone(US_TZ).date()
+    _run_trading_job_for(context, gemtrade, "apply-us-corporate-actions", session_date)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_us_corporate_actions])
 def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     """USD NAV and TWR of international accounts for the UTC date (F-31, BR-198)."""
     nav_date = gemtrade.now().astimezone(UTC).date()
@@ -634,4 +651,9 @@ def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtra
     context.add_output_metadata(outcome_metadata(outcome, PORTFOLIO_NAV_METADATA_KEYS))
 
 
-INTERNATIONAL_ASSETS = [trading_calendar_us, us_ohlcv_1d, international_portfolio_nav]
+INTERNATIONAL_ASSETS = [
+    trading_calendar_us,
+    us_ohlcv_1d,
+    trading_us_corporate_actions,
+    international_portfolio_nav,
+]

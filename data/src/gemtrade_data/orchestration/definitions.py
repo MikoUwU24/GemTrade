@@ -29,6 +29,7 @@ from gemtrade_data.orchestration.assets import (
     news_items,
     news_retention,
     trading_calendar_us,
+    trading_us_corporate_actions,
     us_ohlcv_1d,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
@@ -134,9 +135,16 @@ us_calendar_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
-us_daily_sync = define_asset_job("us_daily_sync", selection=AssetSelection.assets(us_ohlcv_1d))
+us_daily_sync = define_asset_job(
+    "us_daily_sync",
+    selection=AssetSelection.assets(
+        us_ohlcv_1d, trading_us_corporate_actions, international_portfolio_nav
+    ),
+)
 
-# 00:30 UTC daily: after US regular close (20:00/21:00 UTC), syncs daily bars, ^GSPC, 15m backfill.
+# 00:30 UTC daily: after US regular close (20:00/21:00 UTC), syncs daily bars, ^GSPC, 15m backfill,
+# then applies that session's US corporate actions and only then writes the international NAV row
+# for the UTC day (BR-198, I1). The chain is one job so a failed apply skips the NAV.
 us_daily_sync_schedule = ScheduleDefinition(
     name="us_daily_sync_schedule",
     job=us_daily_sync,
@@ -144,17 +152,9 @@ us_daily_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
+# Manual rerun of the NAV only; the nightly run is part of `us_daily_sync`.
 international_nav_sync = define_asset_job(
     "international_nav_sync", selection=AssetSelection.assets(international_portfolio_nav)
-)
-
-# 00:45 UTC daily, after the 00:30 daily-bar sync so the previous session's closes are stored.
-# The row is dated with that UTC day (BR-198).
-international_nav_schedule = ScheduleDefinition(
-    name="international_nav_schedule",
-    job=international_nav_sync,
-    cron_schedule="45 0 * * *",
-    execution_timezone="UTC",
 )
 
 defs = Definitions(
@@ -182,7 +182,6 @@ defs = Definitions(
         news_purge_schedule,
         us_calendar_sync_schedule,
         us_daily_sync_schedule,
-        international_nav_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(

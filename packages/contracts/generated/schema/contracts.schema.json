@@ -592,7 +592,8 @@
             "reconcile-ledger",
             "screen-diff",
             "expire-conditional-orders",
-            "calendar-reminders"
+            "calendar-reminders",
+            "apply-us-corporate-actions"
           ]
         },
         "tradingDate": {

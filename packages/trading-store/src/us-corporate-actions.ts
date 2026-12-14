@@ -289,15 +289,16 @@ export async function applyUsCorporateActions(
   const shortfalls: SplitShortfall[] = [];
 
   for (const action of unapplied) {
-    const ruleSet = await input.rules(action.ex_date);
-    if (
-      !isActionApplicable(action, ruleSet.corporateUs.primarySource) ||
-      !isDue(action, { tradingDate: input.tradingDate, ruleSet })
-    ) {
-      actionsWaiting += 1;
-      continue;
-    }
     try {
+      // Loading the rule set is inside the try so one ex-date without CORPORATE_US fails only its action.
+      const ruleSet = await input.rules(action.ex_date);
+      if (
+        !isActionApplicable(action, ruleSet.corporateUs.primarySource) ||
+        !isDue(action, { tradingDate: input.tradingDate, ruleSet })
+      ) {
+        actionsWaiting += 1;
+        continue;
+      }
       const outcome = await applyDueAction(db, action, input);
       journalsPosted += outcome.journalsPosted;
       cancelledOrders.push(...outcome.cancelled);

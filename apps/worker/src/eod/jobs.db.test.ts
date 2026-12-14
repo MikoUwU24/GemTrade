@@ -44,7 +44,9 @@ const US_EX_DATE = "2026-11-24";
 const US_PAY_DATE = "2026-12-01";
 const US_INITIAL_USD = 1_000_000;
 const US_HOLDER_QTY = 100;
+const US_DIVIDEND_RATE_1E4 = 2_700; // 0.27 USD in 1/10,000 USD (I5)
 const US_DIVIDEND_CENTS = 27;
+const US_RATE_SCALE = 2;
 const US_SPLIT_QTY = 3;
 const SPLIT_NUMERATOR = 3;
 const SPLIT_DENOMINATOR = 2;
@@ -188,18 +190,21 @@ beforeAll(async () => {
 
 describe("eod jobs US corporate actions (RF15)", () => {
 
-  it("pays a US dividend in USD on the payment date and is idempotent", async () => {
+  it("apply-us-corporate-actions pays a US dividend in USD on the payment date, once; the VN job leaves it alone (I1)", async () => {
     const accountId = await usHolder("us-div", US_SYM, US_HOLDER_QTY);
     await db.insertInto("corporate_actions").values({
       symbol: US_SYM, kind: "cash_dividend", ex_date: US_EX_DATE, payment_date: US_PAY_DATE,
-      cash_per_share: US_DIVIDEND_CENTS, status: "single_source", source: "yahoo",
+      cash_per_share: US_DIVIDEND_RATE_1E4, cash_per_share_scale: US_RATE_SCALE, status: "single_source", source: "yahoo",
     }).execute();
 
     const jobs = makeJobs();
-    expect(await jobs["apply-corporate-actions"]("2026-11-30")).toMatchObject({ status: "success", rows: 0 });
-    const paid = await jobs["apply-corporate-actions"](US_PAY_DATE);
-    expect(paid).toMatchObject({ status: "success", rows: 1, detail: { usActionsApplied: 1, usJournalsPosted: 1 } });
-    expect(await jobs["apply-corporate-actions"](US_PAY_DATE)).toMatchObject({ rows: 0 });
+    expect(await jobs["apply-corporate-actions"](US_PAY_DATE)).toMatchObject({ status: "success", rows: 0 });
+    expect(await jobs["apply-us-corporate-actions"]("2026-11-30")).toMatchObject({ status: "success", rows: 0 });
+    const paid = await jobs["apply-us-corporate-actions"](US_PAY_DATE);
+    expect(paid).toMatchObject({
+      job: "apply-us-corporate-actions", status: "success", rows: 1, detail: { actionsApplied: 1, journalsPosted: 1 },
+    });
+    expect(await jobs["apply-us-corporate-actions"](US_PAY_DATE)).toMatchObject({ rows: 0 });
 
     const wallet = await db.selectFrom("wallet_balances").select("available")
       .where("account_id", "=", accountId).where("currency", "=", "USD").executeTakeFirstOrThrow();
@@ -213,9 +218,10 @@ describe("eod jobs US corporate actions (RF15)", () => {
       ratio_denominator: SPLIT_DENOMINATOR, status: "single_source", source: "yahoo",
     }).execute();
 
-    const result = await makeJobs()["apply-corporate-actions"](US_EX_DATE);
+    expect(await makeJobs()["apply-corporate-actions"](US_EX_DATE)).toMatchObject({ status: "success", rows: 0 });
+    const result = await makeJobs()["apply-us-corporate-actions"](US_EX_DATE);
 
-    expect(result).toMatchObject({ status: "partial", detail: { usActionsFailed: 1, usActionsApplied: 0 } });
+    expect(result).toMatchObject({ status: "partial", detail: { actionsFailed: 1, actionsApplied: 0 } });
     const position = await db.selectFrom("positions").select("qty_available")
       .where("account_id", "=", accountId).where("symbol", "=", SPLIT_SYM).executeTakeFirstOrThrow();
     expect(position.qty_available).toBe(US_SPLIT_QTY);

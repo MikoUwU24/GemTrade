@@ -255,6 +255,7 @@ class Job(StrEnum):
     screen_diff = "screen-diff"
     expire_conditional_orders = "expire-conditional-orders"
     calendar_reminders = "calendar-reminders"
+    apply_us_corporate_actions = "apply-us-corporate-actions"
 
 
 class Status(StrEnum):

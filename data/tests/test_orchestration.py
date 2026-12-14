@@ -830,9 +830,7 @@ def test_us_daily_asset_schedule_and_definitions_load() -> None:
     assert schedule.cron_schedule == "30 0 * * *"
     assert schedule.execution_timezone == "UTC"
     job = defs.resolve_job_def("us_daily_sync")
-    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
-        "us_ohlcv_1d"
-    }
+    assert "us_ohlcv_1d" in {key.to_user_string() for key in job.asset_layer.executable_asset_keys}
     asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
     job_names = {job_def.name for job_def in repo.get_all_jobs()}
     schedule_names = {sched.name for sched in repo.schedule_defs}
@@ -842,24 +840,122 @@ def test_us_daily_asset_schedule_and_definitions_load() -> None:
     assert asset_keys.isdisjoint(job_names)
 
 
-def test_international_nav_asset_schedule_and_definitions_load() -> None:
+def test_international_nav_job_definitions_load_without_its_own_schedule() -> None:
+    """I1: the NAV runs inside `us_daily_sync`; `international_nav_sync` stays for manual reruns."""
     repo = defs.get_repository_def()
     repo.load_all_definitions()
-    schedule = defs.resolve_schedule_def("international_nav_schedule")
-    assert schedule.cron_schedule == "45 0 * * *"
-    assert schedule.execution_timezone == "UTC"
     job = defs.resolve_job_def("international_nav_sync")
     assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
         "international_portfolio_nav"
     }
     asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
     job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    schedule_names = {sched.name for sched in repo.schedule_defs}
     assert "international_portfolio_nav" in asset_keys
+    assert "international_nav_schedule" not in schedule_names
     assert asset_keys.isdisjoint(job_names)
     nightly = defs.resolve_job_def("nightly_eod")
     assert "international_portfolio_nav" not in {
         key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
     }
+
+
+def test_us_corporate_actions_sit_between_us_daily_bars_and_international_nav() -> None:
+    """I1: the US apply depends on the Yahoo sync and the NAV depends on the apply, in one job."""
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    graph = repo.asset_graph
+    apply_key = AssetKey("trading_us_corporate_actions")
+    assert graph.get(apply_key).parent_keys == {AssetKey("us_ohlcv_1d")}
+    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {apply_key}
+    job = defs.resolve_job_def("us_daily_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "us_ohlcv_1d",
+        "trading_us_corporate_actions",
+        "international_portfolio_nav",
+    }
+    preopen = defs.resolve_job_def("preopen_reference")
+    preopen_keys = {key.to_user_string() for key in preopen.asset_layer.executable_asset_keys}
+    assert "trading_corporate_actions" in preopen_keys
+    assert "trading_us_corporate_actions" not in preopen_keys
+
+
+US_NIGHT_RUN = datetime.datetime(2026, 11, 25, 0, 30, tzinfo=datetime.UTC)
+
+
+def _materialize_us_night(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, jobs: "FakeTradingJobs"
+) -> tuple[ExecuteInProcessResult, list[tuple[str, str]]]:
+    from gemtrade_data.orchestration.assets import (
+        international_portfolio_nav,
+        trading_us_corporate_actions,
+        us_ohlcv_1d,
+    )
+
+    events: list[tuple[str, str]] = []
+
+    def fake_sync(conn: object, *, now: datetime.datetime, **kwargs: object) -> JobOutcome:
+        del conn, kwargs
+        events.append(("sync_us_daily", now.date().isoformat()))
+        detail = {
+            "symbols_ok": 1,
+            "symbols_failed": [],
+            "delayed_bars_written": 0,
+            "delayed_status": "ok",
+        }
+        return JobOutcome(rows=1, status="success", detail=detail)
+
+    def fake_nav(conn: object, nav_date: datetime.date) -> JobOutcome:
+        del conn
+        events.append(("international_nav", nav_date.isoformat()))
+        return JobOutcome(rows=1, status="success", detail={"accounts": 1, "missingPrices": []})
+
+    class RecordingJobs:
+        def run(self, name: str, trading_date: datetime.date) -> InternalJobResult:
+            events.append((name, trading_date.isoformat()))
+            return jobs.run(name, trading_date)
+
+    monkeypatch.setattr(assets_module, "sync_us_daily", fake_sync)
+    monkeypatch.setattr(assets_module, "compute_international_nav", fake_nav)
+    monkeypatch.setattr(
+        assets_module,
+        "run_recorded",
+        lambda _conn, job, _partition, work: assets_module._raise_if_failed(job, work()),
+    )
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+    gemtrade.now = lambda: US_NIGHT_RUN  # type: ignore[method-assign]
+    gemtrade.trading_jobs = lambda: RecordingJobs()  # type: ignore[method-assign, assignment, return-value]
+    result = materialize(
+        [us_ohlcv_1d, trading_us_corporate_actions, international_portfolio_nav],
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+    return result, events
+
+
+def test_us_night_applies_corporate_actions_for_the_us_session_before_the_nav(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """I1: 00:30 UTC on 25 Nov is the evening of the 24 Nov US session in New York."""
+    result, events = _materialize_us_night(monkeypatch, tmp_path, FakeTradingJobs())
+
+    assert result.success
+    assert events == [
+        ("sync_us_daily", "2026-11-25"),
+        ("apply-us-corporate-actions", "2026-11-24"),
+        ("international_nav", "2026-11-25"),
+    ]
+
+
+def test_us_night_skips_the_nav_when_the_us_corporate_actions_job_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    jobs = FakeTradingJobs(fail_on="apply-us-corporate-actions")
+    result, events = _materialize_us_night(monkeypatch, tmp_path, jobs)
+
+    assert not result.success
+    assert [name for name, _date in events] == ["sync_us_daily", "apply-us-corporate-actions"]
 
 
 def test_us_ohlcv_1d_asset_invokes_sync_us_daily(

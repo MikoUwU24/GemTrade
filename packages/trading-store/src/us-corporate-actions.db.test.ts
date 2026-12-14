@@ -81,11 +81,13 @@ const SYM_MIXED = `${PREFIX}X8.US`;
 const SYM_REVERSE = `${PREFIX}X9.US`;
 const SYM_SOLD_ALL_FRACTION = `${PREFIX}XA.US`;
 const SYM_SUB_CENT_RATE = `${PREFIX}XB.US`;
+const SYM_NO_RULES = `${PREFIX}XC.US`;
+const NO_RULES_EX_DATE = "2030-03-04";
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION, SYM_SUB_CENT_RATE]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION, SYM_SUB_CENT_RATE, SYM_NO_RULES]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -370,6 +372,24 @@ describe("US split failure (RF15)", () => {
     expect((await position(accountId, symbol)).qty_available).toBe(THREE_SHARES);
     const row = await db.selectFrom("corporate_actions").select("applied_at").where("symbol", "=", symbol).executeTakeFirstOrThrow();
     expect(row.applied_at).toBeNull();
+  });
+});
+
+describe("US rule set missing for one ex-date (RF15)", () => {
+  it("fails only that action instead of aborting the whole run", async () => {
+    const { accountId } = await openAccount("no-rules");
+    await giveShares({ accountId, symbol: SYM_NO_RULES, qty: THREE_SHARES, bucket: AVAILABLE });
+    await addAction({ symbol: SYM_NO_RULES, kind: CASH_DIVIDEND, exDate: NO_RULES_EX_DATE, cents: DIVIDEND_CENTS, paymentDate: NO_RULES_EX_DATE });
+    const rulesWithGap = async (tradingDate: string): Promise<RuleSet> => {
+      if (tradingDate === NO_RULES_EX_DATE) throw new Error(`no CORPORATE_US rule set on ${tradingDate}`);
+      return rules(tradingDate);
+    };
+
+    const result = await applyUsCorporateActions(db, { tradingDate: NO_RULES_EX_DATE, now: NOW, rules: rulesWithGap });
+
+    expect(result.actionsFailed).toEqual([expect.objectContaining({ symbol: SYM_NO_RULES })]);
+    expect((await usdWallet(accountId)).available).toBe(INITIAL_USD);
+    await db.deleteFrom("corporate_actions").where("symbol", "=", SYM_NO_RULES).execute();
   });
 });
 

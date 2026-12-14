@@ -51,6 +51,7 @@ function makeJobsRegistry(): EodJobRegistry {
     ["screen-diff"]: ok("screen-diff"),
     ["expire-conditional-orders"]: ok("expire-conditional-orders"),
     ["calendar-reminders"]: ok("calendar-reminders"),
+    ["apply-us-corporate-actions"]: ok("apply-us-corporate-actions"),
   };
 }
 

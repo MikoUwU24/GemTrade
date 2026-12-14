@@ -35,6 +35,24 @@ async function runSettleT2(deps: MatcherDeps, tradingDate: string): Promise<Inte
 
 async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
   const result = await applyCorporateActions(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
+  return {
+    job: "apply-corporate-actions",
+    tradingDate,
+    status: "success",
+    rows: result.journalsPosted,
+    detail: {
+      actionsApplied: result.actionsApplied,
+      actionsWaiting: result.actionsWaiting,
+      journalsPosted: result.journalsPosted,
+    },
+  };
+}
+
+/**
+ * US splits and dividends for the US session `tradingDate` (America/New_York), chained by Dagster
+ * after the nightly Yahoo sync and before the international NAV (I1), independent of the VN preopen.
+ */
+async function runUsCorporateActions(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
   const us = await applyUsCorporateActions(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
   for (const failure of us.actionsFailed) {
     deps.log.error({ ...failure, tradingDate }, "US corporate action failed and stays unapplied");
@@ -46,20 +64,17 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
     await publishOrderChanged({ redis: deps.redis, userId: order.userId, orderId: order.orderId, status: "cancelled", log: deps.log });
   }
   return {
-    job: "apply-corporate-actions",
+    job: "apply-us-corporate-actions",
     tradingDate,
     status: us.actionsFailed.length > 0 ? "partial" : "success",
-    rows: result.journalsPosted + us.journalsPosted,
+    rows: us.journalsPosted,
     detail: {
-      actionsApplied: result.actionsApplied,
-      actionsWaiting: result.actionsWaiting,
-      journalsPosted: result.journalsPosted,
-      usActionsApplied: us.actionsApplied,
-      usActionsWaiting: us.actionsWaiting,
-      usActionsFailed: us.actionsFailed.length,
-      usJournalsPosted: us.journalsPosted,
-      usOrdersCancelled: us.cancelledOrders.length,
-      usSplitShortfalls: us.shortfalls.length,
+      actionsApplied: us.actionsApplied,
+      actionsWaiting: us.actionsWaiting,
+      actionsFailed: us.actionsFailed.length,
+      journalsPosted: us.journalsPosted,
+      ordersCancelled: us.cancelledOrders.length,
+      splitShortfalls: us.shortfalls.length,
     },
   };
 }
@@ -137,5 +152,6 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["screen-diff"]: (tradingDate) => runScreenDiff(deps, tradingDate),
     ["expire-conditional-orders"]: (tradingDate) => runExpireConditionalOrders(deps, tradingDate),
     ["calendar-reminders"]: (tradingDate) => runCalendarReminders(deps, tradingDate),
+    ["apply-us-corporate-actions"]: (tradingDate) => runUsCorporateActions(deps, tradingDate),
   };
 }
