@@ -16,6 +16,17 @@ const FX_STATUS_LABELS: Readonly<Record<FxOrderStatus, string>> = {
   expired: "Hết hạn",
 };
 
+const RATE_DISPLAY_DECIMALS = 4;
+
+/**
+ * The stored rate is a dot-decimal string with 8 places ("149.85000000"); show it like the
+ * indicative rate in FxDialog: comma decimals, 4 places, truncated (string math, no float).
+ */
+function formatExecutionRate(rate: string): string {
+  const [whole = "0", fraction = ""] = rate.split(".");
+  return `${whole},${fraction.padEnd(RATE_DISPLAY_DECIMALS, "0").slice(0, RATE_DISPLAY_DECIMALS)}`;
+}
+
 function FxOrderRow({
   order,
   canCancel,
@@ -36,7 +47,7 @@ function FxOrderRow({
       <td className="py-1.5 pr-2 text-right">
         {order.amountTo !== null ? formatMoney(order.amountTo, order.to) : "—"}
       </td>
-      <td className="py-1.5 pr-2 text-right">{order.rate ?? "—"}</td>
+      <td className="py-1.5 pr-2 text-right">{order.rate === null ? "—" : formatExecutionRate(order.rate)}</td>
       <td className="py-1.5 pr-2">{FX_STATUS_LABELS[order.status]}</td>
       {canCancel && (
         <td className="py-1.5 text-right">

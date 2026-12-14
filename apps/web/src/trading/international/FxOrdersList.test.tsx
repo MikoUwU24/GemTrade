@@ -78,3 +78,14 @@ describe("FxOrdersList", () => {
     expect(alert.textContent).toContain("Lệnh đổi tiền không còn ở trạng thái chờ xử lý.");
   });
 });
+
+describe("FxOrdersList — execution rate format (D6)", () => {
+  it("shows the stored 8-decimal rate with vi-VN decimals, 4 places, like the indicative rate", () => {
+    const jpyOrder: FxOrder = { ...FILLED_ORDER, id: PENDING_ID, to: "JPY", amountTo: 7_492_500, rate: "149.85000000" };
+    renderTrading(<FxOrdersList orders={[FILLED_ORDER, jpyOrder]} canCancel={false} />);
+
+    expect(screen.getByText("0,9081")).toBeTruthy();
+    expect(screen.getByText("149,8500")).toBeTruthy();
+    expect(screen.queryByText("0.90818181")).toBeNull();
+  });
+});
