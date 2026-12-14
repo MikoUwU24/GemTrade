@@ -26,9 +26,11 @@ const EIGHTEEN_DEBIT = -18;
 const FOURTEEN_DEBIT = -14;
 const AVG_COST_CENTS = 100_000;
 const TEN_TO_ONE_COST = 10_000;
-const THREE_HALVES_COST = 75_000;
-const SELLER_COST = 11_111;
-const SELLER_RESULT = 27;
+const THREE_HALVES_COST = 66_667;
+const THIRTY = 30;
+const FIVE = 5;
+const SIX = 6;
+const MIXED_COST = 77_778;
 
 describe("splitOutcome", () => {
   it("credits 27 whole shares for 3 entitled shares on 10:1 with no fraction", () => {
@@ -66,14 +68,25 @@ describe("splitOutcome", () => {
 });
 
 describe("averageCostAfterSplit", () => {
-  it("keeps the entitled total cost over the resulting holding, half-up", () => {
-    expect(averageCostAfterSplit({ averageCost: AVG_COST_CENTS, entitled: THREE, resultingQuantity: SELLER_RESULT + THREE })).toBe(TEN_TO_ONE_COST);
-    expect(averageCostAfterSplit({ averageCost: AVG_COST_CENTS, entitled: THREE, resultingQuantity: FOUR })).toBe(THREE_HALVES_COST);
-    expect(averageCostAfterSplit({ averageCost: AVG_COST_CENTS, entitled: THREE, resultingQuantity: SELLER_RESULT })).toBe(SELLER_COST);
+  const base = { averageCost: AVG_COST_CENTS, quantityBefore: THREE, entitled: THREE };
+
+  it("divides the cost by the ratio when there is no fraction (10:1 gives 10,000)", () => {
+    expect(averageCostAfterSplit({ ...base, ratioNumerator: TEN, ratioDenominator: ONE, quantityAfter: THIRTY })).toBe(TEN_TO_ONE_COST);
+  });
+
+  it("takes the cashed-out fraction's cost out of the basis (3:2 on 3 gives 66,667)", () => {
+    expect(averageCostAfterSplit({ ...base, ratioNumerator: THREE, ratioDenominator: TWO, quantityAfter: FOUR })).toBe(THREE_HALVES_COST);
+  });
+
+  it("keeps the full cost of post-split shares bought before the apply, minus only the fraction cost", () => {
+    // 3 entitled + 2 bought post-split at cost 100,000 each (avg 100,000 over 5): total 500,000 - 33,333; 4 + 2 shares.
+    expect(
+      averageCostAfterSplit({ ...base, quantityBefore: FIVE, ratioNumerator: THREE, ratioDenominator: TWO, quantityAfter: SIX }),
+    ).toBe(MIXED_COST);
   });
 
   it("leaves the cost alone when nothing remains", () => {
-    expect(averageCostAfterSplit({ averageCost: AVG_COST_CENTS, entitled: THREE, resultingQuantity: ZERO })).toBe(AVG_COST_CENTS);
+    expect(averageCostAfterSplit({ ...base, ratioNumerator: TEN, ratioDenominator: ONE, quantityAfter: ZERO })).toBe(AVG_COST_CENTS);
   });
 });
 

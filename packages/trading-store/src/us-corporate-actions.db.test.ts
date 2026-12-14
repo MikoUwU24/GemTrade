@@ -43,7 +43,15 @@ const FOUR_TO_ONE: readonly [number, number] = [FOUR, ONE];
 const SPLIT_TEN_SHARES = 30;
 const SPLIT_TEN_AVG_COST = 10_000;
 const THREE_HALVES_SHARES = 4;
-const THREE_HALVES_AVG_COST = 75_000;
+const THREE_HALVES_AVG_COST = 66_667;
+const MIXED_AVG_COST = 77_778;
+const MIXED_SHARES = 6;
+const BOUGHT_AFTER = 2;
+const REVERSE_ENTITLED = 15;
+const REVERSE_SOLD = 12;
+const REVERSE_SHORTFALL = -11;
+const REVERSE_LEFT = 0;
+const TEN_TO_ONE_REVERSE: readonly [number, number] = [ONE, TEN];
 const HALF_SHARE_CASH = 6_377;
 const LOT_QTY = TWO;
 const LOT_SPLIT_AVAILABLE = 6;
@@ -66,11 +74,13 @@ const SYM_NO_CLOSE = `${PREFIX}X4.US`;
 const SYM_DIVIDEND = `${PREFIX}X5.US`;
 const SYM_FALLBACK = `${PREFIX}X6.US`;
 const SYM_EX_DATE_TRADES = `${PREFIX}X7.US`;
+const SYM_MIXED = `${PREFIX}X8.US`;
+const SYM_REVERSE = `${PREFIX}X9.US`;
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -119,7 +129,7 @@ async function giveShares(input: {
 }): Promise<void> {
   await post({
     accountId: input.accountId,
-    key: `shares-${input.symbol}-${input.bucket}-${input.availableOn ?? "now"}`,
+    key: `shares-${input.symbol}-${input.bucket}-${input.availableOn ?? "now"}-${input.tradingDate ?? SEED_DATE}`,
     postings: [
       { accountId: input.accountId, bucket: input.bucket, unit: input.symbol, amount: input.qty, availableOn: input.availableOn ?? null },
       { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: input.symbol, amount: -input.qty, availableOn: null },
@@ -271,6 +281,44 @@ describe("US split entitlement (RF15, BR-194)", () => {
     expect((await position(buyer.accountId, symbol)).qty_available).toBe(BUYER_QTY);
     expect(await reconcileAccount(db, seller.accountId)).toEqual([]);
     expect(await reconcileAccount(db, buyer.accountId)).toEqual([]);
+  });
+});
+
+describe("US split cost basis (RF15)", () => {
+  it("keeps the cost of shares bought before the apply and removes only the cashed-out fraction's cost", async () => {
+    const symbol = SYM_MIXED;
+    const { accountId } = await openAccount("split-mixed");
+    await giveShares({ accountId, symbol, qty: THREE_SHARES, bucket: AVAILABLE });
+    await giveShares({ accountId, symbol, qty: BOUGHT_AFTER, bucket: AVAILABLE, tradingDate: EX_DATE });
+    await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
+    await addAction({ symbol, kind: "split", ratio: THREE_HALVES });
+
+    await run(EX_DATE);
+
+    expect(await position(accountId, symbol)).toMatchObject({ qty_available: MIXED_SHARES, avg_cost: MIXED_AVG_COST });
+  });
+
+  it("reports the shortfall of a reverse split when the entitled shares were already sold", async () => {
+    const symbol = SYM_REVERSE;
+    const { accountId } = await openAccount("split-reverse");
+    await giveShares({ accountId, symbol, qty: REVERSE_ENTITLED, bucket: AVAILABLE });
+    await post({
+      accountId,
+      key: `sell-reverse-${symbol}`,
+      tradingDate: EX_DATE,
+      postings: [
+        { accountId, bucket: AVAILABLE, unit: symbol, amount: -REVERSE_SOLD, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: REVERSE_SOLD, availableOn: null },
+      ],
+    });
+    await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
+    await addAction({ symbol, kind: "split", ratio: TEN_TO_ONE_REVERSE });
+
+    const result = await run(EX_DATE);
+
+    expect(result.shortfalls).toEqual([{ actionId: expect.any(Number), symbol, accountId, shortfall: REVERSE_SHORTFALL }]);
+    expect((await position(accountId, symbol)).qty_available).toBe(REVERSE_LEFT);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
 

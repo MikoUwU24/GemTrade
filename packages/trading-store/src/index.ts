@@ -45,6 +45,7 @@ export {
   applyUsCorporateActions,
   type CancelledOrder,
   type FailedUsAction,
+  type SplitShortfall,
   type UsCorporateActionRun,
 } from "./us-corporate-actions.js";
 export {

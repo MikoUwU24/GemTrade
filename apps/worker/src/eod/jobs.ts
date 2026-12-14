@@ -39,6 +39,9 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
   for (const failure of us.actionsFailed) {
     deps.log.error({ ...failure, tradingDate }, "US corporate action failed and stays unapplied");
   }
+  for (const shortfall of us.shortfalls) {
+    deps.log.warn({ ...shortfall, tradingDate }, "reverse split could not debit all shares; holder keeps the shortfall");
+  }
   for (const order of us.cancelledOrders) {
     await publishOrderChanged({ redis: deps.redis, userId: order.userId, orderId: order.orderId, status: "cancelled", log: deps.log });
   }
@@ -56,6 +59,7 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
       usActionsFailed: us.actionsFailed.length,
       usJournalsPosted: us.journalsPosted,
       usOrdersCancelled: us.cancelledOrders.length,
+      usSplitShortfalls: us.shortfalls.length,
     },
   };
 }

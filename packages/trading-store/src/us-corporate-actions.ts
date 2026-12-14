@@ -25,6 +25,14 @@ export interface CancelledOrder {
   readonly userId: string;
 }
 
+export interface SplitShortfall {
+  readonly actionId: number;
+  readonly symbol: string;
+  readonly accountId: string;
+  /** Negative: reverse-split shares that could not be debited because they were no longer available. */
+  readonly shortfall: number;
+}
+
 export interface FailedUsAction {
   readonly actionId: number;
   readonly symbol: string;
@@ -37,6 +45,7 @@ export interface UsCorporateActionRun {
   readonly actionsFailed: readonly FailedUsAction[];
   readonly journalsPosted: number;
   readonly cancelledOrders: readonly CancelledOrder[];
+  readonly shortfalls: readonly SplitShortfall[];
 }
 
 interface Holding {
@@ -118,16 +127,20 @@ async function rebaseAverageCost(
   input: {
     readonly accountId: string;
     readonly symbol: string;
-    readonly entitled: number;
-    readonly resultingQuantity: number;
     readonly averageCost: number;
+    readonly quantityBefore: number;
+    readonly entitled: number;
+    readonly quantityAfter: number;
+    readonly ratioNumerator: number;
+    readonly ratioDenominator: number;
   },
 ): Promise<void> {
+  const { accountId, symbol, ...cost } = input;
   await trx
     .updateTable("positions")
-    .set({ avg_cost: averageCostAfterSplit(input) })
-    .where("account_id", "=", input.accountId)
-    .where("symbol", "=", input.symbol)
+    .set({ avg_cost: averageCostAfterSplit(cost) })
+    .where("account_id", "=", accountId)
+    .where("symbol", "=", symbol)
     .execute();
 }
 
@@ -141,7 +154,7 @@ async function applySplitToAccount(
     readonly tradingDate: string;
     readonly now: Date;
   },
-): Promise<boolean> {
+): Promise<{ readonly posted: boolean; readonly shortfall: number }> {
   const { action, holding } = input;
   const ratio = requireRatio(action);
   const ratioInput = { ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator };
@@ -150,13 +163,8 @@ async function applySplitToAccount(
     const current = await readCurrentPosition(trx, { accountId: holding.accountId, symbol: action.symbol });
     const available = current?.qty_available ?? 0;
     const splitInput = { entitled: holding.quantity, available, previousClose: input.previousClose, ...ratioInput };
-    const postings = splitPostings({
-      accountId: holding.accountId,
-      symbol: action.symbol,
-      cashUnit: US_CASH_UNIT,
-      ...splitInput,
-    });
-    if (postings.length === 0) return false;
+    const postings = splitPostings({ accountId: holding.accountId, symbol: action.symbol, cashUnit: US_CASH_UNIT, ...splitInput });
+    if (postings.length === 0) return { posted: false, shortfall: 0 };
     const posted = await postJournal(trx, {
       accountId: holding.accountId,
       kind: "corporate_action",
@@ -167,25 +175,34 @@ async function applySplitToAccount(
       idempotencyKey: `ca:${String(action.id)}:${holding.accountId}`,
       postings,
     });
+    const { appliedDelta, shortfall } = splitOutcome(splitInput);
     if (posted && current !== undefined) {
-      const { appliedDelta } = splitOutcome(splitInput);
+      const quantityBefore = current.qty_available + current.qty_held + current.qty_pending;
       await rebaseAverageCost(trx, {
         accountId: holding.accountId,
         symbol: action.symbol,
-        entitled: holding.quantity,
-        resultingQuantity: current.qty_available + current.qty_held + current.qty_pending + appliedDelta,
         averageCost: current.avg_cost,
+        quantityBefore,
+        entitled: holding.quantity,
+        quantityAfter: quantityBefore + appliedDelta,
+        ...ratioInput,
       });
     }
-    return posted;
+    return { posted, shortfall: posted ? shortfall : 0 };
   });
+}
+
+interface DueOutcome {
+  readonly journalsPosted: number;
+  readonly cancelled: readonly CancelledOrder[];
+  readonly shortfalls: readonly SplitShortfall[];
 }
 
 async function applyUsSplit(
   db: Kysely<DB>,
   action: ActionRow,
   input: { readonly tradingDate: string; readonly now: Date },
-): Promise<{ readonly journalsPosted: number; readonly cancelled: readonly CancelledOrder[] }> {
+): Promise<DueOutcome> {
   const cancelled = await cancelOpenOrders(db, { symbol: action.symbol, now: input.now });
   const holdings = await entitledHoldings(db, {
     symbol: action.symbol,
@@ -194,10 +211,15 @@ async function applyUsSplit(
   });
   const previousClose = await loadPreviousClose(db, { symbol: action.symbol, exDate: action.ex_date });
   let journalsPosted = 0;
+  const shortfalls: SplitShortfall[] = [];
   for (const holding of holdings) {
-    if (await applySplitToAccount(db, { action, holding, previousClose, ...input })) journalsPosted += 1;
+    const result = await applySplitToAccount(db, { action, holding, previousClose, ...input });
+    if (result.posted) journalsPosted += 1;
+    if (result.shortfall !== 0) {
+      shortfalls.push({ actionId: action.id, symbol: action.symbol, accountId: holding.accountId, shortfall: result.shortfall });
+    }
   }
-  return { journalsPosted, cancelled };
+  return { journalsPosted, cancelled, shortfalls };
 }
 
 async function applyUsDividend(
@@ -224,14 +246,14 @@ async function applyDueAction(
   db: Kysely<DB>,
   action: ActionRow,
   input: { readonly tradingDate: string; readonly now: Date },
-): Promise<{ readonly journalsPosted: number; readonly cancelled: readonly CancelledOrder[] }> {
+): Promise<DueOutcome> {
   if (action.kind !== "split" && action.kind !== "cash_dividend") {
     throw new Error(`US corporate action kind ${action.kind} is not supported`);
   }
   const outcome =
     action.kind === "split"
       ? await applyUsSplit(db, action, input)
-      : { journalsPosted: await applyUsDividend(db, action, input), cancelled: [] };
+      : { journalsPosted: await applyUsDividend(db, action, input), cancelled: [], shortfalls: [] };
   await db.updateTable("corporate_actions").set({ applied_at: input.now }).where("id", "=", action.id).execute();
   return outcome;
 }
@@ -264,6 +286,7 @@ export async function applyUsCorporateActions(
   let journalsPosted = 0;
   const actionsFailed: FailedUsAction[] = [];
   const cancelledOrders: CancelledOrder[] = [];
+  const shortfalls: SplitShortfall[] = [];
 
   for (const action of unapplied) {
     const ruleSet = await input.rules(action.ex_date);
@@ -278,6 +301,7 @@ export async function applyUsCorporateActions(
       const outcome = await applyDueAction(db, action, input);
       journalsPosted += outcome.journalsPosted;
       cancelledOrders.push(...outcome.cancelled);
+      shortfalls.push(...outcome.shortfalls);
       actionsApplied += 1;
     } catch (error) {
       actionsFailed.push({
@@ -288,5 +312,5 @@ export async function applyUsCorporateActions(
     }
   }
 
-  return { actionsApplied, actionsWaiting, actionsFailed, journalsPosted, cancelledOrders };
+  return { actionsApplied, actionsWaiting, actionsFailed, journalsPosted, cancelledOrders, shortfalls };
 }

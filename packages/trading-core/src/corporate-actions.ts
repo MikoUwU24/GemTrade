@@ -145,17 +145,29 @@ export function splitOutcome(
   return { appliedDelta, shortfall: delta - appliedDelta, fractionalCash };
 }
 
-/** Total cost of the entitled shares is unchanged, spread over the resulting holding, half-up. */
-export function averageCostAfterSplit(input: {
-  readonly averageCost: number;
-  readonly entitled: number;
-  readonly resultingQuantity: number;
-}): number {
-  if (input.resultingQuantity <= 0) {
+/**
+ * Per-share cost divides by the ratio; the cashed-out fraction is a sale and takes its share of
+ * cost basis with it: fractionCost = half-up(averageCost * remainder / numerator), where
+ * remainder / denominator is the fractional share. New average = half-up(remaining cost / quantity after).
+ */
+export function averageCostAfterSplit(
+  input: SplitRatio & {
+    readonly averageCost: number;
+    readonly quantityBefore: number;
+    readonly entitled: number;
+    readonly quantityAfter: number;
+  },
+): number {
+  if (input.quantityAfter <= 0) {
     return input.averageCost;
   }
-  const totalCost = assertSafeInt(input.averageCost * input.entitled, "averageCostAfterSplit");
-  return Math.floor((totalCost + Math.floor(input.resultingQuantity / HALF_DIVISOR)) / input.resultingQuantity);
+  const remainder = (input.entitled * input.ratioNumerator) % input.ratioDenominator;
+  const fractionCost = Math.floor(
+    (assertSafeInt(HALF_DIVISOR * input.averageCost * remainder, "splitFractionCost") + input.ratioNumerator) /
+      (HALF_DIVISOR * input.ratioNumerator),
+  );
+  const remainingCost = assertSafeInt(input.averageCost * input.quantityBefore, "averageCostAfterSplit") - fractionCost;
+  return Math.floor((remainingCost + Math.floor(input.quantityAfter / HALF_DIVISOR)) / input.quantityAfter);
 }
 
 /** Balanced postings that credit or debit the split delta in sec.available and pay the fraction in cash. */
