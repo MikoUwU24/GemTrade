@@ -1,0 +1,164 @@
+import {
+  INTERNATIONAL_BENCHMARK_NOTE,
+  INTERNATIONAL_BENCHMARK_SYMBOL,
+  type PerformanceInternational,
+  type PerformanceQuery,
+} from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import { assertSafeInt, type FxRates, type NavPoint } from "@gemtrade/trading-core";
+import { readWallets } from "@gemtrade/trading-store";
+import type { FastifyBaseLogger } from "fastify";
+import { type Kysely, sql } from "kysely";
+
+import { loadLatestFxRateMap, walletValueUsdCents } from "../trading/international-account.js";
+
+const MARKET_US = "us";
+const MARKET_CASH = "cash";
+const CURRENCY_USD = "USD";
+const PREVIOUS_POINT_OFFSET = -2;
+
+interface PositionValueRow {
+  readonly symbol: string;
+  readonly qty: number;
+  readonly avg_cost: number;
+  readonly close: number | null;
+}
+
+interface AllocationItem {
+  readonly key: string;
+  readonly valueUsdCents: number;
+}
+
+type AllocationLog = Pick<FastifyBaseLogger, "warn">;
+
+/** True when the query targets the international account (kind filter or an owned account id). */
+export async function isInternationalScope(
+  db: Kysely<DB>,
+  userId: string,
+  query: PerformanceQuery,
+): Promise<boolean> {
+  if (query.accountId === undefined) return query.account === "international";
+  const row = await db
+    .selectFrom("paper_accounts")
+    .select("kind")
+    .where("id", "=", query.accountId)
+    .where("user_id", "=", userId)
+    .executeTakeFirst();
+  return row?.kind === "international";
+}
+
+async function resolveAccountId(
+  db: Kysely<DB>,
+  userId: string,
+  accountId: string | undefined,
+): Promise<string | null> {
+  if (accountId !== undefined) return accountId;
+  const row = await db
+    .selectFrom("paper_accounts")
+    .select("id")
+    .where("user_id", "=", userId)
+    .where("kind", "=", "international")
+    .where("purpose", "=", "personal")
+    .where("status", "=", "active")
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
+async function loadPositionRows(db: Kysely<DB>, accountId: string): Promise<PositionValueRow[]> {
+  const { rows } = await sql<PositionValueRow>`
+    SELECT p.symbol,
+           (p.qty_available + p.qty_held + p.qty_pending)::int AS qty,
+           p.avg_cost::double precision AS avg_cost,
+           (SELECT d.close::double precision
+              FROM public.ohlcv_1d d
+             WHERE d.symbol = p.symbol
+             ORDER BY d.date DESC
+             LIMIT 1) AS close
+    FROM public.positions p
+    JOIN public.instruments i ON i.symbol = p.symbol
+    WHERE p.account_id = ${accountId}::uuid
+      AND i.market = ${MARKET_US}
+      AND (p.qty_available + p.qty_held + p.qty_pending) > 0
+  `.execute(db);
+  return rows;
+}
+
+function sortedItems(values: ReadonlyMap<string, number>): AllocationItem[] {
+  return [...values.entries()]
+    .filter(([, valueUsdCents]) => valueUsdCents > 0)
+    .map(([key, valueUsdCents]) => ({ key, valueUsdCents }))
+    .toSorted((left, right) => right.valueUsdCents - left.valueUsdCents);
+}
+
+async function loadAllocation(
+  db: Kysely<DB>,
+  accountId: string,
+  log: AllocationLog,
+): Promise<{ byMarket: AllocationItem[]; byCurrency: AllocationItem[] }> {
+  const [wallets, positions] = await Promise.all([
+    readWallets(db, accountId),
+    loadPositionRows(db, accountId),
+  ]);
+  const hasForeign = wallets.some((w) => w.currency !== CURRENCY_USD && w.available + w.held > 0);
+  const rates = hasForeign ? await loadLatestFxRateMap(db) : new Map<keyof FxRates, string>();
+
+  const byCurrency = new Map<string, number>();
+  let cashUsdCents = 0;
+  for (const wallet of wallets) {
+    const cents = walletValueUsdCents(wallet, rates, { accountId, log });
+    cashUsdCents += cents;
+    byCurrency.set(wallet.currency, (byCurrency.get(wallet.currency) ?? 0) + cents);
+  }
+
+  let positionsUsdCents = 0;
+  for (const position of positions) {
+    const price = position.close ?? position.avg_cost;
+    positionsUsdCents = assertSafeInt(
+      positionsUsdCents + assertSafeInt(position.qty * price, `posVal:${position.symbol}`),
+      "allocationPositionsUsdCents",
+    );
+  }
+  byCurrency.set(CURRENCY_USD, (byCurrency.get(CURRENCY_USD) ?? 0) + positionsUsdCents);
+
+  return {
+    byMarket: sortedItems(
+      new Map([
+        [MARKET_US, positionsUsdCents],
+        [MARKET_CASH, cashUsdCents],
+      ]),
+    ),
+    byCurrency: sortedItems(byCurrency),
+  };
+}
+
+function dailyPnlUsdCents(points: readonly NavPoint[]): number | null {
+  const last = points.at(-1);
+  const previous = points.at(PREVIOUS_POINT_OFFSET);
+  if (last === undefined || previous === undefined) return null;
+  return Math.round(last.nav - previous.nav - last.netFlow);
+}
+
+export async function buildInternationalExtras(
+  db: Kysely<DB>,
+  input: {
+    readonly userId: string;
+    readonly accountId: string | undefined;
+    readonly points: readonly NavPoint[];
+    readonly log: AllocationLog;
+  },
+): Promise<PerformanceInternational> {
+  const accountId = await resolveAccountId(db, input.userId, input.accountId);
+  const allocation =
+    accountId === null
+      ? { byMarket: [], byCurrency: [] }
+      : await loadAllocation(db, accountId, input.log);
+  const latest = input.points.at(-1);
+  return {
+    benchmarkSymbol: INTERNATIONAL_BENCHMARK_SYMBOL,
+    benchmarkNote: INTERNATIONAL_BENCHMARK_NOTE,
+    navUsdCents: latest === undefined ? null : Math.round(latest.nav),
+    dailyPnlUsdCents: dailyPnlUsdCents(input.points),
+    allocationByMarket: allocation.byMarket,
+    allocationByCurrency: allocation.byCurrency,
+  };
+}

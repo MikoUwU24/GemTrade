@@ -152,6 +152,7 @@ class _NavRow:
     nav: Decimal
     net_flow: Decimal
     twr_index: Decimal
+    currency: str = CURRENCY_VND
 
 
 def _load_accounts(conn: psycopg.Connection) -> list[_AccountRow]:
@@ -291,7 +292,7 @@ def _upsert_rows(conn: psycopg.Connection, rows: list[_NavRow]) -> None:
                 (
                     row.account_id,
                     row.date,
-                    CURRENCY_VND,
+                    row.currency,
                     row.cash,
                     row.market_value,
                     row.nav,

@@ -50,6 +50,7 @@ from gemtrade_data.jobs.foreign_flows import JOB_NAME as FOREIGN_JOB_NAME
 from gemtrade_data.jobs.foreign_flows import sync_foreign_flows
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
+from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
 from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
@@ -619,4 +620,18 @@ def us_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     context.add_output_metadata(outcome_metadata(outcome, US_DAILY_METADATA_KEYS))
 
 
-INTERNATIONAL_ASSETS = [trading_calendar_us, us_ohlcv_1d]
+@asset(group_name=INTERNATIONAL_GROUP, deps=[us_ohlcv_1d])
+def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """USD NAV and TWR of international accounts for the UTC date (F-31, BR-198)."""
+    nav_date = gemtrade.now().astimezone(UTC).date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "international_portfolio_nav",
+            nav_date.isoformat(),
+            lambda: compute_international_nav(conn, nav_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, PORTFOLIO_NAV_METADATA_KEYS))
+
+
+INTERNATIONAL_ASSETS = [trading_calendar_us, us_ohlcv_1d, international_portfolio_nav]

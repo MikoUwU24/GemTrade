@@ -9,7 +9,7 @@ export const performanceRangeSchema = z.enum(PERFORMANCE_RANGES);
 export const BENCHMARK_SYMBOLS = ["VNINDEX", "VN30", "HNXINDEX"] as const;
 export const benchmarkSymbolSchema = z.enum(BENCHMARK_SYMBOLS).meta({ title: "BenchmarkSymbol" });
 
-export const PERFORMANCE_ACCOUNTS = ["base", "derivatives", "combined"] as const;
+export const PERFORMANCE_ACCOUNTS = ["base", "derivatives", "combined", "international"] as const;
 export const performanceAccountSchema = z.enum(PERFORMANCE_ACCOUNTS);
 
 export const performanceQuerySchema = z.object({
@@ -34,6 +34,24 @@ export const performanceSeriesPointSchema = z.object({
   benchmark: z.number().finite().nullable(),
 });
 
+export const INTERNATIONAL_BENCHMARK_SYMBOL = "GSPC.US";
+export const INTERNATIONAL_BENCHMARK_NOTE = "S&P 500 tính bằng USD";
+
+const performanceAllocationItemSchema = z.object({
+  key: z.string(),
+  valueUsdCents: z.number().int().nonnegative(),
+});
+
+/** USD-denominated extras returned only for the international account (BR-198). */
+const performanceInternationalSchema = z.object({
+  benchmarkSymbol: z.literal(INTERNATIONAL_BENCHMARK_SYMBOL),
+  benchmarkNote: z.string(),
+  navUsdCents: z.number().int().nullable(),
+  dailyPnlUsdCents: z.number().int().nullable(),
+  allocationByMarket: z.array(performanceAllocationItemSchema),
+  allocationByCurrency: z.array(performanceAllocationItemSchema),
+});
+
 export const performanceResultSchema = z.object({
   currency: z.string(),
   range: performanceRangeSchema,
@@ -41,6 +59,7 @@ export const performanceResultSchema = z.object({
   to: z.iso.date().nullable(),
   series: z.array(performanceSeriesPointSchema),
   metrics: performanceMetricsSchema,
+  international: performanceInternationalSchema.optional(),
 });
 
 export type PerformanceRange = z.infer<typeof performanceRangeSchema>;
@@ -50,3 +69,4 @@ export type PerformanceQuery = z.infer<typeof performanceQuerySchema>;
 export type PerformanceMetrics = z.infer<typeof performanceMetricsSchema>;
 export type PerformanceSeriesPoint = z.infer<typeof performanceSeriesPointSchema>;
 export type PerformanceResult = z.infer<typeof performanceResultSchema>;
+export type PerformanceInternational = z.infer<typeof performanceInternationalSchema>;

@@ -50,7 +50,7 @@ export const performanceRoutes: FastifyPluginAsyncZod<PerformanceRoutesOptions> 
     },
     async (request) => {
       try {
-        return await getUserPerformance(db, requireAuth(request).userId, request.query);
+        return await getUserPerformance({ db, log: request.log }, requireAuth(request).userId, request.query);
       } catch (error: unknown) {
         if (error instanceof PerformanceDataMissingError) {
           throw new ProblemError(

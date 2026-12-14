@@ -25,6 +25,7 @@ from gemtrade_data.orchestration.assets import (
     PREOPEN_GROUP,
     SCREENER_ASSETS,
     SCREENER_GROUP,
+    international_portfolio_nav,
     news_items,
     news_retention,
     trading_calendar_us,
@@ -143,6 +144,19 @@ us_daily_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
+international_nav_sync = define_asset_job(
+    "international_nav_sync", selection=AssetSelection.assets(international_portfolio_nav)
+)
+
+# 00:45 UTC daily, after the 00:30 daily-bar sync so the previous session's closes are stored.
+# The row is dated with that UTC day (BR-198).
+international_nav_schedule = ScheduleDefinition(
+    name="international_nav_schedule",
+    job=international_nav_sync,
+    cron_schedule="45 0 * * *",
+    execution_timezone="UTC",
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
@@ -156,6 +170,7 @@ defs = Definitions(
         news_purge,
         us_calendar_sync,
         us_daily_sync,
+        international_nav_sync,
     ],
     schedules=[
         nightly_eod_schedule,
@@ -167,6 +182,7 @@ defs = Definitions(
         news_purge_schedule,
         us_calendar_sync_schedule,
         us_daily_sync_schedule,
+        international_nav_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(

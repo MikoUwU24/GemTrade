@@ -4,6 +4,7 @@ import {
   PERFORMANCE_RANGES,
   type BenchmarkSymbol,
   type PerformanceAccount,
+  type PerformanceInternational,
   type PerformanceMetrics,
   type PerformanceRange,
   type PerformanceSeriesPoint,
@@ -13,6 +14,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { readChartPalette } from "../../../chart/chart-palette";
 import { useTheme } from "../../../theme/theme-context";
 import { usePerformance } from "../use-dashboard";
+import { InternationalPerformanceSummary } from "./InternationalPerformanceSummary";
 
 const PERCENT_SCALE = 100;
 const DECIMALS = 2;
@@ -36,7 +38,10 @@ const ACCOUNT_LABELS: Readonly<Record<PerformanceAccount, string>> = {
   base: "Cơ sở",
   derivatives: "Phái sinh",
   combined: "Tổng hợp",
+  international: "Quốc tế",
 };
+
+const SP500_LABEL = "S&P 500";
 
 function formatPercentMetric(value: number | null): string {
   if (value === null) return NULL_DISPLAY;
@@ -176,12 +181,13 @@ interface PerformanceControlsProperties {
   readonly benchmark: BenchmarkSymbol;
   readonly account: PerformanceAccount;
   readonly showAccountSelector: boolean;
+  readonly showBenchmarkSelector: boolean;
   readonly onRangeChange: (next: PerformanceRange) => void;
   readonly onBenchmarkChange: (event: ChangeEvent<HTMLSelectElement>) => void;
   readonly onAccountChange: (event: ChangeEvent<HTMLSelectElement>) => void;
 }
 
-function PerformanceLegend({ benchmark }: { readonly benchmark: BenchmarkSymbol }) {
+function PerformanceLegend({ benchmarkLabel }: { readonly benchmarkLabel: string }) {
   return (
     <div className="ml-auto flex items-center gap-3 text-[11px] text-muted-foreground">
       <span className="flex items-center gap-1">
@@ -190,7 +196,7 @@ function PerformanceLegend({ benchmark }: { readonly benchmark: BenchmarkSymbol 
       </span>
       <span className="flex items-center gap-1">
         <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: BENCHMARK_COLOR }} />
-        {benchmark}
+        {benchmarkLabel}
       </span>
     </div>
   );
@@ -201,6 +207,7 @@ function PerformanceControls({
   benchmark,
   account,
   showAccountSelector,
+  showBenchmarkSelector,
   onRangeChange,
   onBenchmarkChange,
   onAccountChange,
@@ -212,13 +219,15 @@ function PerformanceControls({
           <RangeButton key={item} item={item} selected={range === item} onSelect={onRangeChange} />
         ))}
       </div>
-      <select aria-label="Chỉ số so sánh" value={benchmark} onChange={onBenchmarkChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
-        {BENCHMARK_SYMBOLS.map((symbol) => (
-          <option key={symbol} value={symbol}>
-            {symbol}
-          </option>
-        ))}
-      </select>
+      {showBenchmarkSelector && (
+        <select aria-label="Chỉ số so sánh" value={benchmark} onChange={onBenchmarkChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
+          {BENCHMARK_SYMBOLS.map((symbol) => (
+            <option key={symbol} value={symbol}>
+              {symbol}
+            </option>
+          ))}
+        </select>
+      )}
       {showAccountSelector && (
         <select aria-label="Tài khoản hiệu suất" value={account} onChange={onAccountChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
           {PERFORMANCE_ACCOUNTS.map((accountOption) => (
@@ -228,7 +237,7 @@ function PerformanceControls({
           ))}
         </select>
       )}
-      <PerformanceLegend benchmark={benchmark} />
+      <PerformanceLegend benchmarkLabel={showBenchmarkSelector ? benchmark : SP500_LABEL} />
     </div>
   );
 }
@@ -238,11 +247,13 @@ function PerformanceBody({
   isError,
   series,
   metrics,
+  international,
 }: {
   readonly isLoading: boolean;
   readonly isError: boolean;
   readonly series: readonly PerformanceSeriesPoint[];
   readonly metrics: PerformanceMetrics | undefined;
+  readonly international: PerformanceInternational | undefined;
 }) {
   if (isLoading) return <p className="py-8 text-center text-muted-foreground">Đang tải hiệu suất…</p>;
   if (isError) {
@@ -265,6 +276,7 @@ function PerformanceBody({
           ))}
         </dl>
       )}
+      {international && <InternationalPerformanceSummary summary={international} />}
     </>
   );
 }
@@ -295,6 +307,7 @@ export function PerformanceWidget({ accountId }: { readonly accountId?: string }
         benchmark={benchmark}
         account={account}
         showAccountSelector={accountId === undefined}
+        showBenchmarkSelector={account !== "international" && query.data?.international === undefined}
         onRangeChange={setRange}
         onBenchmarkChange={handleBenchmarkChange}
         onAccountChange={handleAccountChange}
@@ -304,6 +317,7 @@ export function PerformanceWidget({ accountId }: { readonly accountId?: string }
         isError={query.isError}
         series={query.data?.series ?? []}
         metrics={query.data?.metrics}
+        international={query.data?.international}
       />
     </div>
   );

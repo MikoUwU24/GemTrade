@@ -389,6 +389,8 @@ export {
 export {
   BENCHMARK_SYMBOLS,
   benchmarkSymbolSchema,
+  INTERNATIONAL_BENCHMARK_NOTE,
+  INTERNATIONAL_BENCHMARK_SYMBOL,
   PERFORMANCE_ACCOUNTS,
   PERFORMANCE_RANGES,
   performanceAccountSchema,
@@ -400,6 +402,7 @@ export {
   RISK_FREE_RATE_ANNUAL,
   type BenchmarkSymbol,
   type PerformanceAccount,
+  type PerformanceInternational,
   type PerformanceMetrics,
   type PerformanceQuery,
   type PerformanceRange,

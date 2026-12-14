@@ -89,6 +89,7 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
 from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
@@ -266,6 +267,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     portfolio_nav.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    international_nav = commands.add_parser(
+        "international-nav",
+        help="snapshot daily USD NAV and TWR index of international accounts for a UTC date",
+    )
+    international_nav.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="UTC date; default UTC today"
     )
 
     season_standings = commands.add_parser(
@@ -1306,6 +1315,18 @@ def _evaluate_alerts(conn: psycopg.Connection, args: argparse.Namespace) -> JobO
     return outcome
 
 
+def _international_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    nav_date = args.date or datetime.now(UTC).date()
+    outcome = run_job(
+        conn,
+        "international_portfolio_nav",
+        nav_date.isoformat(),
+        lambda: compute_international_nav(conn, nav_date),
+    )
+    print(f"international-nav: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     trading_date = args.date or vn_today()
     outcome = run_job(
@@ -1504,6 +1525,8 @@ def _run(
         if args.command == "portfolio-nav":
             # Reads only the database, so no source credentials are required.
             return _portfolio_nav(conn, args)
+        if args.command == "international-nav":
+            return _international_nav(conn, args)
         if args.command == "season-standings":
             # Reads only the database, so no source credentials are required.
             return _season_standings(conn, args)

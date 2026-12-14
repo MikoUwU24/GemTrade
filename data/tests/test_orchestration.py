@@ -842,6 +842,26 @@ def test_us_daily_asset_schedule_and_definitions_load() -> None:
     assert asset_keys.isdisjoint(job_names)
 
 
+def test_international_nav_asset_schedule_and_definitions_load() -> None:
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    schedule = defs.resolve_schedule_def("international_nav_schedule")
+    assert schedule.cron_schedule == "45 0 * * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("international_nav_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "international_portfolio_nav"
+    }
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    assert "international_portfolio_nav" in asset_keys
+    assert asset_keys.isdisjoint(job_names)
+    nightly = defs.resolve_job_def("nightly_eod")
+    assert "international_portfolio_nav" not in {
+        key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
+    }
+
+
 def test_us_ohlcv_1d_asset_invokes_sync_us_daily(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

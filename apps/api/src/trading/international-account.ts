@@ -67,7 +67,7 @@ export function policyForAccount(
   }
 }
 
-async function loadLatestFxRateMap(db: Kysely<DB>): Promise<Map<keyof FxRates, string>> {
+export async function loadLatestFxRateMap(db: Kysely<DB>): Promise<Map<keyof FxRates, string>> {
   const { rows } = await sql<{ pair: keyof FxRates; rate: string }>`
     SELECT DISTINCT ON (pair) pair, rate::text AS rate
     FROM fx_rates
@@ -76,7 +76,7 @@ async function loadLatestFxRateMap(db: Kysely<DB>): Promise<Map<keyof FxRates, s
   return new Map(rows.map((row) => [row.pair, row.rate]));
 }
 
-function walletValueUsdCents(
+export function walletValueUsdCents(
   wallet: WalletBalance,
   rates: ReadonlyMap<keyof FxRates, string>,
   context: { readonly accountId: string; readonly log: Pick<FastifyBaseLogger, "warn"> },
