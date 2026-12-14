@@ -302,6 +302,9 @@ const CHECK_REJECTION_CASES: readonly (readonly [string, CheckOverrides, string]
   ["MKT ref below minTradablePrice", { type: "MKT", limitPrice: null, ref: 99 }, "ORDER_PRICE_OUT_OF_BAND"],
   ["buy cash short by 1 cent", { quantity: 10, limitPrice: 33_865, cashAvailable: 338_649 }, "ORDER_CASH_INSUFFICIENT"],
   ["sell exceeds available", { side: "sell", quantity: 101, positionAvailable: 100 }, "ORDER_POSITION_INSUFFICIENT"],
+  // C-F3: US LO has no price band, so a hold past 2^53 cents must reject, never throw (API 500).
+  ["LO buy hold past a safe integer", { quantity: 1_000_000, limitPrice: 9_000_000_000_000 }, "ORDER_CASH_INSUFFICIENT"],
+  ["MKT buy hold past a safe integer", { type: "MKT", limitPrice: null, quantity: 1_000_000, ref: 9_000_000_000_000 }, "ORDER_CASH_INSUFFICIENT"],
 ];
 
 describe("RuleSet US and US_FEES scopes", () => {

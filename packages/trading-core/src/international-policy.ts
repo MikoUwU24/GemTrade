@@ -126,6 +126,28 @@ function checkLotAndPrice(input: InternationalOrderCheckInput): OrderCheckResult
   return null;
 }
 
+/**
+ * US LO orders have no price band, so the hold can pass 2^53 cents; that is an unaffordable order
+ * (`null`), not a server error (C-F3).
+ */
+function usBuyHoldOrNull(input: InternationalOrderCheckInput): { holdPrice: number; holdCash: number } | null {
+  const { draft, limits, rules } = input;
+  try {
+    const holdPrice =
+      draft.type === "LO" ? draft.limitPrice! : ceilBps(limits.ref, BPS_DENOMINATOR + rules.us.mktHoldBps);
+    const holdCash = estimateUsBuyHold({
+      quantity: draft.quantity,
+      price: holdPrice,
+      lotSize: rules.us.lotSize,
+      fees: rules.usFees,
+    });
+    return { holdPrice, holdCash };
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
 function checkOrder(input: InternationalOrderCheckInput): OrderCheckResult {
   const early = checkInstrumentAndPhase(input);
   if (early !== null) return early;
@@ -133,7 +155,7 @@ function checkOrder(input: InternationalOrderCheckInput): OrderCheckResult {
   const lotOrPrice = checkLotAndPrice(input);
   if (lotOrPrice !== null) return lotOrPrice;
 
-  const { draft, limits, rules, balances } = input;
+  const { draft, limits, balances } = input;
   if (draft.side === "sell") {
     if (draft.quantity > balances.positionAvailable) {
       return reject(
@@ -143,16 +165,14 @@ function checkOrder(input: InternationalOrderCheckInput): OrderCheckResult {
     }
     return { ok: true, holdPrice: null, holdCash: 0 };
   }
-  const holdPrice =
-    draft.type === "LO"
-      ? draft.limitPrice!
-      : ceilBps(limits.ref, BPS_DENOMINATOR + rules.us.mktHoldBps);
-  const holdCash = estimateUsBuyHold({
-    quantity: draft.quantity,
-    price: holdPrice,
-    lotSize: rules.us.lotSize,
-    fees: rules.usFees,
-  });
+  const hold = usBuyHoldOrNull(input);
+  if (hold === null) {
+    return reject(
+      "ORDER_CASH_INSUFFICIENT",
+      `Order value ${String(draft.quantity)} × ${String(draft.limitPrice ?? limits.ref)} exceeds the largest supported amount.`,
+    );
+  }
+  const { holdPrice, holdCash } = hold;
   if (holdCash > balances.cashAvailable) {
     return reject(
       "ORDER_CASH_INSUFFICIENT",

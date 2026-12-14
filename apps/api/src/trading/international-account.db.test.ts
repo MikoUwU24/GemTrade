@@ -550,6 +550,24 @@ describe("US order RF12 guard", () => {
   });
 });
 
+const MAX_ORDER_QTY = 1_000_000;
+const UNSAFE_LIMIT_CENTS = 9_000_000_000_000;
+
+describe("US order value past a safe integer (C-F3)", () => {
+  it("rejects an LO buy whose hold overflows 2^53 cents with 422 ORDER_CASH_INSUFFICIENT, not 500", async () => {
+    const { cookie } = await createUserCookie("cf3");
+    const accountId = await openInternationalForUser(cookie);
+
+    const response = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "cf3-buy", symbol: US_SYM, side: "buy", type: "LO", quantity: MAX_ORDER_QTY, limitPrice: UNSAFE_LIMIT_CENTS },
+    });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.json()).toMatchObject({ code: "ORDER_CASH_INSUFFICIENT" });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
 describe("US order RF13 guard", () => {
   it("RF13: symbol outside US_UNIVERSE rejects buy with ORDER_INSTRUMENT_OUT_OF_BASKET but accepts sell of held position", async () => {
     const { cookie } = await createUserCookie("rf13");
