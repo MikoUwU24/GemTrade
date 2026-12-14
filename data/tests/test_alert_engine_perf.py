@@ -347,7 +347,9 @@ def test_alerts_add_at_most_20_percent_to_batch_processing_p95() -> None:
     with_alerts = _fastest_per_batch(alert_runs)
     baseline_p95 = _p95(baseline)
     alerts_p95 = _p95(with_alerts)
-    print(f"\ncpus={os.cpu_count()} load={os.getloadavg()[0]:.1f}")
+    # os.getloadavg does not exist on Windows; the load figure is diagnostic only.
+    load = f"{os.getloadavg()[0]:.1f}" if hasattr(os, "getloadavg") else "n/a"
+    print(f"\ncpus={os.cpu_count()} load={load}")
     print(_describe("baseline", baseline))
     print(_describe("with_alerts", with_alerts))
     overhead = (alerts_p95 - baseline_p95) / baseline_p95
