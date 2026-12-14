@@ -7,6 +7,7 @@ import {
   type Order,
   type OrderSide,
   type TradingInfo,
+  splitMarketSymbol,
 } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
@@ -407,19 +408,31 @@ function useAccountSelection(kind: AccountKind) {
   return { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod };
 }
 
-/** One ticket symbol per account kind; the base one follows (and writes back) `?symbol=`. */
+/** The account kind whose ticket trades `symbol`: US symbols go to the international account (D1). */
+function accountKindForSymbol(symbol: string | undefined): AccountKind {
+  return symbol !== undefined && splitMarketSymbol(symbol).market === "us" ? "international" : "base";
+}
+
+/**
+ * One ticket symbol per account kind. `initialSymbol` (from `?symbol=`) seeds the slot of its own
+ * market; the base slot also writes back `?symbol=`.
+ */
 function useTicketSymbol(
   kind: AccountKind,
   { initialSymbol, onBaseSymbolChange }: TradePageProperties,
 ): readonly [string, (nextSymbol: string) => void] {
-  const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>({
-    base: initialSymbol ?? DEFAULT_BASE_SYMBOL,
-    derivatives: DEFAULT_DERIVATIVES_SYMBOL,
-    international: DEFAULT_INTERNATIONAL_SYMBOL,
+  const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>(() => {
+    const defaults = {
+      base: DEFAULT_BASE_SYMBOL,
+      derivatives: DEFAULT_DERIVATIVES_SYMBOL,
+      international: DEFAULT_INTERNATIONAL_SYMBOL,
+    };
+    return initialSymbol ? { ...defaults, [accountKindForSymbol(initialSymbol)]: initialSymbol } : defaults;
   });
   useEffect(() => {
     if (!initialSymbol) return;
-    setSymbols((previous) => (previous.base === initialSymbol ? previous : { ...previous, base: initialSymbol }));
+    const slot = accountKindForSymbol(initialSymbol);
+    setSymbols((previous) => (previous[slot] === initialSymbol ? previous : { ...previous, [slot]: initialSymbol }));
   }, [initialSymbol]);
   const setSymbol = useCallback(
     (nextSymbol: string) => {
@@ -472,7 +485,10 @@ function MissingAccountView({
 export function TradePage(properties: TradePageProperties) {
   const { me } = useMe();
   useOrderEvents(me?.id);
-  const [kind, setKind] = useState<AccountKind>("base");
+  const [kind, setKind] = useState<AccountKind>(() => accountKindForSymbol(properties.initialSymbol));
+  useEffect(() => {
+    if (properties.initialSymbol) setKind(accountKindForSymbol(properties.initialSymbol));
+  }, [properties.initialSymbol]);
   const [symbol, setSymbol] = useTicketSymbol(kind, properties);
   const { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod } =
     useAccountSelection(kind);

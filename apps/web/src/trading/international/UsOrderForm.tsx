@@ -29,6 +29,7 @@ import {
   ticketKeyFor,
   type TicketIdentity,
 } from "../order-ticket";
+import { useInitialSide } from "../initial-side";
 import { usePlaceOrder } from "../use-trading";
 import { parsePriceInput, parseQuantityInput } from "../vi-number-input";
 
@@ -371,7 +372,8 @@ function useUsOrderSubmit(input: UsSubmitInput) {
 
 function useUsOrderFormState(properties: UsOrderFormProperties) {
   const { accountId, symbol, info, detail, quote, onPlaced } = properties;
-  const [side, setSide] = useState<OrderSide>("buy");
+  const initialSide = useInitialSide();
+  const [side, setSide] = useState<OrderSide>(initialSide);
   const [orderType, setOrderType] = useState<UsOrderType>("LO");
   const [quantityText, setQuantityText] = useState(String(info.lotSize));
   const [priceText, setPriceText] = useState("");

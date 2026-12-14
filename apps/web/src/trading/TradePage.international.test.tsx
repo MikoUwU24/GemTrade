@@ -155,7 +155,11 @@ function makeUsQuote(freshness: QuoteWithFreshness["freshness"]): QuoteWithFresh
   };
 }
 
-function renderTradePageIntl(extraRoutes: ReturnType<typeof route>[] = []) {
+function renderTradePageIntl(
+  extraRoutes: ReturnType<typeof route>[] = [],
+  initialSymbol = "FPT",
+  initialSide?: "buy" | "sell",
+) {
   const store = createMarketStore();
   const fake = createFakeClient([
     ...extraRoutes,
@@ -177,7 +181,7 @@ function renderTradePageIntl(extraRoutes: ReturnType<typeof route>[] = []) {
       <QueryClientProvider client={queryClient}>
         <RealtimeProvider client={FAKE_WS} store={store}>
           <ToastProvider>
-            <TradePage initialSymbol="FPT" />
+            <TradePage initialSymbol={initialSymbol} initialSide={initialSide} />
           </ToastProvider>
         </RealtimeProvider>
       </QueryClientProvider>
@@ -358,5 +362,47 @@ describe("TradePage international flow (RF16) — FX exchange", () => {
     expect(await screen.findByText("Đang chờ")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Hủy" }));
     await waitFor(() => expect(cancelledId).toBe(fxId));
+  });
+});
+
+const MSFT_INFO: TradingInfo = { ...AAPL_INFO, symbol: "MSFT.US", contractSymbol: "MSFT.US" };
+
+describe("TradePage opened from a US symbol (D1)", () => {
+  it("initialSymbol MSFT.US opens the Quốc tế ticket on MSFT, and the base ticket keeps its default", async () => {
+    renderTradePageIntl(
+      [
+        route("GET", "/accounts", () => ({ accounts: [BASE_SUMMARY, INTL_SUMMARY] })),
+        route("GET", `/accounts/${INTL_ID}`, () => INTL_DETAIL),
+        route("GET", FX_ORDERS_ROUTE, () => ({ orders: [] as FxOrder[] })),
+        route("GET", "/instruments/MSFT.US/trading-info", () => MSFT_INFO),
+        route("GET", `/quotes?symbols=${encodeURIComponent("MSFT.US")}`, () => ({ quotes: [], session: "CONT" })),
+      ],
+      "MSFT.US",
+    );
+
+    const intlToggle = await screen.findByRole("button", { name: INTL_TAB_LABEL });
+    await waitFor(() => expect(intlToggle.getAttribute("aria-pressed")).toBe("true"));
+    expect(await screen.findByText("MSFT")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cơ sở" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cơ sở" }).getAttribute("aria-pressed")).toBe("true"));
+    expect(screen.queryByText("MSFT")).toBeNull();
+  });
+
+  it("the S shortcut (initialSide sell) opens the US ticket on Bán", async () => {
+    renderTradePageIntl(
+      [
+        route("GET", "/accounts", () => ({ accounts: [BASE_SUMMARY, INTL_SUMMARY] })),
+        route("GET", `/accounts/${INTL_ID}`, () => INTL_DETAIL),
+        route("GET", FX_ORDERS_ROUTE, () => ({ orders: [] as FxOrder[] })),
+        route("GET", "/instruments/MSFT.US/trading-info", () => MSFT_INFO),
+        route("GET", `/quotes?symbols=${encodeURIComponent("MSFT.US")}`, () => ({ quotes: [], session: "CONT" })),
+      ],
+      "MSFT.US",
+      "sell",
+    );
+
+    const sellButton = await screen.findByRole("button", { name: "Bán" });
+    expect(sellButton.getAttribute("aria-pressed")).toBe("true");
   });
 });
