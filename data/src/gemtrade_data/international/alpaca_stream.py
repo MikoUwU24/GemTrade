@@ -276,8 +276,12 @@ class AlpacaIexStream:
         return cleaned
 
     def _mark_delayed(self) -> None:
-        self._freshness.mark_delayed(self._symbols)
         self.active_delayed_symbols.update(self._symbols)
+        try:
+            self._freshness.mark_delayed(self._symbols)
+        except redis.RedisError as exc:
+            # The delayed poller already covers the symbols; the class is fixed on the next poll.
+            logger.warning("could not mark US realtime symbols delayed in Valkey: %r", exc)
 
     def _mark_realtime(self, sym: str, as_of: datetime, now_utc: datetime) -> None:
         as_of_utc = as_of.astimezone(UTC)
@@ -349,6 +353,16 @@ class AlpacaIexStream:
                     >= self._options.healthy_reset_s
                 ):
                     delays = backoff_delays(cap=self._options.backoff_cap_s, rng=self._rng)
+                await wait_or_stop(self._sleep, next(delays), stop)
+            except Exception as exc:
+                # B1: a bad frame, a DB or Valkey error, or a dead quote flusher must not end the
+                # stream for the life of the process. Leaving `_run_connection` closed the socket,
+                # so the reconnect respects the free plan's one-connection limit.
+                logger.error(
+                    "Alpaca stream failed (%s); marking symbols delayed and reconnecting",
+                    self._redact(f"{type(exc).__name__}: {exc}"),
+                )
+                self._mark_delayed()
                 await wait_or_stop(self._sleep, next(delays), stop)
         return "stopped"
 
@@ -458,13 +472,17 @@ class AlpacaIexStream:
                 recv_task: asyncio.Task[Any] = asyncio.create_task(socket.recv())
                 stop_task: asyncio.Task[bool] = asyncio.create_task(stop.wait())
                 done, pending = await asyncio.wait(
-                    {recv_task, stop_task}, return_when=asyncio.FIRST_COMPLETED
+                    {recv_task, stop_task, flush_task}, return_when=asyncio.FIRST_COMPLETED
                 )
-                for task in pending:
+                for task in pending - {flush_task}:
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await task
-                if stop_task in done and recv_task not in done:
+                if flush_task in done:
+                    # The flusher only returns once `stop` is set; an error ends the connection
+                    # so `run` reconnects with a fresh flusher (B1).
+                    flush_task.result()
+                if recv_task not in done:
                     break
                 try:
                     raw = recv_task.result()
@@ -472,9 +490,10 @@ class AlpacaIexStream:
                     break
                 self._process_payload(raw)
         finally:
-            flush_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await flush_task
+            if not flush_task.done():
+                flush_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await flush_task
             self._flush_quotes(force=True)
 
     async def _flush_loop(self, stop: asyncio.Event) -> None:

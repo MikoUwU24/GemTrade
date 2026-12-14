@@ -29,6 +29,7 @@ from gemtrade_data.international.freshness import (
 )
 from gemtrade_data.international.seed import US_REALTIME_GROUP, US_UNIVERSE_GROUP
 from gemtrade_data.international.symbols import US_MARKET
+from gemtrade_data.marketdata.backoff import backoff_delays
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ DELAYED_SLOT_OFFSET = timedelta(minutes=1)
 DELAYED_SLOT_INTERVAL = timedelta(minutes=15)
 TICK_ERROR_BACKOFF_BASE_S = 1.0
 TICK_ERROR_BACKOFF_MAX_EXPONENT = 6
+STREAM_RESTART_BACKOFF_CAP_S = 60.0
 FX_POLL_INTERVAL_SECONDS = 900
 RECOVERY_RETRY_INTERVAL = timedelta(minutes=15)
 WEEKEND_START_WEEKDAY = 5
@@ -343,6 +345,74 @@ class _UsIngestLoop:
         self._prev_status = new_status
 
 
+class _StreamSupervisor:
+    """Runs the IEX stream task and restarts it with backoff after an unexpected crash (B1).
+
+    `auth_failed`, `limit_fallback` and a cancelled task are final: the realtime symbols stay on
+    the delayed poller (the free plan allows one connection, so no retry storm on 406).
+    """
+
+    def __init__(
+        self,
+        runner: StreamRunnerFn,
+        stop: asyncio.Event,
+        sleep: Callable[[float], Awaitable[None]],
+    ) -> None:
+        self._runner = runner
+        self._stop = stop
+        self._sleep = sleep
+        self._delays = backoff_delays(cap=STREAM_RESTART_BACKOFF_CAP_S)
+        self._finished = False
+        self._task: asyncio.Task[object] = asyncio.create_task(self._run_after(0.0))
+
+    async def _run_after(self, delay_s: float) -> object:
+        if delay_s > 0:
+            await wait_or_stop(self._sleep, delay_s, self._stop)
+        if self._stop.is_set():
+            return "stopped"
+        return await self._runner(self._stop)
+
+    def check(self) -> bool:
+        """Handle a finished task; True when the realtime symbols must fall back to delayed."""
+        if self._finished or not self._task.done():
+            return False
+        if self._task.cancelled():
+            logger.warning("US realtime stream task was cancelled; keeping delayed poller alive")
+            self._finished = True
+            return True
+        stream_exc = self._task.exception()
+        if stream_exc is not None:
+            delay_s = next(self._delays)
+            logger.error(
+                "US realtime stream task failed (%r); restarting it in %.0f s, "
+                "delayed poller covers the symbols meanwhile",
+                stream_exc,
+                delay_s,
+                exc_info=stream_exc,
+            )
+            self._task = asyncio.create_task(self._run_after(delay_s))
+            return True
+        logger.warning(
+            "US realtime stream ended (%s); keeping delayed poller alive", self._task.result()
+        )
+        self._finished = True
+        return True
+
+    async def shutdown(self) -> None:
+        if self._task.done():
+            return
+        try:
+            await asyncio.wait_for(self._task, timeout=5.0)
+        except TimeoutError:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:
+            logger.warning("US realtime stream exited with error during shutdown: %s", exc)
+
+
 def _error_backoff_s(consecutive_errors: int, max_interval_s: float) -> float:
     # The exponent is capped so a long outage never overflows the float.
     exponent = min(consecutive_errors - 1, TICK_ERROR_BACKOFF_MAX_EXPONENT)
@@ -381,13 +451,8 @@ async def run_us_ingest(
         active_delayed.update(realtime_symbols)
 
     stream_stop = asyncio.Event()
-
-    async def _run_stream() -> object:
-        assert stream_runner is not None
-        return await stream_runner(stream_stop)
-
-    stream_task: asyncio.Task[object] | None = (
-        asyncio.create_task(_run_stream()) if stream_runner else None
+    stream = (
+        _StreamSupervisor(stream_runner, stream_stop, sleep) if stream_runner is not None else None
     )
 
     deps = _IngestDeps(
@@ -402,7 +467,6 @@ async def run_us_ingest(
         held_symbols=held_symbols,
     )
     loop: _UsIngestLoop | None = None
-    stream_handled = False
     consecutive_errors = 0
     ticks = 0
 
@@ -411,18 +475,7 @@ async def run_us_ingest(
             try:
                 if loop is None:
                     loop = _UsIngestLoop(deps, active_delayed, _read_prev_status(valkey))
-                if stream_task is not None and stream_task.done() and not stream_handled:
-                    stream_handled = True
-                    if stream_task.cancelled():
-                        logger.warning(
-                            "US realtime stream task was cancelled; keeping delayed poller alive"
-                        )
-                    elif (stream_exc := stream_task.exception()) is not None:
-                        logger.error(
-                            "US realtime stream task failed (%r); keeping delayed poller alive",
-                            stream_exc,
-                            exc_info=stream_exc,
-                        )
+                if stream is not None and stream.check():
                     active_delayed.update(realtime_symbols)
                     freshness.mark_delayed(realtime_symbols)
                 await loop.tick()
@@ -446,14 +499,5 @@ async def run_us_ingest(
             await wait_or_stop(sleep, delay_s, stop)
     finally:
         stream_stop.set()
-        if stream_task is not None and not stream_task.done():
-            try:
-                await asyncio.wait_for(stream_task, timeout=5.0)
-            except TimeoutError:
-                stream_task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await stream_task
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:
-                logger.warning("US realtime stream exited with error during shutdown: %s", exc)
+        if stream is not None:
+            await stream.shutdown()

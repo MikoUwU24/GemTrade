@@ -816,3 +816,154 @@ def test_stream_clean_eof_keeps_backoff_progression_before_healthy_reset(
 
     assert len(sleeps) == 2
     assert sleeps[1] > sleeps[0]
+
+
+class _FlakyPipeline:
+    def __init__(self, owner: _FlakyValkey, real_pipe: Any) -> None:
+        self._owner = owner
+        self._pipe = real_pipe
+        self.targets: list[str] = []
+
+    def xadd(self, name: str, *args: Any, **kwargs: Any) -> _FlakyPipeline:
+        self.targets.append(name)
+        self._pipe.xadd(name, *args, **kwargs)
+        return self
+
+    def hset(self, name: str, *args: Any, **kwargs: Any) -> _FlakyPipeline:
+        self.targets.append(name)
+        self._pipe.hset(name, *args, **kwargs)
+        return self
+
+    def publish(self, channel: str, *args: Any, **kwargs: Any) -> _FlakyPipeline:
+        self.targets.append(channel)
+        self._pipe.publish(channel, *args, **kwargs)
+        return self
+
+    def execute(self) -> list[Any]:
+        return self._owner.execute(self)
+
+
+class _FlakyValkey:
+    """Real Valkey whose first pipeline touching `fail_target` fails like a dropped connection."""
+
+    def __init__(
+        self,
+        real: redis.Redis,
+        *,
+        fail_target: str,
+        on_success: Callable[[list[str]], None] | None = None,
+    ) -> None:
+        self._real = real
+        self._fail_target = fail_target
+        self._on_success = on_success
+        self.failures_left = 1
+
+    def pipeline(self, transaction: bool = True) -> _FlakyPipeline:
+        return _FlakyPipeline(self, self._real.pipeline(transaction=transaction))
+
+    def execute(self, pipe: _FlakyPipeline) -> list[Any]:
+        if self.failures_left > 0 and self._fail_target in pipe.targets:
+            self.failures_left -= 1
+            pipe._pipe.reset()
+            raise redis.exceptions.ConnectionError("Error 10054 while writing to socket.")
+        result: list[Any] = pipe._pipe.execute()
+        if self._on_success is not None:
+            self._on_success(pipe.targets)
+        return result
+
+
+class _BlockingWebSocket(FakeWebSocket):
+    """Stays connected (recv blocks) once its frames are delivered, like a quiet live socket."""
+
+    async def recv(self) -> str:
+        if self.inbound.empty() and not self._frames:
+            await asyncio.Event().wait()
+        return await super().recv()
+
+
+def _handshake(*extra: Any) -> list[Any]:
+    return [
+        [{"T": "success", "msg": "connected"}],
+        [{"T": "success", "msg": "authenticated"}],
+        [{"T": "subscription", "trades": ["AAPL"], "bars": ["AAPL"]}],
+        *extra,
+    ]
+
+
+@pytest.mark.redis
+def test_stream_recovers_after_a_valkey_error_on_bar_publish(
+    valkey_us: redis.Redis, caplog: pytest.LogCaptureFixture
+) -> None:
+    """B1: a non-network error (Valkey reset while publishing a bar) reconnects with backoff."""
+    bar_1430 = {"T": "b", "S": "AAPL", "o": 340.0, "h": 341.0, "l": 339.5, "c": 340.5, "v": 100}
+    stop = asyncio.Event()
+    sock1 = FakeWebSocket(_handshake([{**bar_1430, "t": "2026-12-11T14:30:00Z"}]))
+    sock2 = FakeWebSocket(
+        _handshake([{**bar_1430, "t": "2026-12-11T14:31:00Z"}]), on_empty=stop.set
+    )
+    connector = FakeWsConnector([sock1, sock2])
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=RecordingRestClient(),
+        store=InMemoryBarsStore(),
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=_FlakyValkey(valkey_us, fail_target=BARS_STREAM),  # type: ignore[arg-type]
+        clock=lambda: datetime(2026, 12, 11, 14, 32, 10, tzinfo=UTC),
+        connect=connector,
+        sleep=fake_sleep,
+    )
+    with caplog.at_level(logging.WARNING):
+        outcome = asyncio.run(asyncio.wait_for(stream.run(stop_event=stop), timeout=5))
+
+    assert outcome == "stopped"
+    assert len(connector.opened) == 2
+    assert len(sleeps) == 1
+    published = [json.loads(fields["b"])[0] for _, fields in valkey_us.xrange(BARS_STREAM)]
+    assert published == [int(datetime(2026, 12, 11, 14, 31, tzinfo=UTC).timestamp() * 1000)]
+    assert "Error 10054" in caplog.text
+
+
+@pytest.mark.redis
+def test_stream_reconnects_when_the_quote_flusher_fails(valkey_us: redis.Redis) -> None:
+    """B1: a flusher that dies on a Valkey error ends the connection and is restarted with it."""
+    stop = asyncio.Event()
+    trade = {"T": "t", "S": "AAPL", "s": 10}
+    sock1 = _BlockingWebSocket(_handshake([{**trade, "p": 340.0, "t": "2026-12-11T14:30:01Z"}]))
+    sock2 = _BlockingWebSocket(_handshake([{**trade, "p": 341.0, "t": "2026-12-11T14:30:02Z"}]))
+    connector = FakeWsConnector([sock1, sock2])
+
+    def stop_after_quote(targets: list[str]) -> None:
+        if "q:AAPL.US" in targets:
+            stop.set()
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=RecordingRestClient(),
+        store=InMemoryBarsStore(),
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=_FlakyValkey(  # type: ignore[arg-type]
+            valkey_us, fail_target="q:AAPL.US", on_success=stop_after_quote
+        ),
+        connect=connector,
+        sleep=fake_sleep,
+        options=AlpacaStreamOptions(coalesce_interval_ms=20),
+    )
+    outcome = asyncio.run(asyncio.wait_for(stream.run(stop_event=stop), timeout=5))
+
+    assert outcome == "stopped"
+    assert len(connector.opened) == 2
+    stored = valkey_us.hget("quote:AAPL.US", "json")
+    assert stored is not None
+    assert Quote.model_validate_json(stored).px == 34100

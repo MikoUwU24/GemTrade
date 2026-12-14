@@ -806,3 +806,45 @@ def test_us_ingest_loop_survives_a_db_error_and_keeps_polling(
 
     assert "server closed the connection unexpectedly" in caplog.text
     assert [(dt.hour, dt.minute) for dt in delayed_calls] == [(10, 1)]
+
+
+def test_us_ingest_restarts_a_crashed_stream_task_but_not_a_final_outcome() -> None:
+    """B1: an unexpected stream crash is restarted with backoff; auth_failed is final."""
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    calls: list[str] = []
+    outcomes: list[object] = [ValueError("bad frame"), "auth_failed"]
+
+    async def flaky_stream(_stream_stop: asyncio.Event) -> object:
+        calls.append("run")
+        outcome = outcomes.pop(0) if outcomes else "stopped"
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    async def fake_poll_delayed(_now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    async def yielding_sleep(seconds: float) -> None:
+        await asyncio.sleep(0)
+        await clock.sleep(seconds)
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=yielding_sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_OpenStatusFreshness(),  # type: ignore[arg-type]
+            bus=_SilentBus(),  # type: ignore[arg-type]
+            valkey=_MemoryValkey(),  # type: ignore[arg-type]
+            realtime_symbols=["AAPL.US"],
+            stream_runner=flaky_stream,
+            max_ticks=8,
+        )
+    )
+
+    assert calls == ["run", "run"]
