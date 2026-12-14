@@ -112,7 +112,7 @@ function effectiveEstimatePrice(input: {
   return input.side === "buy" ? ceilBps(input.referencePrice, BPS_DENOMINATOR + input.mktHoldBps) : input.referencePrice;
 }
 
-function estimateUsOrder(input: {
+interface UsEstimateInput {
   readonly side: OrderSide;
   readonly orderType: UsOrderType;
   readonly quantity: number;
@@ -120,7 +120,19 @@ function estimateUsOrder(input: {
   readonly referencePrice: number;
   readonly usRules: UsRuleParams;
   readonly usFees: UsFeeRuleParams;
-}): UsEstimate | null {
+}
+
+/** A typed order whose amounts pass a safe integer has no estimate (D3); submit rejects it. */
+function estimateUsOrder(input: UsEstimateInput): UsEstimate | null {
+  try {
+    return computeUsEstimate(input);
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+function computeUsEstimate(input: UsEstimateInput): UsEstimate | null {
   const { side, orderType, quantity, price, referencePrice, usRules, usFees } = input;
   if (quantity <= 0 || quantity % usRules.lotSize !== 0) return null;
   const effectivePrice = effectiveEstimatePrice({

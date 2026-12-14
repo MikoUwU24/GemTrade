@@ -101,3 +101,18 @@ describe("FxDialog — error states", () => {
     expect(alert.textContent).toContain("Tài khoản giao dịch không ở trạng thái hoạt động.");
   });
 });
+
+describe("FxDialog — huge amounts (D3)", () => {
+  it("an amount whose converted value passes a safe integer does not crash the dialog", async () => {
+    renderTrading(<FxDialog open onOpenChange={vi.fn()} wallets={WALLETS} />, [
+      route("GET", "/trading/fx-rates", () => FX_RATES),
+    ]);
+
+    expect(await screen.findByText(/1 USD ≈/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Từ ví"), { target: { value: "USD" } });
+    fireEvent.change(screen.getByLabelText("Sang ví"), { target: { value: "JPY" } });
+    fireEvent.change(screen.getByLabelText("Số tiền"), { target: { value: "90.000.000.000.000,00" } });
+
+    expect(screen.getByRole("button", { name: "Xác nhận đổi tiền" })).toBeTruthy();
+  });
+});

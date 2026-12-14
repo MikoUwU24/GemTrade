@@ -202,7 +202,7 @@ function useFxForm({
   );
   const estimatedTo = useMemo(() => {
     if (quote === null || amountMinor === null) return null;
-    return applyFx({ amountFromMinor: amountMinor, from, to, rate: quote, spreadBps: FX_SPREAD_BPS });
+    return estimateFxOrNull({ amountFromMinor: amountMinor, from, to, rate: quote, spreadBps: FX_SPREAD_BPS });
   }, [quote, amountMinor, from, to]);
 
   const handleFromChange = useCallback((event: ChangeEvent<HTMLSelectElement>) => {
@@ -226,6 +226,16 @@ function useFxForm({
     from, to, amountText, availableFrom, quote, estimatedTo, errorMessage, isPending,
     handleFromChange, handleToChange, handleAmountChange, handleSubmit,
   };
+}
+
+/** A converted amount past a safe integer has no estimate (D3); the server rejects the order. */
+function estimateFxOrNull(input: Parameters<typeof applyFx>[0]): number | null {
+  try {
+    return applyFx(input);
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
 }
 
 export function FxDialog({ open, onOpenChange, wallets }: FxDialogProperties) {

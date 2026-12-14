@@ -248,3 +248,26 @@ describe("UsOrderForm — availability & server errors", () => {
     expect(alert.textContent).toContain("Mã này chưa thuộc rổ cổ phiếu được hỗ trợ giao dịch.");
   });
 });
+
+describe("UsOrderForm — huge inputs (D3)", () => {
+  it("a quantity × price past a safe integer neither crashes the form nor posts; submit says cash is short", async () => {
+    let postCalls = 0;
+    renderTrading(
+      <UsOrderForm accountId={ACCOUNT_ID} symbol="AAPL.US" info={AAPL_INFO} detail={BASE_DETAIL} quote={DELAYED_QUOTE} />,
+      [
+        route("POST", ORDERS_PATH, () => {
+          postCalls += 1;
+          return makeUsOrder();
+        }),
+      ],
+    );
+
+    fireEvent.change(screen.getByLabelText(QTY_LABEL), { target: { value: "1.000.000" } });
+    fireEvent.change(screen.getByLabelText(PRICE_LABEL), { target: { value: "90.000.000.000,00" } });
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Số dư tiền khả dụng không đủ.");
+    expect(postCalls).toBe(0);
+  });
+});
