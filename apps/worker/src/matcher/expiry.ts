@@ -80,7 +80,7 @@ export async function expireStaleOrders(
 }
 
 /** C1: a delayed symbol's last 15-minute bar is due by `closes_at + 30 min` at the latest. */
-export const US_DELAYED_EXPIRY_AFTER_CLOSE_MS = 1_800_000;
+const US_DELAYED_EXPIRY_AFTER_CLOSE_MS = 1_800_000;
 
 /**
  * Where the US close-expiry clock stands for a session:
@@ -90,7 +90,7 @@ export const US_DELAYED_EXPIRY_AFTER_CLOSE_MS = 1_800_000;
  * - `realtime_only`: from `closes_at + grace`, orders on realtime symbols expire (R14).
  * - `all`: from `closes_at + 30 min + grace`, every remaining order of the session expires.
  */
-export type UsExpiryStage = "before_close" | "deferred_degraded" | "realtime_only" | "all";
+type UsExpiryStage = "before_close" | "deferred_degraded" | "realtime_only" | "all";
 
 export interface ExpireUsOrdersOptions {
   readonly now?: Date;
