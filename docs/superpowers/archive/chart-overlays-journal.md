@@ -1,6 +1,6 @@
 # Chart Overlays, Drawing Tools & Trade Journal (merged spec + plan)
 
-**Status:** Built on `feat/s13` (from `main` 3aa52f7), 2026-12-11; local only, not pushed. `F-20` ✅, `F-21` 🟡 (drag-to-reprice on derivatives accounts deferred; event markers sit in the bar, not on the time axis), `F-27` ✅. Verify against `apps/api/src/{chart-layouts,journal,csv}/`, `apps/api/src/trading/{chart-overlay,replace-order,replace-conditional}.ts`, `apps/web/src/chart/`, `apps/web/src/pages/symbol/{layout,overlay}/`, `apps/web/src/pages/journal/`, `packages/trading-core/src/{liquidation,round-trips}.ts` before relying on it.
+**Status:** Built on `feat/s13` (from `main` 3aa52f7), 2026-12-11; merged to `main` via PR #39 (merge `1e0f36d`, 2026-12-11, all five CI jobs green). `F-20` ✅, `F-21` 🟡 (drag-to-reprice on derivatives accounts deferred; event markers sit in the bar, not on the time axis), `F-27` ✅. Verify against `apps/api/src/{chart-layouts,journal,csv}/`, `apps/api/src/trading/{chart-overlay,replace-order,replace-conditional}.ts`, `apps/web/src/chart/`, `apps/web/src/pages/symbol/{layout,overlay}/`, `apps/web/src/pages/journal/`, `packages/trading-core/src/{liquidation,round-trips}.ts` before relying on it.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-11-s13-chart-trading-journal-design.md` (rulings R1–R7, RED proofs RF1–RF13)

@@ -1,6 +1,6 @@
 # News, Home Page & Public-page SEO (merged spec + plan)
 
-**Status:** Built on `feat/s12` (branched from `feat/s11`), 2026-12-11; local only, not pushed. `F-22` ✅ (index contribution hidden by BR-122), `F-29` 🟡 (code covers four regions, only two `vn` sources are seeded; international sources wait for the S14 terms check, BR-166), `BR-159` 🟡 (`/blog` waits for F-30). Verify against `data/src/gemtrade_data/news/`, `apps/api/src/{news,seo}/`, `apps/api/src/market/overview.ts`, `apps/web/src/pages/{home,news,market}/` and `infra/Caddyfile` before relying on it.
+**Status:** Built on `feat/s12` (branched from `feat/s11`), 2026-12-11; merged to `main` via PR #38 (merge `3aa52f7`, 2026-12-11, all CI jobs green). `F-22` ✅ (index contribution hidden by BR-122), `F-29` 🟡 (code covers four regions, only two `vn` sources are seeded; international sources wait for the S14 terms check, BR-166), `BR-159` 🟡 (`/blog` waits for F-30). Verify against `data/src/gemtrade_data/news/`, `apps/api/src/{news,seo}/`, `apps/api/src/market/overview.ts`, `apps/web/src/pages/{home,news,market}/` and `infra/Caddyfile` before relying on it.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-11-s12-news-home-seo-design.md` (rulings R1–R12, RED proofs RF1–RF10)
