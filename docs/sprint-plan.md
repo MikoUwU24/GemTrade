@@ -33,7 +33,7 @@
 | S12 | 03/05 – 16/05 | P6 bổ sung | Trang chủ, tổng quan thị trường, tin tức VN (F-22, F-29) |
 | S13 | 17/05 – 30/05 | P6 bổ sung | Biểu đồ nâng cao, lệnh và sự kiện trên biểu đồ, nhật ký giao dịch (F-21, F-20, F-27) |
 | S14 | 31/05 – 13/06 | P7–P8 bổ sung | Blog; spike rồi khối ngoại, phân tích cơ bản; phần còn lại của F-28 (F-30, F-23, F-25, F-28) |
-| S15 | 14/06 – 27/06 | P9 | Spike nguồn quốc tế; Mỹ, tài khoản quốc tế, ví, đổi tiền (F-31: P9.0, P9.1) |
+| S15 | 14/06 – 27/06 | P9 | Spike nguồn quốc tế; cổ phiếu Mỹ (IEX realtime 30 mã, SIP trễ 15 phút), tài khoản quốc tế 4 ví, đổi tiền, chia tách/cổ tức Mỹ, NAV USD so với S&P 500 (F-31: P9.0, P9.1); xong trên `feat/s15`, kiểm live nguồn Mỹ còn chờ |
 | S16 | 28/06 – 11/07 | P9 | XETRA, LSE, Euronext Paris, TSE (F-31: P9.2) |
 | S17 | 12/07 – 25/07 | P9 | Thi đấu theo thị trường (F-31: P9.3, bỏ nếu không có F-18); đệm |
 | S18 | 26/07 – 08/08 | P8 | Load test, VPS, deploy, CI/CD, tài liệu as-built, báo cáo đồ án (P8.2, P8.4, P8.6) |
