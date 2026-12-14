@@ -33,6 +33,9 @@ const VN_SYM = `${PREFIX}VN`;
 const OPEN_INTL_PATH = "/trading/accounts/international";
 const TEST_SOURCE = "test-s15-api";
 const MARKET_STATUS_KEY = "market:us:status";
+const MARKET_LAST_OK_KEY = "market:us:last_ok";
+const RECENT_LAST_OK = "2026-11-27T17:58:00Z";
+const STALE_LAST_OK = "2026-11-27T17:28:59Z";
 const BUCKET_CASH_AVAILABLE = "cash.available";
 const BUCKET_SYS_MARKET = "sys.market";
 
@@ -249,6 +252,7 @@ beforeEach(async () => {
   await redis.select(TEST_VALKEY_DB);
   await redis.flushdb();
   await redis.set(MARKET_STATUS_KEY, "open");
+  await redis.set(MARKET_LAST_OK_KEY, RECENT_LAST_OK);
   await redis.hset(`fresh:${US_SYM}`, { class: "realtime", asOf: FRESH_AS_OF });
   await redis.hset(`fresh:${US_DOTTED_SYM}`, { class: "delayed", asOf: FRESH_AS_OF });
   await redis.hset("sys:state", "phase:HOSE", JSON.stringify({ phase: "CONT", ts: IN_SESSION_MS }));
@@ -480,6 +484,36 @@ describe("US order RF5 & RF7 guards", () => {
     });
     expect(lost.statusCode).toBe(HTTP.unprocessable);
     expect(lost.json()).toMatchObject({ code: "ORDER_PRICE_LOST" });
+  });
+});
+
+describe("US degraded mode without a live producer (I3, BR-176)", () => {
+  it("rejects with ORDER_MARKET_DEGRADED and reports degraded when market:us:last_ok is 30 min old in session, though the status key still says open", async () => {
+    const { cookie } = await createUserCookie("i3");
+    const accountId = await openInternationalForUser(cookie);
+
+    await redis.set(MARKET_LAST_OK_KEY, STALE_LAST_OK);
+    const rejected = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "i3-stale", symbol: US_SYM, side: "buy", type: "LO", quantity: 1, limitPrice: AAPL_PRICE },
+    });
+    expect(rejected.statusCode).toBe(HTTP.unprocessable);
+    expect(rejected.json()).toMatchObject({ code: "ORDER_MARKET_DEGRADED" });
+    expect((await call("GET", `/accounts/${accountId}`, { cookie })).json()).toMatchObject({ marketStatus: "degraded" });
+
+    await redis.del(MARKET_STATUS_KEY, MARKET_LAST_OK_KEY);
+    const neverStarted = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "i3-missing", symbol: US_SYM, side: "buy", type: "LO", quantity: 1, limitPrice: AAPL_PRICE },
+    });
+    expect(neverStarted.json()).toMatchObject({ code: "ORDER_MARKET_DEGRADED" });
+
+    await redis.set(MARKET_LAST_OK_KEY, RECENT_LAST_OK);
+    const accepted = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "i3-ok", symbol: US_SYM, side: "buy", type: "LO", quantity: 1, limitPrice: AAPL_PRICE },
+    });
+    expect(accepted.statusCode).toBe(HTTP.created);
   });
 });
 

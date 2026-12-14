@@ -1,7 +1,6 @@
 import {
   type AccountKind,
   MARKET_TIME_ZONE,
-  type MarketStatusValue,
   type OpenInternationalAccountResponse,
   type Position,
   type WalletBalance,
@@ -28,12 +27,9 @@ import {
   readWallets,
 } from "@gemtrade/trading-store";
 import type { FastifyBaseLogger } from "fastify";
-import type { Redis } from "ioredis";
 import { type Kysely, sql } from "kysely";
 
-import { readMarketStatus } from "../market/freshness.js";
 import { ProblemError } from "../problem.js";
-import { marketPhase } from "./market-phase.js";
 import type { RulesCache } from "./rules-cache.js";
 
 const HTTP_CONFLICT = 409;
@@ -140,17 +136,6 @@ export async function computeInternationalNavUsdCents(
     );
   }
   return nav;
-}
-
-/** Resolves US market status from Valkey `market:us:status`, falling back to US calendar phase. */
-export async function loadInternationalMarketStatus(
-  deps: { readonly db: Kysely<DB>; readonly redis: Redis; readonly log: Pick<FastifyBaseLogger, "warn"> },
-  now: Date,
-): Promise<MarketStatusValue> {
-  const status = await readMarketStatus(deps.redis, "us", deps.log);
-  if (status !== null) return status;
-  const phase = await marketPhase(deps, { market: "us", exchange: "NASDAQ", now });
-  return phase === "CONT" ? "open" : "closed";
 }
 
 export async function openPersonalInternationalAccount(

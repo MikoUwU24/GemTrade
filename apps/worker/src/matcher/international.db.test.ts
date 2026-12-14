@@ -75,9 +75,6 @@ const FRI_AFTERNOON_UTC = new Date("2031-03-07T19:35:00.000Z");
 const SAT_NOON_UTC = new Date("2031-03-08T12:00:00.000Z");
 const FRI_NEXT_BAR_MS = Date.parse("2031-03-07T19:36:00.000Z");
 const BAR_15M_SECOND_MS = Date.parse("2026-11-23T15:00:00.000Z");
-const BAR_GAP_UP_SECOND_MS = Date.parse("2026-11-27T17:59:10.000Z");
-const BAR_GAP_UP_THIRD_MS = Date.parse("2026-11-27T17:59:20.000Z");
-const BAR_GAP_UP_NORMAL_MS = Date.parse("2026-11-27T17:59:30.000Z");
 const FOUR_ENTRIES = 4;
 
 const PRE_HOLIDAY_DATE = "2031-11-26";
@@ -127,6 +124,32 @@ const THREE_ENTRIES = 3;
 const FIELD_PAIR_STEP = 2;
 const FRESH_AS_OF = "2026-11-23T14:30:00Z";
 const KEY_PREFIX = "test:wk-us:";
+const US_STATUS_KEY = "market:us:status";
+const US_LAST_OK_KEY = "market:us:last_ok";
+
+const CLOSE_AT = new Date("2026-11-23T21:00:00.000Z");
+const PLACED_15_20_ET = new Date("2026-11-23T20:20:00.000Z");
+const BAR_15_30_ET_MS = Date.parse("2026-11-23T20:30:00.000Z");
+const BAR_15_45_ET_MS = Date.parse("2026-11-23T20:45:00.000Z");
+const AT_16_16_ET = new Date("2026-11-23T21:16:00.000Z");
+const CLOSE_PLUS_30M_GRACE = new Date("2026-11-23T21:30:15.000Z");
+const EARLY_LAST_BAR_MS = Date.parse("2026-11-27T17:45:00.000Z");
+const EARLY_AT_13_16_ET = new Date("2026-11-27T18:16:00.000Z");
+const EARLY_CLOSE_PLUS_30M_GRACE = new Date("2026-11-27T18:30:15.000Z");
+const EARLY_POST_CLOSE_OK = "2026-11-27T18:01:00Z";
+const PLACED_09_59_30_ET = new Date("2026-11-23T14:59:30.000Z");
+const BAR_10_00_ET_MS = Date.parse("2026-11-23T15:00:00.000Z");
+const BAR_10_01_ET_MS = Date.parse("2026-11-23T15:01:00.000Z");
+const BAR_10_02_ET_MS = Date.parse("2026-11-23T15:02:00.000Z");
+const BAR_10_15_ET_MS = Date.parse("2026-11-23T15:15:00.000Z");
+const FIFTEEN_MINUTES_MS = 900_000;
+const THIN_1M_VOLUME = 10;
+const EXPECTED_THIN_IEX_CAP_QTY = 31;
+const GAP_PLACED_AT = new Date("2026-11-27T17:50:00.000Z");
+const GAP_BAR_1_MS = Date.parse("2026-11-27T17:51:00.000Z");
+const GAP_BAR_2_MS = Date.parse("2026-11-27T17:51:10.000Z");
+const GAP_BAR_3_MS = Date.parse("2026-11-27T17:51:20.000Z");
+const GAP_BAR_NORMAL_MS = Date.parse("2026-11-27T17:51:30.000Z");
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -144,6 +167,7 @@ type SavedCalendarRow = {
 
 const savedCalendarRows: SavedCalendarRow[] = [];
 const SEEDED_CALENDAR_KEYS: readonly { readonly market: string; readonly date: string }[] = [
+  { market: "us", date: TRADE_DATE },
   { market: "us", date: EARLY_CLOSE_DATE },
   { market: "us", date: FRI_DATE },
   { market: "us", date: MON_DATE },
@@ -179,6 +203,7 @@ async function seedCalendarRows(): Promise<void> {
     if (existing !== undefined) savedCalendarRows.push(existing);
   }
   const rows: readonly SavedCalendarRow[] = [
+    { market: "us", date: TRADE_DATE, is_trading_day: true, opens_at: new Date("2026-11-23T14:30:00.000Z"), closes_at: CLOSE_AT, source: CALENDAR_SOURCE },
     { market: "us", date: EARLY_CLOSE_DATE, is_trading_day: true, opens_at: EARLY_OPEN_AT, closes_at: EARLY_CLOSE_AT, source: CALENDAR_SOURCE },
     { market: "us", date: FRI_DATE, is_trading_day: true, opens_at: new Date("2031-03-07T14:30:00.000Z"), closes_at: new Date("2031-03-07T21:00:00.000Z"), source: CALENDAR_SOURCE },
     { market: "us", date: MON_DATE, is_trading_day: true, opens_at: new Date("2031-03-10T13:30:00.000Z"), closes_at: new Date("2031-03-10T20:00:00.000Z"), source: CALENDAR_SOURCE },
@@ -373,6 +398,7 @@ beforeEach(async () => {
   await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "realtime", asOf: FRESH_AS_OF });
   await redis.hset(`fresh:${DELAYED_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
   await redis.hset(`fresh:${LOST_SYMBOL}`, { class: "lost", asOf: FRESH_AS_OF });
+  await redis.del(US_STATUS_KEY, US_LAST_OK_KEY);
 });
 
 afterEach(async () => {
@@ -380,7 +406,7 @@ afterEach(async () => {
     await redis.del(...createdStreams);
     createdStreams.length = 0;
   }
-  await redis.del(`fresh:${REALTIME_SYMBOL}`, `fresh:${DELAYED_SYMBOL}`, `fresh:${LOST_SYMBOL}`);
+  await redis.del(`fresh:${REALTIME_SYMBOL}`, `fresh:${DELAYED_SYMBOL}`, `fresh:${LOST_SYMBOL}`, US_STATUS_KEY, US_LAST_OK_KEY);
 });
 
 afterAll(async () => {
@@ -408,10 +434,6 @@ describe("US matcher: realtime stream & RF8", () => {
       await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
       expect(await loadOrderFills(placed.order.id)).toEqual([]);
 
-      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_15M_ELIGIBLE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
-      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
-      expect(await loadOrderFills(placed.order.id)).toEqual([]);
-
       await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_ELIGIBLE_1M_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, REALTIME_BAR_VOLUME]);
       await waitForStreamAck(matcher.stream1m, matcher.group1m, TWO_ENTRIES);
     } finally {
@@ -430,7 +452,7 @@ describe("US matcher: realtime stream & RF8", () => {
 });
 
 describe("US matcher: delayed stream & fallback", () => {
-  it("delayed symbol ignores 1m bars and fills from 15m stream with SIP 1x cap; MKT fills at open + slippage", async () => {
+  it("delayed symbol skips the 15m bar starting before placedAt and fills from the next with SIP 1x cap; MKT fills at open + slippage", async () => {
     const accountId = await openTestIntlAccount("del", PLACED_AT);
     const placedLo = await placeUsOrder(db, {
       accountId, symbol: DELAYED_SYMBOL, side: "buy", type: "LO",
@@ -445,10 +467,6 @@ describe("US matcher: delayed stream & fallback", () => {
 
     const matcher = await startDualStreamMatcher(() => PLACED_AT);
     try {
-      await addStreamBar(matcher.stream1m, DELAYED_SYMBOL, [BAR_ELIGIBLE_1M_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, HIGH_VOLUME]);
-      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
-      expect(await loadOrderFills(placedLo.order.id)).toEqual([]);
-
       await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15M_BEFORE_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, DELAYED_BAR_VOLUME]);
       await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
       expect(await loadOrderFills(placedLo.order.id)).toEqual([]);
@@ -470,32 +488,74 @@ describe("US matcher: delayed stream & fallback", () => {
   });
 });
 
-describe("US matcher: realtime fallback to delayed", () => {
-  it("realtime symbol degraded to delayed class ignores 1m bars and fills from 15m stream with SIP cap", async () => {
-    await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
-    const accountId = await openTestIntlAccount("fb", PLACED_AT);
+describe("US matcher: class switch between the 1m and 15m streams (I4)", () => {
+  it("realtime -> delayed: a 15m bar overlapping 1m bars the order already matched is skipped (no double count)", async () => {
+    const accountId = await openTestIntlAccount("sw-rd", PLACED_09_59_30_ET);
     const placed = await placeUsOrder(db, {
       accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
-      quantity: DELAYED_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_AT,
+      quantity: REALTIME_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_09_59_30_ET,
     });
     expect(placed.ok).toBe(true);
     if (!placed.ok) return;
 
-    const matcher = await startDualStreamMatcher(() => PLACED_AT);
+    const matcher = await startDualStreamMatcher(() => PLACED_09_59_30_ET);
     try {
-      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_ELIGIBLE_1M_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
-      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
-      expect(await loadOrderFills(placed.order.id)).toEqual([]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_10_01_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, THIN_1M_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_10_02_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, THIN_1M_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, TWO_ENTRIES);
+      await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
 
-      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_15M_ELIGIBLE_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, DELAYED_BAR_VOLUME]);
+      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_10_00_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, DELAYED_BAR_VOLUME]);
+      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_10_15_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, TWO_ENTRIES);
+    } finally {
+      await matcher.stop();
+    }
+
+    const fills = await loadOrderFills(placed.order.id);
+    expect(fills.map((fill) => [fill.bar_ts.getTime(), fill.qty])).toEqual([
+      [BAR_10_01_ET_MS, EXPECTED_THIN_IEX_CAP_QTY],
+      [BAR_10_02_ET_MS, EXPECTED_THIN_IEX_CAP_QTY],
+      [BAR_10_15_ET_MS, EXPECTED_SIP_CAP_QTY],
+    ]);
+    const order = await db.selectFrom("orders").select("matched_through").where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+    expect(order.matched_through).toEqual(new Date(BAR_10_15_ET_MS + FIFTEEN_MINUTES_MS));
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US matcher: class switch delayed -> realtime (I4)", () => {
+  it("delayed -> realtime: 1m bars delivered before the class flips are matched, the later 15m bar over them is skipped", async () => {
+    await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "delayed", asOf: FRESH_AS_OF });
+    const accountId = await openTestIntlAccount("sw-dr", PLACED_09_59_30_ET);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: REALTIME_ORDER_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_09_59_30_ET,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => PLACED_09_59_30_ET);
+    try {
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_10_00_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, THIN_1M_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_10_01_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, THIN_1M_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, TWO_ENTRIES);
+      await redis.hset(`fresh:${REALTIME_SYMBOL}`, { class: "realtime", asOf: FRESH_AS_OF });
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_10_02_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, THIN_1M_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, THREE_ENTRIES);
+
+      await addStreamBar(matcher.stream15m, REALTIME_SYMBOL, [BAR_10_00_ET_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, DELAYED_BAR_VOLUME]);
       await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
     } finally {
       await matcher.stop();
     }
 
     const fills = await loadOrderFills(placed.order.id);
-    expect(fills[0]?.qty).toBe(EXPECTED_SIP_CAP_QTY);
-    expect(fills[0]?.price).toBe(AAPL_LIMIT);
+    expect(fills.map((fill) => [fill.bar_ts.getTime(), fill.qty])).toEqual([
+      [BAR_10_00_ET_MS, EXPECTED_THIN_IEX_CAP_QTY],
+      [BAR_10_01_ET_MS, EXPECTED_THIN_IEX_CAP_QTY],
+      [BAR_10_02_ET_MS, EXPECTED_THIN_IEX_CAP_QTY],
+    ]);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
@@ -562,27 +622,33 @@ async function placePartiallyFilledEarlyOrder(accountId: string): Promise<string
   return placed.order.id;
 }
 
-describe("US close expiry (including early close, partial fill, and grace window)", () => {
-  it("expires open, lost, and partially_filled US orders after early close (respecting graceMs), releases remaining holds, and leaves VN open", async () => {
-    const intlAccountId = await openTestIntlAccount("exp-us", BEFORE_EARLY_CLOSE);
-    const vnUserId = await createVerifiedTestUser(db, `exp-vn-${randomUUID().slice(0, SMALL_QTY)}@${DOMAIN}`);
-    const vnAccountId = (await ensureBaseAccount(db, { userId: vnUserId, now: BEFORE_EARLY_CLOSE })).id;
-    const usRealtime = await placeUsOrder(db, {
-      accountId: intlAccountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
-      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: BEFORE_EARLY_CLOSE,
-    });
-    const usLost = await placeUsOrder(db, {
-      accountId: intlAccountId, symbol: LOST_SYMBOL, side: "buy", type: "LO",
-      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: BEFORE_EARLY_CLOSE,
-    });
-    expect(usRealtime.ok && usLost.ok).toBe(true);
-    if (!usRealtime.ok || !usLost.ok) return;
-    const partialOrderId = await placePartiallyFilledEarlyOrder(intlAccountId);
+async function orderStatus(orderId: string): Promise<string> {
+  return (await db.selectFrom("orders").select("status").where("id", "=", orderId).executeTakeFirstOrThrow()).status;
+}
 
-    const vnOrderId = await placeTestOrder(db, {
-      accountId: vnAccountId, symbol: VN_SYMBOL, side: "buy", type: "LO", quantity: VN_QTY, limitPrice: VN_REF,
-      placedAt: BEFORE_EARLY_CLOSE, tradingDate: VN_DATE_AT_US_EARLY_CLOSE, rules: await loadRuleSet(db, VN_DATE_AT_US_EARLY_CLOSE),
-    });
+async function placeEarlyCloseOrders() {
+  const intlAccountId = await openTestIntlAccount("exp-us", BEFORE_EARLY_CLOSE);
+  const vnUserId = await createVerifiedTestUser(db, `exp-vn-${randomUUID().slice(0, SMALL_QTY)}@${DOMAIN}`);
+  const vnAccountId = (await ensureBaseAccount(db, { userId: vnUserId, now: BEFORE_EARLY_CLOSE })).id;
+  const placeLo = (symbol: string, limitPrice: number) =>
+    placeUsOrder(db, { accountId: intlAccountId, symbol, side: "buy", type: "LO", quantity: SMALL_QTY, limitPrice, placedAt: BEFORE_EARLY_CLOSE });
+  const placed = [await placeLo(REALTIME_SYMBOL, AAPL_LIMIT), await placeLo(DELAYED_SYMBOL, BRK_LIMIT), await placeLo(LOST_SYMBOL, AAPL_LIMIT)];
+  const [usRealtime, usDelayed, usLost] = placed.map((result) => {
+    if (!result.ok) throw new Error(`expected early-close order placement to succeed, got ${result.code}`);
+    return result.order.id;
+  });
+  const partialOrderId = await placePartiallyFilledEarlyOrder(intlAccountId);
+  const vnOrderId = await placeTestOrder(db, {
+    accountId: vnAccountId, symbol: VN_SYMBOL, side: "buy", type: "LO", quantity: VN_QTY, limitPrice: VN_REF,
+    placedAt: BEFORE_EARLY_CLOSE, tradingDate: VN_DATE_AT_US_EARLY_CLOSE, rules: await loadRuleSet(db, VN_DATE_AT_US_EARLY_CLOSE),
+  });
+  return { intlAccountId, usRealtime: usRealtime!, usDelayed: usDelayed!, usLost: usLost!, partialOrderId, vnOrderId };
+}
+
+describe("US close expiry on the early-close day 2026-11-27 (C1, R14)", () => {
+  it("expires realtime orders at the close, a delayed order after its last bar, and the rest at close + 30 min; VN stays open", async () => {
+    await redis.set(US_LAST_OK_KEY, EARLY_POST_CLOSE_OK);
+    const { intlAccountId, usRealtime, usDelayed, usLost, partialOrderId, vnOrderId } = await placeEarlyCloseOrders();
 
     let currentNow = BEFORE_EARLY_CLOSE;
     const matcher = await startDualStreamMatcher(() => currentNow, EXPIRY_POLL_MS);
@@ -591,25 +657,104 @@ describe("US close expiry (including early close, partial fill, and grace window
         db, redis, rules: (date: string) => loadRuleSet(db, date),
         now: () => currentNow, log: silentLog, channels: { tradeOrders: matcher.tradeOrdersChannel },
       };
-      expect(await expireUsOrdersIfClosed(checkDeps)).toBe(0);
-      expect(await expireUsOrdersIfClosed(checkDeps, { now: EARLY_CLOSE_AT, graceMs: GRACE_WINDOW_MS })).toBe(0);
+      expect(await expireUsOrdersIfClosed(checkDeps)).toEqual({ stage: "before_close", expired: 0 });
+      expect(await expireUsOrdersIfClosed(checkDeps, { now: EARLY_CLOSE_AT, graceMs: GRACE_WINDOW_MS })).toEqual({
+        stage: "before_close",
+        expired: 0,
+      });
 
       currentNow = EARLY_CLOSE_AFTER_GRACE;
-      const usIds = [usRealtime.order.id, usLost.order.id, partialOrderId];
       await waitUntil(async () => {
-        const rows = await db.selectFrom("orders").select(["id", "status"]).where("id", "in", usIds).execute();
-        return rows.length === THREE_ENTRIES && rows.every((row) => row.status === "expired");
-      }, "open, lost, and partially_filled US orders to expire at early close");
+        const rows = await db.selectFrom("orders").select("status").where("id", "in", [usRealtime, partialOrderId]).execute();
+        return rows.length === TWO_ENTRIES && rows.every((row) => row.status === "expired");
+      }, "realtime and partially_filled US orders to expire at the early close");
+      expect(await orderStatus(usDelayed)).toBe("open");
+      expect(await orderStatus(usLost)).toBe("open");
+
+      currentNow = EARLY_AT_13_16_ET;
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [EARLY_LAST_BAR_MS, BRK_HIGH, BRK_HIGH, BRK_HIGH, BRK_HIGH, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+      expect(await orderStatus(usDelayed)).toBe("expired");
+      expect(await orderStatus(usLost)).toBe("open");
+
+      currentNow = EARLY_CLOSE_PLUS_30M_GRACE;
+      await waitUntil(async () => (await orderStatus(usLost)) === "expired", "lost-symbol order to expire at close + 30 min");
     } finally {
       await matcher.stop();
     }
 
-    expect((await db.selectFrom("orders").select("status").where("id", "=", vnOrderId).executeTakeFirstOrThrow()).status).toBe("open");
+    expect(await orderStatus(vnOrderId)).toBe("open");
     const rules = await loadRuleSet(db, EARLY_CLOSE_DATE);
     const partialSpent = EXPECTED_IEX_CAP_QTY * AAPL_LIMIT + usBuyFee(EXPECTED_IEX_CAP_QTY * AAPL_LIMIT, rules.usFees);
     const usdWallet = (await readWallets(db, intlAccountId)).find((wallet) => wallet.currency === "USD");
     expect(usdWallet).toEqual({ currency: "USD", available: INITIAL_USD_CENTS - partialSpent, held: 0 });
     expect(await reconcileAccount(db, intlAccountId)).toEqual([]);
+  });
+});
+
+describe("US delayed orders see the session's last two bars (C1, BR-182, BR-187)", () => {
+  it("fills an LO placed at 15:20 ET from the 15:30 bar delivered at 16:16 ET and expires the rest after the 15:45 bar", async () => {
+    await redis.set(US_LAST_OK_KEY, AT_16_16_ET.toISOString());
+    const accountId = await openTestIntlAccount("late", PLACED_15_20_ET);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: DELAYED_SYMBOL, side: "buy", type: "LO",
+      quantity: DELAYED_ORDER_QTY, limitPrice: BRK_LIMIT, placedAt: PLACED_15_20_ET,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => AT_16_16_ET, EXPIRY_POLL_MS);
+    try {
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15_30_ET_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, 1);
+      expect(await orderStatus(placed.order.id)).toBe("partially_filled");
+
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15_45_ET_MS, BRK_HIGH, BRK_HIGH, BRK_HIGH, BRK_HIGH, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, TWO_ENTRIES);
+    } finally {
+      await matcher.stop();
+    }
+
+    expect((await loadOrderFills(placed.order.id)).map((fill) => [fill.bar_ts.getTime(), fill.qty])).toEqual([
+      [BAR_15_30_ET_MS, EXPECTED_SIP_CAP_QTY],
+    ]);
+    expect(await orderStatus(placed.order.id)).toBe("expired");
+    const usdWallet = (await readWallets(db, accountId)).find((wallet) => wallet.currency === "USD");
+    expect(usdWallet?.held).toBe(0);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US delayed orders in a degraded session (C1, BR-176, I3)", () => {
+  it("keeps a delayed order past close + 30 min while the session is degraded (dead producer, stale last_ok), then back-fill fills and expires it", async () => {
+    await redis.set(US_STATUS_KEY, "open");
+    await redis.set(US_LAST_OK_KEY, PLACED_15_20_ET.toISOString());
+    const accountId = await openTestIntlAccount("degr", PLACED_15_20_ET);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: DELAYED_SYMBOL, side: "buy", type: "LO",
+      quantity: DELAYED_ORDER_QTY, limitPrice: BRK_LIMIT, placedAt: PLACED_15_20_ET,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const deps = {
+      db, redis, rules: (date: string) => loadRuleSet(db, date),
+      now: () => CLOSE_PLUS_30M_GRACE, log: silentLog, channels: { tradeOrders: "test:degr" },
+    };
+    expect(await expireUsOrdersIfClosed(deps, { graceMs: GRACE_WINDOW_MS })).toEqual({ stage: "deferred_degraded", expired: 0 });
+
+    const matcher = await startDualStreamMatcher(() => CLOSE_PLUS_30M_GRACE, EXPIRY_POLL_MS);
+    try {
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15_30_ET_MS, BRK_LIMIT, BRK_HIGH, BRK_TOUCH_LOW, BRK_CLOSE, DELAYED_BAR_VOLUME]);
+      await addStreamBar(matcher.stream15m, DELAYED_SYMBOL, [BAR_15_45_ET_MS, BRK_HIGH, BRK_HIGH, BRK_HIGH, BRK_HIGH, DELAYED_BAR_VOLUME]);
+      await waitForStreamAck(matcher.stream15m, matcher.group15m, TWO_ENTRIES);
+    } finally {
+      await matcher.stop();
+    }
+
+    expect((await loadOrderFills(placed.order.id)).map((fill) => fill.qty)).toEqual([EXPECTED_SIP_CAP_QTY]);
+    expect(await orderStatus(placed.order.id)).toBe("expired");
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
 
@@ -682,26 +827,26 @@ describe("US MKT buy partial-fill hold refund & FillAboveHoldPriceError isolatio
 
 describe("US MKT buy FillAboveHoldPriceError isolation", () => {
   it("quarantines a US MKT buy gap-up exceeding mktHoldBps without crashing, fills sibling order, and releases hold at close", async () => {
-    const accountId = await openTestIntlAccount("gap", BEFORE_EARLY_CLOSE);
+    const accountId = await openTestIntlAccount("gap", GAP_PLACED_AT);
     const gapMkt = await placeUsOrder(db, {
       accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "MKT",
-      quantity: SMALL_QTY, limitPrice: null, refPrice: AAPL_LIMIT, placedAt: BEFORE_EARLY_CLOSE,
+      quantity: SMALL_QTY, limitPrice: null, refPrice: AAPL_LIMIT, placedAt: GAP_PLACED_AT,
     });
     const siblingLo = await placeUsOrder(db, {
       accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
-      quantity: SMALL_QTY, limitPrice: GAP_UP_OPEN, placedAt: BEFORE_EARLY_CLOSE,
+      quantity: SMALL_QTY, limitPrice: GAP_UP_OPEN, placedAt: GAP_PLACED_AT,
     });
     expect(gapMkt.ok && siblingLo.ok).toBe(true);
     if (!gapMkt.ok || !siblingLo.ok) return;
 
-    const matcher = await startDualStreamMatcher(() => BEFORE_EARLY_CLOSE);
+    const matcher = await startDualStreamMatcher(() => GAP_PLACED_AT);
     try {
       // Three consecutive gap-up bars exceed MAX_ORDER_FILL_ATTEMPTS (3) and quarantine gapMkt;
       // siblingLo fills on bar 1, and bar 4 (back at normal price) is skipped because gapMkt is quarantined.
-      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [EARLY_PARTIAL_BAR_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
-      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_GAP_UP_SECOND_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
-      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_GAP_UP_THIRD_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
-      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [BAR_GAP_UP_NORMAL_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [GAP_BAR_1_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [GAP_BAR_2_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [GAP_BAR_3_MS, GAP_UP_OPEN, GAP_UP_HIGH, GAP_UP_LOW, GAP_UP_CLOSE, HIGH_VOLUME]);
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [GAP_BAR_NORMAL_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
       await waitForStreamAck(matcher.stream1m, matcher.group1m, FOUR_ENTRIES);
     } finally {
       await matcher.stop();
@@ -709,11 +854,12 @@ describe("US MKT buy FillAboveHoldPriceError isolation", () => {
 
     expect(await loadOrderFills(gapMkt.order.id)).toEqual([]);
     expect(await loadOrderFills(siblingLo.order.id)).toHaveLength(1);
-    const closedCount = await expireUsOrdersIfClosed({
+    await redis.set(US_LAST_OK_KEY, EARLY_POST_CLOSE_OK);
+    const closed = await expireUsOrdersIfClosed({
       db, redis, rules: (date) => loadRuleSet(db, date),
       now: () => EARLY_CLOSE_AT, log: silentLog, channels: { tradeOrders: "test:gap-exp" },
     });
-    expect(closedCount).toBe(1);
+    expect(closed).toEqual({ stage: "realtime_only", expired: 1 });
     const mktAfterClose = await db.selectFrom("orders").select(["status", "held_cash_remaining"]).where("id", "=", gapMkt.order.id).executeTakeFirstOrThrow();
     expect(mktAfterClose).toEqual({ status: "expired", held_cash_remaining: 0 });
     expect(await reconcileAccount(db, accountId)).toEqual([]);

@@ -4,7 +4,7 @@ import {
   tradeOrderEventSchema,
   type SessionEvent,
 } from "@gemtrade/contracts";
-import { type BarFeed, type BarInput, ReplayMarketClock, tradingDateOf } from "@gemtrade/trading-core";
+import { type BarFeed, type BarInput, ReplayMarketClock, tradingDateOf, usBarEnd } from "@gemtrade/trading-core";
 import {
   listOpenOrderIds,
   listUnfilledMarketOrderIds,
@@ -33,7 +33,13 @@ import {
   MATCHER_GROUP,
   readBarBatch,
 } from "./bar-stream.js";
-import { EXPIRY_GRACE_MS, expireOpenOrders, expireStaleOrders, expireUsOrdersIfClosed } from "./expiry.js";
+import {
+  EXPIRY_GRACE_MS,
+  expireOpenOrders,
+  expireStaleOrders,
+  expireUsOrdersAfterLastBar,
+  expireUsOrdersIfClosed,
+} from "./expiry.js";
 import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
@@ -179,6 +185,8 @@ async function processUsBarEntry(
   for (const orderId of orderIds) {
     await fillOrderOnBar(context, { orderId, bar, feed });
   }
+  const barEnd = usBarEnd({ start: barTs, feed });
+  await expireUsOrdersAfterLastBar(context.runtime, { symbol, tradingDate, barEnd });
 }
 
 async function processBarEntry(
@@ -447,6 +455,11 @@ function buildStreamBindings(runtime: MatcherRuntime): readonly StreamBinding[] 
   return bindings;
 }
 
+/**
+ * Every interval: expire prior-day US orders once per US date rollover, then run the close-expiry
+ * stages of today's session (realtime at the close, delayed by close + 30 min, nothing while degraded)
+ * until the `all` stage has run.
+ */
 function startUsCloseExpiryTimer(
   context: LoopContext,
   input: { readonly enqueue: Enqueue; readonly intervalMs: number },
@@ -454,6 +467,7 @@ function startUsCloseExpiryTimer(
   let checkQueued = false;
   let lastStaleDate: string | null = null;
   let lastExpiredDate: string | null = null;
+  let lastDeferredDate: string | null = null;
   const graceMs = context.runtime.graceMs ?? EXPIRY_GRACE_MS;
 
   return setInterval(() => {
@@ -474,8 +488,15 @@ function startUsCloseExpiryTimer(
         if (session === null || now.getTime() < session.closesAt.getTime() + graceMs) return;
 
         await drainStreams(context);
-        await expireUsOrdersIfClosed(context.runtime, { now, session, graceMs });
-        lastExpiredDate = usTradingDate;
+        const result = await expireUsOrdersIfClosed(context.runtime, { now, session, graceMs });
+        if (result.stage === "all") lastExpiredDate = usTradingDate;
+        if (result.stage === "deferred_degraded" && lastDeferredDate !== usTradingDate) {
+          lastDeferredDate = usTradingDate;
+          context.runtime.log.warn(
+            { usTradingDate, closesAt: session.closesAt.toISOString() },
+            "US session degraded at the close; pending US orders kept until back-fill or the US date rollover (BR-176)",
+          );
+        }
       } finally {
         checkQueued = false;
       }

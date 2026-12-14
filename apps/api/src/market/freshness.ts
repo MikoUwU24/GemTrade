@@ -3,13 +3,17 @@ import {
   type FreshnessClass,
   freshnessClassSchema,
   freshnessSchema,
-  type Market,
+  MARKET_TIME_ZONE,
   type MarketStatusValue,
   marketStatusValueSchema,
   splitMarketSymbol,
 } from "@gemtrade/contracts";
+import type { DB } from "@gemtrade/db";
+import { deriveMarketStatus, tradingDateOf } from "@gemtrade/trading-core";
+import { loadMarketSessionWindow } from "@gemtrade/trading-store";
 import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
+import type { Kysely } from "kysely";
 
 export type FreshnessLogger = Pick<FastifyBaseLogger, "warn">;
 
@@ -70,16 +74,38 @@ export async function readSymbolFreshnessClass(
   return null;
 }
 
-/** Reads `market:{market}:status` ('open' | 'closed' | 'degraded') from Valkey. */
-export async function readMarketStatus(
-  redis: Pick<Redis, "get">,
-  market: Market,
-  log: FreshnessLogger,
-): Promise<MarketStatusValue | null> {
-  const raw = await redis.get(`market:${market}:status`);
+function parseLastOk(raw: string | null, log: FreshnessLogger): Date | null {
   if (raw === null) return null;
-  const parsed = marketStatusValueSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  log.warn({ market, raw }, "malformed market status in Valkey; ignoring");
-  return null;
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) {
+    log.warn({ raw }, "malformed market:us:last_ok in Valkey; treating as missing");
+    return null;
+  }
+  return new Date(ms);
+}
+
+/**
+ * US market status (BR-176) derived from `trading_calendar` (market `us`) plus `market:us:status` and
+ * `market:us:last_ok`, so a dead or never-started `ingest-us` reads as `degraded` 30 minutes into the
+ * session instead of leaving a stale `open` in place (I3).
+ */
+export async function readUsMarketStatus(
+  deps: { readonly db: Kysely<DB>; readonly redis: Pick<Redis, "mget">; readonly log: FreshnessLogger },
+  now: Date,
+): Promise<MarketStatusValue> {
+  const tradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
+  const [session, [rawStatus, rawLastOk]] = await Promise.all([
+    loadMarketSessionWindow(deps.db, { market: "us", tradingDate }),
+    deps.redis.mget("market:us:status", "market:us:last_ok"),
+  ]);
+  const stored = marketStatusValueSchema.safeParse(rawStatus);
+  if (rawStatus !== null && rawStatus !== undefined && !stored.success) {
+    deps.log.warn({ raw: rawStatus }, "malformed market:us:status in Valkey; ignoring");
+  }
+  return deriveMarketStatus({
+    storedStatus: stored.success ? stored.data : null,
+    lastOk: parseLastOk(rawLastOk ?? null, deps.log),
+    session,
+    at: now,
+  });
 }

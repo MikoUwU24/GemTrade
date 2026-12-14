@@ -19,7 +19,8 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
-import { computeInternationalNavUsdCents, loadInternationalMarketStatus } from "./international-account.js";
+import { readUsMarketStatus } from "../market/freshness.js";
+import { computeInternationalNavUsdCents } from "./international-account.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 
 async function loadLatestClose(
@@ -133,7 +134,7 @@ async function loadInternationalDetail(
   const [wallets, positions, marketStatus] = await Promise.all([
     readWallets(deps.db, account.id),
     loadEquityPositions({ db: deps.db, tradingDate, preferLatestPrices: true }, account.id),
-    loadInternationalMarketStatus(deps, deps.now),
+    readUsMarketStatus(deps, deps.now),
   ]);
   const navUsdCents = await computeInternationalNavUsdCents(
     { db: deps.db, log: deps.log },

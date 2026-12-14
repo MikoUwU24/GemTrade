@@ -4,11 +4,20 @@ import {
   type BarFeed,
   type BarInput,
   internationalPolicy,
+  isEligibleBar,
+  isUnseenEligibleBar,
   type MatchBar,
   matchInternationalOrder,
   type RuleSet,
+  usBarEnd,
 } from "@gemtrade/trading-core";
-import { loadSettlementDate, lockAccount, lockOrder, type OrderRow } from "@gemtrade/trading-store";
+import {
+  advanceOrderMatchedThrough,
+  loadSettlementDate,
+  lockAccount,
+  lockOrder,
+  type OrderRow,
+} from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
 import { persistFill } from "./persist-fill.js";
@@ -25,12 +34,8 @@ export interface InternationalFillTxInput {
   readonly feed: BarFeed;
 }
 
-function matchUsOrderOnBar(
-  order: OrderRow,
-  input: Pick<InternationalFillTxInput, "bar" | "feed" | "rules">,
-) {
-  if (order.type !== "LO" && order.type !== "MKT") return null;
-  const matchBar: MatchBar = {
+function toMatchBar(input: Pick<InternationalFillTxInput, "bar" | "feed">): MatchBar {
+  return {
     start: new Date(input.bar.startMs),
     open: input.bar.open,
     high: input.bar.high,
@@ -38,6 +43,10 @@ function matchUsOrderOnBar(
     volume: input.bar.volume,
     feed: input.feed,
   };
+}
+
+function matchUsOrderOnBar(order: OrderRow, input: { readonly bar: MatchBar; readonly rules: RuleSet }) {
+  if (order.type !== "LO" && order.type !== "MKT") return null;
   return matchInternationalOrder(
     {
       side: order.side as OrderSide,
@@ -46,8 +55,9 @@ function matchUsOrderOnBar(
       filledQuantity: order.filled_qty,
       limitPrice: order.limit_price,
       placedAt: order.placed_at,
+      matchedThrough: order.matched_through,
     },
-    matchBar,
+    input.bar,
     input.rules.us,
   );
 }
@@ -118,7 +128,14 @@ export async function commitInternationalFillTransaction(
     if (order === undefined || (order.status !== "open" && order.status !== "partially_filled")) {
       return { result: "closed", ...EMPTY_FILL_META };
     }
-    const matched = matchUsOrderOnBar(order, input);
+    const bar = toMatchBar(input);
+    const watermark = { placedAt: order.placed_at, matchedThrough: order.matched_through };
+    if (!isUnseenEligibleBar(watermark, bar)) {
+      // Started before the order (BR-182), or inside a window already matched from either stream (I4).
+      return { result: isEligibleBar(order.placed_at, bar) ? "duplicate" : "no_match", ...EMPTY_FILL_META };
+    }
+    await advanceOrderMatchedThrough(trx, { orderId: order.id, matchedThrough: usBarEnd(bar) });
+    const matched = matchUsOrderOnBar(order, { bar, rules: input.rules });
     if (matched === null) return { result: "no_match", ...EMPTY_FILL_META };
     return applyMatchedUsFill(trx, {
       userId: account.userId,

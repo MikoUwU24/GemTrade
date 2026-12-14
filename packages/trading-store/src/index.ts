@@ -66,6 +66,7 @@ export { postJournal, UnbalancedJournalError, type JournalDraft, type JournalKin
 export { closeOrder } from "./lifecycle.js";
 export { loadPriceLimits } from "./limits.js";
 export {
+  advanceOrderMatchedThrough,
   findOrderByClientId,
   findOrderWithFills,
   insertFill,
@@ -74,7 +75,7 @@ export {
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
   listOpenOrderIdsOnInactiveInstruments,
-  listOpenUsOrderIds,
+  listOpenUsOrders,
   listOrders,
   listUnfilledMarketOrderIds,
   lockAccountOrder,
@@ -83,6 +84,7 @@ export {
   type FillRow,
   type NewFill,
   type NewOrder,
+  type OpenUsOrder,
   type OrderRow,
 } from "./orders.js";
 export {

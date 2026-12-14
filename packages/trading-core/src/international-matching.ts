@@ -9,6 +9,9 @@ const ONE_BIGINT = 1n;
 
 export type BarFeed = "iex" | "sip";
 
+/** 1-minute IEX bars (realtime symbols) and 15-minute SIP bars (delayed symbols). */
+export const US_BAR_DURATION_MS: Readonly<Record<BarFeed, number>> = { iex: 60_000, sip: 900_000 };
+
 export interface MatchBar {
   readonly start: Date;
   readonly open: number;
@@ -25,6 +28,8 @@ export interface PendingUsOrder {
   readonly filledQuantity: number;
   readonly limitPrice: number | null;
   readonly placedAt: Date;
+  /** End of the last bar this order was matched against, from either stream (`orders.matched_through`). */
+  readonly matchedThrough?: Date | null;
 }
 
 export interface InternationalFillDraft {
@@ -35,6 +40,24 @@ export interface InternationalFillDraft {
 /** BR-182: only bars that start at or after the order time. */
 export function isEligibleBar(placedAt: Date, bar: Pick<MatchBar, "start">): boolean {
   return bar.start.getTime() >= placedAt.getTime();
+}
+
+export function usBarEnd(bar: Pick<MatchBar, "start" | "feed">): Date {
+  return new Date(bar.start.getTime() + US_BAR_DURATION_MS[bar.feed]);
+}
+
+/**
+ * BR-182 plus the order's watermark: each moment of the session is matched at most once, from
+ * whichever stream delivers it first, so a class switch between the 1m and 15m streams neither
+ * counts a window twice nor drops it.
+ */
+export function isUnseenEligibleBar(
+  order: Pick<PendingUsOrder, "placedAt" | "matchedThrough">,
+  bar: Pick<MatchBar, "start">,
+): boolean {
+  if (!isEligibleBar(order.placedAt, bar)) return false;
+  const matchedThrough = order.matchedThrough ?? null;
+  return matchedThrough === null || bar.start.getTime() >= matchedThrough.getTime();
 }
 
 /** BR-185: per-bar cap, IEX volume scaled by the configured factor. */
@@ -86,7 +109,7 @@ export function matchInternationalOrder(
   bar: MatchBar,
   rules: UsRules,
 ): InternationalFillDraft | null {
-  if (!isEligibleBar(order.placedAt, bar)) {
+  if (!isUnseenEligibleBar(order, bar)) {
     return null;
   }
   const remaining = order.quantity - order.filledQuantity;

@@ -33,7 +33,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
-import { readMarketStatus, readSymbolFreshnessClass } from "../market/freshness.js";
+import { readSymbolFreshnessClass, readUsMarketStatus } from "../market/freshness.js";
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
@@ -128,7 +128,7 @@ async function assertUsBasketForBuy(db: Kysely<DB>, symbol: string, side: OrderS
 function assertUsHealthGates(input: {
   readonly symbol: string;
   readonly phase: Awaited<ReturnType<typeof marketPhase>>;
-  readonly marketStatus: Awaited<ReturnType<typeof readMarketStatus>>;
+  readonly marketStatus: Awaited<ReturnType<typeof readUsMarketStatus>>;
   readonly freshnessClass: Awaited<ReturnType<typeof readSymbolFreshnessClass>>;
 }): void {
   if (input.phase !== "CONT") {
@@ -161,7 +161,7 @@ async function loadInternationalOrderContext(
   const [rules, phase, marketStatus, freshnessClass, latestPrice] = await Promise.all([
     deps.rules.forDate(tradingDate),
     marketPhase({ db: deps.db, redis: deps.redis, log: deps.log }, { market: "us", exchange: instrument.exchange, now }),
-    readMarketStatus(deps.redis, "us", deps.log),
+    readUsMarketStatus({ db: deps.db, redis: deps.redis, log: deps.log }, now),
     readSymbolFreshnessClass(deps.redis, instrument.symbol, deps.log),
     deps.db.selectFrom("latest_prices").select("close").where("symbol", "=", instrument.symbol).executeTakeFirst(),
   ]);

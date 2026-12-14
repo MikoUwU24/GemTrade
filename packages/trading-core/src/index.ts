@@ -46,13 +46,17 @@ export {
 export {
   barFillCap,
   isEligibleBar,
+  isUnseenEligibleBar,
   marketFillPrice,
   matchInternationalOrder,
+  US_BAR_DURATION_MS,
+  usBarEnd,
   type BarFeed,
   type InternationalFillDraft,
   type MatchBar,
   type PendingUsOrder,
 } from "./international-matching.js";
+export { deriveMarketStatus, isFeedStale, type SessionBounds, US_DEGRADED_AFTER_MS } from "./market-health.js";
 export {
   estimateUsBuyHold,
   internationalPolicy,

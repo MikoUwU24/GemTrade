@@ -2,9 +2,10 @@ import { type Market, MARKET_TIME_ZONE } from "@gemtrade/contracts";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import {
   closeOrder,
+  listOpenOrderIds,
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
-  listOpenUsOrderIds,
+  listOpenUsOrders,
   loadMarketSessionWindow,
   lockAccount,
   lockOrder,
@@ -13,6 +14,7 @@ import {
 
 import { publishOrderChanged } from "../publish.js";
 import type { MatcherDeps } from "./matcher-deps.js";
+import { isRealtimeUsSymbol, isUsSessionDegraded } from "./us-freshness.js";
 
 export const EXPIRY_GRACE_MS = 15_000;
 
@@ -77,40 +79,106 @@ export async function expireStaleOrders(
   return count;
 }
 
+/** C1: a delayed symbol's last 15-minute bar is due by `closes_at + 30 min` at the latest. */
+export const US_DELAYED_EXPIRY_AFTER_CLOSE_MS = 1_800_000;
+
+/**
+ * Where the US close-expiry clock stands for a session:
+ * - `before_close`: nothing expires yet.
+ * - `deferred_degraded`: the session is degraded (BR-176); every pending US order is kept until its
+ *   last bar arrives (back-fill) or the US date rolls over (`expireStaleOrders`).
+ * - `realtime_only`: from `closes_at + grace`, orders on realtime symbols expire (R14).
+ * - `all`: from `closes_at + 30 min + grace`, every remaining order of the session expires.
+ */
+export type UsExpiryStage = "before_close" | "deferred_degraded" | "realtime_only" | "all";
+
 export interface ExpireUsOrdersOptions {
   readonly now?: Date;
   readonly session?: MarketSessionWindow | null;
   readonly graceMs?: number;
 }
 
+export interface UsExpiryResult {
+  readonly stage: UsExpiryStage;
+  readonly expired: number;
+}
+
+async function usExpiryStage(
+  deps: MatcherDeps,
+  input: { readonly now: Date; readonly session: MarketSessionWindow; readonly graceMs: number },
+): Promise<UsExpiryStage> {
+  const closeMs = input.session.closesAt.getTime() + input.graceMs;
+  if (input.now.getTime() < closeMs) return "before_close";
+  if (await isUsSessionDegraded(deps, { session: input.session, now: input.now })) return "deferred_degraded";
+  return input.now.getTime() >= closeMs + US_DELAYED_EXPIRY_AFTER_CLOSE_MS ? "all" : "realtime_only";
+}
+
+async function selectExpiringUsOrders(
+  deps: MatcherDeps,
+  input: { readonly stage: UsExpiryStage; readonly usTradingDate: string },
+): Promise<string[]> {
+  const open = await listOpenUsOrders(deps.db, input.usTradingDate);
+  if (input.stage === "all") return open.map((order) => order.id);
+  const realtimeBySymbol = new Map<string, boolean>();
+  const expiring: string[] = [];
+  for (const order of open) {
+    let realtime = realtimeBySymbol.get(order.symbol);
+    if (realtime === undefined) {
+      realtime = await isRealtimeUsSymbol(deps, order.symbol);
+      realtimeBySymbol.set(order.symbol, realtime);
+    }
+    if (realtime) expiring.push(order.id);
+  }
+  return expiring;
+}
+
 /**
- * Expires every open US order for today (including orders whose symbol is `lost`) once the
- * injected clock reaches `trading_calendar.closes_at + graceMs` for `market = 'us'` (including early closes).
+ * Expires US orders of today's session (`trading_calendar` market `us`, early closes included) by the
+ * stages of `UsExpiryStage`: realtime symbols at the close, delayed symbols once their last bar was
+ * matched (see `expireUsOrdersAfterLastBar`) or 30 minutes after the close, nothing while degraded.
  */
 export async function expireUsOrdersIfClosed(
   deps: MatcherDeps,
   options: ExpireUsOrdersOptions = {},
-): Promise<number> {
+): Promise<UsExpiryResult> {
   const now = options.now ?? deps.now();
   const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
   const session =
     options.session !== undefined
       ? options.session
       : await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: usTradingDate });
-  const graceMs = options.graceMs ?? 0;
-  if (session === null || now.getTime() < session.closesAt.getTime() + graceMs) {
-    return 0;
-  }
-  const ids = await listOpenUsOrderIds(deps.db, usTradingDate);
+  if (session === null) return { stage: "before_close", expired: 0 };
+  const stage = await usExpiryStage(deps, { now, session, graceMs: options.graceMs ?? 0 });
+  if (stage === "before_close" || stage === "deferred_degraded") return { stage, expired: 0 };
+
+  const ids = await selectExpiringUsOrders(deps, { stage, usTradingDate });
   const pinnedDeps: MatcherDeps = { ...deps, now: () => now };
-  let count = 0;
+  let expired = 0;
   for (const orderId of ids) {
-    if (await expireOrder(pinnedDeps, orderId)) {
-      count += 1;
-    }
+    if (await expireOrder(pinnedDeps, orderId)) expired += 1;
   }
-  if (count > 0) {
-    deps.log.info({ usTradingDate, closesAt: session.closesAt.toISOString(), count }, "expired US orders at session close");
+  if (expired > 0) {
+    deps.log.info({ usTradingDate, closesAt: session.closesAt.toISOString(), stage, count: expired }, "expired US orders after the close");
   }
-  return count;
+  return { stage, expired };
+}
+
+/**
+ * C1 / BR-187: once the bar that ends at `closes_at` has been matched for a symbol, no eligible bar is
+ * left, so the symbol's still-open orders of that session expire (whatever the market status).
+ */
+export async function expireUsOrdersAfterLastBar(
+  deps: MatcherDeps,
+  input: { readonly symbol: string; readonly tradingDate: string; readonly barEnd: Date },
+): Promise<number> {
+  const session = await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: input.tradingDate });
+  if (session === null || input.barEnd.getTime() < session.closesAt.getTime()) return 0;
+  let expired = 0;
+  for (const orderId of await listOpenOrderIds(deps.db, { symbol: input.symbol, tradingDate: input.tradingDate })) {
+    if (await expireOrder(deps, orderId)) expired += 1;
+  }
+  if (expired > 0) {
+    deps.log.info({ symbol: input.symbol, tradingDate: input.tradingDate, count: expired }, "expired US orders after the session's last bar");
+  }
+  return expired;
 }

@@ -100,20 +100,36 @@ export async function listOpenOrderIdsBefore(
   return rows.map((row) => row.id);
 }
 
-export async function listOpenUsOrderIds(
+export interface OpenUsOrder {
+  readonly id: string;
+  readonly symbol: string;
+}
+
+export async function listOpenUsOrders(
   db: Kysely<DB>,
   throughTradingDate: string,
-): Promise<string[]> {
-  const rows = await db
+): Promise<OpenUsOrder[]> {
+  return db
     .selectFrom("orders")
     .innerJoin("instruments", "instruments.symbol", "orders.symbol")
-    .select("orders.id")
+    .select(["orders.id", "orders.symbol"])
     .where("instruments.market", "=", "us")
     .where("orders.trading_date", "<=", throughTradingDate)
     .where("orders.status", "in", [...OPEN_STATUSES])
     .orderBy("orders.placed_at", "asc")
     .execute();
-  return rows.map((row) => row.id);
+}
+
+/** I4: records the end of the last US bar the locked order was matched against (either stream). */
+export async function advanceOrderMatchedThrough(
+  trx: Transaction<DB>,
+  input: { readonly orderId: string; readonly matchedThrough: Date },
+): Promise<void> {
+  await trx
+    .updateTable("orders")
+    .set({ matched_through: input.matchedThrough })
+    .where("id", "=", input.orderId)
+    .execute();
 }
 
 export async function listOpenOrderIdsOnInactiveInstruments(db: Kysely<DB>): Promise<string[]> {

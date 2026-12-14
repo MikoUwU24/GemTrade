@@ -1,6 +1,6 @@
-import { type FreshnessClass, freshnessClassSchema } from "@gemtrade/contracts";
+import { type FreshnessClass, freshnessClassSchema, marketStatusValueSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import type { BarFeed } from "@gemtrade/trading-core";
+import { type BarFeed, isFeedStale, type SessionBounds } from "@gemtrade/trading-core";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
@@ -8,8 +8,16 @@ import type { WorkerLogger } from "../publish.js";
 import type { BarStreamKind } from "./bar-stream.js";
 
 const US_REALTIME_GROUP = "US_REALTIME";
+const US_STATUS_KEY = "market:us:status";
+const US_LAST_OK_KEY = "market:us:last_ok";
 
 type FreshnessLookup = FreshnessClass | "invalid" | null;
+
+interface FreshnessDeps {
+  readonly db: Kysely<DB>;
+  readonly redis: Pick<Redis, "hget">;
+  readonly log: WorkerLogger;
+}
 
 async function readFreshnessClass(
   redis: Pick<Redis, "hget">,
@@ -35,13 +43,14 @@ async function isUsRealtimeMember(db: Kysely<DB>, symbol: string): Promise<boole
 }
 
 /**
- * Decides the matching feed (`iex` for 1m realtime, `sip` for 15m delayed) or `null` to skip.
- * - `lost` or malformed freshness -> skip on both streams (RF7: no fill, no expiry before close).
- * - `1m` stream -> `iex` iff realtime (`fresh:{sym}.class === "realtime"`, or absent & in `US_REALTIME`).
- * - `15m` stream -> `sip` iff delayed (`fresh:{sym}.class === "delayed"`, or absent & not in `US_REALTIME`).
+ * Decides the matching feed of a US bar, or `null` to skip it.
+ * - `lost` or malformed freshness -> skip on both streams (RF7: no fill).
+ * - otherwise the stream sets the feed: `1m` -> `iex`, `15m` -> `sip`. The class does not route
+ *   bars any more: each order's `matched_through` watermark (I4) makes sure a window delivered by
+ *   both streams around a class switch is matched once, and that neither stream's bars are dropped.
  */
 export async function resolveUsBarFeed(
-  deps: { readonly db: Kysely<DB>; readonly redis: Pick<Redis, "hget">; readonly log: WorkerLogger },
+  deps: FreshnessDeps,
   input: { readonly symbol: string; readonly streamKind: BarStreamKind },
 ): Promise<BarFeed | null> {
   const freshnessClass = await readFreshnessClass(deps.redis, input.symbol, deps.log);
@@ -52,15 +61,42 @@ export async function resolveUsBarFeed(
     );
     return null;
   }
-  if (freshnessClass === "invalid") {
+  if (freshnessClass === "invalid") return null;
+  return input.streamKind === "1m" ? "iex" : "sip";
+}
+
+/**
+ * True when the symbol's orders match on 1m bars and so expire at the close (R14): class `realtime`,
+ * or no usable class and a member of `US_REALTIME`. Everything else waits for its 15-minute bars.
+ */
+export async function isRealtimeUsSymbol(deps: FreshnessDeps, symbol: string): Promise<boolean> {
+  const freshnessClass = await readFreshnessClass(deps.redis, symbol, deps.log);
+  if (freshnessClass === "realtime") return true;
+  if (freshnessClass === "delayed") return false;
+  return isUsRealtimeMember(deps.db, symbol);
+}
+
+function parseIsoInstant(raw: string | null, log: WorkerLogger): Date | null {
+  if (raw === null) return null;
+  const ms = Date.parse(raw);
+  if (Number.isNaN(ms)) {
+    log.warn({ key: US_LAST_OK_KEY, raw }, "malformed market:us:last_ok in Valkey; treating as missing");
     return null;
   }
-  if (input.streamKind === "1m") {
-    if (freshnessClass === "realtime") return "iex";
-    if (freshnessClass === "delayed") return null;
-    return (await isUsRealtimeMember(deps.db, input.symbol)) ? "iex" : null;
-  }
-  if (freshnessClass === "delayed") return "sip";
-  if (freshnessClass === "realtime") return null;
-  return (await isUsRealtimeMember(deps.db, input.symbol)) ? null : "sip";
+  return new Date(ms);
+}
+
+/**
+ * BR-176 for the expiry clock: the session is degraded when `ingest-us` said so, or when
+ * `market:us:last_ok` shows 30 minutes of silence in session time (a dead producer writes nothing).
+ */
+export async function isUsSessionDegraded(
+  deps: { readonly redis: Pick<Redis, "mget">; readonly log: WorkerLogger },
+  input: { readonly session: SessionBounds; readonly now: Date },
+): Promise<boolean> {
+  const [rawStatus, rawLastOk] = await deps.redis.mget(US_STATUS_KEY, US_LAST_OK_KEY);
+  const status = marketStatusValueSchema.safeParse(rawStatus);
+  if (status.success && status.data === "degraded") return true;
+  const lastOk = parseIsoInstant(rawLastOk ?? null, deps.log);
+  return isFeedStale({ lastOk, session: input.session, at: input.now });
 }

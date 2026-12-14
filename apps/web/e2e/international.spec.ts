@@ -116,6 +116,8 @@ async function seedValkeyMarketData(): Promise<void> {
   await valkeyCommands(
     [
       ["SET", "market:us:status", "open"],
+      // The API derives degraded from last_ok age (BR-176, I3); the replay has no live ingest-us.
+      ["SET", "market:us:last_ok", CLOCK_MARKET_ORDER],
       ["HSET", `fresh:${REALTIME_SYMBOL}`, "class", "realtime", "asOf", CLOCK_FX_EXCHANGE.replace(".000Z", "Z")],
       ["HSET", `fresh:${DELAYED_SYMBOL}`, "class", "delayed", "asOf", DELAYED_FRESH_AS_OF],
       ["HSET", `quote:${REALTIME_SYMBOL}`, "json", quoteJson(REALTIME_SYMBOL, REFERENCE_PRICE_CENTS, clockMs)],
@@ -164,7 +166,7 @@ test.afterAll(async () => {
   await valkeyCommands(
     [
       ["DEL", `quote:${REALTIME_SYMBOL}`, `quote:${DELAYED_SYMBOL}`, `fresh:${REALTIME_SYMBOL}`, `fresh:${DELAYED_SYMBOL}`],
-      ["DEL", "market:us:status", "md:bars:1m", "md:bars:15m"],
+      ["DEL", "market:us:status", "market:us:last_ok", "md:bars:1m", "md:bars:15m"],
     ],
     { db: VALKEY_DB },
   );

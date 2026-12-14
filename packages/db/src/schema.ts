@@ -603,6 +603,7 @@ export interface Orders {
   limit_price: number | null;
   margin_price: number | null;
   market: string;
+  matched_through: Timestamp | null;
   origin: Generated<string>;
   placed_at: Timestamp;
   qty: number;
