@@ -558,16 +558,16 @@ describe("POST /screener/export.csv — errors", () => {
 });
 
 describe("Screener international symbol isolation", () => {
-  it("POST /screener/run excludes non-VN instruments such as AAPL.US", async () => {
+  it("POST /screener/run excludes non-VN instruments such as a US stock", async () => {
     await db
       .insertInto("instruments")
-      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .values({ symbol: "S15SCRN.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
       .onConflict((oc) => oc.column("symbol").doNothing())
       .execute();
     await insertSnapshotRows(db, [
       {
         as_of: SNAPSHOT_DATE,
-        symbol: "AAPL.US",
+        symbol: "S15SCRN.US",
         exchange: "NASDAQ",
         kind: "stock",
         company_type: "normal",
@@ -583,10 +583,10 @@ describe("Screener international symbol isolation", () => {
     try {
       const response = await call("POST", RUN_PATH, { body: { conditions: [] } });
       expect(response.statusCode).toBe(HTTP.ok);
-      expect(response.json<ScreenResult>().rows.map((row) => row.symbol)).not.toContain("AAPL.US");
+      expect(response.json<ScreenResult>().rows.map((row) => row.symbol)).not.toContain("S15SCRN.US");
     } finally {
-      await sql`DELETE FROM gold.screener_snapshot WHERE symbol = 'AAPL.US'`.execute(db);
-      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+      await sql`DELETE FROM gold.screener_snapshot WHERE symbol = 'S15SCRN.US'`.execute(db);
+      await db.deleteFrom("instruments").where("symbol", "=", "S15SCRN.US").execute();
     }
   });
 });

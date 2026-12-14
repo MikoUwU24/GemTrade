@@ -82,10 +82,27 @@ def db_conn() -> Iterator[psycopg.Connection]:
                 f"refusing to TRUNCATE database {database_name!r}; expected {SAFE_DATABASE_NAME!r}"
             )
         conn.execute(TRUNCATE_SQL)
+        _DB_TOUCHED_URLS.add(url)
         yield conn
     finally:
         conn.rollback()
         conn.close()
+
+
+_DB_TOUCHED_URLS: set[str] = set()
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """Leave `gemtrade_test` as each test found it: rows a test committed (e.g. `AAPL.US` bars or
+    `fx_rates`) would otherwise leak into the TS `test:db` suites that share the database."""
+    del session, exitstatus
+    for url in _DB_TOUCHED_URLS:
+        with psycopg.connect(url, autocommit=False, connect_timeout=3) as conn:
+            row = conn.execute("SELECT current_database()").fetchone()
+            if row is None or row[0] != SAFE_DATABASE_NAME:
+                continue
+            conn.execute(TRUNCATE_SQL)
+            conn.commit()
 
 
 class FakeSource:
