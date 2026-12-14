@@ -58,3 +58,26 @@ Script `alpaca_probe.py/.json` (same folder). Key in `infra/.env` (`ALPACA_API_K
 4. Dividends need the ex-date + N fallback by default (no payment date from Yahoo).
 5. Session table per day with early closes.
 6. Delay measurement and Alpaca verification are owner follow-ups on a trading day.
+
+## Live checks
+
+Owner-only. The agent does not run these (lessons A): every row below stays "chưa kiểm" until the owner fills it in. File: `data/tests/live/test_us_sources_live.py` (marker `live`, excluded from `pnpm test` and CI by `addopts = "-m 'not live'"`).
+
+Preconditions: export `ALPACA_API_KEY` / `ALPACA_API_SECRET` from `infra/.env` (Alpaca tests skip without them; Yahoo tests need no key). The stream and delay checks also skip unless the US regular session is open, 09:35-15:55 ET = 21:35-02:55 VN in winter (22:35-03:55 VN in summer), on a weekday that is not a US holiday. Stop any running `ingestor --alpaca` first: the free plan allows one stream connection and a second one gets error 406.
+
+```
+uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s -k stream          # in session
+uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s -k "delay"          # in session
+uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s -k "rest or dotted or factor"
+uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s -k yahoo
+```
+
+| Check | Command filter | What it proves | Result | Date | Status |
+|---|---|---|---|---|---|
+| Stream | `-k stream` | auth, subscribe to AAPL and MSFT, at least 1 `b` bar within 3 min; bar has `T,S,o,h,l,c,v,t`, trades have `T,S,p,s,t`, bar time is a minute start and recent. Verifies the "unverified live" `stream_*.jsonl` fixtures | | | chưa kiểm |
+| REST SIP 15Min x 100 | `-k rest` | 100 symbols in one `bars()` call, at least 2 HTTP pages (pagination observed), at least 95 symbols with ordered, de-duplicated bars | | | chưa kiểm |
+| Dotted symbol | `-k dotted` | `BRK.B.US` maps to Alpaca `BRK.B` (bars returned) and to Yahoo `BRK-B` | | | chưa kiểm |
+| IEX factor | `-k factor` | per-symbol SIP daily volume / sum of IEX 1Min volume for 5 symbols on the previous day, printed and bounded 5..200 (input for BR-185; spike measured about 31 for AAPL) | | | chưa kiểm |
+| SIP delay | `-k delay` | latest 15Min SIP bar closes 0-45 min before now (request end is now minus 16 min, the free-plan limit) | | | chưa kiểm |
+| Yahoo FX | `-k yahoo_fx` | `EURUSD=X`, `GBPUSD=X`, `JPY=X` return 15m closes in a sane range, last one at most 4 days old | | | chưa kiểm |
+| Yahoo `^GSPC` | `-k yahoo_sp500` | daily closes, `America/New_York` exchange time zone, `BRK-B` resolves | | | chưa kiểm |

@@ -3,10 +3,12 @@
 import datetime
 
 from live.live_checks import (
+    US_TZ,
     ReceivedTick,
     lag_violations,
     side_coverage,
     trading_window_skip_reason,
+    us_session_skip_reason,
     volume_mismatches,
 )
 
@@ -65,3 +67,20 @@ def test_lag_over_limit_is_reported() -> None:
 def test_side_coverage_needs_buys_and_sells() -> None:
     assert side_coverage([_tick(1, 10, side=Side.B), _tick(2, 10, side=Side.S)]) == set()
     assert side_coverage([_tick(1, 10, side=Side.B), _tick(2, 10, side=Side.U)]) == {Side.S}
+
+
+def _et(day: int, hour: int, minute: int) -> datetime.datetime:
+    # 2026-12-14 is a Monday, 2026-12-12 a Saturday (EST, UTC-5).
+    return datetime.datetime(2026, 12, day, hour, minute, tzinfo=US_TZ)
+
+
+def test_us_session_window_is_the_regular_session_with_margins() -> None:
+    assert us_session_skip_reason(_et(14, 9, 35)) is None
+    assert us_session_skip_reason(_et(14, 15, 54)) is None
+    for outside in (_et(14, 9, 30), _et(14, 15, 55), _et(14, 20, 0)):
+        reason = us_session_skip_reason(outside)
+        assert reason is not None
+        assert "09:35-15:55 ET" in reason
+    weekend = us_session_skip_reason(_et(12, 11, 0))
+    assert weekend is not None
+    assert "weekend" in weekend
