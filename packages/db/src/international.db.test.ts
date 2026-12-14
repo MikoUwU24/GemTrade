@@ -12,6 +12,8 @@ const SYSTEM_ACCOUNT_ID = "00000000-0000-0000-0000-000000000000";
 const TEST_EMAIL = "main@international-schema.example";
 const VN_SYMBOL = "ZZIVN";
 const US_SYMBOL = "ZZIUS.US";
+const UNMARKED_US_SYMBOL = "ZZIUM.US";
+const MISMARKED_VN_SYMBOL = "ZZIMV";
 const TEST_DATE = "2030-07-15";
 const TRADING_DATE = "2030-07-15";
 const CHECK_VIOLATION = { code: "23514" };
@@ -36,6 +38,7 @@ const SPLIT_DENOMINATOR = 1;
 
 let baseAccountId = "";
 let internationalAccountId = "";
+let derivativesAccountId = "";
 let journalCounter = 0;
 
 function nextKey(prefix: string): string {
@@ -94,7 +97,7 @@ async function cleanupFixture(): Promise<void> {
     await sql`DELETE FROM ohlcv_15m_delayed WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL})`.execute(database);
   }
   await sql`DELETE FROM orders WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL})`.execute(database);
-  await sql`DELETE FROM instruments WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL})`.execute(database);
+  await sql`DELETE FROM instruments WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL}, ${UNMARKED_US_SYMBOL}, ${MISMARKED_VN_SYMBOL})`.execute(database);
 }
 
 beforeAll(async () => {
@@ -125,6 +128,13 @@ beforeAll(async () => {
     RETURNING id
   `.execute(database);
   internationalAccountId = internationalResult.rows[0]!.id;
+
+  const derivativesAccount = await database
+    .insertInto("paper_accounts")
+    .values({ user_id: user.id, kind: "derivatives", initial_cash: BASE_INITIAL_CASH })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  derivativesAccountId = derivativesAccount.id;
 });
 
 afterAll(async () => {
@@ -224,6 +234,48 @@ describe("trading_calendar per market", () => {
       sql`
         INSERT INTO trading_calendar (market, date, is_trading_day, opens_at, closes_at, source)
         VALUES ('us', '2030-07-18', true, '2030-07-18T20:00:00Z', '2030-07-18T13:30:00Z', 'intl-schema-test')
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+});
+
+describe("ledger currency units on futures positions (A-M2)", () => {
+  it("rejects a currency unit in fut.position on a derivatives account", async () => {
+    for (const unit of ["USD", "EUR", "GBP", "JPY"]) {
+      await expect(
+        insertJournal(derivativesAccountId, "order_fill", [
+          { accountId: derivativesAccountId, bucket: "fut.position", unit, amount: ORDER_QTY },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit, amount: -ORDER_QTY },
+        ]),
+      ).rejects.toMatchObject(CHECK_VIOLATION);
+    }
+  });
+});
+
+describe("instruments market, currency and suffix agree (A-M1)", () => {
+  it("rejects a .US symbol that omits market, a VN symbol marked us, and a currency that does not match the market", async () => {
+    await expect(
+      sql`
+        INSERT INTO instruments (symbol, exchange, kind, price_scale)
+        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US})
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(
+      sql`
+        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+        VALUES (${MISMARKED_VN_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us', 'USD')
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(
+      sql`
+        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us', 'VND')
+      `.execute(database),
+    ).rejects.toMatchObject(CHECK_VIOLATION);
+    await expect(
+      sql`
+        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+        VALUES (${MISMARKED_VN_SYMBOL}, 'HOSE', 'stock', ${PRICE_SCALE_VN}, 'vn', 'USD')
       `.execute(database),
     ).rejects.toMatchObject(CHECK_VIOLATION);
   });
