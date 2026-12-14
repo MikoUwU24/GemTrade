@@ -267,6 +267,7 @@ class AlpacaIexStream:
         self._pending_trade_as_of: dict[str, datetime] = {}
         self._was_connected = False
         self._err_406_retries = 0
+        self._in_session_cache: tuple[datetime, bool] | None = None
 
     def _redact(self, text: str) -> str:
         cleaned = text
@@ -449,7 +450,11 @@ class AlpacaIexStream:
                     for bar in sorted(fetched.get(sym, ()), key=lambda b: b.ts):
                         bar_ts = bar.ts.astimezone(UTC)
                         # Only completed 1m bars belong in closed `ohlcv_1m` / `md:bars:1m`.
-                        if start_ts <= bar_ts and bar_ts + timedelta(minutes=1) <= now_utc:
+                        if (
+                            start_ts <= bar_ts
+                            and bar_ts + timedelta(minutes=1) <= now_utc
+                            and self._bar_in_session(bar_ts)
+                        ):
                             rows.append(
                                 Bar1mRow(
                                     sym,
@@ -521,9 +526,28 @@ class AlpacaIexStream:
                     self._err_406_retries = 0
                 logger.debug("Alpaca WS control frame: %s", item.get("T"))
 
+    def _bar_in_session(self, bar_start: datetime) -> bool:
+        """True when the bar starts inside a `trading_calendar` market `us` session (B2, R17).
+
+        Without a session lookup (unit tests) every bar is kept. One lookup per bar minute: the
+        30 symbols' bars of a minute arrive together.
+        """
+        if self._session_open_lookup is None:
+            return True
+        start_utc = bar_start.astimezone(UTC)
+        cached = self._in_session_cache
+        if cached is not None and cached[0] == start_utc:
+            return cached[1]
+        in_session = self._session_open_lookup(start_utc) is not None
+        self._in_session_cache = (start_utc, in_session)
+        return in_session
+
     def _handle_bar(self, item: Mapping[str, Any], now_utc: datetime) -> None:
         sym = from_alpaca(str(item["S"]))
         bar = parse_bar(item)
+        if not self._bar_in_session(bar.ts):
+            logger.debug("dropping %s IEX bar %s outside the regular session", sym, bar.ts)
+            return
         row = Bar1mRow(sym, bar.ts, bar.open, bar.high, bar.low, bar.close, bar.volume)
         self._store.upsert_bars_1m([row])
         self._publish_1m_bars([row], now_utc)

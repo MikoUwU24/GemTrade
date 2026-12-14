@@ -967,3 +967,44 @@ def test_stream_reconnects_when_the_quote_flusher_fails(valkey_us: redis.Redis) 
     stored = valkey_us.hget("quote:AAPL.US", "json")
     assert stored is not None
     assert Quote.model_validate_json(stored).px == 34100
+
+
+@pytest.mark.redis
+def test_stream_drops_bars_outside_the_regular_session(valkey_us: redis.Redis) -> None:
+    """C-F2 / B2 (R17): an IEX bar outside the session never reaches ohlcv_1m or md:bars:1m."""
+    opens_at = datetime(2026, 12, 11, 14, 30, tzinfo=UTC)
+    closes_at = datetime(2026, 12, 11, 21, 0, tzinfo=UTC)
+
+    def session_open_for(moment: datetime) -> datetime | None:
+        return opens_at if opens_at <= moment.astimezone(UTC) < closes_at else None
+
+    bar = {"T": "b", "S": "AAPL", "o": 340.0, "h": 341.0, "l": 339.5, "c": 340.5, "v": 100}
+    stop = asyncio.Event()
+    sock = FakeWebSocket(
+        _handshake(
+            [{**bar, "t": "2026-12-11T20:59:00Z"}],
+            [{**bar, "t": "2026-12-11T21:00:00Z"}],
+            [{**bar, "t": "2026-12-11T21:11:00Z"}],
+            [{**bar, "t": "2026-12-11T13:59:00Z"}],
+        ),
+        on_empty=stop.set,
+    )
+    store = InMemoryBarsStore()
+    stream = AlpacaIexStream(
+        "PK-TEST",
+        "SK-TEST",
+        symbols=["AAPL.US"],
+        rest_client=RecordingRestClient(),
+        store=store,
+        freshness=Freshness(valkey_us, session_window=_open_session),
+        valkey=valkey_us,
+        clock=lambda: datetime(2026, 12, 11, 20, 59, 30, tzinfo=UTC),
+        connect=FakeWsConnector([sock]),
+        sleep=asyncio.sleep,
+        session_open_lookup=session_open_for,
+    )
+    asyncio.run(stream.run(stop_event=stop))
+
+    in_session_ms = int(datetime(2026, 12, 11, 20, 59, tzinfo=UTC).timestamp() * 1000)
+    assert [row.ts for row in store.upserted] == [datetime(2026, 12, 11, 20, 59, tzinfo=UTC)]
+    assert [json.loads(f["b"])[0] for _, f in valkey_us.xrange(BARS_STREAM)] == [in_session_ms]
