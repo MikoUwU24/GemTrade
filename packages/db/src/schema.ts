@@ -709,16 +709,17 @@ export interface Seasons {
 }
 
 export interface SeasonStandings {
-  account_id: string;
+  account_id: string | null;
   date: string;
   eligible: boolean;
   fill_count: number;
+  id: Generated<number>;
   max_drawdown: Numeric;
   rank: number | null;
   season_id: string;
   symbol_count: number;
   twr: Numeric;
-  user_id: string;
+  user_id: string | null;
 }
 
 export interface Sessions {

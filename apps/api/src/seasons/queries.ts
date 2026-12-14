@@ -424,7 +424,7 @@ async function recomputeLatestSeasonStandings(
 
   const remaining = await trx
     .selectFrom("season_standings")
-    .select(["user_id", "twr", "max_drawdown"])
+    .select(["id", "user_id", "twr", "max_drawdown"])
     .where("season_id", "=", input.seasonId)
     .where("date", "=", latestDate)
     .where("eligible", "=", true)
@@ -432,24 +432,30 @@ async function recomputeLatestSeasonStandings(
     .execute();
 
   // Keep comparator in sync with data/src/gemtrade_data/jobs/season_standings.py:_rank_key
-  // (BR-93: highest TWR, smallest abs(max_drawdown), then user_id ascending).
+  // (BR-93: highest TWR, smallest abs(max_drawdown), then user_id ascending). A finished-season
+  // row anonymised by the BR-05 purge has no user_id and sorts after named rows on a full tie.
   const ordered = [...remaining].sort((left, right) => {
     const twrDiff = Number(right.twr) - Number(left.twr);
     if (twrDiff !== 0) return twrDiff;
     const ddDiff = Math.abs(Number(left.max_drawdown)) - Math.abs(Number(right.max_drawdown));
     if (ddDiff !== 0) return ddDiff;
-    return left.user_id.localeCompare(right.user_id);
+    return compareUserIds(left.user_id, right.user_id);
   });
 
   for (const [index, row] of ordered.entries()) {
     await trx
       .updateTable("season_standings")
       .set({ rank: index + 1 })
-      .where("season_id", "=", input.seasonId)
-      .where("date", "=", latestDate)
-      .where("user_id", "=", row.user_id)
+      .where("id", "=", row.id)
       .execute();
   }
+}
+
+function compareUserIds(left: string | null, right: string | null): number {
+  if (left === right) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return left.localeCompare(right);
 }
 
 const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;

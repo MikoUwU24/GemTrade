@@ -24,6 +24,7 @@ const BAR_CLOSE = 44_500;
 const BAR_VOL = 50_000;
 // 100 × 44.000 + 0,15% fee (6.600), held by the LO buy until it fills or is cancelled.
 const HOLD_100_AT_44000 = "4.406.600 đ";
+const HTTP_UNPROCESSABLE = 422;
 
 
 test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
@@ -159,6 +160,20 @@ test("buy fills live in the order book; selling at once shows the T+2 message", 
   await page.getByLabel("Giá").fill("45.000");
   await page.getByRole("button", { name: "Đặt lệnh" }).click();
   await expect(page.getByText(/cổ phiếu mua chờ về \(T\+2\)/)).toBeVisible();
+
+  // AT-S6-03: the ticket stops the sell before it leaves the browser, so send the same sell
+  // straight to the API to prove the server refuses unsettled shares too (BR-46).
+  const headers = { origin: WEB_ORIGIN, "content-type": "application/json" };
+  const accounts = (await (await page.request.get(`${WEB_ORIGIN}/api/v1/accounts`, { headers })).json()) as {
+    accounts: { id: string; kind: string }[];
+  };
+  const baseId = accounts.accounts.find((account) => account.kind === "base")!.id;
+  const sell = await page.request.post(`${WEB_ORIGIN}/api/v1/accounts/${baseId}/orders`, {
+    headers,
+    data: { clientOrderId: `e2e-t2-sell-${String(Date.now())}`, symbol: "FPT", side: "sell", type: "LO", quantity: 100, limitPrice: 45_000 },
+  });
+  expect(sell.status()).toBe(HTTP_UNPROCESSABLE);
+  expect(await sell.json()).toMatchObject({ code: "ORDER_POSITION_INSUFFICIENT" });
 });
 
 test("cancel releases the hold", async ({ page }) => {

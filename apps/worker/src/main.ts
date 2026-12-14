@@ -21,7 +21,7 @@ import {
   runTelegramBotSafely,
   startTelegramBot,
 } from "./notifier/telegram.js";
-import type { WorkerLogger } from "./publish.js";
+import { publishFxOrderChanged, type WorkerLogger } from "./publish.js";
 import { seedFuturesMarkBook } from "./risk/futures-mark-book.js";
 import { createRulesMemo } from "./rules-memo.js";
 
@@ -150,7 +150,7 @@ try {
         controller.signal,
       ),
       startFxLoop(
-        { db, now, log },
+        { db, now, log, publish: (event) => publishFxOrderChanged({ redis, event, log }) },
         { pollMs: DEFAULT_FX_POLL_MS, signal: controller.signal },
       ),
     );

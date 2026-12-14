@@ -460,6 +460,7 @@ export {
 export {
   adminSeasonEntriesResponseSchema,
   adminSeasonEntrySchema,
+  DELETED_USER_NICKNAME,
   disqualifyRequestSchema,
   LEADERBOARD_RANGES,
   leaderboardQuerySchema,

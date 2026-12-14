@@ -1,4 +1,4 @@
-import { type NotificationType, type OrderStatus, userEventSchema } from "@gemtrade/contracts";
+import { type FxOrderStatus, type NotificationType, type OrderStatus, userEventSchema } from "@gemtrade/contracts";
 import { publishNotification } from "@gemtrade/notification-store";
 import type { Redis } from "ioredis";
 
@@ -40,6 +40,21 @@ export async function publishOrderChanged(input: {
     await withPublishTimeout(input.redis.publish(`user:${input.userId}`, payload));
   } catch (error) {
     input.log.warn({ err: error, orderId: input.orderId }, "failed to publish order_changed");
+  }
+}
+
+export async function publishFxOrderChanged(input: {
+  readonly redis: Redis;
+  readonly event: { readonly userId: string | null; readonly orderId: string; readonly status: FxOrderStatus };
+  readonly log: WorkerLogger;
+}): Promise<void> {
+  const { userId, orderId, status } = input.event;
+  if (userId === null) return;
+  const payload = JSON.stringify(userEventSchema.parse({ evt: "fx_order_changed", id: orderId, status }));
+  try {
+    await withPublishTimeout(input.redis.publish(`user:${userId}`, payload));
+  } catch (error) {
+    input.log.warn({ err: error, orderId }, "failed to publish fx_order_changed");
   }
 }
 

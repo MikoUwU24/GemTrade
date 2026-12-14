@@ -19,7 +19,10 @@ const FX_EXPIRY_MS = FX_EXPIRY_MINUTES * MS_PER_MINUTE;
 const DUMMY_RATE = "1";
 
 type FxPair = keyof FxRates;
-type OrderOutcome = "filled" | "expired" | "pending" | "skipped";
+type SettledStatus = "filled" | "expired";
+type OrderOutcome =
+  | { readonly kind: SettledStatus; readonly userId: string | null }
+  | { readonly kind: "pending" | "skipped" };
 
 const PAIR_FOR_CURRENCY: Readonly<Record<Exclude<WalletCurrency, "USD">, FxPair>> = {
   EUR: "EURUSD",
@@ -27,10 +30,19 @@ const PAIR_FOR_CURRENCY: Readonly<Record<Exclude<WalletCurrency, "USD">, FxPair>
   JPY: "USDJPY",
 };
 
+/** A filled or expired FX order, reported after its transaction commits. */
+export interface FxOrderSettled {
+  readonly userId: string | null;
+  readonly orderId: string;
+  readonly status: SettledStatus;
+}
+
 export interface FxLoopDeps {
   readonly db: Kysely<DB>;
   readonly now: () => Date;
   readonly log: WorkerLogger;
+  /** Realtime fan-out (`fx_order_changed` on `user:{id}`); called only after the commit. */
+  readonly publish: (event: FxOrderSettled) => Promise<void>;
 }
 
 export interface FxLoopOptions {
@@ -47,6 +59,7 @@ export interface FxBatchSummary {
 
 interface ClaimedFxOrderRow extends FxOrderRow {
   readonly account_status: string;
+  readonly user_id: string | null;
 }
 
 interface EligibleRateMatch {
@@ -79,7 +92,8 @@ async function claimPendingOrder(
       f.filled_at,
       f.rate,
       f.amount_to,
-      a.status AS account_status
+      a.status AS account_status,
+      a.user_id
     FROM fx_orders f
     JOIN paper_accounts a ON a.id = f.account_id
     WHERE f.id = ${orderId}
@@ -130,7 +144,7 @@ async function settleMatchedOrder(
     readonly now: Date;
     readonly log: WorkerLogger;
   },
-): Promise<"filled" | "expired"> {
+): Promise<SettledStatus> {
   const from = input.order.from_currency as WalletCurrency;
   const to = input.order.to_currency as WalletCurrency;
   const quote = fxQuote(from, to, input.match.rates);
@@ -168,13 +182,13 @@ async function processSingleOrder(
 ): Promise<OrderOutcome> {
   return deps.db.transaction().execute(async (trx) => {
     const claimed = await claimPendingOrder(trx, orderId);
-    if (claimed === undefined) return "skipped";
+    if (claimed === undefined) return { kind: "skipped" };
     if (claimed.account_status !== "active") {
       deps.log.warn(
         { orderId: claimed.id, accountId: claimed.account_id, accountStatus: claimed.account_status },
         "skipping pending FX order for non-active account",
       );
-      return "pending";
+      return { kind: "pending" };
     }
 
     const expiresAt = new Date(claimed.placed_at.getTime() + FX_EXPIRY_MS);
@@ -188,12 +202,13 @@ async function processSingleOrder(
     if (match === null) {
       if (now.getTime() >= expiresAt.getTime()) {
         await releaseFxOrderInTx(trx, { order: claimed, status: "expired", now });
-        return "expired";
+        return { kind: "expired", userId: claimed.user_id };
       }
-      return "pending";
+      return { kind: "pending" };
     }
 
-    return settleMatchedOrder(trx, { order: claimed, match, now, log: deps.log });
+    const status = await settleMatchedOrder(trx, { order: claimed, match, now, log: deps.log });
+    return { kind: status, userId: claimed.user_id };
   });
 }
 
@@ -240,9 +255,12 @@ export async function processPendingFxOrders(
     for (const candidate of page) {
       try {
         const outcome = await processSingleOrder(deps, candidate.id, now);
-        if (outcome === "filled") filled += 1;
-        else if (outcome === "expired") expired += 1;
-        else if (outcome === "pending") pending += 1;
+        if (outcome.kind === "filled") filled += 1;
+        else if (outcome.kind === "expired") expired += 1;
+        else if (outcome.kind === "pending") pending += 1;
+        if (outcome.kind === "filled" || outcome.kind === "expired") {
+          await deps.publish({ userId: outcome.userId, orderId: candidate.id, status: outcome.kind });
+        }
       } catch (error) {
         deps.log.error({ err: error, orderId: candidate.id }, "failed to process pending FX order");
       }

@@ -19,14 +19,15 @@ from gemtrade_data.db.repo import upsert_daily_bars, upsert_instruments
 from gemtrade_data.domain import DailyBar, InstrumentInfo
 from gemtrade_data.jobs.financials_sync import DEFAULT_MAX_SYMBOLS, SyncOptions
 from gemtrade_data.orchestration import assets as assets_module
-from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
 from gemtrade_data.orchestration.assets import (
+    ACCOUNT_ASSETS,
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
     PREOPEN_ASSETS,
     SCREENER_ASSETS,
     SCREENER_GROUP,
 )
+from gemtrade_data.orchestration.assets import EOD_ASSETS as EOD_ASSET_DEFS
 from gemtrade_data.orchestration.checks import EOD_CHECKS
 from gemtrade_data.orchestration.definitions import defs
 
@@ -998,3 +999,34 @@ def test_us_ohlcv_1d_asset_invokes_sync_us_daily(
     assert mat.metadata["rows"].value == 12
     assert mat.metadata["status"].value == "success"
     assert mat.metadata["symbols_ok"].value == 2
+
+
+def test_account_purge_runs_daily_through_the_trading_jobs_endpoint() -> None:
+    """BR-05: deleted accounts are purged every day, weekends and holidays included, so no
+    account outlives the 7-day window by more than one day."""
+    schedule = defs.resolve_schedule_def("account_purge_schedule")
+    assert schedule.cron_schedule == "30 3 * * *"
+    assert schedule.execution_timezone == "Asia/Ho_Chi_Minh"
+    job = defs.resolve_job_def("account_purge")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "deleted_users_purge"
+    }
+    nightly = defs.resolve_job_def("nightly_eod")
+    assert "deleted_users_purge" not in {
+        key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
+    }
+
+
+@pytest.mark.db
+def test_deleted_users_purge_asset_calls_the_purge_job(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    db_conn.commit()
+    jobs = FakeTradingJobs()
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.trading_jobs = lambda: jobs  # type: ignore[attr-defined]
+    result = materialize(ACCOUNT_ASSETS, resources={"gemtrade": gemtrade}, raise_on_error=False)
+    assert result.success
+    assert jobs.calls == [("purge-deleted-users", RUN_TIME.date())]
+    recorded = {row[0] for row in db_conn.execute("SELECT job FROM job_runs").fetchall()}
+    assert "trading_purge_deleted_users" in recorded

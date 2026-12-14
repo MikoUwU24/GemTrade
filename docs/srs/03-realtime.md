@@ -154,7 +154,7 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `sys:session:us` | pub/sub | `us-ingestor` (`MarketSysBus`) | (chưa có) | `SourceSwitchEvent` của thị trường Mỹ; không phát lên `sys:session` nên client WS VN không nhận |
 | `md:bars:15m` | stream | `us-ingestor` (`DelayedBarBus`) | worker (group `matcher15`) | Nến 15 phút trễ của mã Mỹ (feed `sip`), `MAXLEN ~ 1.000.000` (`BARS_15M_STREAM_MAXLEN`); cùng dạng trường với `md:bars:1m` |
 | `bar15:{sym}` | pub/sub | `us-ingestor` | (chưa có consumer ở gateway/web) | `BarEvent` 15 phút của mã Mỹ trễ; kênh được `CHANNEL_PATTERN` cho phép |
-| `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
+| `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `fx_order_changed` (worker vòng đổi tiền, sau commit), `notification` |
 | `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
 | `delete_fail:{userId}` | counter | api auth | api auth | TTL 900 s |

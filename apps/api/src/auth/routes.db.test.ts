@@ -4,7 +4,6 @@ import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { API_PREFIX, buildApp } from "../app.js";
-import { purgeDeletedUsers } from "./purge.js";
 import { requireVerifiedUser } from "./session.js";
 import { FakeClock, FakeMailer, inertSubscriber } from "./test-support.js";
 
@@ -32,8 +31,6 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 const SESSION_IDLE_DAYS = 30;
 const NICKNAME_INTERVAL_DAYS = 30;
-const PURGE_AFTER_DAYS = 7;
-const STILL_RETAINED_DAYS = 6;
 const ALMOST_IDLE_DAYS = 29;
 const SETTLE_MS = 100;
 const TWO_SESSIONS = 2;
@@ -404,19 +401,6 @@ describe("account deletion", () => {
     expect(again.statusCode).toBe(HTTP.unauthorized);
     expect(again.json()).toMatchObject({ code: "INVALID_CREDENTIALS" });
   });
-
-  it("purges users deleted 7 days + 1 s ago and keeps those deleted 6 days ago", async () => {
-    await registerUser();
-    await registerUser(OTHER_EMAIL);
-    const now = clock.now();
-    const sevenDaysAndASecondAgo = new Date(now.getTime() - DAY_MS * PURGE_AFTER_DAYS - SECOND_MS);
-    await db.updateTable("users").set({ deleted_at: sevenDaysAndASecondAgo }).where("email", "=", EMAIL).execute();
-    await db.updateTable("users").set({ deleted_at: new Date(now.getTime() - DAY_MS * STILL_RETAINED_DAYS) })
-      .where("email", "=", OTHER_EMAIL).execute();
-    expect(await purgeDeletedUsers(db, now)).toBe(1);
-    const remaining = await db.selectFrom("users").select("email").where("email", "like", `%${EMAIL_DOMAIN}`).execute();
-    expect(remaining.map((user) => user.email)).toEqual([OTHER_EMAIL]);
-  });
 });
 
 describe("re-registration after deletion", () => {
@@ -549,49 +533,5 @@ describe("login lockout behind TRUST_PROXY (R-1)", () => {
     const next = await loginWithHeaders({ "x-forwarded-for": `192.0.2.201, ${REAL_CLIENT_IP}` }, PROXY_IP);
     expect(next.statusCode).toBe(HTTP.tooMany);
     expect(await redis.get(`login_fail:${EMAIL}:${REAL_CLIENT_IP}`)).toBe(String(MAX_FAILED_LOGINS + 1));
-  });
-});
-
-describe("purgeDeletedUsers with ledger activity", () => {
-  it("purgeDeletedUsers removes a user who placed an order", async () => {
-    await registerUser();
-    const userRow = await db.selectFrom("users").select("id").where("email", "=", EMAIL).executeTakeFirstOrThrow();
-    await db.updateTable("users").set({ email_verified_at: clock.now(), deleted_at: clock.now() }).where("id", "=", userRow.id).execute();
-    const account = await db
-      .insertInto("paper_accounts")
-      .values({ user_id: userRow.id, kind: "base", initial_cash: 1_000_000_000 })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    await db.transaction().execute(async (trx) => {
-      const journal = await trx
-        .insertInto("ledger_journals")
-        .values({
-          account_id: account.id,
-          kind: "account_open",
-          ref_type: "account",
-          ref_id: account.id,
-          trading_date: "2026-11-23",
-          occurred_at: clock.now(),
-          idempotency_key: `purge-test:${account.id}`,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await trx
-        .insertInto("ledger_postings")
-        .values([
-          { journal_id: journal.id, account_id: account.id, bucket: "cash.available", unit: "VND", amount: 100 },
-          { journal_id: journal.id, account_id: "00000000-0000-0000-0000-000000000000", bucket: "sys.capital", unit: "VND", amount: -100 },
-        ])
-        .execute();
-    });
-
-    const purgeWaitDays = 8;
-    const futureDate = new Date(clock.now().getTime() + purgeWaitDays * DAY_MS);
-    const purged = await purgeDeletedUsers(db, futureDate);
-    expect(purged).toBeGreaterThanOrEqual(1);
-    const remainingUser = await db.selectFrom("users").select("id").where("id", "=", userRow.id).executeTakeFirst();
-    expect(remainingUser).toBeUndefined();
-    const systemAccount = await db.selectFrom("paper_accounts").select("id").where("id", "=", "00000000-0000-0000-0000-000000000000").executeTakeFirst();
-    expect(systemAccount).toBeDefined();
   });
 });

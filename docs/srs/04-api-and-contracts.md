@@ -160,7 +160,7 @@ Luật chi tiết ở [05](05-accounts-watchlists.md).
 | `GET /accounts/:accountId/journal` | V | | 200 `JournalResponse` (`trips[]`, `openTrips[]`, `summary`, `notes[]`, `exportsLeftToday`) | 404 |
 | `PUT /accounts/:accountId/orders/:orderId/note` | V | `OrderNoteBody` (`reason`, `exitPlan` ≤ 2.000 ký tự, `tag` 1–40 hoặc `null`) | 200 `OrderNote` | 400, 404 |
 | `GET /accounts/:accountId/exports/:file` | V | `file` = `orders.csv` \| `fills.csv` \| `ledger.csv` | 200 `text/csv` UTF-8 BOM, `content-disposition: attachment; filename="gemtrade-<kind>-<id8>-p<periodNo>.csv"` | 404 (không trừ lượt), 429 `EXPORT_DAILY_LIMIT` (10/ngày VN) |
-| `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`, `apply-us-corporate-actions`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
+| `POST /internal/jobs/{name}` (worker `eod`) | `Authorization: Bearer <INTERNAL_JOBS_TOKEN>` | JSON `{"tradingDate": "YYYY-MM-DD"}` | 200 kết quả job (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `reconcile-ledger`, `mark-to-market`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`, `apply-us-corporate-actions`, `purge-deleted-users`); job Dagster đồng bộ quyền là `corporate_actions` (asset `corporate_actions_sync`) | 400, 401, 404, 409 `JOB_ALREADY_RUNNING` |
 
 ### Tài khoản quốc tế và đổi tiền (`apps/api/src/trading/{account-routes,fx-routes,international-account,fx-orders,place-order}.ts`, F-31, hook `requireVerifiedUser`)
 
@@ -283,7 +283,7 @@ Chi tiết backtest (`apps/api/src/backtest/{resolve-universe,queries}.ts`): ki�
 | `GET /seasons` | G | | 200 `SeasonList` (`{ seasons[] }`, có `status` suy ra bởi `seasonStatus`) | |
 | `GET /seasons/:id` | G | | 200 `Season` | 404 `NOT_FOUND` |
 | `POST /seasons/:id/entries` | V | | 201 `MeSeasonEntry` (tạo tài khoản thi đấu qua `createCompetitionAccount` và `season_entries` trong cùng transaction; chỉ khi `upcoming`, BR-92/95) | 401, 403, 404 `NOT_FOUND`, 409 `SEASON_REGISTRATION_CLOSED`/`SEASON_ALREADY_JOINED` |
-| `GET /seasons/:id/standings` | G (có phiên trả thêm `me`) | | 200 `SeasonStandingsResponse` (`asOf`, `standings[]`, `me`; mỗi dòng `StandingRow` chỉ gồm `rank`, `nickname`, `twr`, `maxDrawdown`, `fillCount`, `eligible` — không có `user_id`, email, vị thế hay mã). Header `Vary: Cookie`, `Cache-Control: public, max-age=300` (khách) hoặc `private, no-store` (đã đăng nhập) | 404 `NOT_FOUND` |
+| `GET /seasons/:id/standings` | G (có phiên trả thêm `me`) | | 200 `SeasonStandingsResponse` (`asOf`, `standings[]`, `me`; mỗi dòng `StandingRow` chỉ gồm `rank`, `nickname`, `twr`, `maxDrawdown`, `fillCount`, `eligible` — không có `user_id`, email, vị thế hay mã; dòng của người dùng đã bị xoá cứng hiện `nickname` = `DELETED_USER_NICKNAME` "Người dùng đã xóa", BR-05). Header `Vary: Cookie`, `Cache-Control: public, max-age=300` (khách) hoặc `private, no-store` (đã đăng nhập) | 404 `NOT_FOUND` |
 | `GET /seasons/:id/standings/:rank/orders` | G | `rank` ∈ `1..TOP_PUBLIC_RANKS` (10) | 200 `PublicSeasonOrdersResponse` (`{ seasonId, rank, orders[] }`, chỉ khi mùa `finished` và `1 <= rank <= 10`, BR-94) | 404 `NOT_FOUND` |
 | `GET /me/seasons` | A | | 200 `MeSeasonsResponse` (`{ entries[] }` gồm `accountId`, `seasonStatus`, `disqualifiedReason`) | 401 `UNAUTHENTICATED` |
 
@@ -426,7 +426,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `bar15:{SYM}`, 
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id, version?}` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` kèm `version`) |
+| `evt` | `{kind, id, version?}` (`watchlist_changed`, `order_changed`, `fx_order_changed`, `notification`, `chart_layout_changed` kèm `version`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
@@ -448,7 +448,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `bar15:{SYM}`, 
 | Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
 | JSON hỏng | `err bad_channel` "Malformed JSON" |
 
-Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` với `id` = mã và `version`).
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `fx_order_changed` với `status` ∈ `FX_ORDER_STATUSES`, `notification`, `chart_layout_changed` với `id` = mã và `version`).
 
 ## 6. Package contracts
 
@@ -466,7 +466,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `indicators.ts` | `INDICATOR_CATALOG`, `INDICATOR_IDS`, `indicatorParamsSchema` (phạm vi tham số, MACD `fast < slow`) |
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
 | `trading.ts` | `ACCOUNT_PURPOSES`, `accountPurposeSchema`, `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema` (gồm `purpose`, `seasonId`), `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
-| `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`, `apply-us-corporate-actions`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
+| `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`, `apply-us-corporate-actions`, `purge-deleted-users`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
 | `notifications.ts` | `NOTIFICATION_TYPES` (gồm `screen_changed` nhóm `alerts`, `backtest_done` nhóm `system`, `conditional_triggered` / `conditional_rejected` nhóm `orders`, `calendar_event` nhóm `calendar` — nhóm `calendar` mặc định tắt ở email/Telegram/Web Push, chỉ bật khi người dùng có hàng `notification_preferences` bật, `isDefaultOffCategory` trong `packages/notification-store/src/settings.ts`), `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 | `conditional-orders.ts` | `CONDITIONAL_ORDERS_ACTIVE_MAX = 50`, `CONDITIONAL_ORDER_TTL_SESSIONS = 30`, `CONDITIONAL_KINDS`, `CONDITIONAL_STATUSES`, `CONDITIONAL_CANCEL_REASONS`, `conditionalOrderCreateBodySchema`, `conditionalOrderSchema`, `conditionalOrdersResponseSchema`; `trading.ts` thêm `CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-"`, `conditionalLegSchema`, `orderExitsSchema` (`exits` trên `orderPlaceBodySchema`), `exitConditionalOrderIds` trên `orderSchema` |
 | `calendar.ts` | `CALENDAR_EVENT_KINDS`, `CALENDAR_SCOPES`, `CALENDAR_MAX_SPAN_DAYS = 62`, `calendarQuerySchema`, `calendarEventSchema`, `calendarEventsResponseSchema`, `calendarSpanDays`, `isCalendarRangeValid` |
@@ -507,7 +507,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API / Data worker, backtest | `backtest_runs` (`status`, `spec jsonb`, `resolved_symbols text[]`, `warnings text[]`, index `(status, created_at)` và `(user_id, created_at DESC)`), `backtest_results` (`run_id PK FK ON DELETE CASCADE`, `equity/trades/metrics jsonb`) | `20270426000001_backtests.sql` |
 | API, screener | `saved_screens` (`UNIQUE (user_id, name)`, `CHECK (char_length(name) BETWEEN 1 AND 80)`, `saved_screens_user_updated_idx`) | `20270405000001_saved_screens.sql` |
 | API, dashboard & settings | `user_settings` (`user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE`, `dashboard_layout jsonb`, `public_performance boolean NOT NULL DEFAULT false`, `updated_at`) | `20270419000001_user_settings.sql`, `20270503000002_user_settings_public_performance.sql` |
-| API / Data plane, seasons | `seasons` (`market IN ('vn')`, `ends_on > starts_on`, `cancelled_at`), `season_entries` (`PK (season_id, user_id)`, `UNIQUE (account_id)`, index `season_entries_user_id_idx`), `season_standings` (`PK (season_id, date, user_id)`, index `season_standings_user_id_idx`, `season_standings_account_id_idx`) | `20270503000001_seasons.sql` |
+| API / Data plane, seasons | `seasons` (`market IN ('vn')`, `ends_on > starts_on`, `cancelled_at`), `season_entries` (`PK (season_id, user_id)`, `UNIQUE (account_id)`, index `season_entries_user_id_idx`), `season_standings` (`PK id` identity, `UNIQUE (season_id, date, user_id)`, `user_id`/`account_id` nullable `ON DELETE SET NULL` cho dòng mùa đã kết thúc của người dùng bị xoá cứng (BR-05), index `season_standings_user_id_idx`, `season_standings_account_id_idx`) | `20270503000001_seasons.sql` |
 | API / Worker, lệnh điều kiện | `conditional_orders` (xem `07-trading.md` §3b; `orders.origin` thêm `'conditional'`) | `20270510000001_conditional_orders.sql` |
 | Worker, lịch | `calendar_reminders_sent` (`PK (user_id, event_key)`, `trading_date`, `ON DELETE CASCADE` theo `users`) | `20270510000003_calendar_reminders.sql` |
 | Data (news job) / API, tin tức | `news_sources` (cấu hình nguồn RSS: `region`, `feed_url` duy nhất `https://`, `language`, `enabled`, `consecutive_failures`, `last_fetched_at`, `last_error`; seed `vietstock-chung-khoan`, `vnexpress-kinh-doanh`), `news_items` (`url` duy nhất, `title_key` cho luật trùng 24 giờ, index `(region, published_at DESC, id DESC)`), `news_item_symbols` (`removed_at` khi admin gỡ), `news_tag_exclusions` (seed `VND`) | `20270517000001_news.sql` |

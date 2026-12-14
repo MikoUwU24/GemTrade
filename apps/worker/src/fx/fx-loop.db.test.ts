@@ -15,7 +15,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { silentLog, TEST_DATABASE_URL, waitUntil } from "../matcher/test-support.js";
-import { processPendingFxOrders, startFxLoop } from "./fx-loop.js";
+import { type FxOrderSettled, processPendingFxOrders, startFxLoop } from "./fx-loop.js";
 
 const DOMAIN = "wk-fx-s15.example";
 const TEST_SOURCE = "test-s15-fx-worker";
@@ -45,6 +45,7 @@ const ONE_JPY = 1;
 const EXPECTED_FILL_POSTINGS = 4;
 
 const db = createDb(TEST_DATABASE_URL);
+const noPublish = async (): Promise<void> => {};
 const dbSecond = createDb(TEST_DATABASE_URL);
 
 async function cleanupTestData(): Promise<void> {
@@ -177,7 +178,7 @@ describe("FX worker — RF11 next-rate fill & balanced ledger", () => {
       ])
       .execute();
 
-    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog })).toEqual({
+    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish: noPublish })).toEqual({
       filled: 1,
       expired: 0,
       pending: 0,
@@ -204,7 +205,7 @@ describe("FX worker — RF11 next-rate fill & balanced ledger", () => {
       { currency: "JPY", available: 0, held: 0 },
     ]);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
-    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog })).toEqual({
+    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish: noPublish })).toEqual({
       filled: 0,
       expired: 0,
       pending: 0,
@@ -232,14 +233,14 @@ describe("FX worker — RF11 cross-pair rates", () => {
       ])
       .execute();
 
-    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog })).toEqual({
+    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish: noPublish })).toEqual({
       filled: 0,
       expired: 0,
       pending: 1,
     });
 
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_18, rate: RATE_EURUSD_1_10, source: TEST_SOURCE }).execute();
-    expect(await processPendingFxOrders({ db, now: () => T_10_20, log: silentLog })).toEqual({
+    expect(await processPendingFxOrders({ db, now: () => T_10_20, log: silentLog, publish: noPublish })).toEqual({
       filled: 1,
       expired: 0,
       pending: 0,
@@ -273,7 +274,7 @@ describe("FX worker — RF11 round-trip spread", () => {
       placedAt: T_10_00,
     });
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_05, rate: RATE_EURUSD_1_25, source: TEST_SOURCE }).execute();
-    expect(await processPendingFxOrders({ db, now: () => T_10_07, log: silentLog })).toEqual({ filled: 1, expired: 0, pending: 0 });
+    expect(await processPendingFxOrders({ db, now: () => T_10_07, log: silentLog, publish: noPublish })).toEqual({ filled: 1, expired: 0, pending: 0 });
 
     const eurWallet = (await readWallets(db, accountId)).find((wallet) => wallet.currency === "EUR");
     expect(eurWallet).toEqual({ currency: "EUR", available: EXPECTED_ROUND_TRIP_EUR, held: 0 });
@@ -287,7 +288,7 @@ describe("FX worker — RF11 round-trip spread", () => {
       placedAt: T_10_10,
     });
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_15, rate: RATE_EURUSD_1_25, source: TEST_SOURCE }).execute();
-    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog })).toEqual({ filled: 1, expired: 0, pending: 0 });
+    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish: noPublish })).toEqual({ filled: 1, expired: 0, pending: 0 });
 
     const walletsAfterLeg2 = await readWallets(db, accountId);
     const usdFinal = walletsAfterLeg2.find((wallet) => wallet.currency === "USD")!;
@@ -312,8 +313,8 @@ describe("FX worker — RF11 expiry & degenerate zero-output", () => {
     });
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_00, rate: RATE_EURUSD_1_10, source: TEST_SOURCE }).execute();
 
-    expect(await processPendingFxOrders({ db, now: () => T_11_06_59, log: silentLog })).toEqual({ filled: 0, expired: 0, pending: 1 });
-    expect(await processPendingFxOrders({ db, now: () => T_11_07_00, log: silentLog })).toEqual({ filled: 0, expired: 1, pending: 0 });
+    expect(await processPendingFxOrders({ db, now: () => T_11_06_59, log: silentLog, publish: noPublish })).toEqual({ filled: 0, expired: 0, pending: 1 });
+    expect(await processPendingFxOrders({ db, now: () => T_11_07_00, log: silentLog, publish: noPublish })).toEqual({ filled: 0, expired: 1, pending: 0 });
 
     const row = await db.selectFrom("fx_orders").selectAll().where("id", "=", orderId).executeTakeFirstOrThrow();
     expect(row).toMatchObject({ status: "expired", filled_at: null, amount_to: null, rate: null });
@@ -334,7 +335,7 @@ describe("FX worker — RF11 expiry & degenerate zero-output", () => {
     });
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_11_10_00, rate: RATE_EURUSD_1_10, source: TEST_SOURCE }).execute();
 
-    expect(await processPendingFxOrders({ db, now: () => T_11_15_00, log: silentLog })).toEqual({ filled: 0, expired: 1, pending: 0 });
+    expect(await processPendingFxOrders({ db, now: () => T_11_15_00, log: silentLog, publish: noPublish })).toEqual({ filled: 0, expired: 1, pending: 0 });
     const lateRow = await db.selectFrom("fx_orders").select("status").where("id", "=", lateOrderId).executeTakeFirstOrThrow();
     expect(lateRow.status).toBe("expired");
     expect(await reconcileAccount(db, accountId)).toEqual([]);
@@ -356,7 +357,7 @@ describe("FX worker — degenerate zero-output expiry", () => {
     await db.insertInto("fx_rates").values({ pair: "USDJPY", ts: T_10_15, rate: RATE_USDJPY_150, source: TEST_SOURCE }).execute();
 
     const warn = vi.fn();
-    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: { ...silentLog, warn } })).toEqual({
+    expect(await processPendingFxOrders({ db, now: () => T_10_16, log: { ...silentLog, warn }, publish: noPublish })).toEqual({
       filled: 0,
       expired: 1,
       pending: 0,
@@ -387,8 +388,8 @@ describe("FX worker — concurrency & loop lifecycle", () => {
     await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_15, rate: RATE_EURUSD_1_10, source: TEST_SOURCE }).execute();
 
     const [first, second] = await Promise.all([
-      processPendingFxOrders({ db, now: () => T_10_16, log: silentLog }),
-      processPendingFxOrders({ db: dbSecond, now: () => T_10_16, log: silentLog }),
+      processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish: noPublish }),
+      processPendingFxOrders({ db: dbSecond, now: () => T_10_16, log: silentLog, publish: noPublish }),
     ]);
 
     expect(first.filled + second.filled).toBe(1);
@@ -418,7 +419,7 @@ describe("FX worker — startFxLoop lifecycle", () => {
 
     const controller = new AbortController();
     const loopPromise = startFxLoop(
-      { db, now: () => T_10_16, log: silentLog },
+      { db, now: () => T_10_16, log: silentLog, publish: noPublish },
       { pollMs: LOOP_POLL_MS, signal: controller.signal },
     );
 
@@ -430,5 +431,33 @@ describe("FX worker — startFxLoop lifecycle", () => {
     controller.abort();
     await loopPromise;
     expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("FX worker — realtime fx_order_changed after commit", () => {
+  async function userIdOf(accountId: string): Promise<string> {
+    const row = await db.selectFrom("paper_accounts").select("user_id").where("id", "=", accountId).executeTakeFirstOrThrow();
+    return row.user_id!;
+  }
+
+  it("reports a filled and an expired order with the owner's user id, and nothing for a pending one", async () => {
+    const accountId = await createInternationalAccount("rt-events", T_10_00);
+    const userId = await userIdOf(accountId);
+    const filledId = await seedPendingFxOrder({ accountId, clientOrderId: "rt-fill-1", from: "USD", to: "EUR", amount: EXCHANGE_USD_CENTS, placedAt: T_10_07 });
+    const expiringId = await seedPendingFxOrder({ accountId, clientOrderId: "rt-exp-1", from: "USD", to: "JPY", amount: EXCHANGE_USD_CENTS, placedAt: T_10_05 });
+    await db.insertInto("fx_rates").values({ pair: "EURUSD", ts: T_10_15, rate: RATE_EURUSD_1_10, source: TEST_SOURCE }).execute();
+    const published: FxOrderSettled[] = [];
+    const publish = async (event: FxOrderSettled): Promise<void> => {
+      published.push(event);
+    };
+
+    await processPendingFxOrders({ db, now: () => T_10_16, log: silentLog, publish });
+    expect(published).toEqual([{ userId, orderId: filledId, status: "filled" }]);
+
+    await processPendingFxOrders({ db, now: () => T_11_10_00, log: silentLog, publish });
+    expect(published).toEqual([
+      { userId, orderId: filledId, status: "filled" },
+      { userId, orderId: expiringId, status: "expired" },
+    ]);
   });
 });

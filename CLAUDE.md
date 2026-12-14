@@ -45,7 +45,7 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - Prices are integer cents (`price_scale 2`) and international money is the wallet's minor unit (cents, pence, yen); international wallets project into `wallet_balances`, not `cash_balances`.
 - US prices need `ALPACA_API_KEY` / `ALPACA_API_SECRET` (`infra/.env`); without them `ingest-us` skips the delayed poll. The free Alpaca plan allows one stream connection, so stop `us-ingestor` before running `-m live` tests. `pnpm realtime:up` does not start `us-ingestor`.
 - New migrations `20270607000001…09` (market columns, ledger units, `ohlcv_15m_delayed`, `fx_*`, `wallet_balances`) are not applied to an existing dev DB: run `pnpm db:migrate`, then `gemtrade-data build-calendar --market us` and `seed-international --market us`.
-- Alpaca stream field mapping, the real SIP delay and the IEX factor (31) are unverified live (`docs/superpowers/notes/s15-international-spike.md`, "chưa kiểm"). FX fills publish no realtime event.
+- Alpaca stream field mapping, the real SIP delay and the IEX factor (31) are unverified live (`docs/superpowers/notes/s15-international-spike.md`, "chưa kiểm").
 - Run the `data` pytest suite alone: concurrent runs deadlock on the shared `gemtrade_test` database.
 
 ## Working norms with this user

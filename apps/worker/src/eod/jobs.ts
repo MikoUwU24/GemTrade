@@ -15,6 +15,7 @@ import { publishOrderChanged } from "../publish.js";
 import { runCalendarReminders } from "./calendar-reminders.js";
 import { runExpireConditionalOrders } from "./expire-conditional.js";
 import { expireInactiveInstrumentOrders } from "./expire-instruments.js";
+import { runPurgeDeletedUsers } from "./purge-deleted-users.js";
 import { runScreenDiff } from "./screen-diff.js";
 
 export type EodJob = (tradingDate: string) => Promise<InternalJobResult>;
@@ -153,5 +154,6 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["expire-conditional-orders"]: (tradingDate) => runExpireConditionalOrders(deps, tradingDate),
     ["calendar-reminders"]: (tradingDate) => runCalendarReminders(deps, tradingDate),
     ["apply-us-corporate-actions"]: (tradingDate) => runUsCorporateActions(deps, tradingDate),
+    ["purge-deleted-users"]: (tradingDate) => runPurgeDeletedUsers(deps, tradingDate),
   };
 }

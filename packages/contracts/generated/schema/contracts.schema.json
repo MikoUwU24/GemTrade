@@ -593,7 +593,8 @@
             "screen-diff",
             "expire-conditional-orders",
             "calendar-reminders",
-            "apply-us-corporate-actions"
+            "apply-us-corporate-actions",
+            "purge-deleted-users"
           ]
         },
         "tradingDate": {

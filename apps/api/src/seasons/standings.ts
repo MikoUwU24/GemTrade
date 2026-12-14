@@ -1,4 +1,5 @@
 import {
+  DELETED_USER_NICKNAME,
   problemSchema,
   type SeasonStandingsResponse,
   seasonStandingsResponseSchema,
@@ -67,7 +68,7 @@ async function loadLatestStandingsDate(
 
 function toStandingRow(row: {
   readonly rank: number | null;
-  readonly nickname: string;
+  readonly nickname: string | null;
   readonly twr: string;
   readonly max_drawdown: string;
   readonly fill_count: number;
@@ -75,7 +76,7 @@ function toStandingRow(row: {
 }): StandingRow {
   return {
     rank: row.rank,
-    nickname: row.nickname,
+    nickname: row.nickname ?? DELETED_USER_NICKNAME,
     twr: Number(row.twr),
     maxDrawdown: Number(row.max_drawdown),
     fillCount: row.fill_count,
@@ -103,7 +104,7 @@ async function getSeasonStandings(
 
   const rows = await db
     .selectFrom("season_standings")
-    .innerJoin("users", "users.id", "season_standings.user_id")
+    .leftJoin("users", "users.id", "season_standings.user_id")
     .select([
       "season_standings.user_id",
       "season_standings.rank",
@@ -217,7 +218,8 @@ async function getPublicStandingOrders(
     return undefined;
   }
 
-  const orders = await loadOrdersForAccount(db, standing.account_id);
+  // BR-05: a purged user's account and orders are gone; the anonymised rank stays with no orders.
+  const orders = standing.account_id === null ? [] : await loadOrdersForAccount(db, standing.account_id);
   return { seasonId: input.seasonId, rank: input.rank, orders };
 }
 

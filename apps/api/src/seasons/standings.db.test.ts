@@ -1,3 +1,4 @@
+import { DELETED_USER_NICKNAME } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import {
   createCompetitionAccount,
@@ -8,6 +9,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Redis } from "ioredis";
+import { sql } from "kysely";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { API_PREFIX, buildApp } from "../app.js";
@@ -59,6 +61,7 @@ const EXPECTED_ORDER_KEYS = [
 ];
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
+const SECOND_RANK = 2;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -264,6 +267,13 @@ async function seedRankedOrdersSeason(): Promise<string> {
   return seasonId;
 }
 
+async function hardDeleteUser(userId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL gemtrade.allow_ledger_delete = 'on'`.execute(trx);
+    await trx.deleteFrom("users").where("id", "=", userId).execute();
+  });
+}
+
 async function cleanup(): Promise<void> {
   await deleteTestUsers(db, DOMAIN);
   await db.deleteFrom("seasons").where("name", "like", `${SEASON_NAME_PREFIX}%`).execute();
@@ -380,5 +390,51 @@ describe("Public top-10 orders API (BR-94)", () => {
       expect(order).not.toHaveProperty("email");
       expect(order).not.toHaveProperty("accountId");
     }
+  });
+});
+
+describe("Purged users in finished seasons (BR-05)", () => {
+  it("shows a hard-deleted user's standing as the deleted-user nickname with no public orders", async () => {
+    const seasonId = await insertSeason("purged-user");
+    const gone = await createUser("gone");
+    const kept = await createUser("kept");
+    const goneAccount = await seedEntryAndStanding({
+      seasonId,
+      userId: gone.userId,
+      date: END_DATE,
+      rank: 1,
+      twr: "0.30",
+      maxDrawdown: "0.02",
+      fillCount: 6,
+      symbolCount: 3,
+      eligible: true,
+    });
+    await seedEntryAndStanding({
+      seasonId,
+      userId: kept.userId,
+      date: END_DATE,
+      rank: 2,
+      twr: "0.10",
+      maxDrawdown: "0.04",
+      fillCount: 6,
+      symbolCount: 3,
+      eligible: true,
+    });
+    await seedOrder({ accountId: goneAccount, symbol: STOCK_A, clientOrderId: `ord-c3-gone-${String(Date.now())}` });
+
+    await hardDeleteUser(gone.userId);
+    nowMs = FINISHED_MS;
+
+    const standings = await call("GET", `/seasons/${seasonId}/standings`);
+    expect(standings.statusCode).toBe(HTTP_OK);
+    const body = standings.json<{ standings: { rank: number | null; nickname: string }[] }>();
+    expect(body.standings.map((row) => [row.rank, row.nickname])).toEqual([
+      [1, DELETED_USER_NICKNAME],
+      [SECOND_RANK, expect.not.stringMatching(DELETED_USER_NICKNAME)],
+    ]);
+
+    const orders = await call("GET", `/seasons/${seasonId}/standings/1/orders`);
+    expect(orders.statusCode).toBe(HTTP_OK);
+    expect(orders.json<{ orders: unknown[] }>().orders).toEqual([]);
   });
 });
