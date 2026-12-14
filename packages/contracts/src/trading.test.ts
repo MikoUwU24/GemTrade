@@ -53,6 +53,15 @@ describe("reserved conditional client ids", () => {
   });
 });
 
+describe("FX user events", () => {
+  it("fx_order_changed is a valid user event with an FX order status", () => {
+    expect(
+      userEventSchema.parse({ evt: "fx_order_changed", id: SAMPLE_UUID, status: "expired" }).evt,
+    ).toBe("fx_order_changed");
+    expect(userEventSchema.safeParse({ evt: "fx_order_changed", id: SAMPLE_UUID, status: "rejected" }).success).toBe(false);
+  });
+});
+
 describe("trading ws & problem codes", () => {
   it("order_changed is a valid user event", () => {
     expect(

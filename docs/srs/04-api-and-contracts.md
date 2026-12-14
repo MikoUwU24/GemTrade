@@ -426,7 +426,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `bar15:{SYM}`, 
 | `snap` | `{ch, d}` snapshot ngay sau khi sub (Quote từ `quote:{sym}`, hoặc BarEvent từ `bar1m:{sym}`) |
 | `q` | `{ts, d:[[sym, px, chg, chgPct, vol], ...]}` gộp |
 | `bar` | `{ch, b:[start,o,h,l,c,v], closed}` |
-| `evt` | `{kind, id, version?}` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` kèm `version`) |
+| `evt` | `{kind, id, version?}` (`watchlist_changed`, `order_changed`, `fx_order_changed`, `notification`, `chart_layout_changed` kèm `version`) |
 | `sys` | `{session?}` hoặc `{source_switch?: {from,to}}` từ `sys:session`; phát cho mọi client; `session` chỉ của market `HOSE` |
 | `pong` | `{ts}` |
 | `err` | `{code: bad_channel \| too_many_channels \| rate_limited, msg?}`; chi tiết ở dưới |
@@ -448,7 +448,7 @@ Kênh hợp lệ (`CHANNEL_PATTERN`): `q:{SYM}`, `bar:{SYM}:1m`, `bar15:{SYM}`, 
 | Subscriber Valkey | một kết nối dùng chung, ref-count theo kênh (`SUBSCRIBE` khi 0→1, `UNSUBSCRIBE` khi 1→0); luôn sub `sys:session` |
 | JSON hỏng | `err bad_channel` "Malformed JSON" |
 
-Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `notification`, `chart_layout_changed` với `id` = mã và `version`).
+Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`watchlist_changed`, `order_changed`, `fx_order_changed` với `status` ∈ `FX_ORDER_STATUSES`, `notification`, `chart_layout_changed` với `id` = mã và `version`).
 
 ## 6. Package contracts
 

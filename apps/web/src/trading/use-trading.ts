@@ -264,12 +264,20 @@ export function useOrderEvents(userId: string | undefined): void {
     const invalidateConditional = () => {
       void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.conditionalRoot });
     };
+    // An FX fill or expiry moves wallet balances and ends the pending FX order (BR-189).
+    const invalidateFx = () => {
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.fxOrders });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accountRoot });
+      void queryClient.invalidateQueries({ queryKey: TRADING_QUERY_KEYS.accounts });
+    };
     const unsubEvent = client.onEvent("order_changed", invalidateUserTrading);
+    const unsubFx = client.onEvent("fx_order_changed", invalidateFx);
     const unsubNotification = client.onEvent("notification", invalidateConditional);
     const unsubReconnect = client.onReconnect(invalidateUserTrading);
     return () => {
       unsubChannel();
       unsubEvent();
+      unsubFx();
       unsubNotification();
       unsubReconnect();
     };

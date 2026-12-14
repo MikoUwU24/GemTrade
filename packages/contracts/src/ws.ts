@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { fxOrderStatusSchema } from "./fx.js";
 import { bar1mSchema, sessionPhaseSchema } from "./market-data.js";
 import { marketSymbolSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 import { notificationTypeSchema } from "./notifications.js";
@@ -59,6 +60,7 @@ export const userEventSchema = z.discriminatedUnion("evt", [
   z.object({ evt: z.literal("watchlist_changed"), id: z.uuid(), version: z.int().positive() }),
   z.object({ evt: z.literal("chart_layout_changed"), id: marketSymbolSchema, version: z.int().positive() }),
   z.object({ evt: z.literal("order_changed"), id: z.uuid(), status: orderStatusSchema }),
+  z.object({ evt: z.literal("fx_order_changed"), id: z.uuid(), status: fxOrderStatusSchema }),
   z.object({ evt: z.literal("notification"), id: z.uuid(), type: notificationTypeSchema }),
 ]);
 

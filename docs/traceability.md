@@ -229,7 +229,7 @@ Viết tắt archive: `OP` = [operations](superpowers/archive/operations.md) · 
 **S15 — thị trường quốc tế, phần Mỹ** (`IU`)
 - Chạy kiểm trực tiếp ngày Mỹ giao dịch (owner, `data/tests/live/test_us_sources_live.py`, bảng "Live checks" trong `docs/superpowers/notes/s15-international-spike.md`): luồng Alpaca IEX, REST SIP 100 mã có phân trang, mã có dấu chấm (`BRK.B`), hệ số IEX cho 5 mã, độ trễ thật của nến SIP, Yahoo FX và `^GSPC`. Tất cả "chưa kiểm".
 - Xoay khoá Alpaca đã dán vào chat 2026-12-12 và cập nhật `infra/.env`; quyết định ở S16 có xây nguồn dự phòng Yahoo cho nến trễ Mỹ hay không.
-- Lệnh đổi tiền khớp không phát sự kiện thời gian thực (web làm mới khi mở lại trang); gộp cổ phiếu chỉ ghi log thiếu hụt; phí SEC bằng 0 cho tới khi nhập tỷ lệ công bố; chưa có consumer cho `bar15:{sym}` ở gateway/web.
+- Gộp cổ phiếu chỉ ghi log thiếu hụt; phí SEC bằng 0 cho tới khi nhập tỷ lệ công bố; chưa có consumer cho `bar15:{sym}` ở gateway/web.
 - Sửa trước khi merge: `data/tests/live/live_checks.py:75` (`US_WINDOW_TEXT`) ghi sai giờ VN của phiên Mỹ (đúng: mùa đông 21:35–03:55, mùa hè 20:35–02:55).
 - P9.2 (XETRA, LSE, Paris, TSE; `BR-186`), P9.3 (`BR-199`), `BR-161` và phần quốc tế của `BR-163` chưa làm.
 
