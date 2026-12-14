@@ -40,6 +40,7 @@ from gemtrade_data.international.seed import seed_international
 from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
 from gemtrade_data.international.us_bars_repo import UsBarsRepo
 from gemtrade_data.international.us_ingest import (
+    load_held_us_symbols,
     load_us_baskets,
     resolve_us_realtime_mode,
     run_us_ingest,
@@ -881,6 +882,10 @@ async def _run_ingest_us_async(
         if not realtime_enabled:
             active_delayed.update(realtime_symbols)
 
+        def _held_symbols() -> list[str]:
+            with connect(settings, autocommit=True) as held_conn:
+                return load_held_us_symbols(held_conn)
+
         def _session_open_for(moment: datetime) -> datetime | None:
             assert us_repo is not None
             window = us_repo.session_for(US_MARKET, moment)
@@ -946,6 +951,7 @@ async def _run_ingest_us_async(
                 delayed_symbols=delayed_only_symbols,
                 active_delayed_symbols=active_delayed,
                 stream_runner=stream_runner,
+                held_symbols=_held_symbols,
                 stop_event=stop_event,
             )
         return EXIT_SUCCESS

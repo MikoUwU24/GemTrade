@@ -45,6 +45,20 @@ WHERE i.market = 'us'
 ORDER BY g.symbol
 """
 
+# BR-171: a symbol that left `US_UNIVERSE` stays sellable and valued while anyone holds it, so it
+# keeps being polled (delayed) for as long as an international position in it is non-zero.
+_LOAD_HELD_SYMBOLS_SQL = """
+SELECT DISTINCT p.symbol
+FROM positions p
+JOIN paper_accounts a ON a.id = p.account_id
+JOIN instruments i ON i.symbol = p.symbol
+WHERE a.kind = 'international'
+  AND i.market = 'us'
+  AND i.status = 'listed'
+  AND p.qty_available + p.qty_held + p.qty_pending > 0
+ORDER BY p.symbol
+"""
+
 
 class SysBus(Protocol):
     def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int: ...
@@ -53,10 +67,20 @@ class SysBus(Protocol):
 DelayedPollFn = Callable[[datetime, Sequence[str]], Awaitable[PollOutcome]]
 FxPollFn = Callable[[datetime], Awaitable[object]]
 StreamRunnerFn = Callable[[asyncio.Event], Awaitable[object]]
+HeldSymbolsFn = Callable[[], Sequence[str]]
+
+
+def load_held_us_symbols(conn: psycopg.Connection) -> list[str]:
+    """Listed US symbols with a non-zero position on any international account (BR-171)."""
+    return [str(row[0]) for row in conn.execute(_LOAD_HELD_SYMBOLS_SQL).fetchall()]
 
 
 def load_us_baskets(conn: psycopg.Connection) -> tuple[list[str], list[str]]:
-    """Return `(realtime_symbols, delayed_only_symbols)` for active US listed equities."""
+    """Return `(realtime_symbols, delayed_only_symbols)` for active US listed equities.
+
+    Delayed-only symbols are the `US_UNIVERSE` members outside `US_REALTIME`, plus every held
+    symbol that left the basket (BR-171).
+    """
     rows = conn.execute(
         _LOAD_GROUP_SYMBOLS_SQL, ([US_UNIVERSE_GROUP, US_REALTIME_GROUP],)
     ).fetchall()
@@ -71,7 +95,11 @@ def load_us_baskets(conn: psycopg.Connection) -> tuple[list[str], list[str]]:
         elif code == US_UNIVERSE_GROUP:
             universe.append(sym_str)
     delayed_only = [sym for sym in universe if sym not in realtime_set]
-    return realtime, delayed_only
+    delayed_set = set(delayed_only)
+    for sym in load_held_us_symbols(conn):
+        if sym not in realtime_set and sym not in delayed_set:
+            delayed_only.append(sym)
+    return realtime, sorted(delayed_only)
 
 
 def resolve_us_realtime_mode(
@@ -125,6 +153,21 @@ async def _safe_poll_delayed(
         return None
 
 
+def _delayed_poll_symbols(
+    active_delayed: set[str],
+    held_symbols: HeldSymbolsFn | None,
+    realtime_symbols: Sequence[str],
+) -> list[str]:
+    """Symbols for this delayed cycle: the active set plus symbols held right now (BR-171)."""
+    symbols = set(active_delayed)
+    if held_symbols is not None:
+        try:
+            symbols.update(set(held_symbols()) - set(realtime_symbols))
+        except Exception as exc:
+            logger.warning("loading held US symbols failed; polling the basket only: %s", exc)
+    return sorted(symbols)
+
+
 async def _safe_poll_fx(poll_fx: FxPollFn, now_utc: datetime) -> None:
     try:
         await poll_fx(now_utc)
@@ -162,6 +205,7 @@ async def run_us_ingest(
     delayed_symbols: Sequence[str] = (),
     active_delayed_symbols: set[str] | None = None,
     stream_runner: StreamRunnerFn | None = None,
+    held_symbols: HeldSymbolsFn | None = None,
     stop_event: asyncio.Event | None = None,
     tick_interval_s: float = DEFAULT_TICK_INTERVAL_S,
     max_ticks: int | None = None,
@@ -228,7 +272,9 @@ async def run_us_ingest(
                 if slot != last_delayed_slot:
                     last_delayed_slot = slot
                     delayed_outcome = await _safe_poll_delayed(
-                        poll_delayed, now_utc, sorted(active_delayed)
+                        poll_delayed,
+                        now_utc,
+                        _delayed_poll_symbols(active_delayed, held_symbols, realtime_symbols),
                     )
                     delayed_ran = True
 
@@ -253,7 +299,9 @@ async def run_us_ingest(
                     ):
                         # Back-fill missing 15m bars BEFORE clearing `degraded`, throttled on fail.
                         backfill = await _safe_poll_delayed(
-                            poll_delayed, now_utc, sorted(active_delayed)
+                            poll_delayed,
+                            now_utc,
+                            _delayed_poll_symbols(active_delayed, held_symbols, realtime_symbols),
                         )
                         recovered_ok = backfill is not None and backfill.status in (
                             "success",

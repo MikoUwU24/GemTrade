@@ -3,12 +3,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import psycopg
 import pytest
 import redis
 
@@ -17,6 +19,7 @@ from gemtrade_data.contracts._generated import SourceSwitchEvent
 from gemtrade_data.international.delayed_poller import PollOutcome
 from gemtrade_data.international.freshness import Freshness, MarketStatus, SessionWindow
 from gemtrade_data.international.us_ingest import (
+    load_us_baskets,
     resolve_us_realtime_mode,
     run_us_ingest,
 )
@@ -560,3 +563,110 @@ def test_cli_ingest_us_async_wires_real_fx_poller(monkeypatch: pytest.MonkeyPatc
     assert len(upserted) == 3
     assert len(wired_buses) == 1
     assert isinstance(wired_buses[0], MarketSysBus)
+
+
+def _seed_listed_us_stock(conn: psycopg.Connection, symbol: str, groups: Sequence[str]) -> None:
+    conn.execute(
+        """
+        INSERT INTO instruments
+          (symbol, exchange, name, kind, price_scale, status, market, currency)
+        VALUES (%s, 'NYSE', %s, 'stock', 2, 'listed', 'us', 'USD')
+        """,
+        (symbol, symbol),
+    )
+    for code in groups:
+        conn.execute("INSERT INTO instrument_groups (code, symbol) VALUES (%s, %s)", (code, symbol))
+
+
+def _seed_international_position(
+    conn: psycopg.Connection, symbol: str, *, kind: str = "international", qty_held: int = 0
+) -> None:
+    user_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO users (id, email, password_hash, nickname, terms_accepted_at,"
+        " email_verified_at) VALUES (%s, %s, 'hash', %s, now(), now())",
+        (user_id, f"held-{user_id}@example.com", f"h-{user_id[:8]}"),
+    )
+    account_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO paper_accounts (id, user_id, kind, purpose, period_no, initial_cash, status)"
+        " VALUES (%s, %s, %s, 'personal', 1, 1000000, 'active')",
+        (account_id, user_id, kind),
+    )
+    conn.execute(
+        "INSERT INTO positions (account_id, symbol, qty_available, qty_held, qty_pending)"
+        " VALUES (%s, %s, 0, %s, 0)",
+        (account_id, symbol, qty_held),
+    )
+
+
+@pytest.mark.db
+def test_load_us_baskets_adds_held_symbols_that_left_the_basket(
+    db_conn: psycopg.Connection,
+) -> None:
+    """C-F1 / B5 (BR-171): a symbol dropped from US_UNIVERSE but still held stays polled."""
+    _seed_listed_us_stock(db_conn, "AAPL.US", ["US_UNIVERSE", "US_REALTIME"])
+    _seed_listed_us_stock(db_conn, "ABT.US", ["US_UNIVERSE"])
+    _seed_listed_us_stock(db_conn, "XYZ.US", [])
+    _seed_listed_us_stock(db_conn, "OLD.US", [])
+    _seed_international_position(db_conn, "XYZ.US", qty_held=10)
+    _seed_international_position(db_conn, "OLD.US", qty_held=0)
+
+    realtime, delayed = load_us_baskets(db_conn)
+
+    assert realtime == ["AAPL.US"]
+    assert delayed == ["ABT.US", "XYZ.US"]
+
+
+def test_us_ingest_polls_held_symbols_fetched_on_each_delayed_cycle() -> None:
+    """C-F1 / B5: a symbol that becomes held mid-session is polled on the next delayed cycle."""
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    delayed_calls: list[list[str]] = []
+    held_by_cycle = iter([["XYZ.US"], ["XYZ.US", "NEW.US"]])
+
+    async def fake_poll_delayed(_now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(list(symbols))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    class _OpenFreshness:
+        def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+            return "open"
+
+        def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+            return True
+
+    class _NoopBus:
+        def publish_sys(self, _msg: object) -> int:
+            return 0
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_OpenFreshness(),  # type: ignore[arg-type]
+            bus=_NoopBus(),  # type: ignore[arg-type]
+            valkey=_FakeValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US"],
+            realtime_symbols=["AAPL.US"],
+            held_symbols=lambda: next(held_by_cycle),
+            max_ticks=20,
+        )
+    )
+
+    assert delayed_calls == [
+        ["AAPL.US", "ABT.US", "XYZ.US"],
+        ["AAPL.US", "ABT.US", "NEW.US", "XYZ.US"],
+    ]
