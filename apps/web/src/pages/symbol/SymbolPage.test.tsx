@@ -27,7 +27,7 @@ const SYMBOL = "FPT";
 const DAILY_BARS = 60;
 const WEEKLY_BARS = 12;
 const MONTHLY_BARS = 3;
-const RSI_LIMIT = 1042;
+const RSI_LIMIT = 1291; // 1000 visible bars + historyBars(rsi 14) = 291 (BR-24)
 const NOT_FOUND_STATUS = 404;
 const SERVER_ERROR_STATUS = 500;
 const BASE_PRICE = 100_000;

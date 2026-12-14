@@ -22,8 +22,9 @@ const SMA_ATTEMPTS = 6;
 const SMA_FIRST_PERIOD = 5;
 const VOLUME_BASE = 100;
 const BASE_LIMIT = 1000;
-const MACD_LIMIT = 1087;
-const TWO_SMOOTHED_LIMIT = 1600;
+// BR-24: 1000 visible bars plus historyBars (410 for MACD 12/26/9, 2443 for EMA 200).
+const MACD_LIMIT = 1410;
+const TWO_SMOOTHED_LIMIT = 3443;
 const CLOSE_INTEGER = 168879;
 const CLOSE_SCALED = 1688.79;
 const OPEN_INTEGER = 168000;
@@ -128,8 +129,8 @@ describe("parseInd / formatInd", () => {
 describe("barsLimit", () => {
   const macd: IndicatorParams = { id: "macd", fast: MACD_FAST, slow: MACD_SLOW, signal: MACD_SIGNAL };
   it("is 1000 with no indicators", () => expect(barsLimit([])).toBe(BASE_LIMIT));
-  it("adds the max warm-up", () => expect(barsLimit([macd])).toBe(MACD_LIMIT));
-  it("caps at 5000 and uses the max", () => {
+  it("adds the history the slowest indicator needs to match its full-history value", () => expect(barsLimit([macd])).toBe(MACD_LIMIT));
+  it("uses the largest history", () => {
     expect(barsLimit([{ id: "sma", n: LONG_SMA_PERIOD }, { id: "ema", n: LONG_SMA_PERIOD }])).toBe(TWO_SMOOTHED_LIMIT);
     expect(barsLimit([{ id: "ema", n: LONG_SMA_PERIOD }])).toBe(TWO_SMOOTHED_LIMIT);
   });

@@ -1,5 +1,5 @@
 import { INDICATOR_CATALOG, indicatorParamsSchema, type IndicatorId, type IndicatorParams } from "@gemtrade/contracts";
-import { warmupBars } from "@gemtrade/indicators-ts";
+import { historyBars } from "@gemtrade/indicators-ts";
 
 export const MAX_SMA_LINES = 5;
 const MAX_PER_OTHER_ID = 1;
@@ -45,7 +45,8 @@ export function formatInd(list: readonly IndicatorParams[]): string {
   return list.map(formatEntry).join(",");
 }
 
+/** Visible bars plus the history each indicator needs to match its full-history value (BR-24). */
 export function barsLimit(list: readonly IndicatorParams[]): number {
-  const maxWarmup = Math.max(0, ...list.map(warmupBars));
-  return Math.min(MAX_BARS_LIMIT, BASE_VISIBLE_BARS + maxWarmup);
+  const maxHistory = Math.max(0, ...list.map(historyBars));
+  return Math.min(MAX_BARS_LIMIT, BASE_VISIBLE_BARS + maxHistory);
 }

@@ -15,4 +15,4 @@ export type {
   Stream,
 } from "./types.js";
 export { createVolumeMa } from "./volume-ma.js";
-export { warmupBars } from "./warmup.js";
+export { historyBars, warmupBars } from "./warmup.js";
