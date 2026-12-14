@@ -1,3 +1,4 @@
+import type { Currency } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   averageCostAfterStockDividend,
@@ -21,11 +22,15 @@ export interface CorporateActionRun {
   readonly journalsPosted: number;
 }
 
-type ActionRow = Selectable<DB["corporate_actions"]>;
+export type ActionRow = Selectable<DB["corporate_actions"]>;
 
 export async function entitledHoldings(
   db: Kysely<DB>,
-  input: { readonly symbol: string; readonly exDate: string },
+  input: {
+    readonly symbol: string;
+    readonly exDate: string;
+    readonly accountKind?: "base" | "international";
+  },
 ): Promise<readonly { readonly accountId: string; readonly quantity: number }[]> {
   const result = await sql<{ account_id: string; quantity: number }>`
     SELECT p.account_id, sum(p.amount)::bigint AS quantity
@@ -35,7 +40,7 @@ export async function entitledHoldings(
     WHERE p.unit = ${input.symbol}
       AND p.bucket IN ('sec.available', 'sec.held', 'sec.pending')
       AND j.trading_date < ${input.exDate}::date
-      AND a.kind = 'base'
+      AND a.kind = ${input.accountKind ?? "base"}
       AND a.status <> 'closed'
     GROUP BY p.account_id
     HAVING sum(p.amount) > 0
@@ -47,7 +52,7 @@ export async function entitledHoldings(
   }));
 }
 
-function isActionApplicable(action: ActionRow, primarySource: string): boolean {
+export function isActionApplicable(action: ActionRow, primarySource: string): boolean {
   if (action.status === "confirmed" || action.status === "manual") {
     return true;
   }
@@ -71,21 +76,23 @@ async function isActionDue(
   return payDate <= input.tradingDate;
 }
 
-async function applyCashActionToAccount(
+export async function applyCashActionToAccount(
   db: Kysely<DB>,
   input: {
     readonly action: ActionRow;
     readonly holding: { readonly accountId: string; readonly quantity: number };
     readonly tradingDate: string;
     readonly now: Date;
+    readonly cashUnit?: Currency;
   },
 ): Promise<boolean> {
   const { action, holding, tradingDate, now } = input;
+  const cashUnit = input.cashUnit ?? basePolicy.cashUnit;
   const amount = cashDividendAmount({
     quantity: holding.quantity,
     cashPerShare: requireCashPerShare(action),
   });
-  const postings = cashDividendPostings({ accountId: holding.accountId, amount, cashUnit: basePolicy.cashUnit });
+  const postings = cashDividendPostings({ accountId: holding.accountId, amount, cashUnit });
   if (postings.length === 0) return false;
 
   return db.transaction().execute(async (trx) => {

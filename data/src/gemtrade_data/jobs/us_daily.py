@@ -35,6 +35,7 @@ from gemtrade_data.international.freshness import (
 from gemtrade_data.international.symbols import US_MARKET, to_yahoo
 from gemtrade_data.international.us_bars_repo import DelayedBarRow, SessionBarSummary, UsBarsRepo
 from gemtrade_data.international.yahoo_client import YAHOO_PACE_S, YahooChart
+from gemtrade_data.jobs.us_corporate_actions import ingest_us_corporate_actions
 
 logger = logging.getLogger(__name__)
 
@@ -385,9 +386,17 @@ def sync_us_daily(
                 continue
             with conn.transaction():
                 written = upsert_daily_bars(conn, daily_bars)
+                if inst.kind != "index":
+                    ingest_us_corporate_actions(conn, symbol=inst.symbol, chart=chart)
             if not conn.autocommit:
                 conn.commit()
-        except (SourceUnavailable, SourceSymbolError, ValueError, psycopg.Error) as exc:
+        except (
+            SourceUnavailable,
+            SourceSymbolError,
+            ValueError,
+            LookupError,
+            psycopg.Error,
+        ) as exc:
             if not conn.autocommit:
                 conn.rollback()
             logger.warning("US daily sync failed for %s (%s): %s", inst.symbol, yahoo_sym, exc)

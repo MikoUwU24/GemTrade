@@ -42,6 +42,12 @@ export {
   type CorporateActionRun,
 } from "./corporate-actions.js";
 export {
+  applyUsCorporateActions,
+  type CancelledOrder,
+  type FailedUsAction,
+  type UsCorporateActionRun,
+} from "./us-corporate-actions.js";
+export {
   cancelOpenUserFuturesOrders,
   freezeAccount,
   listAccountsWithPosition,

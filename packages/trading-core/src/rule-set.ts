@@ -1,5 +1,6 @@
 import type {
   CorporateRuleParams,
+  CorporateUsRuleParams,
   CwRuleParams,
   ExchangeRuleParams,
   FeeRuleParams,
@@ -22,6 +23,7 @@ export interface RuleSet {
   readonly fees: FeeRuleParams;
   readonly matching: MatchingRuleParams;
   readonly corporate: CorporateRuleParams;
+  readonly corporateUs: CorporateUsRuleParams;
   readonly us: UsRuleParams;
   readonly usFees: UsFeeRuleParams;
 }
@@ -77,6 +79,7 @@ export function buildRuleSet(records: readonly RuleSetRecord[], tradingDate: str
     fees: latestRecord(records, "FEES", tradingDate).params,
     matching: latestRecord(records, "MATCHING", tradingDate).params,
     corporate: latestRecord(records, "CORPORATE", tradingDate).params,
+    corporateUs: latestRecord(records, "CORPORATE_US", tradingDate).params,
     us: latestRecord(records, "US", tradingDate).params,
     usFees: latestRecord(records, "US_FEES", tradingDate).params,
   };

@@ -13,9 +13,12 @@ export {
 } from "./conditional.js";
 export { basePolicy, FillAboveHoldPriceError } from "./base-policy.js";
 export {
+  averageCostAfterSplit,
   averageCostAfterStockDividend,
   cashDividendAmount,
   cashDividendPostings,
+  splitPostings,
+  type SplitLot,
   stockDividendPostings,
   stockDividendShares,
 } from "./corporate-actions.js";

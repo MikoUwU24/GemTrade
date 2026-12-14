@@ -2,6 +2,7 @@ import type { InternalJobName, InternalJobResult } from "@gemtrade/contracts";
 import { publishNotification } from "@gemtrade/notification-store";
 import {
   applyCorporateActions,
+  applyUsCorporateActions,
   markFuturesToMarket,
   reconcileAllAccounts,
   settleDueSecurities,
@@ -10,6 +11,7 @@ import {
 } from "@gemtrade/trading-store";
 
 import type { MatcherDeps } from "../matcher/matcher-deps.js";
+import { publishOrderChanged } from "../publish.js";
 import { runCalendarReminders } from "./calendar-reminders.js";
 import { runExpireConditionalOrders } from "./expire-conditional.js";
 import { expireInactiveInstrumentOrders } from "./expire-instruments.js";
@@ -33,15 +35,27 @@ async function runSettleT2(deps: MatcherDeps, tradingDate: string): Promise<Inte
 
 async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
   const result = await applyCorporateActions(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
+  const us = await applyUsCorporateActions(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
+  for (const failure of us.actionsFailed) {
+    deps.log.error({ ...failure, tradingDate }, "US corporate action failed and stays unapplied");
+  }
+  for (const order of us.cancelledOrders) {
+    await publishOrderChanged({ redis: deps.redis, userId: order.userId, orderId: order.orderId, status: "cancelled", log: deps.log });
+  }
   return {
     job: "apply-corporate-actions",
     tradingDate,
-    status: "success",
-    rows: result.journalsPosted,
+    status: us.actionsFailed.length > 0 ? "partial" : "success",
+    rows: result.journalsPosted + us.journalsPosted,
     detail: {
       actionsApplied: result.actionsApplied,
       actionsWaiting: result.actionsWaiting,
       journalsPosted: result.journalsPosted,
+      usActionsApplied: us.actionsApplied,
+      usActionsWaiting: us.actionsWaiting,
+      usActionsFailed: us.actionsFailed.length,
+      usJournalsPosted: us.journalsPosted,
+      usOrdersCancelled: us.cancelledOrders.length,
     },
   };
 }
