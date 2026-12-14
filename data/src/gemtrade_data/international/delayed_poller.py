@@ -14,7 +14,12 @@ import redis
 from gemtrade_data.adapters.base import SourceAuthError, SourceRateLimited, SourceUnavailable
 from gemtrade_data.contracts._generated import BarEvent, Quote, Session
 from gemtrade_data.international.alpaca_client import MAX_SYMBOLS_PER_REQUEST, AlpacaBar
-from gemtrade_data.international.freshness import FreshnessClass, MarketStatus, SessionWindow
+from gemtrade_data.international.freshness import (
+    FreshnessClass,
+    MarketStatus,
+    SessionLookup,
+    SessionWindow,
+)
 from gemtrade_data.international.symbols import US_MARKET
 from gemtrade_data.international.us_bars_repo import DelayedBarRow, SessionBarSummary
 from gemtrade_data.marketdata.bus import BusFullError
@@ -24,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 BAR_INTERVAL = timedelta(minutes=15)
 DELAY_WINDOW = timedelta(minutes=15)
+# A session's last bar (closes_at - 15 min) is 15 minutes old at closes_at + 30 min, so polls keep
+# running that long after the close (C1, BR-175, BR-187).
+POST_CLOSE_POLL_WINDOW = DELAY_WINDOW + BAR_INTERVAL
 BAR_INTERVAL_SECONDS = 900
 MS_PER_SECOND = 1_000
 BARS_15M_STREAM = "md:bars:15m"
@@ -192,6 +200,12 @@ class DelayedBarBus:
             raise
 
 
+def delayed_poll_session(lookup: SessionLookup, market: str, now: datetime) -> SessionWindow | None:
+    """The session whose delayed bars are still due: open now, or closed under 30 minutes ago."""
+    now_utc = now.astimezone(UTC)
+    return lookup(market, now_utc) or lookup(market, now_utc - POST_CLOSE_POLL_WINDOW)
+
+
 def _as_bus(bus: redis.Redis | DelayedUpdatesBus) -> DelayedUpdatesBus:
     return DelayedBarBus(bus) if isinstance(bus, redis.Redis) else bus
 
@@ -353,9 +367,13 @@ async def poll_delayed(
     feed: str = "sip",
     timeframe: str = "15Min",
 ) -> PollOutcome:
-    """Poll 15-minute SIP delayed bars during regular US session and publish closed bars."""
+    """Poll 15-minute SIP delayed bars of the regular session and publish closed bars.
+
+    Polls continue for 30 minutes after `closes_at` (early closes included) with the cutoff capped
+    at `closes_at`, so the session's last two bars are stored live and nothing after the close is.
+    """
     now_utc = now.astimezone(UTC)
-    session = repo.session_for(market, now_utc)
+    session = delayed_poll_session(repo.session_for, market, now_utc)
     if session is None:
         m_status = freshness.market_status(market, now_utc)
         return PollOutcome(
@@ -379,7 +397,7 @@ async def poll_delayed(
         bus=bus,
         symbols=unique_symbols,
         last_bars=last_bars,
-        cutoff=now_utc - DELAY_WINDOW,
+        cutoff=min(now_utc - DELAY_WINDOW, session.closes_at.astimezone(UTC)),
         market=market,
         feed=feed,
         timeframe=timeframe,

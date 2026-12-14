@@ -222,6 +222,90 @@ def test_poll_delayed_1545_et_allows_1515_bar_still_blocks_1530(
 
 @pytest.mark.db
 @pytest.mark.redis
+def test_poll_delayed_after_close_stores_last_two_bars_never_past_close(
+    db_conn: psycopg.Connection, valkey_us: redis.Redis
+) -> None:
+    """C1 (BR-175, BR-187): the 15:30 and 15:45 bars are stored live by the post-close polls."""
+    _seed_day_and_symbols(db_conn)
+    bar_1515 = AlpacaBar(datetime(2030, 1, 2, 15, 15, tzinfo=ET), 34050, 34200, 34000, 34150, 1200)
+    bar_1530 = AlpacaBar(datetime(2030, 1, 2, 15, 30, tzinfo=ET), 34150, 34300, 34100, 34280, 900)
+    bar_1545 = AlpacaBar(datetime(2030, 1, 2, 15, 45, tzinfo=ET), 34280, 34400, 34200, 34350, 800)
+    after_hours_1600 = AlpacaBar(
+        datetime(2030, 1, 2, 16, 0, tzinfo=ET), 34350, 34360, 34300, 34310, 50
+    )
+    client = _RecordingClient({"AAPL.US": [bar_1515, bar_1530, bar_1545, after_hours_1600]})
+    repo = UsBarsRepo(db_conn)
+    freshness = Freshness(valkey_us, conn=db_conn)
+
+    def poll_at(minute_after_close: int) -> str:
+        outcome = asyncio.run(
+            poll_delayed(
+                datetime(2030, 1, 2, 16, minute_after_close, tzinfo=ET),
+                client=client,
+                repo=repo,
+                freshness=freshness,
+                bus=valkey_us,
+                symbols=["AAPL.US"],
+            )
+        )
+        return outcome.status
+
+    assert poll_at(1) == "success"
+    assert poll_at(16) == "success"
+    assert poll_at(31) == "closed"
+
+    stored = db_conn.execute(
+        "SELECT ts FROM ohlcv_15m_delayed WHERE symbol = 'AAPL.US' ORDER BY ts"
+    ).fetchall()
+    assert [row[0] for row in stored] == [
+        bar_1515.ts.astimezone(UTC),
+        bar_1530.ts.astimezone(UTC),
+        bar_1545.ts.astimezone(UTC),
+    ]
+    assert len(valkey_us.xrange(BARS_15M_STREAM)) == 3
+    assert client.calls[-1][3] == CLOSES_AT
+    assert valkey_us.hget("fresh:AAPL.US", "asOf") == "2030-01-02T21:00:00Z"
+
+
+@pytest.mark.db
+@pytest.mark.redis
+def test_poll_delayed_after_early_close_uses_calendar_close(
+    db_conn: psycopg.Connection, valkey_us: redis.Redis
+) -> None:
+    """2026-11-27 closes at 13:00 ET: the 12:45 bar arrives at 13:16 ET, nothing after 13:00."""
+    early_day = datetime(2026, 11, 27, tzinfo=UTC).date()
+    early_open = datetime(2026, 11, 27, 9, 30, tzinfo=ET).astimezone(UTC)
+    early_close = datetime(2026, 11, 27, 13, 0, tzinfo=ET).astimezone(UTC)
+    seed_us_symbol(db_conn, trading_date=early_day, is_trading_day=True)
+    upsert_market_calendar(
+        db_conn,
+        [MarketCalendarRow("us", early_day, True, early_open, early_close, "test")],
+    )
+    bar_1245 = AlpacaBar(datetime(2026, 11, 27, 12, 45, tzinfo=ET), 20000, 20100, 19900, 20050, 700)
+    bar_1300 = AlpacaBar(datetime(2026, 11, 27, 13, 0, tzinfo=ET), 20050, 20060, 20000, 20010, 30)
+    client = _RecordingClient({"AAPL.US": [bar_1245, bar_1300]})
+
+    outcome = asyncio.run(
+        poll_delayed(
+            datetime(2026, 11, 27, 13, 16, tzinfo=ET),
+            client=client,
+            repo=UsBarsRepo(db_conn),
+            freshness=Freshness(valkey_us, conn=db_conn),
+            bus=valkey_us,
+            symbols=["AAPL.US"],
+        )
+    )
+
+    assert outcome.status == "success"
+    stored = db_conn.execute(
+        "SELECT ts FROM ohlcv_15m_delayed WHERE symbol = 'AAPL.US' ORDER BY ts"
+    ).fetchall()
+    assert stored == [(bar_1245.ts.astimezone(UTC),)]
+    assert client.calls[0][3] == early_close
+
+
+@pytest.mark.db
+@pytest.mark.redis
 def test_poll_delayed_idempotent_and_resumes_from_last_bar_on_restart(
     db_conn: psycopg.Connection, valkey_us: redis.Redis
 ) -> None:
@@ -352,7 +436,7 @@ def test_poll_delayed_outside_session_skips_and_is_never_degraded(
 
     outcome = asyncio.run(
         poll_delayed(
-            datetime(2030, 1, 2, 16, 5, tzinfo=ET),
+            datetime(2030, 1, 2, 16, 35, tzinfo=ET),
             client=client,
             repo=UsBarsRepo(db_conn),
             freshness=freshness,

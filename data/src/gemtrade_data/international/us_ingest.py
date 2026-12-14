@@ -14,7 +14,7 @@ import redis
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent
 from gemtrade_data.international.alpaca_client import wait_or_stop
-from gemtrade_data.international.delayed_poller import PollOutcome
+from gemtrade_data.international.delayed_poller import PollOutcome, delayed_poll_session
 from gemtrade_data.international.freshness import (
     Freshness,
     MarketStatus,
@@ -222,7 +222,8 @@ async def run_us_ingest(
 
             delayed_outcome: PollOutcome | None = None
             delayed_ran = False
-            if session is not None and now_utc.minute in DELAYED_POLL_MINUTES:
+            poll_session = delayed_poll_session(session_lookup, US_MARKET, now_utc)
+            if poll_session is not None and now_utc.minute in DELAYED_POLL_MINUTES:
                 slot = (now_utc.year, now_utc.month, now_utc.day, now_utc.hour, now_utc.minute)
                 if slot != last_delayed_slot:
                     last_delayed_slot = slot

@@ -97,6 +97,54 @@ def test_us_ingest_polls_delayed_at_1_16_31_46_and_fx_every_15m_in_session() -> 
     assert [dt.minute for dt in fx_calls] == [0, 15, 30, 45]
 
 
+def test_us_ingest_keeps_delayed_polls_until_cutoff_passes_close() -> None:
+    """C1: 16:01 and 16:16 ET deliver the 15:30 and 15:45 bars; 16:31 is past close + 30 min."""
+    clock = FakeClock(datetime(2030, 1, 2, 15, 40, tzinfo=ET))
+    delayed_calls: list[datetime] = []
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(now.astimezone(ET))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "closed")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    class _ClosedFreshness:
+        def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+            return "closed"
+
+        def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+            return True
+
+    class _NoopBus:
+        def publish_sys(self, _msg: object) -> int:
+            return 0
+
+    class _FakeValkey:
+        def get(self, _key: str) -> None:
+            return None
+
+        def set(self, _key: str, _val: str) -> None:
+            return None
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=fake_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_ClosedFreshness(),  # type: ignore[arg-type]
+            bus=_NoopBus(),  # type: ignore[arg-type]
+            valkey=_FakeValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US"],
+            max_ticks=60,
+        )
+    )
+
+    assert [(dt.hour, dt.minute) for dt in delayed_calls] == [(15, 46), (16, 1), (16, 16)]
+
+
 def test_us_ingest_idle_outside_session_and_fx_skips_weekend() -> None:
     # Weekday pre-open (Wednesday 08:00..08:59 ET): FX polls, delayed is idle.
     weekday_clock = FakeClock(datetime(2030, 1, 2, 8, 0, tzinfo=ET))
