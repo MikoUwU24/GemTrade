@@ -63,7 +63,7 @@ Script `alpaca_probe.py/.json` (same folder). Key in `infra/.env` (`ALPACA_API_K
 
 Owner-only. The agent does not run these (lessons A): every row below stays "chưa kiểm" until the owner fills it in. File: `data/tests/live/test_us_sources_live.py` (marker `live`, excluded from `pnpm test` and CI by `addopts = "-m 'not live'"`).
 
-Preconditions: export `ALPACA_API_KEY` / `ALPACA_API_SECRET` from `infra/.env` (Alpaca tests skip without them; Yahoo tests need no key). The stream and delay checks also skip unless the US regular session is open, 09:35-15:55 ET = 21:35-02:55 VN in winter (22:35-03:55 VN in summer), on a weekday that is not a US holiday. Stop any running `ingestor --alpaca` first: the free plan allows one stream connection and a second one gets error 406.
+Preconditions: export `ALPACA_API_KEY` / `ALPACA_API_SECRET` from `infra/.env` (Alpaca tests skip without them; Yahoo tests need no key). The stream and delay checks also skip unless the US regular session is open, 09:35-15:55 ET = 21:35-03:55 VN in winter (US standard time), 20:35-02:55 VN in summer (US daylight time), on a weekday that is not a US holiday. Stop any running `ingestor --alpaca` first: the free plan allows one stream connection and a second one gets error 406.
 
 ```
 uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s -k stream          # in session

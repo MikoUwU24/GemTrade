@@ -10,6 +10,7 @@
 | `ingestor` | `data/src/gemtrade_data/realtime/ingestor.py` | Nguồn tick → `md:ticks`, `sys:session`; failover | Compose profile `realtime` |
 | `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
 | `archiver` | `realtime/archiver.py` | `md:ticks` → Parquet bronze | Compose profile `realtime` |
+| `us-ingestor` | `data/src/gemtrade_data/international/us_ingest.py` (`gemtrade-data ingest-us --us-realtime`) | Thị trường Mỹ (F-31): nến 15 phút trễ (Alpaca REST SIP), luồng IEX realtime cho 30 mã (`US_REALTIME`, chỉ khi có `ALPACA_API_KEY`/`ALPACA_API_SECRET` và cờ `--us-realtime`), tỷ giá Yahoo 15 phút, độ tươi `fresh:{sym}` và `market:us:status`; không đi qua `md:ticks` hay processor DNSE | Compose profile `realtime` |
 | `dagster-webserver` | `orchestration/definitions.py` | `127.0.0.1:3070` | Compose profile `batch` |
 | `dagster-daemon` | cùng code location | chạy schedule `nightly_eod_schedule`, `preopen_reference_schedule` | Compose profile `batch` |
 | `postgres` | `timescale/timescaledb:2.17.2-pg16` | `GEMTRADE_PG_PORT`, mặc định **5433** | luôn có (không profile) |
@@ -30,7 +31,7 @@ Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image D
 | (không) | `postgres`, `valkey`, `mailpit` | `pnpm db:up` |
 | `tools` | `dbmate` | `pnpm db:migrate`, `pnpm db:test:prepare` (DB `gemtrade_test`) |
 | `batch` | `dagster-webserver`, `dagster-daemon` | `pnpm batch:up` |
-| `realtime` | `ingestor`, `processor`, `archiver` | `pnpm realtime:up` |
+| `realtime` | `ingestor`, `processor`, `archiver`, `us-ingestor` | `pnpm realtime:up` (chỉ ba dịch vụ đầu); `us-ingestor`: `docker compose -f infra/docker-compose.yml --profile realtime up -d --build us-ingestor` |
 | `monitoring` | `prometheus`, `grafana`, `uptime-kuma` | `docker compose -f infra/docker-compose.yml --profile monitoring up -d` |
 | `edge` | `caddy` | `pnpm e2e:edge` (build api + web, bật `caddy`, chạy `playwright.edge.config.ts`; để `caddy` chạy sau khi xong) |
 
@@ -61,6 +62,8 @@ flowchart LR
 
 Hai đường: **batch** (CLI/Dagster, lịch sử ngày, chỉ báo, danh mục, giá tham chiếu; xem [02](02-data-plane.md)) và **realtime** (tick → bar/quote; xem [03](03-realtime.md)). `api` đọc Postgres cho lịch sử và Valkey cho quote/phiên; `/ws` đẩy pub/sub Valkey tới trình duyệt (xem [04](04-api-and-contracts.md)).
 
+Thị trường Mỹ (F-31) có đường thứ ba cạnh realtime VN: `us-ingestor` ghi `ohlcv_1m`/`md:bars:1m` (30 mã realtime), `ohlcv_15m_delayed`/`md:bars:15m` (các mã còn lại), `quote:{sym}`, `fresh:{sym}`, `market:us:status` và `fx_rates`, không đụng `md:ticks`; lịch Mỹ, nến ngày, `GSPC.US` và NAV USD đi theo batch (`sync-us-daily`, `international-nav`, [02](02-data-plane.md)); chi tiết khoá ở [03](03-realtime.md).
+
 ## 4. Biến môi trường (chỉ tên)
 
 Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Settings.from_env`) và `cli.py`; API đọc qua `apps/api/src/config.ts`; worker đọc qua `apps/worker/src/config.ts`.
@@ -81,6 +84,7 @@ Mẫu: `infra/.env.example`. Python đọc qua `gemtrade_data/config.py` (`Setti
 | `APP_ORIGIN` | api, worker | Mặc định `http://localhost:5173`; chuẩn hoá về origin; tham chiếu CSRF (mutation), kiểm `Origin` khi nâng cấp WS, và gốc link trong mail (kể cả link huỷ nhận của worker `notifier`) |
 | `SMTP_URL` | api, worker | Mặc định `smtp://127.0.0.1:1025` |
 | `MAIL_FROM` | api, worker | Mặc định `GemTrade <no-reply@gemtrade.local>` |
+| `ALPACA_API_KEY`, `ALPACA_API_SECRET` | data (`ingest-us`, `sync-us-daily`, `us-ingestor`) | Alpaca Market Data v2 (F-31); thiếu thì `ingest-us` bỏ qua cả luồng realtime lẫn lượt poll giá trễ (log cảnh báo, không lộ khoá) và `sync-us-daily` bỏ qua phần bù nến 15 phút. Test `live` đọc cùng hai biến; không bao giờ đọc `infra/.env` trong code |
 | `NOTIFY_LINK_SECRET` | api, worker | **Bắt buộc** (≥ 32 ký tự) khi khởi động `api` và khi `worker` bật role `notifier`; ký/xác thực token HMAC-SHA256 cho `GET /api/v1/notifications/unsubscribe` |
 | `API_PORT` | api | Mặc định 3001 (`config.ts`); có trong `.env.example` |
 | `TRUST_PROXY` | api | `false` (mặc định) hoặc danh sách IP/CIDR của proxy phân cách dấu phẩy (Fastify `trustProxy`). `true` bị từ chối khi khởi động (sẽ tin `X-Forwarded-For` của mọi client). Chỉ khi peer socket trực tiếp nằm trong danh sách thì mới tin `CF-Connecting-IP` (ưu tiên) hoặc `X-Forwarded-For`; peer khác dùng địa chỉ socket bất kể header (`client-ip.ts`, `createClientIpResolver`). Cùng một resolver cho giới hạn kết nối WS theo IP và khoá đăng nhập `login_fail:{email}:{ip}`. Nếu Caddy nhận kết nối không qua Cloudflare, Caddy phải ghi đè `CF-Connecting-IP` |

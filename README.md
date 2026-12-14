@@ -35,7 +35,7 @@ docs/superpowers/     # specs/ + plans/ (local working material) → archive/ (k
 
 ```bash
 pnpm install   # also installs husky pre-commit (lint-staged)
-cp infra/.env.example infra/.env   # fill in DNSE_API_KEY / DNSE_API_SECRET, and set NOTIFY_LINK_SECRET (>= 32 chars, required by API and worker notifier)
+cp infra/.env.example infra/.env   # fill in DNSE_API_KEY / DNSE_API_SECRET, and set NOTIFY_LINK_SECRET (>= 32 chars, required by API and worker notifier); add ALPACA_API_KEY / ALPACA_API_SECRET for US market data
 pnpm db:up && pnpm db:migrate      # Postgres on :5433, Valkey on :6380
 cd data && uv sync
 ```
@@ -121,7 +121,14 @@ uv run --env-file ../infra/.env gemtrade-data export-gold
 uv run --env-file ../infra/.env gemtrade-data news-fetch      # public RSS feeds in news_sources (F-29)
 uv run --env-file ../infra/.env gemtrade-data news-purge      # delete news older than 90 days
 uv run --env-file ../infra/.env gemtrade-data volume-profile [--date 2026-12-11]
+uv run --env-file ../infra/.env gemtrade-data build-calendar --market us            # XNYS sessions with early closes (F-31); rerun monthly
+uv run --env-file ../infra/.env gemtrade-data seed-international --market us         # data/seeds/us_universe.csv -> instruments + US_UNIVERSE / US_REALTIME
+uv run --env-file ../infra/.env gemtrade-data sync-us-daily [--symbols AAPL.US]      # Yahoo daily bars, ^GSPC, splits and dividends, previous-session 15m back-fill
+uv run --env-file ../infra/.env gemtrade-data international-nav [--date 2026-12-12] # USD NAV snapshot at 00:00 UTC
 ```
+
+US market (F-31, S15): `seed-international --market us` loads the 517-stock S&P 500 ∪ Nasdaq-100 basket plus `GSPC.US` (30 symbols are the realtime basket) and needs `build-calendar --market us` first so orders and the poller know the session. `ingest-us [--us-realtime]` (Compose service `us-ingestor`, profile `realtime`; `pnpm realtime:up` does not list it, so start it with `docker compose -f infra/docker-compose.yml --profile realtime up -d --build us-ingestor`) polls Alpaca SIP 15-minute bars into `ohlcv_15m_delayed`, polls Yahoo FX into `fx_rates`, and, with `--us-realtime` and the keys, streams the 30 basket symbols from Alpaca IEX into `ohlcv_1m`. `ALPACA_API_KEY` / `ALPACA_API_SECRET` (in `infra/.env`, never committed) are the only new environment variables; without them US prices are not fetched and the poller logs a warning. Yahoo needs no key. `replay-us --fixture data/tests/fixtures/us_replay_session.json` replays a recorded US session into the same keys and tables (demo and E2E). Dagster (`batch` profile) runs `us_calendar_sync_schedule` (day 1 of the month, 01:00 UTC), `us_daily_sync_schedule` (00:30 UTC) and `international_nav_schedule` (00:45 UTC). The Alpaca stream mapping, the real SIP delay and the IEX volume factor are not verified against a live session: the owner runs `uv --project data run pytest -m live data/tests/live/test_us_sources_live.py -s` on a US trading day (stop `us-ingestor` first, the free plan allows one stream connection) and fills the table in `docs/superpowers/notes/s15-international-spike.md`.
+
 
 News: `news-fetch` reads the enabled rows of `news_sources` (seeded: Vietstock chứng khoán, VnExpress Kinh doanh) and needs no credentials. Dagster runs it every 15 minutes once `news_fetch_schedule` is turned on. The public pages `/`, `/news` and `/market` get SEO head tags only when the API runs with `WEB_INDEX_HTML` pointing at the built `apps/web/dist/index.html` behind Caddy (`pnpm e2e:edge`).
 

@@ -38,6 +38,15 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - DNSE stock prices arrive in thousands of VND → convert via `PRICE_UNIT` in `adapters/dnse_source.py`.
 - DNSE request signatures fail if the system clock is off by more than 1 minute (400/401); check the clock before suspecting the keys.
 - Bronze file per (run, symbol) is `{run_id}-{symbol}.parquet`.
+- US market (F-31, S15; read `docs/superpowers/archive/international-us.md`): symbols are `AAPL.US`, `BRK.B.US`; the suffix splits on the **last** dot. Alpaca keeps the dot (`BRK.B`), Yahoo uses a dash (`BRK-B`); always map through `data/src/gemtrade_data/international/symbols.py` or `splitMarketSymbol`.
+- `ohlcv_15m` is a continuous aggregate of `ohlcv_1m` and read-only. Delayed US 15-minute bars go to the hypertable `ohlcv_15m_delayed` (stream `md:bars:15m`); `/bars` `1m`/`5m` on a delayed US symbol is `422`.
+- The US calendar needs a monthly run: `gemtrade-data build-calendar --market us` (Dagster `us_calendar_sync_schedule`; the `us_calendar_freshness` check warns below 90 future days). US order acceptance, T+1 and the poller all read `trading_calendar` with `market = 'us'`.
+- Every VN job and query on `instruments` or `trading_calendar` must filter `market = 'vn'` (`trading_calendar` is keyed `(market, date)`); add a "ignores `AAPL.US`" case to `data/tests/test_vn_market_isolation.py` for any new one.
+- Prices are integer cents (`price_scale 2`) and international money is the wallet's minor unit (cents, pence, yen); international wallets project into `wallet_balances`, not `cash_balances`.
+- US prices need `ALPACA_API_KEY` / `ALPACA_API_SECRET` (`infra/.env`); without them `ingest-us` skips the delayed poll. The free Alpaca plan allows one stream connection, so stop `us-ingestor` before running `-m live` tests. `pnpm realtime:up` does not start `us-ingestor`.
+- New migrations `20270607000001…09` (market columns, ledger units, `ohlcv_15m_delayed`, `fx_*`, `wallet_balances`) are not applied to an existing dev DB: run `pnpm db:migrate`, then `gemtrade-data build-calendar --market us` and `seed-international --market us`.
+- Alpaca stream field mapping, the real SIP delay and the IEX factor (31) are unverified live (`docs/superpowers/notes/s15-international-spike.md`, "chưa kiểm"). FX fills publish no realtime event.
+- Run the `data` pytest suite alone: concurrent runs deadlock on the shared `gemtrade_test` database.
 
 ## Working norms with this user
 

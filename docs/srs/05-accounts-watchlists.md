@@ -45,6 +45,7 @@ Một dòng mỗi người (`user_id` PK, cascade theo `users`); không có dòn
 - `PUT` thay cả tên và danh sách mã: tăng `version`, xoá rồi chèn lại `watchlist_items` với `position` theo thứ tự gửi lên. `If-Match` nhận `"3"` hoặc `3` (`IF_MATCH_PATTERN`); thiếu → 428, sai dạng → 400, lệch phiên bản → 412 kèm `currentVersion`. `DELETE` cùng cơ chế.
 - Mỗi lần ghi thành công publish `{evt: "watchlist_changed", id, version}` lên `user:{userId}` (`PUBLISH_TIMEOUT_MS = 1000`). Lỗi Valkey chỉ log cảnh báo, không làm hỏng request (ADR-12: trạng thái nằm ở DB, sự kiện chỉ là chuông).
 - Danh sách trả về theo `created_at`, rồi `id`; item theo `position`. Watchlist là nguồn của nhóm `watchlist:{id}` ở `/quotes`.
+- **Trộn mã VN và Mỹ (F-31, BR-196)**: mã Mỹ (`AAPL.US`, `BRK.B.US`) nằm cùng danh sách, vẫn tính vào giới hạn 10 × 100 (BR-10). Mỗi item trả thêm `market`, `currency`, `priceScale` (từ `instruments`) và, với mã Mỹ, `freshness` `{class, asOf}` đọc từ Valkey `fresh:{sym}` (`attachWatchlistFreshness` trong `apps/api/src/watchlist/routes.ts`, `readSymbolFreshness`); lỗi đọc Valkey chỉ log cảnh báo. Web ưu tiên `quote.freshness` trực tiếp hơn bản chụp (`apps/web/src/watchlist/WatchlistPanel.tsx`). Test: `apps/api/src/watchlist/routes.db.test.ts`, `apps/web/src/watchlist/WatchlistPanel.test.tsx`.
 
 ## 4. Phía web
 

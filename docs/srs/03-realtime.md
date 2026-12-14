@@ -133,7 +133,7 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `sys:session` | pub/sub | ingestor, `md replay` | processor, api `/ws` | `SessionEvent`, `ClockEvent`, `SourceSwitchEvent`; gateway `/ws` chỉ chuyển tiếp `session` của market `HOSE` (`BOARD_SESSION_MARKET`, khớp `hello`) và `source_switch`, bỏ pha của market khác |
 | `sys:state` | hash | `TickBus.publish_sys`, `set_active_source` | processor, api | `phase:{market}` = JSON `{"phase","ts"}`; `source`; `source_ts`; ghi cùng MULTI với mỗi publish |
 | `ingest:seq:{YYYY-MM-DD}` | hash | ingestor | ingestor | mã → `"{seq}:{ts}"`, TTL 4 ngày |
-| `quote:{sym}` | hash | processor | api (`/quotes`, snapshot WS) | trường `json` (Quote), `last_id` |
+| `quote:{sym}` | hash | processor; `us-ingestor` cho mã Mỹ (giá cuối realtime hoặc tóm tắt phiên của mã trễ) | api (`/quotes`, snapshot WS) | trường `json` (Quote), `last_id` |
 | `foreign:{sym}` | hash | ingestor (stream HOSE, poller HNX/UPCOM; `realtime/foreign_store.py`) | api `/market/foreign/*` | `ForeignFlow` JSON của phiên gần nhất (có thể là phiên trước tới khi hết TTL; API lọc theo ngày VN); Lua chỉ ghi khi `ts` mới hơn; TTL `FOREIGN_TTL_S = 345_600` |
 | `trades:{sym}:{YYYY-MM-DD}` | list | processor | api `/market/trades/:symbol` | tuple `[ts, px, vol, side]`, mới nhất trước, tối đa 500, TTL 4 ngày (BR-127) |
 | `bar1m:{sym}` | hash | processor | api (snapshot WS) | trường `json` (BarEvent) |
@@ -146,6 +146,12 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `proc:ohlcv_1m:pending` | hash | processor | processor | `"{sym}\|{start_ms}"` → JSON nến chưa vào `ohlcv_1m` |
 | `proc:alerts:pending` | hash | processor | processor | `"{alertId}\|{barTsMs}"` → JSON lần bắn cảnh báo chưa commit được vào Postgres (thử lại sau `alerts_retry_s`) |
 | `proc:sessions` | hash | processor | processor | market → pha, khôi phục khi khởi động |
+| `fresh:{sym}` | hash | `us-ingestor` (`international/freshness.py`) | api (`market/freshness.ts`: `/quotes`, watchlists, instrument, account), worker (`matcher/us-freshness.ts`) | Mã Mỹ: `class` ∈ `realtime\|delayed\|lost`, `asOf` (ISO UTC, giờ **kết thúc** nến trễ); TTL 4 ngày (BR-174). Không có trên WS |
+| `fresh:fail:{sym}` | string | `us-ingestor` | `us-ingestor` | Đếm lượt poll trễ lỗi liên tiếp; 2 lượt (`LOST_FAILURE_THRESHOLD`) đặt `fresh:{sym}.class = lost` (BR-175); TTL 4 ngày |
+| `market:us:last_ok` | string | `us-ingestor` | `us-ingestor` | Thời điểm cập nhật thành công gần nhất của thị trường Mỹ (ISO UTC) |
+| `market:us:status` | string | `us-ingestor` (`Freshness.market_status`) | api (`ORDER_MARKET_DEGRADED`, `marketStatus` của tài khoản), worker | `open`, `closed`, `degraded` (≥ 30 phút không cập nhật trong phiên, BR-176); đổi trạng thái phát `source_switch` (`alpaca` ↔ `degraded`) lên `sys:session` và `sys:state` |
+| `md:bars:15m` | stream | `us-ingestor` (`DelayedBarBus`) | worker (group `matcher15`) | Nến 15 phút trễ của mã Mỹ (feed `sip`), `MAXLEN ~ 1.000.000` (`BARS_15M_STREAM_MAXLEN`); cùng dạng trường với `md:bars:1m` |
+| `bar15:{sym}` | pub/sub | `us-ingestor` | (chưa có consumer ở gateway/web) | `BarEvent` 15 phút của mã Mỹ trễ; kênh được `CHANNEL_PATTERN` cho phép |
 | `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `notification` |
 | `risk:warn:{accountId}` | string | worker (risk check) | worker (risk check) | `SET NX EX 1800`, giới hạn cảnh báo ký quỹ tối đa 1 lần / 30 phút |
 | `login_fail:{email}:{ip}` | counter | api auth | api auth | TTL 900 s |
@@ -177,3 +183,16 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
   - `archiver`: **+2,83 MiB/h** (dao động 152,9–171,5 MiB theo chu kỳ xả 50.000 dòng).
   - `valkey`: phẳng quanh **234,6 MiB** dưới trần 256 MiB (`noeviction`, 0 OOM) khi `md:ticks` và `md:bars:1m` chạm `MAXLEN`.
 - Cả ba tiến trình Python đều đạt ngưỡng `< 5 MiB/h`; với VPS chạy nhiều ngày liên tục nên đặt `valkey` `maxmemory >= 512mb` để có dư địa khi cả hai stream đầy.
+
+## 8. Thị trường Mỹ: `ingest-us` (F-31, `international/`)
+
+Một tiến trình `gemtrade-data ingest-us [--us-realtime]` (Compose `us-ingestor`, profile `realtime`) thay cho ingestor + processor DNSE với mã Mỹ; không dùng `md:ticks`.
+
+- **Rổ** (`us_ingest.py`, `load_us_baskets`): nhóm `US_REALTIME` (30 mã) và phần còn lại của `US_UNIVERSE`. Cờ `--us-realtime` **và** đủ `ALPACA_API_KEY`/`ALPACA_API_SECRET` mới bật luồng IEX (`resolve_us_realtime_mode`); thiếu một trong hai thì cả 30 mã đi đường trễ.
+- **Vòng lặp** (`run_us_ingest`): ngủ tối đa 60 s; lượt poll trễ ở phút 1, 16, 31, 46 mỗi giờ trong phiên (`DELAYED_POLL_MINUTES`, nến kết thúc cách đây ≥ 15 phút); lượt tỷ giá mỗi 900 s (`FX_POLL_INTERVAL_SECONDS`) từ thứ Hai đến thứ Sáu theo UTC, kể cả ngoài phiên (cuối tuần Yahoo không tick, lệnh đổi tiền đặt lúc đó hết hạn sau 60 phút); khi `degraded`, mỗi 15 phút (`RECOVERY_RETRY_INTERVAL`) bù nến trước rồi mới trả trạng thái về `open`; ngoài phiên (từ `trading_calendar` market `us`) không poll giá.
+- **Poll trễ** (`delayed_poller.py`, `poll_delayed`): Alpaca `feed=sip`, `15Min`, lô ≤ 100 mã; chỉ lưu nến có `ts + 15 phút ≤ now − 15 phút` (RF6); tiếp tục từ nến cuối đã lưu của từng mã; upsert idempotent vào `ohlcv_15m_delayed` (`us_bars_repo.py`); ghi `md:bars:15m`, `bar15:{sym}`, `quote:{sym}` (tóm tắt phiên) trong một `MULTI`; `Freshness.mark_success` ghi `asOf` = giờ kết thúc nến. Trạng thái lượt: `success|partial|failed`.
+- **Luồng IEX** (`alpaca_stream.py`, `AlpacaIexStream`): `wss://stream.data.alpaca.markets/v2/iex`, đăng ký `bars` và `trades`; nến phút vào `ohlcv_1m` (`PgRealtimeBarsStore`), `md:bars:1m`, `bar1m:{sym}`, `bar:{sym}:1m`; giá khớp vào `quote:{sym}` và `q:{sym}`, gộp ≤ 1 lần/giây/mã; lùi lũy tiến tối đa 60 s khi mất kết nối; trong lúc mất kết nối 30 mã chuyển sang `delayed` và được poll cùng các mã khác; khi nối lại, bù các phút thiếu bằng REST `feed=iex` trước khi tiếp tục. Lỗi xác thực dừng luồng. **Ánh xạ trường chưa kiểm trên phiên live** (fixture `data/tests/fixtures/alpaca/stream_*.jsonl`).
+- **Độ tươi** (`freshness.py`): `fresh:{sym}`, `fresh:fail:{sym}`, `market:us:last_ok`, `market:us:status`; ngưỡng 30 phút (`DEGRADED_AFTER`), 2 lượt lỗi (`LOST_FAILURE_THRESHOLD`). Chế độ suy giảm giữ lệnh chờ; bù nến thiếu chạy từ nến cuối đã lưu và phải thành công trước khi `market:us:status` về `open`; lệnh còn lại hết hạn ở giờ đóng cửa, và `sync-us-daily` bù nến phiên trước.
+- **Tỷ giá** (`fx_poller.py`): Yahoo nến 15 phút của `EURUSD=X`, `GBPUSD=X`, `JPY=X` (cặp lưu `EURUSD`, `GBPUSD`, `USDJPY`) vào `fx_rates` (`source = 'yahoo'`, đóng cửa không-null cuối cùng, `numeric(18,8)`).
+- **Phát lại** (`us_replay.py`, `gemtrade-data replay-us --fixture data/tests/fixtures/us_replay_session.json [--valkey-only]`): ghi lại một phiên Mỹ vào cùng các khoá/luồng/bảng trên cho demo và E2E (`apps/web/e2e/international.spec.ts`).
+- Bảng DB: `ohlcv_15m_delayed` (hypertable chunk 7 ngày, nén sau 30 ngày, `PK (symbol, ts)`), `fx_rates`, ghi vào `ohlcv_1m` cho 30 mã realtime (`20270607000007_ohlcv_15m_delayed.sql`, `20270607000008_fx.sql`).
