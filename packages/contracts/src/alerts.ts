@@ -6,6 +6,7 @@ import {
   type IndicatorId,
   type IndicatorSpec,
 } from "./indicators.js";
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const ALERT_OPERATORS = [">", "<", ">=", "<=", "crosses_above", "crosses_below"] as const;
 export const ALERT_TIMEFRAMES = ["1m", "1D"] as const;
@@ -32,7 +33,6 @@ export const ALERT_COOLDOWN_MAX_SEC = 86_400;
 export const ALERT_NOTE_MAX_LENGTH = 200;
 export const ALERT_MAX_CLAUSES = 3;
 
-const SYMBOL_MAX_LENGTH = 20;
 const SINGLE_CLAUSE_COUNT = 1;
 const MULTI_OUTPUT_THRESHOLD = 1;
 

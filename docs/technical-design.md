@@ -364,6 +364,13 @@ Nghiệp vụ: `business-spec.md` §18. Mã quốc tế giữ `instruments.symbo
 
 **Làm sẵn trong S9–S10 để khỏi làm lại:** P6.5 NAV/benchmark đa tiền tệ (§4.8), cột `seasons.market` (§4.10).
 
+**Đã làm ở S15 (as-built 2026-12-14, chỉ thị trường Mỹ; chi tiết ở [`superpowers/archive/international-us.md`](superpowers/archive/international-us.md), ADR-30):**
+
+- Bảng "hỏng ngay" đã sửa trong P9.1a trước khi seed mã Mỹ đầu tiên: `CHANNEL_PATTERN` nhận `.` và `-` (thêm kênh `bar15:`); trigger `ledger_assert_posting_unit` thay CHECK `cash.% ⇒ VND` (`20270607000005_ledger_currency_units.sql`); `CASH_UNIT` thành tham số policy (`basePolicy`/`derivativesPolicy` truyền `VND`, golden VN không đổi); `paper_accounts.kind` thêm `international`; `trading_calendar` khoá `(market, date)` kèm `opens_at`/`closes_at`; mọi job và truy vấn VN liệt kê ở trên lọc `market = 'vn'` (cùng `portfolio_nav`, `season_standings`, `volume_profile`, `foreign_flows`, `gold_parquet`, `news/store.py`, dbt macro `vn_instruments`), mỗi job có test trong `data/tests/test_vn_market_isolation.py`.
+- Mục "mở rộng": `instruments.market`/`currency` (CHECK `vn|us`, `VND|USD`); một `SYMBOL_MAX_LENGTH = 24`, `splitMarketSymbol` tách ở dấu chấm cuối; múi giờ theo `market` qua `MARKET_TIME_ZONE` và `trading-core/src/time-zone.ts` (một số lời gọi biểu đồ mã VN còn mặc định `Asia/Ho_Chi_Minh`); matcher thêm group `matcher15` trên `md:bars:15m`; web định dạng tiền theo `currency`, nhãn sàn, nhãn độ tươi; `api/src/market/quotes.ts` nhận nhóm `US_UNIVERSE|US_REALTIME|NYSE|NASDAQ`. `pages/board/board-filters.ts` không đổi vì bảng giá chỉ liệt kê mã VN.
+- Khác với dự kiến: ví quốc tế chiếu vào bảng mới `wallet_balances` thay vì `cash_balances`; nến 5 phút của mã trễ cũng bị từ chối (không chỉ 1 phút); độ tươi đi qua REST, không có trường WS; chia tách tính trên số lượng được hưởng trước GDKHQ.
+- Chưa làm (P9.2, P9.3): XETRA, LSE (pence), Paris, TSE (lô 100, bước giá, biên độ, `BR-186`), ví EUR/GBP/JPY có sàn thật, thuế FTT/stamp duty, thi đấu theo thị trường (`BR-199`, cột `seasons.market` còn `CHECK IN ('vn')`).
+
 ---
 
 ## 5. Frontend

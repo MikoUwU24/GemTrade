@@ -23,6 +23,7 @@ from gemtrade_data.contracts._generated import (
     SessionEvent,
     Tick,
 )
+from gemtrade_data.international.symbols import is_us_symbol
 from gemtrade_data.marketdata.bus import (
     PHASE_FIELD_PREFIX,
     SYS_CHANNEL,
@@ -31,7 +32,16 @@ from gemtrade_data.marketdata.bus import (
 )
 from gemtrade_data.marketdata.clock import VIETNAM_TZ, MarketClock
 from gemtrade_data.realtime.bar_builder import DEFAULT_LATE_MS, Bar1m, BarBuilder, BarUpdate
-from gemtrade_data.realtime.bars_repo import Bar1mRow, upsert_bars_1m, upsert_latest_prices
+from gemtrade_data.realtime.bars_repo import (
+    BARS_STREAM,
+    BARS_STREAM_MAXLEN,
+    JSON_FIELD,
+    Bar1mRow,
+    bar_channel,
+    bar_event,
+    upsert_bars_1m,
+    upsert_latest_prices,
+)
 from gemtrade_data.realtime.coalescer import Coalescer
 from gemtrade_data.realtime.quote_book import PriceLimits, QuoteBook
 from gemtrade_data.realtime.reference_prices import (
@@ -50,14 +60,11 @@ from gemtrade_data.realtime.stream_entries import (
 logger = logging.getLogger(__name__)
 
 GROUP = "processor"
-BARS_STREAM = "md:bars:1m"
-BARS_STREAM_MAXLEN = 1_000_000
 # Processor-private keys: closed bars not yet in ohlcv_1m, and the last phase per market.
 PENDING_BARS_KEY = "proc:ohlcv_1m:pending"
 # Alert firings whose Postgres commit failed; acked ticks must not lose them.
 PENDING_FIRINGS_KEY = "proc:alerts:pending"
 SESSIONS_KEY = "proc:sessions"
-JSON_FIELD = "json"
 LAST_ID_FIELD = "last_id"
 CRYPTO_PREFIX = "BINANCE:"
 CRYPTO_PRICE_SCALE = 8
@@ -216,19 +223,9 @@ class _Batch:
         pipe.eval(_WRITE_TRADES, len(self.trades), *self.trades, *args)
 
 
-def bar_event(sym: str, bar: Bar1m, *, closed: bool) -> BarEvent:
-    return BarEvent.model_validate(
-        {"v": 1, "sym": sym, "b": list(bar.as_tuple()), "closed": closed}
-    )
-
-
 def quote_channel(meta: InstrumentMeta) -> str:
     prefix = "idx" if meta.kind == "index" else "q"
     return f"{prefix}:{meta.symbol}"
-
-
-def bar_channel(sym: str) -> str:
-    return f"bar:{sym}:1m"
 
 
 def _to_ms(moment: datetime.datetime) -> int:
@@ -452,7 +449,7 @@ class Processor:
         for raw_key in self._valkey.scan_iter(match="quote:*"):
             key = _text(raw_key)
             sym = key.removeprefix("quote:")
-            if sym in listed:
+            if sym in listed or is_us_symbol(sym):
                 continue
             stored = self._read_hash(key)
             raw_json = stored.get(JSON_FIELD)
@@ -770,6 +767,8 @@ class Processor:
 
     def _restore_quotes(self) -> None:
         for key in self._valkey.scan_iter(match="quote:*"):
+            if is_us_symbol(_text(key).removeprefix("quote:")):
+                continue
             stored = self._read_hash(key)
             if JSON_FIELD not in stored:
                 continue
@@ -786,6 +785,8 @@ class Processor:
 
     def _restore_bars(self) -> None:
         for key in self._valkey.scan_iter(match="bar1m:*"):
+            if is_us_symbol(_text(key).removeprefix("bar1m:")):
+                continue
             raw = self._read_hash(key).get(JSON_FIELD)
             if raw is None:
                 continue

@@ -60,8 +60,8 @@ def load_tag_vocabulary(conn: psycopg.Connection) -> TagVocabulary:
     """VN listed stocks and ETFs (R5) minus the exclusion list."""
     known = conn.execute(
         "SELECT symbol FROM instruments"
-        " WHERE exchange IN ('HOSE', 'HNX', 'UPCOM') AND kind IN ('stock', 'etf')"
-        " AND status <> 'delisted'"
+        " WHERE market = 'vn' AND exchange IN ('HOSE', 'HNX', 'UPCOM')"
+        " AND kind IN ('stock', 'etf') AND status <> 'delisted'"
     ).fetchall()
     excluded = conn.execute("SELECT word FROM news_tag_exclusions").fetchall()
     return TagVocabulary(

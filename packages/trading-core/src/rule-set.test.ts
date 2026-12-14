@@ -36,6 +36,19 @@ describe("buildRuleSet", () => {
     ).toThrow(/MATCHING/);
   });
 
+  it("resolves CORPORATE_US with the 7-day Yahoo payment fallback", () => {
+    expect(buildRuleSet(seed, "2030-01-07").corporateUs).toEqual({
+      cashPaymentFallbackDays: 7,
+      primarySource: "yahoo",
+    });
+    expect(() =>
+      buildRuleSet(
+        seed.filter((record) => record.scope !== "CORPORATE_US"),
+        "2030-01-07",
+      ),
+    ).toThrow(/CORPORATE_US/);
+  });
+
   it("resolves VN30F and requires CORPORATE", () => {
     const resolved = buildRuleSet(seed, "2030-01-07");
     expect(resolved.futures.initialMarginBps).toBe(VN30F_INITIAL_MARGIN_BPS);

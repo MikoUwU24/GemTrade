@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
+
 export const BLOG_CATEGORIES = ["guide", "knowledge", "market_view", "product"] as const;
 export const BLOG_STATES = ["draft", "scheduled", "published", "hidden"] as const;
 export const BLOG_MARKET_VIEW_DISCLAIMER = "Nội dung mang tính học tập, không phải khuyến nghị đầu tư.";
@@ -11,7 +13,6 @@ export const BLOG_LIST_MAX = 30;
 const TITLE_MAX = 200;
 const SUMMARY_MAX = 300;
 const BODY_MAX = 100_000;
-const SYMBOL_MAX_LENGTH = 20;
 
 export type BlogImageMime = (typeof BLOG_IMAGE_MIME_TYPES)[number];
 export type BlogCategory = (typeof BLOG_CATEGORIES)[number];

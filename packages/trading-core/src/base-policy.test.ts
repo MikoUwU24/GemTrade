@@ -110,6 +110,21 @@ describe("basePolicy.checkOrder", () => {
   });
 });
 
+describe("basePolicy cross-market exchange guard", () => {
+  it.each(["NASDAQ", "NYSE", "INDEX"] as const)("rejects listed %s stock with ORDER_INSTRUMENT_NOT_TRADABLE", (exchange) => {
+    const nonVn: TradableInstrument = { symbol: "AAPL.US", kind: "stock", exchange, status: "listed" };
+    expect(basePolicy.checkOrder(makeInput({ instrument: nonVn }))).toMatchObject({
+      ok: false,
+      code: "ORDER_INSTRUMENT_NOT_TRADABLE",
+    });
+  });
+
+  it.each(["HOSE", "HNX", "UPCOM"] as const)("accepts listed %s stock on a base account", (exchange) => {
+    const vnStock: TradableInstrument = { symbol: "TEST", kind: "stock", exchange, status: "listed" };
+    expect(basePolicy.checkOrder(makeInput({ instrument: vnStock })).ok).toBe(true);
+  });
+});
+
 describe("basePolicy fill buy postings", () => {
   it("fill buy 100 @ 65,000 matches technical-design §4.4", () => {
     const expectedFee = 9_750;

@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { chartLayoutResponseSchema } from "./chart-layout.js";
 import { quoteSchema, sessionPhaseSchema } from "./market-data.js";
+import { currencySchema, freshnessSchema, marketSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
-const SYMBOL_MAX_LENGTH = 20;
 const BARS_LIMIT_MAX = 5000;
 const BARS_LIMIT_DEFAULT = 1000;
 const INSTRUMENTS_LIMIT_MAX = 50;
@@ -92,17 +92,23 @@ export const futureDetailSchema = z.object({
   multiplier: z.number().int(),
 });
 
+export const priceClassSchema = z.enum(["realtime", "delayed"]);
+
 export const instrumentDetailSchema = instrumentSchema.extend({
   liveSymbol: z
     .string()
     .describe(
       "Code the realtime channels (q:, bar:) and /quotes rows are keyed by: the front-month contract for VN30F1M/VN30F2M, otherwise equal to symbol",
     ),
+  market: marketSchema.optional(),
+  currency: currencySchema.optional(),
+  priceClass: priceClassSchema.optional(),
   cw: cwDetailSchema.optional(),
   future: futureDetailSchema.optional(),
 });
 
-export const QUOTE_GROUP_PATTERN = /^(VN30|HOSE|HNX|UPCOM|CW|FUT|watchlist:[0-9a-fA-F-]{36})$/;
+export const QUOTE_GROUP_PATTERN =
+  /^(VN30|HOSE|HNX|UPCOM|CW|FUT|US_UNIVERSE|US_REALTIME|NYSE|NASDAQ|watchlist:[0-9a-fA-F-]{36})$/;
 
 export const quotesQuerySchema = z
   .object({
@@ -111,14 +117,18 @@ export const quotesQuerySchema = z
       .string()
       .regex(QUOTE_GROUP_PATTERN)
       .optional()
-      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | watchlist:{id}"),
+      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | US_UNIVERSE | US_REALTIME | NYSE | NASDAQ | watchlist:{id}"),
   })
   .refine((query) => (query.symbols !== undefined) !== (query.group !== undefined), {
     message: "Provide exactly one of symbols or group",
   });
 
+export const quoteWithFreshnessSchema = quoteSchema.extend({
+  freshness: freshnessSchema.optional(),
+});
+
 export const quotesResponseSchema = z.object({
-  quotes: z.array(quoteSchema),
+  quotes: z.array(quoteWithFreshnessSchema),
   session: sessionPhaseSchema,
   priceScales: z.record(z.string(), z.number().int()).optional(),
 });
@@ -219,6 +229,15 @@ export const problemCodeSchema = z.enum([
   "BLOG_IMAGE_NOT_FOUND",
   "FOREIGN_TOO_MANY_SYMBOLS",
   "FUNDAMENTALS_NOT_FOUND",
+  "ORDER_MARKET_DEGRADED",
+  "ORDER_PRICE_LOST",
+  "ORDER_INSTRUMENT_OUT_OF_BASKET",
+  "INSTRUMENT_MARKET_UNSUPPORTED",
+  "ACCOUNT_INTERNATIONAL_EXISTS",
+  "FX_ORDER_NOT_FOUND",
+  "FX_ORDER_NOT_PENDING",
+  "FX_SAME_CURRENCY",
+  "FX_CASH_INSUFFICIENT",
 ]);
 
 /** RFC 9457 problem details; `code` is the stable machine-readable discriminator. */
@@ -246,7 +265,9 @@ export type InstrumentsResponse = z.infer<typeof instrumentsResponseSchema>;
 export type CwDetail = z.infer<typeof cwDetailSchema>;
 export type FutureDetail = z.infer<typeof futureDetailSchema>;
 export type InstrumentDetail = z.infer<typeof instrumentDetailSchema>;
+export type PriceClass = z.infer<typeof priceClassSchema>;
 export type QuotesQuery = z.infer<typeof quotesQuerySchema>;
+export type QuoteWithFreshness = z.infer<typeof quoteWithFreshnessSchema>;
 export type QuotesResponse = z.infer<typeof quotesResponseSchema>;
 export type SessionResponse = z.infer<typeof sessionResponseSchema>;
 export type ProblemCode = z.infer<typeof problemCodeSchema>;

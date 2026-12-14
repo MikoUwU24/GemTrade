@@ -1,9 +1,10 @@
-import { BASE_INITIAL_CASH } from "@gemtrade/contracts";
+import { BASE_INITIAL_CASH, INTERNATIONAL_INITIAL_CASH } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
-import { basePolicy, orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
+import { basePolicy, internationalPolicy, orderRequestFingerprint, SYSTEM_ACCOUNT_ID, tradingDateOf } from "@gemtrade/trading-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
+  AccountInternationalExists,
   AccountNotResettable,
   AccountResetTooSoon,
   ensurePersonalAccounts,
@@ -13,8 +14,10 @@ import {
   loadRuleSet,
   loadTradableInstrument,
   lockAccount,
+  openInternationalAccount,
   postJournal,
   readBalances,
+  readWallets,
   reconcileAccount,
   RESET_COOLDOWN_MS,
   resetAccount,
@@ -269,5 +272,109 @@ describe("resetAccount edge cases", () => {
     } finally {
       await db.deleteFrom("seasons").where("id", "=", season.id).execute();
     }
+  });
+});
+
+async function seedPendingUsOrder(accountId: string, usSymbol: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, accountId);
+    const order = await insertOrder(trx, {
+      account_id: accountId,
+      client_order_id: "intl-rst-1",
+      symbol: usSymbol,
+      market: "NASDAQ",
+      side: "buy",
+      type: "LO",
+      qty: 2,
+      limit_price: 20_000,
+      hold_price: 20_000,
+      held_cash_remaining: 40_000,
+      request_fingerprint: "intl-rst-1",
+      placed_at: NOW,
+      eligible_from: NOW,
+      trading_date: TRADE_DATE,
+    });
+    await postJournal(trx, {
+      accountId,
+      kind: "order_hold",
+      refType: "order",
+      refId: order.id,
+      tradingDate: TRADE_DATE,
+      occurredAt: NOW,
+      idempotencyKey: `hold:${order.id}`,
+      postings: internationalPolicy.holdPostings({ accountId, symbol: usSymbol, side: "buy", quantity: 2, holdCash: 40_000 }),
+    });
+  });
+}
+
+async function seedPendingFxOrder(accountId: string): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, accountId);
+    await postJournal(trx, {
+      accountId,
+      kind: "corporate_action",
+      refType: "account",
+      refId: accountId,
+      tradingDate: TRADE_DATE,
+      occurredAt: NOW,
+      idempotencyKey: `eur-seed:${accountId}`,
+      postings: [
+        { accountId, bucket: "cash.available", unit: "EUR", amount: 5_000, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: "EUR", amount: -5_000, availableOn: null },
+      ],
+    });
+    const fx = await trx
+      .insertInto("fx_orders")
+      .values({ account_id: accountId, client_order_id: "intl-fx-1", from_currency: "EUR", to_currency: "USD", amount_from: 5_000, placed_at: NOW })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await postJournal(trx, {
+      accountId,
+      kind: "fx_hold",
+      refType: "fx_order",
+      refId: fx.id,
+      tradingDate: TRADE_DATE,
+      occurredAt: NOW,
+      idempotencyKey: `fx_hold:${fx.id}`,
+      postings: [
+        { accountId, bucket: "cash.available", unit: "EUR", amount: -5_000, availableOn: null },
+        { accountId, bucket: "cash.held", unit: "EUR", amount: 5_000, availableOn: null },
+      ],
+    });
+  });
+}
+
+describe("resetAccount international (BR-193)", () => {
+  it("opens and resets an international account: cancels pending US & FX orders and enforces 7-day cooldown", async () => {
+    const userId = await createVerifiedTestUser(db, `r-intl@${DOMAIN}`);
+    const usSymbol = `${PREFIX}US.US`;
+    await db
+      .insertInto("instruments")
+      .values({ symbol: usSymbol, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+
+    const period1 = await openInternationalAccount(db, { userId, initialCash: INTERNATIONAL_INITIAL_CASH, now: NOW });
+    await expect(
+      openInternationalAccount(db, { userId, initialCash: INTERNATIONAL_INITIAL_CASH, now: NOW }),
+    ).rejects.toBeInstanceOf(AccountInternationalExists);
+
+    await seedPendingUsOrder(period1.id, usSymbol);
+    await seedPendingFxOrder(period1.id);
+
+    const { account: period2, cancelledOrderIds } = await resetAccount(db, { accountId: period1.id, now: NOW, wallNow: T0 });
+    expect(cancelledOrderIds).toHaveLength(1);
+    expect(period2).toMatchObject({ kind: "international", periodNo: PERIOD_2, initialCash: INTERNATIONAL_INITIAL_CASH });
+    expect(await readWallets(db, period2.id)).toEqual([
+      { currency: "USD", available: INTERNATIONAL_INITIAL_CASH, held: 0 },
+      { currency: "EUR", available: 0, held: 0 },
+      { currency: "GBP", available: 0, held: 0 },
+      { currency: "JPY", available: 0, held: 0 },
+    ]);
+    expect(await reconcileAccount(db, period1.id)).toEqual([]);
+    expect(await reconcileAccount(db, period2.id)).toEqual([]);
+    await expect(
+      resetAccount(db, { accountId: period2.id, now: NOW, wallNow: addMs(T0, RESET_COOLDOWN_MS - 1) }),
+    ).rejects.toBeInstanceOf(AccountResetTooSoon);
   });
 });

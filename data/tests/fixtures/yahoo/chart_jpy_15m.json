@@ -1,0 +1,41 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "JPY",
+          "symbol": "JPY=X",
+          "exchangeName": "CCY",
+          "fullExchangeName": "CCY",
+          "instrumentType": "CURRENCY",
+          "exchangeTimezoneName": "Europe/London",
+          "gmtoffset": 0,
+          "priceHint": 4,
+          "dataGranularity": "15m",
+          "regularMarketTime": 1797026387,
+          "currentTradingPeriod": {
+            "regular": {
+              "timezone": "GMT",
+              "start": 1796947200,
+              "end": 1797033540,
+              "gmtoffset": 0
+            }
+          }
+        },
+        "timestamp": [1797030900, 1797031800, 1797032700],
+        "indicators": {
+          "quote": [
+            {
+              "open": [153.41, 153.48, null],
+              "high": [153.52, 153.59, null],
+              "low": [153.35, 153.44, null],
+              "close": [153.48, 153.555, null],
+              "volume": [0, 0, 0]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

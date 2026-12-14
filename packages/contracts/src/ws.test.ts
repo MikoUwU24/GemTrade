@@ -24,14 +24,26 @@ const BAR_TUPLE = [1, BAR_HIGH, BAR_LOW, 1, BAR_HIGH, BAR_VOLUME];
 const BAR_FRAME = { t: "bar", ch: "bar:FPT:1m", b: BAR_TUPLE, closed: false };
 
 describe("channelSchema", () => {
-  it.each(["q:FPT", "q:BINANCE:BTCUSDT", "bar:FPT:1m", "idx:VNINDEX", "user:3f2a-bc"])(
+  it.each([
+    "q:FPT",
+    "q:BINANCE:BTCUSDT",
+    "q:AAPL.US",
+    "q:BRK.B.US",
+    "q:BRK-B.US",
+    "bar:FPT:1m",
+    "bar:AAPL.US:1m",
+    "bar15:AAPL.US",
+    "bar15:BRK-B.US",
+    "idx:VNINDEX",
+    "user:3f2a-bc",
+  ])(
     "accepts %s",
     (channel) => {
       expect(channelSchema.parse(channel)).toBe(channel);
     },
   );
 
-  it.each(["q:fpt", "bar:FPT:5m", "idx:", "x:FPT"])("rejects %s", (channel) => {
+  it.each(["q:fpt", "q:AAPL US", "bar:FPT:5m", "bar15:AAPL US", "idx:", "x:FPT"])("rejects %s", (channel) => {
     expect(() => channelSchema.parse(channel)).toThrow(ZodError);
   });
 });

@@ -1,7 +1,7 @@
 import type { Redis } from "ioredis";
 import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from "prom-client";
 
-import { BARS_STREAM, MATCHER_GROUP } from "../matcher/bar-stream.js";
+import { BARS_15M_STREAM, BARS_STREAM, MATCHER_15M_GROUP, MATCHER_GROUP } from "../matcher/bar-stream.js";
 import type { WorkerLogger } from "../publish.js";
 
 const BUCKET_50MS = 0.05;
@@ -37,7 +37,7 @@ export interface WorkerMetrics {
   readonly registry: Registry;
   readonly notificationsSentTotal: Counter<"channel" | "result">;
   readonly eodJobDurationSeconds: Histogram<"job">;
-  readonly streamConsumerLag: Gauge;
+  readonly streamConsumerLag: Gauge<"stream" | "group">;
 }
 
 /** Creates an isolated Prometheus registry and worker metric collectors. */
@@ -62,7 +62,8 @@ export function createWorkerMetrics(): WorkerMetrics {
 
   const streamConsumerLag = new Gauge({
     name: "stream_consumer_lag",
-    help: "Number of un-delivered entries in the matcher Redis Stream consumer group",
+    help: "Number of un-delivered entries in the matcher Redis Stream consumer groups",
+    labelNames: ["stream", "group"] as const,
     registers: [registry],
   });
 
@@ -99,27 +100,42 @@ function isMissingStreamOrGroupError(error: unknown): boolean {
   return error.message.includes("NOGROUP") || error.message.includes("no such key");
 }
 
-/** Queries `XINFO GROUPS md:bars:1m` and updates `stream_consumer_lag` for the `matcher` group. */
-export async function pollStreamConsumerLag(
+const MONITORED_STREAM_GROUPS = [
+  { stream: BARS_STREAM, group: MATCHER_GROUP },
+  { stream: BARS_15M_STREAM, group: MATCHER_15M_GROUP },
+] as const;
+
+async function pollSingleStreamGroupLag(
   redis: Pick<Redis, "xinfo">,
   metrics: WorkerMetrics,
-  log: WorkerLogger,
+  input: { readonly stream: string; readonly group: string; readonly log: WorkerLogger },
 ): Promise<void> {
   try {
-    const reply: unknown = await redis.xinfo("GROUPS", BARS_STREAM);
+    const reply: unknown = await redis.xinfo("GROUPS", input.stream);
     if (!Array.isArray(reply)) return;
     for (const entry of reply) {
-      const lag = readGroupLag(entry, MATCHER_GROUP);
+      const lag = readGroupLag(entry, input.group);
       if (lag !== null) {
-        metrics.streamConsumerLag.set(lag);
+        metrics.streamConsumerLag.set({ stream: input.stream, group: input.group }, lag);
         return;
       }
     }
   } catch (error) {
     if (isMissingStreamOrGroupError(error)) {
-      log.debug({ err: error, stream: BARS_STREAM, group: MATCHER_GROUP }, "stream group not present yet for lag poll");
+      input.log.debug({ err: error, stream: input.stream, group: input.group }, "stream group not present yet for lag poll");
       return;
     }
-    log.warn({ err: error, stream: BARS_STREAM, group: MATCHER_GROUP }, "failed to poll stream consumer lag");
+    input.log.warn({ err: error, stream: input.stream, group: input.group }, "failed to poll stream consumer lag");
+  }
+}
+
+/** Queries `XINFO GROUPS` for both matcher streams (`md:bars:1m` / `matcher` and `md:bars:15m` / `matcher15`). */
+export async function pollStreamConsumerLag(
+  redis: Pick<Redis, "xinfo">,
+  metrics: WorkerMetrics,
+  log: WorkerLogger,
+): Promise<void> {
+  for (const target of MONITORED_STREAM_GROUPS) {
+    await pollSingleStreamGroupLag(redis, metrics, { ...target, log });
   }
 }

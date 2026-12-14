@@ -10,6 +10,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { problem, renderApp, route, SAMPLE_ME } from "../../auth/test-utils";
 import { WIDGET_META } from "./widget-meta";
 
+const chartMock = vi.hoisted(() => ({ seriesData: [] as unknown[][] }));
+
+vi.mock("lightweight-charts", () => ({
+  ColorType: { Solid: "solid" },
+  LineSeries: "line",
+  createChart: () => ({
+    addSeries: () => {
+      const data: unknown[] = [];
+      chartMock.seriesData.push(data);
+      return {
+        setData: (points: unknown[]) => {
+          data.push(...points);
+        },
+      };
+    },
+    timeScale: () => ({ fitContent: () => undefined }),
+    remove: () => undefined,
+  }),
+}));
+
 const DASHBOARD_PATH = "/dashboard";
 const ME_PATH = "/auth/me";
 const UNREAD_PATH = "/notifications/unread-count";
@@ -322,6 +342,65 @@ describe("DashboardPage — competition account selector (D2, D3)", () => {
     await waitFor(() => {
       expect(send).toHaveBeenCalledWith("GET", `/accounts/${COMP_ACCOUNT_ID}`);
       expect(send).toHaveBeenCalledWith("GET", COMP_PERFORMANCE_PATH);
+    });
+  });
+});
+
+const INTL_SERIES_LENGTH = 2;
+const INTL_PORTFOLIO_DAY2 = 110;
+const INTL_BENCHMARK_DAY2 = 102;
+const INTL_PERFORMANCE_PATH = "/performance?account=international&range=1m&benchmark=VNINDEX";
+
+const INTL_PERFORMANCE: PerformanceResult = {
+  currency: "USD",
+  range: "1m",
+  from: "2026-12-01",
+  to: "2026-12-02",
+  series: [
+    { date: "2026-12-01", portfolio: 100, benchmark: 100 },
+    { date: "2026-12-02", portfolio: 110, benchmark: 102 },
+  ],
+  metrics: { twr: 0.1, maxDrawdown: 0, volatility: null, sharpe: null, beta: null, alpha: null },
+  international: {
+    benchmarkSymbol: "GSPC.US",
+    benchmarkNote: "S&P 500 tính bằng USD",
+    navUsdCents: 1_100_000,
+    dailyPnlUsdCents: 100_000,
+    allocationByMarket: [
+      { key: "us", valueUsdCents: 200_000 },
+      { key: "cash", valueUsdCents: 150_000 },
+    ],
+    allocationByCurrency: [{ key: "USD", valueUsdCents: 350_000 }],
+  },
+};
+
+describe("DashboardPage — international performance (BR-198)", () => {
+  it("offers the Quốc tế account and draws USD NAV against the S&P 500 with note and allocation", async () => {
+    chartMock.seriesData.length = 0;
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+    const { send } = renderApp(DASHBOARD_PATH, [
+      route("GET", INTL_PERFORMANCE_PATH, () => INTL_PERFORMANCE),
+      ...dashboardRoutes(),
+    ]);
+
+    const perfSection = await screen.findByRole("region", { name: "Hiệu suất đầu tư" });
+    const selector = within(perfSection).getByLabelText("Tài khoản hiệu suất");
+    expect(within(selector).getByRole("option", { name: "Quốc tế" })).toBeTruthy();
+    fireEvent.change(selector, { target: { value: "international" } });
+
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith("GET", INTL_PERFORMANCE_PATH);
+      expect(within(perfSection).getByText("S&P 500 tính bằng USD")).toBeTruthy();
+    });
+    expect(within(perfSection).queryByLabelText("Chỉ số so sánh")).toBeNull();
+    expect(within(perfSection).getByText("S&P 500")).toBeTruthy();
+    expect(within(perfSection).getByText(/11\.000,00/)).toBeTruthy();
+    expect(within(perfSection).getByText("Cổ phiếu Mỹ")).toBeTruthy();
+    expect(within(perfSection).getByText("Tiền mặt")).toBeTruthy();
+    await waitFor(() => {
+      const drawn = chartMock.seriesData.filter((data) => data.length === INTL_SERIES_LENGTH);
+      expect(drawn.some((data) => (data[1] as { value: number }).value === INTL_PORTFOLIO_DAY2)).toBe(true);
+      expect(drawn.some((data) => (data[1] as { value: number }).value === INTL_BENCHMARK_DAY2)).toBe(true);
     });
   });
 });

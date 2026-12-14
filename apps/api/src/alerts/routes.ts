@@ -17,6 +17,7 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import { requireAuth, requireVerifiedUser } from "../auth/session.js";
+import { assertVnInstrument, findInstrumentMarket } from "../market/guards.js";
 import { AlertConditionInvalidError, ProblemError } from "../problem.js";
 import { publishAlertChange } from "./publish.js";
 import {
@@ -172,6 +173,8 @@ function registerCreateRoute(app: AlertsApp, { db, redis, clock }: AlertRoutesOp
     },
     async (request, reply) => {
       const { userId } = requireAuth(request);
+      const instrument = await findInstrumentMarket(db, request.body.symbol);
+      if (instrument !== undefined) assertVnInstrument(instrument);
       const issues = validateCondition(request.body.condition);
       if (issues.length > 0) throw new AlertConditionInvalidError(issues);
 

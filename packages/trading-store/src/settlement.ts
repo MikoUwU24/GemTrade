@@ -1,5 +1,6 @@
+import type { Market } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { basePolicy, dueSettlementLots, type PendingLot } from "@gemtrade/trading-core";
+import { basePolicy, dueSettlementLots, internationalPolicy, type PendingLot } from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
 
 import { lockAccount } from "./accounts.js";
@@ -31,13 +32,14 @@ export async function settleAccount(
   input: { readonly accountId: string; readonly tradingDate: string; readonly now: Date },
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
-    await lockAccount(trx, input.accountId);
+    const account = await lockAccount(trx, input.accountId);
     const pendingLots = await listPendingLots(trx, input.accountId);
     const dueLots = dueSettlementLots(pendingLots, input.tradingDate);
     if (dueLots.length === 0) {
       return false;
     }
-    const postings = basePolicy.settlementPostings({ accountId: input.accountId, dueLots });
+    const policy = account.kind === "international" ? internationalPolicy : basePolicy;
+    const postings = policy.settlementPostings({ accountId: input.accountId, dueLots });
     if (postings.length === 0) {
       return false;
     }
@@ -54,21 +56,37 @@ export async function settleAccount(
   });
 }
 
-export async function settleDueSecurities(
-  db: Kysely<DB>,
-  input: { readonly tradingDate: string; readonly now: Date },
-): Promise<{ readonly accountsChecked: number; readonly journalsPosted: number }> {
+async function listPendingAccountIds(db: Kysely<DB>, market?: Market): Promise<readonly string[]> {
+  if (market === undefined) {
+    const rows = await db
+      .selectFrom("positions")
+      .select("account_id")
+      .distinct()
+      .where("qty_pending", ">", 0)
+      .execute();
+    return rows.map((row) => row.account_id);
+  }
   const rows = await db
     .selectFrom("positions")
-    .select("account_id")
+    .innerJoin("paper_accounts", "paper_accounts.id", "positions.account_id")
+    .select("positions.account_id")
     .distinct()
-    .where("qty_pending", ">", 0)
+    .where("positions.qty_pending", ">", 0)
+    .where("paper_accounts.kind", market === "us" ? "=" : "<>", "international")
     .execute();
+  return rows.map((row) => row.account_id);
+}
+
+export async function settleDueSecurities(
+  db: Kysely<DB>,
+  input: { readonly tradingDate: string; readonly now: Date; readonly market?: Market },
+): Promise<{ readonly accountsChecked: number; readonly journalsPosted: number }> {
+  const accountIds = await listPendingAccountIds(db, input.market);
 
   let journalsPosted = 0;
-  for (const row of rows) {
+  for (const accountId of accountIds) {
     const posted = await settleAccount(db, {
-      accountId: row.account_id,
+      accountId,
       tradingDate: input.tradingDate,
       now: input.now,
     });
@@ -76,5 +94,5 @@ export async function settleDueSecurities(
       journalsPosted += 1;
     }
   }
-  return { accountsChecked: rows.length, journalsPosted };
+  return { accountsChecked: accountIds.length, journalsPosted };
 }

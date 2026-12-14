@@ -1,4 +1,4 @@
-import type { FuturesRuleParams, OrderSide, SessionPhase } from "@gemtrade/contracts";
+import type { Currency, FuturesRuleParams, OrderSide, SessionPhase } from "@gemtrade/contracts";
 
 import {
   applyFuturesFill,
@@ -13,11 +13,11 @@ import {
   openingQuantity,
 } from "./futures.js";
 import {
-  CASH_UNIT,
   derivativesOpeningPostings,
   nonZeroPostings,
   type PostingDraft,
   SYSTEM_ACCOUNT_ID,
+  VN_CASH_UNIT,
 } from "./ledger.js";
 import type { OrderDraft } from "./policy.js";
 import { isWithinLimits, type PriceLimits } from "./price-limits.js";
@@ -70,6 +70,7 @@ export interface FuturesFillOutcome {
 
 export interface DerivativesPolicy {
   readonly kind: "derivatives";
+  readonly cashUnit: Currency;
   allowsInstrument(kind: TradableInstrument["kind"]): boolean;
   checkOrder(input: FuturesOrderCheckInput): FuturesOrderCheckResult;
   fillPostings(input: FuturesFillInput): FuturesFillOutcome;
@@ -183,14 +184,15 @@ function fillPostings(input: FuturesFillInput): FuturesFillOutcome {
   const tax = futuresTax({ notional, rules });
   const signedQty = side === "buy" ? fill.quantity : -fill.quantity;
   const cashDelta = applied.realizedPnl - fee - tax;
+  const unit = derivativesPolicy.cashUnit;
 
   const postings = nonZeroPostings([
     { accountId, bucket: "fut.position", unit: symbol, amount: signedQty, availableOn: null },
     { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: -signedQty, availableOn: null },
-    { accountId, bucket: "fut.cash", unit: CASH_UNIT, amount: cashDelta, availableOn: null },
-    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.mtm", unit: CASH_UNIT, amount: -applied.realizedPnl, availableOn: null },
-    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.fees", unit: CASH_UNIT, amount: fee, availableOn: null },
-    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.tax", unit: CASH_UNIT, amount: tax, availableOn: null },
+    { accountId, bucket: "fut.cash", unit, amount: cashDelta, availableOn: null },
+    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.mtm", unit, amount: -applied.realizedPnl, availableOn: null },
+    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.fees", unit, amount: fee, availableOn: null },
+    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.tax", unit, amount: tax, availableOn: null },
   ]);
 
   return {
@@ -211,14 +213,14 @@ export function markToMarketPostings(input: {
     {
       accountId: input.accountId,
       bucket: "fut.cash",
-      unit: CASH_UNIT,
+      unit: derivativesPolicy.cashUnit,
       amount: input.pnl,
       availableOn: null,
     },
     {
       accountId: SYSTEM_ACCOUNT_ID,
       bucket: "sys.mtm",
-      unit: CASH_UNIT,
+      unit: derivativesPolicy.cashUnit,
       amount: -input.pnl,
       availableOn: null,
     },
@@ -227,8 +229,9 @@ export function markToMarketPostings(input: {
 
 export const derivativesPolicy: DerivativesPolicy = {
   kind: "derivatives",
+  cashUnit: VN_CASH_UNIT,
   allowsInstrument: (kind) => kind === "future",
   checkOrder,
   fillPostings,
-  openingPostings: derivativesOpeningPostings,
+  openingPostings: (input) => derivativesOpeningPostings({ ...input, cashUnit: derivativesPolicy.cashUnit }),
 };

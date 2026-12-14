@@ -1,4 +1,4 @@
-import type { Bar, Bar1m, BarsQuery, BarsResponse, Timeframe } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type Bar, type Bar1m, type BarsQuery, type BarsResponse, type PriceClass, type Timeframe } from "@gemtrade/contracts";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -79,10 +79,22 @@ function createHarness() {
   return { wrapper, getBars, store, reconnect };
 }
 
-function renderLiveCandles(tf: Timeframe, baseCandles: readonly Candle[]) {
+function renderLiveCandles(
+  tf: Timeframe,
+  baseCandles: readonly Candle[],
+  extra: { readonly timeZone?: string; readonly priceClass?: PriceClass } = {},
+) {
   const harness = createHarness();
   const view = renderHook(
-    () => useLiveCandles({ symbol: ALIAS, liveSymbol: CONTRACT, tf, baseCandles, priceScale: 0 }),
+    () =>
+      useLiveCandles({
+        symbol: ALIAS,
+        liveSymbol: CONTRACT,
+        tf,
+        baseCandles,
+        priceScale: 0,
+        ...extra,
+      }),
     { wrapper: harness.wrapper },
   );
   const pushBar = (bar: Bar1m) => act(() => harness.store.applyBar(`bar:${CONTRACT}:1m`, bar, false));
@@ -143,5 +155,37 @@ describe("useLiveCandles on 1W", () => {
     expect(view.result.current.candles).toEqual([
       { time: "2026-11-23", open: 91, high: 104, low: 90, close: 103, volume: 342 },
     ]);
+  });
+});
+
+const NY_LIVE_CLOSE = 104;
+
+describe("useLiveCandles exchange timeZone & priceClass (F-31)", () => {
+  it("uses America/New_York day start when folding live bars for US realtime symbols", async () => {
+    const nyDayStart = Date.parse("2026-11-24T05:00:00Z"); // 2026-11-24 00:00 EST
+    const nyBarMs = Date.parse("2026-11-24T14:31:00Z"); // 09:31 EST
+    const nyRest5m: readonly Candle[] = [
+      { time: String(Date.parse("2026-11-24T14:30:00Z")), open: 100, high: 101, low: 99, close: 100, volume: 50 },
+    ];
+    const { view, pushBar, getBars } = renderLiveCandles("5m", nyRest5m, {
+      timeZone: MARKET_TIME_ZONE.us,
+      priceClass: "realtime",
+    });
+
+    pushBar(toBar1m(nyBarMs, { open: 100, high: 105, low: 99, close: NY_LIVE_CLOSE, volume: 20 }));
+    await waitFor(() => expect(view.result.current.candles?.at(-1)?.close).toBe(NY_LIVE_CLOSE));
+    expect(getBars).toHaveBeenCalledWith({ symbol: ALIAS, tf: "1m", from: String(nyDayStart), limit: 1440 });
+  });
+
+  it("never calls api.getBars({ tf: '1m' }) when priceClass is delayed", () => {
+    const { view, pushBar, getBars, reconnect } = renderLiveCandles("15m", REST_5M, {
+      timeZone: MARKET_TIME_ZONE.us,
+      priceClass: "delayed",
+    });
+
+    pushBar(LIVE_0906);
+    act(reconnect);
+    expect(getBars).not.toHaveBeenCalled();
+    expect(view.result.current.candles).toEqual(REST_5M);
   });
 });

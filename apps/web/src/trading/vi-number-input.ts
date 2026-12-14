@@ -1,3 +1,5 @@
+import { CURRENCY_MINOR_DIGITS, type Currency } from "@gemtrade/contracts";
+
 const GROUPED_INTEGER = /^\d{1,3}(?:\.\d{3})+$/;
 const PLAIN_INTEGER = /^\d+$/;
 const PLAIN_DECIMAL = /^(\d+)[.,](\d+)$/;
@@ -42,4 +44,9 @@ export function parseQuantityInput(raw: string): number | null {
   if (digits === null) return null;
   const quantity = Number(digits);
   return Number.isSafeInteger(quantity) && quantity > 0 ? quantity : null;
+}
+
+/** Typed currency amount -> minor integer units for `currency`, or null when invalid. */
+export function parseMoneyInput(raw: string, currency: Currency): number | null {
+  return parsePriceInput(raw, CURRENCY_MINOR_DIGITS[currency]);
 }

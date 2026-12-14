@@ -36,8 +36,10 @@ INSTRUMENTS_SCHEMA = pa.schema(
 )
 
 _DISTINCT_YEARS_SQL = """
-SELECT DISTINCT EXTRACT(YEAR FROM date)::int AS year
-FROM ohlcv_1d
+SELECT DISTINCT EXTRACT(YEAR FROM o.date)::int AS year
+FROM ohlcv_1d o
+JOIN instruments i ON i.symbol = o.symbol
+WHERE i.market = 'vn'
 ORDER BY year
 """
 
@@ -45,13 +47,14 @@ _YEAR_BARS_SQL = """
 SELECT o.symbol, o.date, o.open, o.high, o.low, o.close, o.volume, i.price_scale
 FROM ohlcv_1d o
 JOIN instruments i ON i.symbol = o.symbol
-WHERE o.date >= %s AND o.date < %s
+WHERE i.market = 'vn' AND o.date >= %s AND o.date < %s
 ORDER BY o.symbol, o.date
 """
 
 _INSTRUMENTS_SQL = """
 SELECT symbol, exchange, kind, price_scale, status
 FROM instruments
+WHERE market = 'vn'
 ORDER BY symbol
 """
 

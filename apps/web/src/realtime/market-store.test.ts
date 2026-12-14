@@ -1,4 +1,4 @@
-import type { Quote } from "@gemtrade/contracts";
+import type { Quote, QuoteWithFreshness } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 
 import { createMarketStore } from "./market-store";
@@ -98,5 +98,33 @@ describe("marketStore session listener isolation", () => {
     expect(sessionCalls).toBe(1);
     store.applySession({ phase: "CONT" });
     expect(sessionCalls).toBe(1);
+  });
+});
+
+const US_SNAP_PX = 20_000;
+const US_Q_PX = 20_100;
+const US_Q_CHG = 100;
+const US_Q_CHG_PCT = 0.5;
+const US_Q_VOL = 500;
+const TWO_SECONDS_MS = ONE_SECOND_MS + ONE_SECOND_MS;
+
+describe("marketStore freshness preservation", () => {
+  it("stores freshness from seedQuotes and preserves it across applySnap and applyQ", () => {
+    const store = createMarketStore();
+    const seeded: QuoteWithFreshness = {
+      ...FPT_QUOTE,
+      sym: "AAPL.US",
+      freshness: { class: "delayed", asOf: "2030-01-07T14:30:00.000Z" },
+    };
+    store.seedQuotes([seeded]);
+    expect(store.getQuote("AAPL.US")?.freshness).toEqual({ class: "delayed", asOf: "2030-01-07T14:30:00.000Z" });
+
+    store.applySnap("q:AAPL.US", { ...FPT_QUOTE, sym: "AAPL.US", ts: BAR_TS + ONE_SECOND_MS, px: US_SNAP_PX });
+    expect(store.getQuote("AAPL.US")?.px).toBe(US_SNAP_PX);
+    expect(store.getQuote("AAPL.US")?.freshness).toEqual({ class: "delayed", asOf: "2030-01-07T14:30:00.000Z" });
+
+    store.applyQ(BAR_TS + TWO_SECONDS_MS, [["AAPL.US", US_Q_PX, US_Q_CHG, US_Q_CHG_PCT, US_Q_VOL]]);
+    expect(store.getQuote("AAPL.US")?.px).toBe(US_Q_PX);
+    expect(store.getQuote("AAPL.US")?.freshness).toEqual({ class: "delayed", asOf: "2030-01-07T14:30:00.000Z" });
   });
 });

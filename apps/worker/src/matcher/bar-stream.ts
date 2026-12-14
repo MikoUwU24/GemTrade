@@ -6,9 +6,13 @@ import type { WorkerLogger } from "../publish.js";
 
 export const BARS_STREAM = "md:bars:1m";
 export const MATCHER_GROUP = "matcher";
+export const BARS_15M_STREAM = "md:bars:15m";
+export const MATCHER_15M_GROUP = "matcher15";
 const DEFAULT_BLOCK_MS = 1000;
 const DEFAULT_BATCH_COUNT = 200;
 const FIELD_PAIR_STEP = 2;
+
+export type BarStreamKind = "1m" | "15m";
 
 export interface BarStreamOptions {
   readonly stream: string;
@@ -55,7 +59,7 @@ export function parseBarEntry(
   log?: WorkerLogger,
 ): BarEntry {
   if (fields === null) {
-    log?.warn({ id }, "pending md:bars:1m entry was trimmed from the stream; acking it");
+    log?.warn({ id }, "pending bar stream entry was trimmed from the stream; acking it");
     return { id, symbol: "", bar: null };
   }
   const map = new Map<string, string>();
@@ -71,13 +75,13 @@ export function parseBarEntry(
   try {
     const parsed = bar1mSchema.safeParse(JSON.parse(rawBar));
     if (!parsed.success) {
-      log?.warn({ id, symbol }, "invalid bar1m tuple on md:bars:1m");
+      log?.warn({ id, symbol }, "invalid bar tuple on bar stream");
       return { id, symbol, bar: null };
     }
     const [startMs, open, high, low, close, volume] = parsed.data;
     return { id, symbol, bar: { startMs, open, high, low, close, volume } };
   } catch (error) {
-    log?.warn({ err: error, id, symbol }, "malformed bar JSON on md:bars:1m");
+    log?.warn({ err: error, id, symbol }, "malformed bar JSON on bar stream");
     return { id, symbol, bar: null };
   }
 }

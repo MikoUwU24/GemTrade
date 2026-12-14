@@ -1,5 +1,10 @@
-import type { Watchlist, WatchlistWrite } from "@gemtrade/contracts";
-import { MAX_WATCHLISTS } from "@gemtrade/contracts";
+import {
+  MAX_WATCHLISTS,
+  currencySchema,
+  marketSchema,
+  type Watchlist,
+  type WatchlistWrite,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Kysely } from "kysely";
 
@@ -37,7 +42,15 @@ async function loadItems(db: Kysely<DB>, watchlistIds: readonly string[]) {
   return db
     .selectFrom("watchlist_items as item")
     .innerJoin("instruments as instrument", "instrument.symbol", "item.symbol")
-    .select(["item.watchlist_id", "item.symbol", "item.position", "instrument.status"])
+    .select([
+      "item.watchlist_id",
+      "item.symbol",
+      "item.position",
+      "instrument.status",
+      "instrument.market",
+      "instrument.currency",
+      "instrument.price_scale",
+    ])
     .where("item.watchlist_id", "in", watchlistIds)
     .orderBy("item.position")
     .execute();
@@ -60,7 +73,14 @@ async function loadWatchlistRows(db: Kysely<DB>, userId: string, id?: string): P
     ...list,
     items: items
       .filter((item) => item.watchlist_id === list.id)
-      .map((item) => ({ symbol: item.symbol, position: item.position, tradable: item.status === "listed" })),
+      .map((item) => ({
+        symbol: item.symbol,
+        position: item.position,
+        tradable: item.status === "listed",
+        market: marketSchema.parse(item.market),
+        currency: currencySchema.parse(item.currency),
+        priceScale: item.price_scale,
+      })),
   }));
 }
 

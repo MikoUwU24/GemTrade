@@ -38,18 +38,23 @@ WARMUP_MULTIPLIER = 3
 MS_PER_SECOND = 1_000
 
 _LOAD_DAILY_BARS_SQL = """
-SELECT date, open, high, low, close, volume
-FROM ohlcv_1d
-WHERE symbol = %s AND date <= %s
-ORDER BY date DESC
+SELECT o.date, o.open, o.high, o.low, o.close, o.volume
+FROM ohlcv_1d o
+JOIN instruments i ON i.symbol = o.symbol
+WHERE o.symbol = %s AND o.date <= %s AND i.market = 'vn'
+ORDER BY o.date DESC
 LIMIT %s
 """
 
 _EXPIRE_ALERTS_SQL = """
-UPDATE alerts
+UPDATE alerts a
 SET status = 'expired', updated_at = %s
-WHERE status IN ('active', 'paused') AND expires_at <= %s
-RETURNING id, user_id, symbol, timeframe
+FROM instruments i
+WHERE i.symbol = a.symbol
+  AND i.market = 'vn'
+  AND a.status IN ('active', 'paused')
+  AND a.expires_at <= %s
+RETURNING a.id, a.user_id, a.symbol, a.timeframe
 """
 
 _DISABLE_INACTIVE_INSTRUMENT_ALERTS_SQL = """
@@ -57,6 +62,7 @@ UPDATE alerts a
 SET status = 'instrument_inactive', updated_at = %s
 FROM instruments i
 WHERE i.symbol = a.symbol
+  AND i.market = 'vn'
   AND a.status IN ('active', 'paused')
   AND i.status IN ('expired', 'delisted')
 RETURNING a.id, a.user_id, a.symbol, i.status

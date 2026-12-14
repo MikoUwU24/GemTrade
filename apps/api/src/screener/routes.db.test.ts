@@ -556,3 +556,37 @@ describe("POST /screener/export.csv — errors", () => {
     });
   });
 });
+
+describe("Screener international symbol isolation", () => {
+  it("POST /screener/run excludes non-VN instruments such as a US stock", async () => {
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "S15SCRN.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    await insertSnapshotRows(db, [
+      {
+        as_of: SNAPSHOT_DATE,
+        symbol: "S15SCRN.US",
+        exchange: "NASDAQ",
+        kind: "stock",
+        company_type: "normal",
+        industry: "Technology",
+        price_date: SNAPSHOT_DATE,
+        price: 20_000,
+        issue_shares: 1_000_000,
+        eps_ttm: 2_000,
+        roe: 0.25,
+        sma200: 15_000,
+      },
+    ]);
+    try {
+      const response = await call("POST", RUN_PATH, { body: { conditions: [] } });
+      expect(response.statusCode).toBe(HTTP.ok);
+      expect(response.json<ScreenResult>().rows.map((row) => row.symbol)).not.toContain("S15SCRN.US");
+    } finally {
+      await sql`DELETE FROM gold.screener_snapshot WHERE symbol = 'S15SCRN.US'`.execute(db);
+      await db.deleteFrom("instruments").where("symbol", "=", "S15SCRN.US").execute();
+    }
+  });
+});

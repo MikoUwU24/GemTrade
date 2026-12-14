@@ -27,7 +27,8 @@ from gemtrade_data.orchestration.assets import (
     SCREENER_ASSETS,
     SCREENER_GROUP,
 )
-from gemtrade_data.orchestration.definitions import CHECKS, defs
+from gemtrade_data.orchestration.checks import EOD_CHECKS
+from gemtrade_data.orchestration.definitions import defs
 
 VN_TIMEZONE = datetime.timezone(datetime.timedelta(hours=7))
 RUN_TIME = datetime.datetime(2026, 11, 24, 16, 0, tzinfo=VN_TIMEZONE)
@@ -165,7 +166,7 @@ def _records(skip: datetime.date | None = None) -> list[RawRecord]:
 
 def _materialize(source: HistoricalSource, bronze_dir: Path) -> ExecuteInProcessResult:
     return materialize(
-        [*EOD_ASSET_DEFS, *CHECKS],
+        [*EOD_ASSET_DEFS, *EOD_CHECKS],
         resources={"gemtrade": FakeGemtrade(source, bronze_dir)},
         raise_on_error=False,
     )
@@ -318,6 +319,7 @@ def test_definitions_load() -> None:
         "ohlc_valid",
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
+        "us_calendar_freshness",
     }
     preopen = defs.resolve_schedule_def("preopen_reference_schedule")
     assert preopen.cron_schedule == "0 6 * * 1-5"
@@ -764,3 +766,235 @@ def test_volume_profiles_runs_in_nightly_eod_after_ohlcv_1d() -> None:
     assert "volume_profiles" in {
         key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
     }
+
+
+def test_us_calendar_asset_schedule_and_definitions_load() -> None:
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    schedule = defs.resolve_schedule_def("us_calendar_sync_schedule")
+    assert schedule.cron_schedule == "0 1 1 * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("us_calendar_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "trading_calendar_us"
+    }
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    assert "trading_calendar_us" in asset_keys
+    assert asset_keys.isdisjoint(job_names)
+
+
+@pytest.mark.db
+def test_us_calendar_freshness_check_warns_when_under_90_days(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    from dagster import AssetCheckSeverity
+
+    from gemtrade_data.jobs.calendar_markets import sync_us_calendar
+    from gemtrade_data.orchestration.checks import us_calendar_freshness
+
+    db_conn.commit()
+    try:
+        last_date = datetime.date(2026, 12, 31)
+        sync_us_calendar(db_conn, start=datetime.date(2026, 11, 23), end=last_date)
+        db_conn.commit()
+
+        class ClockedGemtrade(FakeGemtrade):
+            def __init__(self, as_of: datetime.date) -> None:
+                super().__init__(RangedFakeSource({}), tmp_path)
+                self._as_of = as_of
+
+            def now(self) -> datetime.datetime:
+                return datetime.datetime.combine(
+                    self._as_of, datetime.time(1, 0), tzinfo=datetime.UTC
+                )
+
+        # 89 days before 2026-12-31 -> warns (< 90 days)
+        warn_eval = us_calendar_freshness(ClockedGemtrade(datetime.date(2026, 10, 3)))
+        assert warn_eval.passed is False
+        assert warn_eval.severity == AssetCheckSeverity.WARN
+
+        # 90 days before 2026-12-31 -> passes
+        ok_eval = us_calendar_freshness(ClockedGemtrade(datetime.date(2026, 10, 2)))
+        assert ok_eval.passed is True
+    finally:
+        db_conn.rollback()
+        db_conn.execute("DELETE FROM trading_calendar WHERE market = 'us'")
+        db_conn.commit()
+
+
+def test_us_daily_asset_schedule_and_definitions_load() -> None:
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    schedule = defs.resolve_schedule_def("us_daily_sync_schedule")
+    assert schedule.cron_schedule == "30 0 * * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("us_daily_sync")
+    assert "us_ohlcv_1d" in {key.to_user_string() for key in job.asset_layer.executable_asset_keys}
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    schedule_names = {sched.name for sched in repo.schedule_defs}
+    assert "us_ohlcv_1d" in asset_keys
+    assert "us_daily_sync" in job_names
+    assert "us_daily_sync_schedule" in schedule_names
+    assert asset_keys.isdisjoint(job_names)
+
+
+def test_international_nav_job_definitions_load_without_its_own_schedule() -> None:
+    """I1: the NAV runs inside `us_daily_sync`; `international_nav_sync` stays for manual reruns."""
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    job = defs.resolve_job_def("international_nav_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "international_portfolio_nav"
+    }
+    asset_keys = {asset.key.to_user_string() for asset in repo.asset_graph.asset_nodes}
+    job_names = {job_def.name for job_def in repo.get_all_jobs()}
+    schedule_names = {sched.name for sched in repo.schedule_defs}
+    assert "international_portfolio_nav" in asset_keys
+    assert "international_nav_schedule" not in schedule_names
+    assert asset_keys.isdisjoint(job_names)
+    nightly = defs.resolve_job_def("nightly_eod")
+    assert "international_portfolio_nav" not in {
+        key.to_user_string() for key in nightly.asset_layer.executable_asset_keys
+    }
+
+
+def test_us_corporate_actions_sit_between_us_daily_bars_and_international_nav() -> None:
+    """I1: the US apply depends on the Yahoo sync and the NAV depends on the apply, in one job."""
+    repo = defs.get_repository_def()
+    repo.load_all_definitions()
+    graph = repo.asset_graph
+    apply_key = AssetKey("trading_us_corporate_actions")
+    assert graph.get(apply_key).parent_keys == {AssetKey("us_ohlcv_1d")}
+    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {apply_key}
+    job = defs.resolve_job_def("us_daily_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "us_ohlcv_1d",
+        "trading_us_corporate_actions",
+        "international_portfolio_nav",
+    }
+    preopen = defs.resolve_job_def("preopen_reference")
+    preopen_keys = {key.to_user_string() for key in preopen.asset_layer.executable_asset_keys}
+    assert "trading_corporate_actions" in preopen_keys
+    assert "trading_us_corporate_actions" not in preopen_keys
+
+
+US_NIGHT_RUN = datetime.datetime(2026, 11, 25, 0, 30, tzinfo=datetime.UTC)
+
+
+def _materialize_us_night(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, jobs: "FakeTradingJobs"
+) -> tuple[ExecuteInProcessResult, list[tuple[str, str]]]:
+    from gemtrade_data.orchestration.assets import (
+        international_portfolio_nav,
+        trading_us_corporate_actions,
+        us_ohlcv_1d,
+    )
+
+    events: list[tuple[str, str]] = []
+
+    def fake_sync(conn: object, *, now: datetime.datetime, **kwargs: object) -> JobOutcome:
+        del conn, kwargs
+        events.append(("sync_us_daily", now.date().isoformat()))
+        detail = {
+            "symbols_ok": 1,
+            "symbols_failed": [],
+            "delayed_bars_written": 0,
+            "delayed_status": "ok",
+        }
+        return JobOutcome(rows=1, status="success", detail=detail)
+
+    def fake_nav(conn: object, nav_date: datetime.date) -> JobOutcome:
+        del conn
+        events.append(("international_nav", nav_date.isoformat()))
+        return JobOutcome(rows=1, status="success", detail={"accounts": 1, "missingPrices": []})
+
+    class RecordingJobs:
+        def run(self, name: str, trading_date: datetime.date) -> InternalJobResult:
+            events.append((name, trading_date.isoformat()))
+            return jobs.run(name, trading_date)
+
+    monkeypatch.setattr(assets_module, "sync_us_daily", fake_sync)
+    monkeypatch.setattr(assets_module, "compute_international_nav", fake_nav)
+    monkeypatch.setattr(
+        assets_module,
+        "run_recorded",
+        lambda _conn, job, _partition, work: assets_module._raise_if_failed(job, work()),
+    )
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+    gemtrade.now = lambda: US_NIGHT_RUN  # type: ignore[method-assign]
+    gemtrade.trading_jobs = lambda: RecordingJobs()  # type: ignore[method-assign, assignment, return-value]
+    result = materialize(
+        [us_ohlcv_1d, trading_us_corporate_actions, international_portfolio_nav],
+        resources={"gemtrade": gemtrade},
+        raise_on_error=False,
+    )
+    return result, events
+
+
+def test_us_night_applies_corporate_actions_for_the_us_session_before_the_nav(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """I1: 00:30 UTC on 25 Nov is the evening of the 24 Nov US session in New York."""
+    result, events = _materialize_us_night(monkeypatch, tmp_path, FakeTradingJobs())
+
+    assert result.success
+    assert events == [
+        ("sync_us_daily", "2026-11-25"),
+        ("apply-us-corporate-actions", "2026-11-24"),
+        ("international_nav", "2026-11-25"),
+    ]
+
+
+def test_us_night_skips_the_nav_when_the_us_corporate_actions_job_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    jobs = FakeTradingJobs(fail_on="apply-us-corporate-actions")
+    result, events = _materialize_us_night(monkeypatch, tmp_path, jobs)
+
+    assert not result.success
+    assert [name for name, _date in events] == ["sync_us_daily", "apply-us-corporate-actions"]
+
+
+def test_us_ohlcv_1d_asset_invokes_sync_us_daily(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from gemtrade_data.orchestration.assets import us_ohlcv_1d
+
+    captured: list[datetime.datetime] = []
+
+    def fake_sync(
+        conn: object, *, yahoo: object, now: datetime.datetime, **kwargs: object
+    ) -> JobOutcome:
+        del conn, yahoo, kwargs
+        captured.append(now)
+        return JobOutcome(
+            rows=12,
+            status="success",
+            detail={
+                "symbols_ok": 2,
+                "symbols_failed": [],
+                "delayed_bars_written": 0,
+                "delayed_status": "skipped_no_alpaca",
+            },
+        )
+
+    monkeypatch.setattr(assets_module, "sync_us_daily", fake_sync)
+    monkeypatch.setattr(
+        assets_module,
+        "run_recorded",
+        lambda _conn, _job, _partition, work: work(),
+    )
+    gemtrade = FakeGemtrade(RangedFakeSource({}), tmp_path)
+    gemtrade.connect = lambda: nullcontext(object())  # type: ignore[method-assign, assignment]
+
+    result = materialize([us_ohlcv_1d], resources={"gemtrade": gemtrade}, raise_on_error=False)
+
+    assert result.success
+    assert len(captured) == 1
+    mat = result.asset_materializations_for_node("us_ohlcv_1d")[0]
+    assert mat.metadata["rows"].value == 12
+    assert mat.metadata["status"].value == "success"
+    assert mat.metadata["symbols_ok"].value == 2

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
+
 export const SCREEN_MAX_CONDITIONS = 10;
 export const SCREEN_PAGE_MAX = 200;
 export const SCREEN_PAGE_DEFAULT = 50;
@@ -12,7 +14,6 @@ const SCREEN_IN_VALUES_MIN = 1;
 const SCREEN_IN_VALUES_MAX = 50;
 const SCREEN_IN_VALUE_MIN_LENGTH = 1;
 const SCREEN_IN_VALUE_MAX_LENGTH = 100;
-const SYMBOL_MAX_LENGTH = 20;
 const MIN_LIQUIDITY_VND = 5_000_000_000;
 
 export const SCREENER_NUMERIC_FIELDS = [

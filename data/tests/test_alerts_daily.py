@@ -469,8 +469,9 @@ def test_1d_alert_on_futures_contract_uses_bar_from_futures_daily_bars(
         db_conn, [InstrumentInfo(future_sym, "HNX", "VN30 Future Test", "future", 1)]
     )
     db_conn.execute(
-        "INSERT INTO trading_calendar (date, is_trading_day, source) VALUES (%s, true, 'test') "
-        "ON CONFLICT (date) DO UPDATE SET is_trading_day = EXCLUDED.is_trading_day",
+        "INSERT INTO trading_calendar (market, date, is_trading_day, source) "
+        "VALUES ('vn', %s, true, 'test') "
+        "ON CONFLICT (market, date) DO UPDATE SET is_trading_day = EXCLUDED.is_trading_day",
         (TRADING_DATE,),
     )
     db_conn.execute(

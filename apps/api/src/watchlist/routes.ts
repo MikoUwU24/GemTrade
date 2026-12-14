@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { requireAuth, requireVerifiedUser } from "../auth/session.js";
 import { parseIfMatch } from "../http/if-match.js";
+import { type FreshnessLogger, readSymbolFreshness } from "../market/freshness.js";
 import { ProblemError, VersionConflictError } from "../problem.js";
 import {
   createWatchlist,
@@ -84,9 +85,26 @@ function ifMatchOf(request: FastifyRequest): number {
   return parseIfMatch(request.headers["if-match"]);
 }
 
+async function attachWatchlistFreshness(
+  redis: Redis,
+  watchlists: readonly Watchlist[],
+  log: FreshnessLogger,
+): Promise<Watchlist[]> {
+  const symbols = watchlists.flatMap((list) => list.items.map((item) => item.symbol));
+  const freshnessBySymbol = await readSymbolFreshness(redis, symbols, log);
+  if (freshnessBySymbol.size === 0) return [...watchlists];
+  return watchlists.map((list) => ({
+    ...list,
+    items: list.items.map((item) => {
+      const freshness = freshnessBySymbol.get(item.symbol);
+      return freshness === undefined ? item : { ...item, freshness };
+    }),
+  }));
+}
+
 type WatchlistApp = Parameters<FastifyPluginAsyncZod<WatchlistRoutesOptions>>[0];
 
-function registerReadRoutes(app: WatchlistApp, { db }: WatchlistRoutesOptions): void {
+function registerReadRoutes(app: WatchlistApp, { db, redis }: WatchlistRoutesOptions): void {
   app.get(
     "/watchlists",
     {
@@ -95,7 +113,10 @@ function registerReadRoutes(app: WatchlistApp, { db }: WatchlistRoutesOptions): 
         response: { 200: z.object({ watchlists: z.array(watchlistSchema) }), ...PROBLEMS },
       },
     },
-    async (request) => ({ watchlists: await listWatchlists(db, requireAuth(request).userId) }),
+    async (request) => {
+      const watchlists = await listWatchlists(db, requireAuth(request).userId);
+      return { watchlists: await attachWatchlistFreshness(redis, watchlists, request.log) };
+    },
   );
 
   app.get(
@@ -110,7 +131,8 @@ function registerReadRoutes(app: WatchlistApp, { db }: WatchlistRoutesOptions): 
     async (request, reply) => {
       const watchlist = await findWatchlist(db, { userId: requireAuth(request).userId, id: request.params.id });
       if (watchlist === undefined) throw notFound(request.params.id);
-      return sendWatchlist(reply, watchlist).send(watchlist);
+      const [enriched] = await attachWatchlistFreshness(redis, [watchlist], request.log);
+      return sendWatchlist(reply, enriched!).send(enriched!);
     },
   );
 }
@@ -130,7 +152,8 @@ function registerCreateRoute(app: WatchlistApp, { db, redis, clock }: WatchlistR
       const outcome = await createWatchlist(db, { userId, write: request.body, now: clock() });
       const watchlist = savedWatchlistOf(outcome, "new");
       await announceUserEvent(redis, request, { evt: "watchlist_changed", id: watchlist.id, version: watchlist.version });
-      return sendWatchlist(reply, watchlist).code(HTTP.created).send(watchlist);
+      const [enriched] = await attachWatchlistFreshness(redis, [watchlist], request.log);
+      return sendWatchlist(reply, enriched!).code(HTTP.created).send(enriched!);
     },
   );
 }
@@ -153,7 +176,8 @@ function registerReplaceRoute(app: WatchlistApp, { db, redis, clock }: Watchlist
       const outcome = await replaceWatchlist(db, { userId, id, version, write: request.body, now: clock() });
       const watchlist = savedWatchlistOf(outcome, id);
       await announceUserEvent(redis, request, { evt: "watchlist_changed", id, version: watchlist.version });
-      return sendWatchlist(reply, watchlist).send(watchlist);
+      const [enriched] = await attachWatchlistFreshness(redis, [watchlist], request.log);
+      return sendWatchlist(reply, enriched!).send(enriched!);
     },
   );
 }

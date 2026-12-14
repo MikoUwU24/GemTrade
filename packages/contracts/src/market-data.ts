@@ -1,6 +1,7 @@
 import { z } from "zod";
 
-const SYMBOL_MAX_LENGTH = 24;
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
+
 const BOOK_MAX_LEVELS = 3;
 
 const nonNegativeInt = z.int().nonnegative();

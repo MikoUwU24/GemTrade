@@ -17,9 +17,11 @@ with dividends_ttm as (
 -- corporate_actions starts at the first DNSE sync, not at listing. Until it spans a full
 -- year before price_date, a stock with no dividend row is unknown rather than zero (BR-82).
 dividend_coverage as (
-    select min(ex_date) as coverage_start
-    from {{ source('public', 'corporate_actions') }}
-    where kind = 'cash_dividend'
+    select min(ca.ex_date) as coverage_start
+    from {{ source('public', 'corporate_actions') }} ca
+    inner join {{ vn_instruments() }} i
+        on i.symbol = ca.symbol
+    where ca.kind = 'cash_dividend'
 ),
 
 base as (

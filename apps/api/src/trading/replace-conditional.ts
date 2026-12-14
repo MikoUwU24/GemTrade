@@ -2,6 +2,7 @@ import type { ConditionalOrder, ConditionalReplaceBody } from "@gemtrade/contrac
 import { validateConditionalDraft, tradingDateOf } from "@gemtrade/trading-core";
 import { checkAccountCanTrade, loadTradableInstrument, updateConditionalPrices } from "@gemtrade/trading-store";
 
+import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import { assertBaseAccount, lockAccountForConditional } from "./conditional-orders.js";
 import { publishOrderChanged } from "./publish.js";
@@ -42,6 +43,7 @@ export async function replaceConditionalOrder(
     }
     const instrument = await loadTradableInstrument(deps.db, row.symbol);
     if (instrument === undefined) throw new ProblemError(HTTP_UNPROCESSABLE, "UNKNOWN_SYMBOL", `Unknown symbol ${row.symbol}.`);
+    assertVnInstrument(instrument);
     const rules = await deps.rules.forDate(tradingDate);
     const limitPrice = request.body.limitPrice ?? row.limit_price;
     const siblings = row.oco_group_id === null ? [] : await trx.selectFrom("conditional_orders")

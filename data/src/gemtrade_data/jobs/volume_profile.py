@@ -3,7 +3,7 @@
 For each symbol and each 5-minute mark of the session (minutes since 09:00 VN), the average
 cumulative volume through the end of that 5-minute bucket over the last 20 sessions up to and
 including the run date (the nightly run after the close serves the next session). A symbol
-needs bars on all 20 sessions to get a profile. The table is replaced as a whole on every run.
+needs bars on all 20 sessions to get a profile. Each run replaces only VN profiles.
 """
 
 from datetime import date
@@ -19,10 +19,12 @@ LAST_MARK_MINUTES = 345  # 14:45 VN, the ATC close
 LOOKBACK_DAYS = 60
 
 _SESSIONS = """
-SELECT DISTINCT (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
-FROM ohlcv_1m
-WHERE ts < ((%(d)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
-  AND ts >= ((%(d)s::date - %(lookback)s)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+SELECT DISTINCT (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
+FROM ohlcv_1m m
+JOIN instruments i ON i.symbol = m.symbol
+WHERE i.market = 'vn'
+  AND m.ts < ((%(d)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+  AND m.ts >= ((%(d)s::date - %(lookback)s)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
 ORDER BY day DESC
 LIMIT %(sessions)s
 """
@@ -30,14 +32,16 @@ LIMIT %(sessions)s
 _PROFILE = """
 INSERT INTO volume_profiles (symbol, minute_of_session, avg_cum_volume, sessions, computed_for)
 WITH bars AS (
-  SELECT symbol,
-         (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
-         (extract(epoch FROM (ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::time - time '09:00') / 60)::int
+  SELECT m.symbol,
+         (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day,
+         (extract(epoch FROM (m.ts AT TIME ZONE 'Asia/Ho_Chi_Minh')::time - time '09:00') / 60)::int
            AS minute,
-         volume
-  FROM ohlcv_1m
-  WHERE ts >= (%(first)s::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
-    AND ts < ((%(last)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         m.volume
+  FROM ohlcv_1m m
+  JOIN instruments i ON i.symbol = m.symbol
+  WHERE i.market = 'vn'
+    AND m.ts >= (%(first)s::date)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
+    AND m.ts < ((%(last)s::date + 1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
 ), session_bars AS (
   SELECT * FROM bars WHERE day = ANY(%(days)s) AND minute >= 0 AND minute <= %(last_mark)s + 4
 ), buckets AS (
@@ -68,7 +72,12 @@ def compute_volume_profiles(conn: psycopg.Connection, trading_date: date) -> Job
             {"d": trading_date, "lookback": LOOKBACK_DAYS, "sessions": VOLUME_PROFILE_SESSIONS},
         ).fetchall()
     ]
-    conn.execute("DELETE FROM volume_profiles")
+    conn.execute(
+        "DELETE FROM volume_profiles p "
+        "WHERE NOT EXISTS ("
+        "SELECT 1 FROM instruments i WHERE i.symbol = p.symbol AND i.market <> 'vn'"
+        ")"
+    )
     if len(days) < VOLUME_PROFILE_SESSIONS:
         return JobOutcome(rows=0, status="success", detail={"sessions": len(days), "symbols": 0})
     cursor = conn.execute(
@@ -84,7 +93,10 @@ def compute_volume_profiles(conn: psycopg.Connection, trading_date: date) -> Job
         },
     )
     rows = cursor.rowcount
-    symbols = conn.execute("SELECT count(DISTINCT symbol) FROM volume_profiles").fetchone()
+    symbols = conn.execute(
+        "SELECT count(DISTINCT symbol) FROM volume_profiles "
+        "JOIN instruments USING (symbol) WHERE market = 'vn'"
+    ).fetchone()
     detail: dict[str, object] = {
         "sessions": len(days),
         "symbols": 0 if symbols is None else symbols[0],

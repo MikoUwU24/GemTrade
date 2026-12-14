@@ -1,4 +1,10 @@
-import type { AccountDetail, InstrumentKind, InstrumentStatus, Position } from "@gemtrade/contracts";
+import {
+  type AccountDetail,
+  type InstrumentKind,
+  type InstrumentStatus,
+  MARKET_TIME_ZONE,
+  type Position,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { marginSnapshot, tradingDateOf } from "@gemtrade/trading-core";
 import {
@@ -7,29 +13,40 @@ import {
   loadRuleSet,
   type LockedAccount,
   readFuturesAccountState,
+  readWallets,
 } from "@gemtrade/trading-store";
+import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
+import { readUsMarketStatus } from "../market/freshness.js";
+import { computeInternationalNavUsdCents } from "./international-account.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 
 async function loadLatestClose(
   db: Kysely<DB>,
-  symbol: string,
-  tradingDate: string,
+  input: { readonly symbol: string; readonly tradingDate: string; readonly preferLatestPrices: boolean },
 ): Promise<number | null> {
+  if (input.preferLatestPrices) {
+    const latest = await db
+      .selectFrom("latest_prices")
+      .select("close")
+      .where("symbol", "=", input.symbol)
+      .executeTakeFirst();
+    if (latest !== undefined && latest.close > 0) return latest.close;
+  }
   const row = await db
     .selectFrom("ohlcv_1d")
     .select("close")
-    .where("symbol", "=", symbol)
-    .where("date", "<=", tradingDate)
+    .where("symbol", "=", input.symbol)
+    .where("date", "<=", input.tradingDate)
     .orderBy("date", "desc")
     .executeTakeFirst();
   return row?.close ?? null;
 }
 
-async function loadBasePositions(
-  deps: { readonly db: Kysely<DB>; readonly tradingDate: string },
+async function loadEquityPositions(
+  deps: { readonly db: Kysely<DB>; readonly tradingDate: string; readonly preferLatestPrices: boolean },
   accountId: string,
 ): Promise<Position[]> {
   const [positionRows, pendingLots] = await Promise.all([
@@ -55,7 +72,11 @@ async function loadBasePositions(
   return Promise.all(
     nonZero.map(async (pos) => {
       const [lastClose, lastTradingDate] = await Promise.all([
-        loadLatestClose(deps.db, pos.symbol, deps.tradingDate),
+        loadLatestClose(deps.db, {
+          symbol: pos.symbol,
+          tradingDate: deps.tradingDate,
+          preferLatestPrices: deps.preferLatestPrices,
+        }),
         loadLastTradingDate(deps.db, pos.symbol),
       ]);
       return {
@@ -86,7 +107,7 @@ async function loadBaseDetail(
       .select(["available", "held"])
       .where("account_id", "=", account.id)
       .executeTakeFirst(),
-    loadBasePositions(deps, account.id),
+    loadEquityPositions({ ...deps, preferLatestPrices: false }, account.id),
   ]);
 
   return {
@@ -97,6 +118,38 @@ async function loadBaseDetail(
     initialCash: account.initialCash,
     cash: { available: cash?.available ?? 0, held: cash?.held ?? 0 },
     positions,
+  };
+}
+
+async function loadInternationalDetail(
+  deps: {
+    readonly db: Kysely<DB>;
+    readonly redis: Redis;
+    readonly now: Date;
+    readonly log: Pick<FastifyBaseLogger, "warn">;
+  },
+  account: LockedAccount,
+): Promise<AccountDetail> {
+  const tradingDate = tradingDateOf(deps.now, MARKET_TIME_ZONE.us);
+  const [wallets, positions, marketStatus] = await Promise.all([
+    readWallets(deps.db, account.id),
+    loadEquityPositions({ db: deps.db, tradingDate, preferLatestPrices: true }, account.id),
+    readUsMarketStatus(deps, deps.now),
+  ]);
+  const navUsdCents = await computeInternationalNavUsdCents(
+    { db: deps.db, log: deps.log },
+    { accountId: account.id, wallets, positions },
+  );
+  return {
+    kind: "international",
+    id: account.id,
+    status: account.status,
+    periodNo: account.periodNo,
+    initialCash: account.initialCash,
+    wallets,
+    navUsdCents,
+    positions,
+    marketStatus,
   };
 }
 
@@ -140,10 +193,19 @@ async function loadDerivativesDetail(
 }
 
 export async function loadAccountDetail(
-  deps: { readonly db: Kysely<DB>; readonly redis: Redis; readonly marketClock: () => Date },
+  deps: {
+    readonly db: Kysely<DB>;
+    readonly redis: Redis;
+    readonly marketClock: () => Date;
+    readonly log: Pick<FastifyBaseLogger, "warn">;
+  },
   account: LockedAccount,
 ): Promise<AccountDetail> {
-  const tradingDate = tradingDateOf(deps.marketClock());
+  const now = deps.marketClock();
+  if (account.kind === "international") {
+    return loadInternationalDetail({ db: deps.db, redis: deps.redis, now, log: deps.log }, account);
+  }
+  const tradingDate = tradingDateOf(now);
   if (account.kind === "derivatives") {
     return loadDerivativesDetail({ db: deps.db, redis: deps.redis, tradingDate }, account);
   }

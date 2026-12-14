@@ -1,7 +1,18 @@
+from datetime import UTC
+
 from dagster import AssetCheckResult, AssetCheckSeverity, ResourceParam, asset_check
 
+from gemtrade_data.jobs.calendar_markets import (
+    US_CALENDAR_MIN_FUTURE_DAYS,
+    last_future_us_trading_day,
+)
 from gemtrade_data.jobs.entrypoints import check_ohlcv_quality, indicator_row_gap
-from gemtrade_data.orchestration.assets import indicators_daily, ohlcv_1d, trading_calendar
+from gemtrade_data.orchestration.assets import (
+    indicators_daily,
+    ohlcv_1d,
+    trading_calendar,
+    trading_calendar_us,
+)
 from gemtrade_data.orchestration.resources import EodServices
 
 # Checks only report: a failing check turns red in the UI but never deletes or blocks data.
@@ -46,4 +57,31 @@ def rows_match_ohlcv(gemtrade: Gemtrade) -> AssetCheckResult:
     )
 
 
+@asset_check(
+    asset=trading_calendar_us,
+    description="Warn when the last future US trading day is less than 90 days away.",
+)
+def us_calendar_freshness(gemtrade: Gemtrade) -> AssetCheckResult:
+    today = gemtrade.now().astimezone(UTC).date()
+    with gemtrade.connect() as conn:
+        last_trading_day = last_future_us_trading_day(conn)
+    if last_trading_day is None:
+        return AssetCheckResult(
+            passed=False,
+            severity=AssetCheckSeverity.WARN,
+            metadata={"last_trading_day": "none", "days_remaining": -1},
+        )
+    days_remaining = (last_trading_day - today).days
+    return AssetCheckResult(
+        passed=days_remaining >= US_CALENDAR_MIN_FUTURE_DAYS,
+        severity=AssetCheckSeverity.WARN,
+        metadata={
+            "last_trading_day": last_trading_day.isoformat(),
+            "days_remaining": days_remaining,
+            "min_future_days": US_CALENDAR_MIN_FUTURE_DAYS,
+        },
+    )
+
+
 EOD_CHECKS = [ohlc_valid, no_bars_on_non_trading_days, rows_match_ohlcv]
+INTERNATIONAL_CHECKS = [us_calendar_freshness]

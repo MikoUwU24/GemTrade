@@ -13,6 +13,10 @@ export interface CalendarRange {
 /** `null` = every symbol (scope "all"); otherwise only these symbols (holidays are always included). */
 type SymbolFilter = readonly string[] | null;
 
+function vnInstrumentSymbols(db: Kysely<DB>) {
+  return db.selectFrom("instruments").select("symbol").where("market", "=", "vn");
+}
+
 interface CorporateActionRow {
   readonly symbol: string;
   readonly kind: string;
@@ -56,6 +60,7 @@ async function listCorporateActionEvents(db: Kysely<DB>, range: CalendarRange, s
   let query = db
     .selectFrom("corporate_actions")
     .select(["symbol", "kind", "ex_date", "record_date", "payment_date", "cash_per_share", "ratio_numerator", "ratio_denominator"])
+    .where("symbol", "in", vnInstrumentSymbols(db))
     .where("status", "<>", "conflict")
     .where((eb) =>
       eb.or([
@@ -73,6 +78,7 @@ async function listCoveredWarrantEvents(db: Kysely<DB>, range: CalendarRange, sy
   let query = db
     .selectFrom("cw_details")
     .select(["symbol", "last_trading_date", "maturity_date"])
+    .where("symbol", "in", vnInstrumentSymbols(db))
     .where((eb) =>
       eb.or([
         eb("last_trading_date", ">=", range.from).and("last_trading_date", "<=", range.to),
@@ -95,6 +101,7 @@ async function listFuturesEvents(db: Kysely<DB>, range: CalendarRange, symbols: 
   let query = db
     .selectFrom("future_details")
     .select(["symbol", "last_trading_date"])
+    .where("symbol", "in", vnInstrumentSymbols(db))
     .where("last_trading_date", ">=", range.from)
     .where("last_trading_date", "<=", range.to);
   if (symbols !== null) query = query.where("symbol", "in", symbols);
@@ -113,6 +120,7 @@ async function listHolidayEvents(db: Kysely<DB>, range: CalendarRange): Promise<
   const rows = await db
     .selectFrom("trading_calendar")
     .select("date")
+    .where("market", "=", "vn")
     .where("is_trading_day", "=", false)
     .where("date", ">=", range.from)
     .where("date", "<=", range.to)

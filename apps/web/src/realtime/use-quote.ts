@@ -1,4 +1,4 @@
-import type { Quote } from "@gemtrade/contracts";
+import type { QuoteWithFreshness } from "@gemtrade/contracts";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
 import { useRealtime } from "./RealtimeProvider";
@@ -10,7 +10,7 @@ export function quoteChannelFor(symbol: string): string {
   return INDEX_SYMBOLS.has(symbol) ? `idx:${symbol}` : `q:${symbol}`;
 }
 
-export function useQuote(symbol: string, options: { readonly subscribe?: boolean } = {}): Quote | undefined {
+export function useQuote(symbol: string, options: { readonly subscribe?: boolean } = {}): QuoteWithFreshness | undefined {
   const { client, store } = useRealtime();
   const shouldSubscribe = options.subscribe ?? true;
 

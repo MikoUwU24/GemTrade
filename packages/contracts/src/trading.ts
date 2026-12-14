@@ -1,7 +1,9 @@
 import { z } from "zod";
 
-import { tickTableSchema } from "./market-rules.js";
+import { ascendingTickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
+import { walletBalanceSchema } from "./international.js";
+import { marketStatusValueSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
@@ -13,7 +15,7 @@ export const ORDER_STATUSES = [
   "expired",
 ] as const;
 export const ACCOUNT_STATUSES = ["active", "frozen", "closed"] as const;
-export const ACCOUNT_KINDS = ["base", "derivatives"] as const;
+export const ACCOUNT_KINDS = ["base", "derivatives", "international"] as const;
 export const ACCOUNT_PURPOSES = ["personal", "competition"] as const;
 export const INSTRUMENT_KINDS = ["stock", "etf", "cw", "future", "index"] as const;
 export const INSTRUMENT_STATUSES = ["listed", "suspended", "delisted", "expired"] as const;
@@ -29,10 +31,12 @@ export const instrumentStatusSchema = z.enum(INSTRUMENT_STATUSES);
 
 export const BASE_INITIAL_CASH = 1_000_000_000;
 export const DERIVATIVES_INITIAL_CASH = 500_000_000;
+export const INTERNATIONAL_INITIAL_CASH = 10_000_000;
 export const ACCOUNT_RESET_COOLDOWN_DAYS = 7;
 export const INITIAL_CASH_BY_KIND: Readonly<Record<AccountKind, number>> = {
   base: BASE_INITIAL_CASH,
   derivatives: DERIVATIVES_INITIAL_CASH,
+  international: INTERNATIONAL_INITIAL_CASH,
 };
 export const CONTINUOUS_FUTURES_ALIASES = ["VN30F1M", "VN30F2M"] as const;
 export function isContinuousFuturesAlias(symbol: string): boolean {
@@ -47,7 +51,6 @@ export const clientOrderIdSchema = z.string().regex(CLIENT_ORDER_ID_PATTERN)
   });
 export const MAX_ORDER_QUANTITY = 1_000_000;
 export const TRADE_ORDERS_CHANNEL = "trade:orders";
-const SYMBOL_MAX_LENGTH = 20;
 
 export const CONDITIONAL_ORDER_TYPES = ["LO", "MKT"] as const;
 export const conditionalOrderTypeSchema = z.enum(CONDITIONAL_ORDER_TYPES);
@@ -210,9 +213,22 @@ export const derivativesAccountDetailSchema = z.object({
   positions: z.array(futuresPositionSchema),
 });
 
+export const internationalAccountDetailSchema = z.object({
+  kind: z.literal("international"),
+  id: z.uuid(),
+  status: accountStatusSchema,
+  periodNo: z.int().min(1),
+  initialCash: z.int().nonnegative(),
+  wallets: z.array(walletBalanceSchema),
+  navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  positions: z.array(positionSchema),
+  marketStatus: marketStatusValueSchema,
+});
+
 export const accountDetailSchema = z.discriminatedUnion("kind", [
   baseAccountDetailSchema,
   derivativesAccountDetailSchema,
+  internationalAccountDetailSchema,
 ]);
 
 export const tradingInfoSchema = z.object({
@@ -227,7 +243,7 @@ export const tradingInfoSchema = z.object({
   tradable: z.boolean(),
   lastTradingDate: z.iso.date().nullable(),
   lotSize: z.int().positive(),
-  tickSizes: tickTableSchema,
+  tickSizes: ascendingTickTableSchema,
   limits: z
     .object({
       ref: z.int().positive(),
@@ -249,6 +265,15 @@ export const tradingInfoSchema = z.object({
       taxBps: z.int().nonnegative(),
     })
     .nullable(),
+  us: z
+    .object({
+      minTradablePrice: z.int().positive(),
+      mktHoldBps: z.int().nonnegative(),
+      secFeeSellPerMillion: z.int().nonnegative(),
+      refPrice: z.int().positive().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 
 export const tradeOrderEventSchema = z.object({
@@ -282,6 +307,7 @@ export type BaseAccountDetail = z.infer<typeof baseAccountDetailSchema>;
 export type FuturesPosition = z.infer<typeof futuresPositionSchema>;
 export type Margin = z.infer<typeof marginSchema>;
 export type DerivativesAccountDetail = z.infer<typeof derivativesAccountDetailSchema>;
+export type InternationalAccountDetail = z.infer<typeof internationalAccountDetailSchema>;
 export type AccountDetail = z.infer<typeof accountDetailSchema>;
 export type TradingInfo = z.infer<typeof tradingInfoSchema>;
 export type TradeOrderEvent = z.infer<typeof tradeOrderEventSchema>;

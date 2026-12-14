@@ -5,6 +5,8 @@ import type { DB } from "@gemtrade/db";
 import {
   basePolicy,
   eligibleFromMs,
+  internationalPolicy,
+  type InternationalPolicy,
   type PriceLimits,
   type RuleSet,
   type TradableInstrument,
@@ -40,6 +42,14 @@ export interface BaseOrderContext {
   readonly phase: SessionPhase;
   readonly limits: PriceLimits;
   readonly rules: RuleSet;
+}
+
+export interface InternationalOrderContext {
+  readonly instrument: TradableInstrument;
+  readonly phase: SessionPhase;
+  readonly limits: Pick<PriceLimits, "ref">;
+  readonly rules: RuleSet;
+  readonly policy?: InternationalPolicy;
 }
 
 function conflict(code: ProblemCode, detail: string): PlaceBaseOrderFailure {
@@ -103,10 +113,11 @@ async function postHoldJournal(
     readonly holdCash: number;
     readonly tradingDate: string;
     readonly now: Date;
+    readonly policy: typeof basePolicy | InternationalPolicy;
   },
 ): Promise<void> {
-  const { order } = input;
-  const postings = basePolicy.holdPostings({
+  const { order, policy } = input;
+  const postings = policy.holdPostings({
     accountId: input.accountId,
     symbol: order.symbol,
     side: order.side as OrderSide,
@@ -167,6 +178,56 @@ export async function placeBaseOrderInTx(
     trading_date: tradingDate,
     origin: input.origin,
   });
-  await postHoldJournal(trx, { accountId: account.id, order, holdCash: check.holdCash, tradingDate, now });
+  await postHoldJournal(trx, { accountId: account.id, order, holdCash: check.holdCash, tradingDate, now, policy: basePolicy });
+  return { ok: true, order };
+}
+
+/**
+ * Checks and places an international-account US order (BR-178..190) and posts its wallet/security hold journal.
+ * Caller holds the account lock (`lockAccount`) inside `trx`; idempotency by client id is the caller's job.
+ */
+export async function placeInternationalOrderInTx(
+  trx: Transaction<DB>,
+  input: {
+    readonly account: LockedAccount;
+    readonly draft: BaseOrderDraft;
+    readonly context: InternationalOrderContext;
+    readonly fingerprint: string;
+    readonly now: Date;
+    readonly tradingDate: string;
+  },
+): Promise<PlaceBaseOrderResult> {
+  const { account, draft, context, fingerprint, now, tradingDate } = input;
+  const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
+  if (accountIssue !== null) return accountIssue;
+  const { instrument, phase, limits, rules } = context;
+  const policy = context.policy ?? internationalPolicy;
+  // Read strictly the instrument's wallet currency (USD); never pool EUR/GBP/JPY (RF12).
+  const balances = await readBalances(trx, {
+    accountId: account.id,
+    symbol: instrument.symbol,
+    cashUnit: policy.cashUnit,
+  });
+  const check = policy.checkOrder({ draft, instrument, phase, limits, rules, balances });
+  if (!check.ok) return { ok: false, status: HTTP_UNPROCESSABLE, code: check.code, detail: check.detail };
+  const order = await insertOrder(trx, {
+    id: randomUUID(),
+    account_id: account.id,
+    client_order_id: draft.clientOrderId,
+    symbol: instrument.symbol,
+    market: instrument.exchange,
+    side: draft.side,
+    type: draft.type,
+    qty: draft.quantity,
+    limit_price: draft.limitPrice,
+    hold_price: check.holdPrice,
+    held_cash_remaining: check.holdCash,
+    request_fingerprint: fingerprint,
+    placed_at: now,
+    eligible_from: now,
+    trading_date: tradingDate,
+    origin: "user",
+  });
+  await postHoldJournal(trx, { accountId: account.id, order, holdCash: check.holdCash, tradingDate, now, policy });
   return { ok: true, order };
 }

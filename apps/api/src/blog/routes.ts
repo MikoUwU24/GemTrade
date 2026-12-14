@@ -1,6 +1,7 @@
 import {
   BLOG_CATEGORIES,
   BLOG_LIST_MAX,
+  SYMBOL_MAX_LENGTH,
   blogListResponseSchema,
   blogPostPublicSchema,
   blogSlugSchema,
@@ -28,7 +29,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const DEFAULT_LIMIT = 20;
 const CURSOR_MAX = 200;
-const SYMBOL_MAX = 20;
 const PUBLIC_CACHE = "public, max-age=60";
 const IMAGE_CACHE = "public, max-age=31536000, immutable";
 
@@ -39,7 +39,7 @@ export interface BlogRoutesOptions {
 
 const listQuerySchema = z.object({
   category: z.enum(BLOG_CATEGORIES).optional(),
-  symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX).optional(),
+  symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH).optional(),
   cursor: z.string().max(CURSOR_MAX).optional(),
   limit: z.coerce.number().int().min(1).max(BLOG_LIST_MAX).default(DEFAULT_LIMIT),
 });

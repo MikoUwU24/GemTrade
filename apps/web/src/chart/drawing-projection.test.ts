@@ -22,3 +22,12 @@ it("projects a Monday daily drawing to Monday's first intraday candle without ch
   expect(encoded[0]?.points[0]?.time).toBe(toChartTime(monday));
   expect(decodeDrawings(JSON.parse(JSON.stringify(encoded)))).toEqual([drawing]);
 });
+
+it("projects daily drawings in America/New_York across the 2027-03-14 DST change", () => {
+  const ny = "America/New_York";
+  const mar14Bar = String(Date.parse("2027-03-14T07:01:00.000Z"));
+  const mar15Bar = String(Date.parse("2027-03-15T13:30:00.000Z"));
+  const projected = createDrawingProjection([mar14Bar, mar15Bar], ny);
+  expect(projected("2027-03-15T04:00:00.000Z")).toBe(mar15Bar);
+  expect(projected("2027-03-15T03:59:00.000Z")).toBe(mar14Bar);
+});

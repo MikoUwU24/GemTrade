@@ -1,4 +1,4 @@
-import { TIME_SALES_MAX_ROWS, problemSchema, timeSalesResponseSchema, timeSalesRowSchema, type TimeSalesRow } from "@gemtrade/contracts";
+import { SYMBOL_MAX_LENGTH, TIME_SALES_MAX_ROWS, problemSchema, timeSalesResponseSchema, timeSalesRowSchema, type TimeSalesRow } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { FastifyPluginAsyncZod } from "fastify-type-provider-zod";
 import type { Redis } from "ioredis";
@@ -9,7 +9,6 @@ import type { WarnLogger } from "./foreign-queries.js";
 import { vnTradingDate } from "./quotes.js";
 
 const HTTP_OK = 200;
-const SYMBOL_MAX = 20;
 const TUPLE_LENGTH = 4;
 
 export interface TradesRoutesOptions {
@@ -43,6 +42,7 @@ async function latestTradingDay(db: Kysely<DB>, input: { readonly onOrBefore: st
   let query = db
     .selectFrom("trading_calendar")
     .select((eb) => eb.fn.max("date").as("date"))
+    .where("market", "=", "vn")
     .where("is_trading_day", "=", true)
     .where("date", "<=", input.onOrBefore);
   if (input.before !== undefined) query = query.where("date", "<", input.before);
@@ -70,7 +70,7 @@ export const tradesRoutes: FastifyPluginAsyncZod<TradesRoutesOptions> = async (a
     "/market/trades/:symbol",
     {
       schema: {
-        params: z.object({ symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX) }),
+        params: z.object({ symbol: z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH) }),
         querystring: z.object({ session: z.enum(["current", "previous"]).default("current") }),
         response: { [HTTP_OK]: timeSalesResponseSchema, 400: problemSchema },
       },

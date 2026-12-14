@@ -7,6 +7,15 @@ describe("market-clock", () => {
     expect(tradingDateOf(new Date("2026-11-23T17:30:00Z"))).toBe("2026-11-24");
   });
 
+  it("computes tradingDateOf in America/New_York across the 2027-03-14 DST change", () => {
+    // 04:30Z on 2027-03-14 is 23:30 EST on 2027-03-13 (UTC-5)
+    expect(tradingDateOf(new Date("2027-03-14T04:30:00Z"), "America/New_York")).toBe("2027-03-13");
+    // 03:59Z on 2027-03-15 is 23:59 EDT on 2027-03-14 (UTC-4)
+    expect(tradingDateOf(new Date("2027-03-15T03:59:00Z"), "America/New_York")).toBe("2027-03-14");
+    // 04:01Z on 2027-03-15 is 00:01 EDT on 2027-03-15 (UTC-4)
+    expect(tradingDateOf(new Date("2027-03-15T04:01:00Z"), "America/New_York")).toBe("2027-03-15");
+  });
+
   it("computes eligibleFromMs for LO and ATO", () => {
     const loPlaced = Date.parse("2026-11-23T03:03:30.000Z"); // 10:03:30 VN
     expect(eligibleFromMs({ placedAtMs: loPlaced, type: "LO" })).toBe(

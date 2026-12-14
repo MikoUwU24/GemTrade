@@ -1,9 +1,10 @@
-import type { Instrument } from "@gemtrade/contracts";
+import { splitMarketSymbol, type Instrument } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type RefObject } from "react";
 import { useApi } from "../api/context";
 import { Input } from "@/components/ui/input";
+import { displaySymbolRoot } from "../international/exchange-label";
 import { useShortcuts } from "../shortcuts/shortcut-context";
 import { useSlashFocus } from "./use-slash-focus";
 import { useDebounced } from "./useDebounced";
@@ -36,7 +37,11 @@ function pickEnterTarget(
   const active = instruments[activeIndex];
   if (active) return active;
   const typed = text.trim().toLowerCase();
-  return instruments.find((instrument) => instrument.symbol.toLowerCase() === typed) ?? instruments[0];
+  return (
+    instruments.find((instrument) => instrument.symbol.toLowerCase() === typed) ??
+    instruments.find((instrument) => splitMarketSymbol(instrument.symbol).root.toLowerCase() === typed) ??
+    instruments[0]
+  );
 }
 
 function useSymbolSearch(onSelectSymbol: SymbolSearchProperties["onSelectSymbol"]) {
@@ -122,8 +127,8 @@ function ResultItem({ id, instrument, isActive, onSelect }: ResultItemProperties
       className="flex cursor-pointer gap-2 px-3 py-2 text-sm aria-selected:bg-accent"
       onClick={handleClick}
     >
-      <span className="ticker">{instrument.symbol}</span>
-      <span className="text-muted-foreground">{instrument.exchange}</span>
+      <span className="ticker">{displaySymbolRoot(instrument.symbol)}</span>
+      <span className="text-muted-foreground">{` · ${instrument.exchange}`}</span>
       <span className="truncate text-muted-foreground">{instrument.name}</span>
     </li>
   );

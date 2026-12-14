@@ -1,7 +1,9 @@
 import {
+  INTERNATIONAL_BENCHMARK_SYMBOL,
   RISK_FREE_RATE_ANNUAL,
   type BenchmarkSymbol,
   type PerformanceAccount,
+  type PerformanceInternational,
   type PerformanceMetrics,
   type PerformanceQuery,
   type PerformanceRange,
@@ -15,10 +17,15 @@ import {
   type BenchmarkPoint,
   type NavPoint,
 } from "@gemtrade/trading-core";
+import type { FastifyBaseLogger } from "fastify";
 import { type Kysely, sql } from "kysely";
+
+import { alignToUsSessions, buildInternationalExtras, isInternationalScope } from "./international.js";
 
 const PG_UNDEFINED_TABLE_CODE = "42P01";
 const DEFAULT_CURRENCY = "VND";
+const INTERNATIONAL_CURRENCY = "USD";
+const LAST_INDEX = -1;
 const NORMALIZED_BASE = 100;
 const DAYS_IN_WEEK = 7;
 const MONTHS_1M = 1;
@@ -83,7 +90,9 @@ async function withBenchmarkTableCheck<T>(operation: () => Promise<T>): Promise<
   }
 }
 
-function accountKindsFor(account: PerformanceAccount): readonly ("base" | "derivatives")[] {
+function accountKindsFor(
+  account: PerformanceAccount,
+): readonly ("base" | "derivatives" | "international")[] {
   switch (account) {
     case "base":
       return ["base"];
@@ -91,6 +100,8 @@ function accountKindsFor(account: PerformanceAccount): readonly ("base" | "deriv
       return ["derivatives"];
     case "combined":
       return ["base", "derivatives"];
+    case "international":
+      return ["international"];
   }
 }
 
@@ -231,6 +242,20 @@ async function fetchUserNavSeries(
   return { currency, points };
 }
 
+async function fetchSp500Bars(
+  db: Kysely<DB>,
+  lastNavDate: string,
+): Promise<readonly BenchmarkPoint[]> {
+  const result = await sql<RawBenchmarkRow>`
+    SELECT to_char(date, 'YYYY-MM-DD') AS date, close::double precision AS close
+    FROM public.ohlcv_1d
+    WHERE symbol = ${INTERNATIONAL_BENCHMARK_SYMBOL}
+      AND date < ${lastNavDate}::date
+    ORDER BY date ASC
+  `.execute(db);
+  return result.rows.map((row) => ({ date: row.date, close: Number(row.close) }));
+}
+
 async function ensureBenchmarkTableExists(db: Kysely<DB>): Promise<void> {
   await withBenchmarkTableCheck(async () =>
     sql`SELECT 1 FROM gold.benchmark_daily LIMIT 1`.execute(db),
@@ -299,17 +324,61 @@ function buildNormalizedSeries(
   return series;
 }
 
-export async function getUserPerformance(
-  db: Kysely<DB>,
+function windowFor(points: readonly NavPoint[], range: PerformanceRange): readonly NavPoint[] {
+  const latestPoint = points[points.length - 1] as NavPoint;
+  const cutoff = cutoffDateForRange(latestPoint.date, range);
+  return cutoff === null ? points : points.filter((point) => point.date >= cutoff);
+}
+
+interface PerformanceScope {
+  readonly international: boolean;
+  readonly currency: string;
+  readonly points: readonly NavPoint[];
+  readonly aligned: ReturnType<typeof alignToUsSessions> | null;
+  readonly extras: { readonly international?: PerformanceInternational };
+}
+
+async function loadScope(
+  deps: { readonly db: Kysely<DB>; readonly log: Pick<FastifyBaseLogger, "warn"> },
   userId: string,
   query: PerformanceQuery,
-): Promise<PerformanceResult> {
-  const { currency, points } = await fetchUserNavSeries(db, userId, {
+): Promise<PerformanceScope> {
+  const { db, log } = deps;
+  const international = await isInternationalScope(db, userId, query);
+  const { currency: storedCurrency, points: rawPoints } = await fetchUserNavSeries(db, userId, {
     account: query.account,
     ...(query.accountId === undefined ? {} : { accountId: query.accountId }),
   });
+  const lastRaw = rawPoints.at(LAST_INDEX);
+  const aligned =
+    international && lastRaw !== undefined
+      ? alignToUsSessions(rawPoints, await fetchSp500Bars(db, lastRaw.date))
+      : null;
+  const points = aligned?.points ?? rawPoints;
+  const extras = international
+    ? {
+        international: await buildInternationalExtras(db, {
+          userId,
+          accountId: query.accountId,
+          points,
+          latestNavUsdCents: lastRaw === undefined ? null : Math.round(lastRaw.nav),
+          log,
+        }),
+      }
+    : {};
+  const currency = international ? INTERNATIONAL_CURRENCY : storedCurrency;
+  return { international, currency, points, aligned, extras };
+}
+
+export async function getUserPerformance(
+  deps: { readonly db: Kysely<DB>; readonly log: Pick<FastifyBaseLogger, "warn"> },
+  userId: string,
+  query: PerformanceQuery,
+): Promise<PerformanceResult> {
+  const { db } = deps;
+  const { international, currency, points, aligned, extras } = await loadScope(deps, userId, query);
   if (points.length === 0) {
-    await ensureBenchmarkTableExists(db);
+    if (!international) await ensureBenchmarkTableExists(db);
     return {
       currency,
       range: query.range,
@@ -317,20 +386,16 @@ export async function getUserPerformance(
       to: null,
       series: [],
       metrics: EMPTY_METRICS,
+      ...extras,
     };
   }
 
-  const latestPoint = points[points.length - 1] as NavPoint;
-  const cutoff = cutoffDateForRange(latestPoint.date, query.range);
-  const windowPoints = cutoff === null ? points : points.filter((point) => point.date >= cutoff);
-
+  const windowPoints = windowFor(points, query.range);
   const from = (windowPoints[0] as NavPoint).date;
   const to = (windowPoints[windowPoints.length - 1] as NavPoint).date;
-  const benchmark = await fetchBenchmarkSeries(db, {
-    symbol: query.benchmark,
-    from,
-    to,
-  });
+  const benchmark = aligned
+    ? aligned.benchmark.filter((point) => point.date >= from && point.date <= to)
+    : await fetchBenchmarkSeries(db, { symbol: query.benchmark, from, to });
 
   const series = buildNormalizedSeries(windowPoints, benchmark);
   const metrics = computeMetrics({
@@ -339,12 +404,5 @@ export async function getUserPerformance(
     riskFreeAnnual: RISK_FREE_RATE_ANNUAL,
   });
 
-  return {
-    currency,
-    range: query.range,
-    from,
-    to,
-    series,
-    metrics,
-  };
+  return { currency, range: query.range, from, to, series, metrics, ...extras };
 }

@@ -190,3 +190,27 @@ describe("foldLiveBucket daily", () => {
     expect(folded).toEqual([november, day(DECEMBER_FIRST, firstBar)]);
   });
 });
+
+describe("live-bucket America/New_York DST", () => {
+  it("buckets daily bars and day starts in America/New_York across the 2027-03-14 DST change", () => {
+    const ny = "America/New_York";
+    const beforeEdtMidnightMs = Date.parse("2027-03-15T03:59:00Z"); // 2027-03-14 23:59 EDT
+    const afterEdtMidnightMs = Date.parse("2027-03-15T04:01:00Z"); // 2027-03-15 00:01 EDT
+    expect(bucketKey("1D", beforeEdtMidnightMs, ny)).toBe("2027-03-14");
+    expect(bucketKey("1D", afterEdtMidnightMs, ny)).toBe("2027-03-15");
+    expect(vnDayStartMs(Date.parse("2027-03-14T06:59:00Z"), ny)).toBe(Date.parse("2027-03-14T05:00:00Z"));
+    expect(vnDayStartMs(afterEdtMidnightMs, ny)).toBe(Date.parse("2027-03-15T04:00:00Z"));
+    expect(priorDaysRange("1W", afterEdtMidnightMs, ny)).toBeNull();
+    const tuesdayEdtMs = Date.parse("2027-03-16T13:30:00Z"); // Tuesday 09:30 EDT
+    expect(priorDaysRange("1W", tuesdayEdtMs, ny)).toEqual({ from: "2027-03-15", to: "2027-03-15" });
+    const folded = foldLiveBucket({
+      tf: "1D",
+      candles: [],
+      minutes: [{ time: String(beforeEdtMidnightMs), open: 100, high: 105, low: 99, close: 104, volume: 10 }],
+      priorDays: [],
+      liveMinuteMs: beforeEdtMidnightMs,
+      timeZone: ny,
+    });
+    expect(folded).toEqual([{ time: "2027-03-14", open: 100, high: 105, low: 99, close: 104, volume: 10 }]);
+  });
+});

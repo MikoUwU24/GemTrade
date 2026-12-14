@@ -1,5 +1,6 @@
 import {
   type AccountKind,
+  MARKET_TIME_ZONE,
   orderDetailSchema,
   orderPlaceBodySchema,
   orderReplaceBodySchema,
@@ -26,6 +27,7 @@ import { registerAccountRoutes } from "./account-routes.js";
 import { cancelOrder } from "./cancel-order.js";
 import { registerChartOverlayRoute } from "./chart-overlay.js";
 import { registerConditionalRoutes } from "./conditional-routes.js";
+import { registerFxRoutes } from "./fx-routes.js";
 import { requireOwnedAccount } from "./owned-account.js";
 import { placeOrder } from "./place-order.js";
 import { replaceOrder } from "./replace-order.js";
@@ -111,7 +113,8 @@ function registerOrderRoutes(
     },
     async (request) => {
       const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
-      const tradingDate = request.query.tradingDate ?? tradingDateOf(options.marketClock());
+      const timeZone = account.kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
+      const tradingDate = request.query.tradingDate ?? tradingDateOf(options.marketClock(), timeZone);
       const rows = await listOrders(options.db, { accountId: account.id, tradingDate });
       return { orders: rows.map(toOrderDto) };
     },
@@ -215,4 +218,5 @@ export const tradingRoutes: FastifyPluginAsync<TradingRoutesOptions> = async (
   registerReplaceOrderRoute(typed, options, rulesCache);
   registerChartOverlayRoute(app, options);
   registerConditionalRoutes(app, { db: options.db, redis: options.redis, marketClock: options.marketClock, rulesCache });
+  registerFxRoutes(app, { db: options.db, marketClock: options.marketClock });
 };

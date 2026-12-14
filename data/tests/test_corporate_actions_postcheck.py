@@ -11,8 +11,9 @@ from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_a
 def _seed_trading_days(conn: psycopg.Connection) -> None:
     for d in (date(2026, 11, 25), date(2026, 11, 26), date(2026, 11, 27), date(2026, 11, 30)):
         conn.execute(
-            "INSERT INTO trading_calendar (date, is_trading_day, source) VALUES (%s, true, 'test') "
-            "ON CONFLICT (date) DO UPDATE SET is_trading_day = true",
+            "INSERT INTO trading_calendar (market, date, is_trading_day, source) "
+            "VALUES ('vn', %s, true, 'test') "
+            "ON CONFLICT (market, date) DO UPDATE SET is_trading_day = true",
             (d,),
         )
 

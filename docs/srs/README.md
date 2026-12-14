@@ -16,6 +16,7 @@ Mô tả GemTrade **như đang chạy** ở `HEAD`, chia theo module, không lư
 ## Phạm vi
 
 - Chỉ mô tả **cái đã có trong code**. Cái chưa làm (giám sát ký quỹ 80%/90%, MTM cuối ngày HĐTL, cảnh báo, screener, backtest, thi đấu) không xuất hiện ở đây; xem [`../traceability.md`](../traceability.md).
+- Thị trường Mỹ (S15, F-31: P9.0, P9.1) nằm trong các file 02 (`ingest-us`, `sync-us-daily`, NAV quốc tế, lịch Dagster `us_daily_sync`), 03 (khoá `fresh:*`, `market:us:*`, `sys:state:us`, luồng `md:bars:15m`), 04 (tài khoản `international`, ví, đổi tiền, mã lỗi), 06 (web) và 07 (khớp lệnh từ nến 1m/15m, hết hạn, T+1, sự kiện Mỹ). Chưa có XETRA/LSE/Paris/TSE (P9.2) và thi đấu theo thị trường (P9.3).
 - Đường dẫn tính từ gốc repo. Định danh (tên hàm, khoá, mã lỗi) giữ nguyên tiếng Anh.
 
 ## Quy tắc cập nhật

@@ -4,6 +4,7 @@ import datetime
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 from gemtrade_data.contracts._generated import Side, Tick
 from gemtrade_data.marketdata.clock import VIETNAM_TZ
@@ -67,3 +68,24 @@ def lag_violations(received: Sequence[ReceivedTick], max_lag_ms: int) -> list[st
 def side_coverage(ticks: Iterable[Tick]) -> set[Side]:
     """The aggressor sides (B, S) that never appeared."""
     return {Side.B, Side.S} - {tick.side for tick in ticks}
+
+
+US_TZ = ZoneInfo("America/New_York")
+US_SESSION_WINDOW = (datetime.time(9, 35), datetime.time(15, 55))
+US_WINDOW_TEXT = (
+    "09:35-15:55 ET (winter 21:35-03:55 VN, summer 20:35-02:55 VN) on a US trading weekday"
+)
+
+
+def us_session_skip_reason(now: datetime.datetime) -> str | None:
+    """Why a US regular-session assertion cannot run now, or None inside the session window.
+
+    Weekday and wall clock only: a US holiday inside the window is the owner's call.
+    """
+    local = now.astimezone(US_TZ)
+    if local.weekday() >= WEEKEND_START:
+        return f"weekend ({local:%a %H:%M} ET); needs {US_WINDOW_TEXT}"
+    start, end = US_SESSION_WINDOW
+    if start <= local.time() < end:
+        return None
+    return f"outside the US regular session ({local:%H:%M} ET); needs {US_WINDOW_TEXT}"

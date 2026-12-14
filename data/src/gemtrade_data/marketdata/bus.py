@@ -11,6 +11,10 @@ SYS_CHANNEL = "sys:session"
 # Current phase per market and active ingest source, for whoever subscribes late (pub/sub
 # keeps nothing): fields `phase:{market}` = {"phase", "ts"} JSON, `source`, `source_ts`.
 SYS_STATE_KEY = "sys:state"
+# US source switches live under market-scoped names: `sys:state` / `sys:session` belong to the
+# VN plane (R8), and VN `/market/session` and VN WS clients read them (I2).
+US_SYS_STATE_KEY = f"{SYS_STATE_KEY}:us"
+US_SYS_CHANNEL = f"{SYS_CHANNEL}:us"
 PHASE_FIELD_PREFIX = "phase:"
 DEFAULT_MAXLEN = 2_000_000
 
@@ -115,3 +119,22 @@ class TickBus:
             "Valkey refused the write: maxmemory reached (noeviction). "
             f"Trim the stream with `XTRIM {self._stream} MAXLEN 0` or raise maxmemory."
         ) from exc
+
+
+class MarketSysBus:
+    """System events of one non-VN market, on `sys:state:{market}` and `sys:session:{market}`."""
+
+    def __init__(self, client: redis.Redis, market: str) -> None:
+        self._client = client
+        self._state_key = f"{SYS_STATE_KEY}:{market}"
+        self._channel = f"{SYS_CHANNEL}:{market}"
+
+    def publish_sys(self, message: SessionEvent | ClockEvent | SourceSwitchEvent) -> int:
+        """Like `TickBus.publish_sys`, scoped to the market so the VN snapshot is never touched."""
+        payload = message.model_dump_json(by_alias=True)
+        pipe = self._client.pipeline(transaction=True)
+        if isinstance(message, SourceSwitchEvent):
+            pipe.hset(self._state_key, mapping={"source": message.to, "source_ts": message.ts})
+        pipe.publish(self._channel, payload)
+        receivers = pipe.execute()[-1]
+        return receivers if isinstance(receivers, int) else 0

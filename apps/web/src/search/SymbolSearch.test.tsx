@@ -144,3 +144,39 @@ it("does nothing on Enter when there are no results", async () => {
   await settle();
   expect(router.state.location.pathname).toBe("/");
 });
+
+const US_INSTRUMENTS: InstrumentsResponse = {
+  instruments: [
+    { symbol: "AAPLX", exchange: "NASDAQ", name: "Apple Tracker", kind: "stock", priceScale: 2 },
+    { symbol: "AAPL.US", exchange: "NASDAQ", name: "Apple Inc.", kind: "stock", priceScale: 2 },
+  ],
+};
+
+it("finds AAPL.US when typing root 'aapl', renders 'AAPL · NASDAQ', and navigates on Enter", async () => {
+  const { input, router } = await renderSearch(US_INSTRUMENTS);
+  type(input, "aapl");
+  await advance(DEBOUNCE_MS);
+  await settle();
+
+  const options = screen.getAllByRole("option");
+  expect(options[1]?.textContent).toContain("AAPL · NASDAQ");
+  expect(options[1]?.querySelector(".ticker")?.textContent).toBe("AAPL");
+
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+  expect(router.state.location.pathname).toBe("/symbol/AAPL.US");
+});
+
+it("finds AAPL.US when typing 'AAPL.US', renders 'AAPL · NASDAQ', and navigates on Enter", async () => {
+  const { input, router } = await renderSearch(US_INSTRUMENTS);
+  type(input, "AAPL.US");
+  await advance(DEBOUNCE_MS);
+  await settle();
+
+  const options = screen.getAllByRole("option");
+  expect(options[1]?.textContent).toContain("AAPL · NASDAQ");
+
+  fireEvent.keyDown(input, { key: "Enter" });
+  await settle();
+  expect(router.state.location.pathname).toBe("/symbol/AAPL.US");
+});

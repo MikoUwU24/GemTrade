@@ -143,7 +143,9 @@ def _to_info(entry: CatalogEntry, kind: InstrumentKind) -> InstrumentInfo:
 
 
 def _existing(conn: psycopg.Connection, symbols: list[str]) -> set[str]:
-    rows = conn.execute("SELECT symbol FROM instruments WHERE symbol = ANY(%s)", (symbols,))
+    rows = conn.execute(
+        "SELECT symbol FROM instruments WHERE market = 'vn' AND symbol = ANY(%s)", (symbols,)
+    )
     return {row[0] for row in rows}
 
 
@@ -181,7 +183,12 @@ def _upsert_future_details(conn: psycopg.Connection, futures: list[CatalogEntry]
 
 
 def _upsert_cw_details(conn: psycopg.Connection, rows: list[CwDetailRow]) -> None:
-    known_cw = {row[0] for row in conn.execute("SELECT symbol FROM instruments WHERE kind = 'cw'")}
+    known_cw = {
+        row[0]
+        for row in conn.execute(
+            "SELECT symbol FROM instruments WHERE market = 'vn' AND kind = 'cw'"
+        )
+    }
     known_underlyings = _existing(conn, [row.underlying for row in rows])
     for row in rows:
         if row.symbol not in known_cw:
@@ -230,7 +237,7 @@ def _mark_delisted(conn: psycopg.Connection, listed_warrants: list[str]) -> int:
     cur = conn.execute(
         """
         UPDATE instruments i SET status = 'delisted', updated_at = now()
-        WHERE i.kind = 'cw' AND i.status = 'listed' AND i.symbol <> ALL(%s)
+        WHERE i.market = 'vn' AND i.kind = 'cw' AND i.status = 'listed' AND i.symbol <> ALL(%s)
           AND NOT EXISTS (SELECT 1 FROM cw_details d WHERE d.symbol = i.symbol)
         """,
         (listed_warrants,),
@@ -245,7 +252,8 @@ def _expire(conn: psycopg.Connection, today: date) -> int:
             f"""
             UPDATE instruments i SET status = 'expired', updated_at = now()
             FROM {table} d
-            WHERE d.symbol = i.symbol AND d.last_trading_date < %s AND i.status <> 'expired'
+            WHERE d.symbol = i.symbol AND i.market = 'vn'
+              AND d.last_trading_date < %s AND i.status <> 'expired'
             """,
             (today,),
         )
@@ -269,7 +277,7 @@ def seed_derivatives(
     listed = [entry.symbol for entry in (*warrants, *futures)]
     conn.execute(
         "UPDATE instruments SET status = 'listed', updated_at = now()"
-        " WHERE symbol = ANY(%s) AND status = 'delisted'",
+        " WHERE market = 'vn' AND symbol = ANY(%s) AND status = 'delisted'",
         (listed,),
     )
     _upsert_future_details(conn, futures)
@@ -303,7 +311,8 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
             "run `gemtrade-data seed-instruments` first"
         )
     conn.execute(
-        "DELETE FROM instrument_groups WHERE code = %s AND symbol <> ALL(%s)",
+        "DELETE FROM instrument_groups g USING instruments i"
+        " WHERE i.symbol = g.symbol AND i.market = 'vn' AND g.code = %s AND g.symbol <> ALL(%s)",
         (VN30_GROUP, constituents),
     )
     with conn.cursor() as cur:
@@ -311,15 +320,21 @@ def seed_groups(conn: psycopg.Connection, catalog: DerivativesCatalogSource) -> 
             "INSERT INTO instrument_groups (code, symbol) VALUES (%s, %s) ON CONFLICT DO NOTHING",
             [(VN30_GROUP, symbol) for symbol in constituents],
         )
-    conn.execute("DELETE FROM instrument_groups WHERE starts_with(code, %s)", (CW_GROUP_PREFIX,))
+    conn.execute(
+        "DELETE FROM instrument_groups g USING instruments i"
+        " WHERE i.symbol = g.symbol AND i.market = 'vn' AND starts_with(g.code, %s)",
+        (CW_GROUP_PREFIX,),
+    )
     cw_members = conn.execute(
         "INSERT INTO instrument_groups (code, symbol)"
         " SELECT %s || d.underlying, d.symbol FROM cw_details d"
-        " JOIN instruments i ON i.symbol = d.symbol WHERE i.status <> 'expired'",
+        " JOIN instruments i ON i.symbol = d.symbol"
+        " WHERE i.market = 'vn' AND i.status <> 'expired'",
         (CW_GROUP_PREFIX,),
     ).rowcount
     cw_groups = conn.execute(
-        "SELECT count(DISTINCT code) FROM instrument_groups WHERE starts_with(code, %s)",
+        "SELECT count(DISTINCT code) FROM instrument_groups JOIN instruments USING (symbol)"
+        " WHERE market = 'vn' AND starts_with(code, %s)",
         (CW_GROUP_PREFIX,),
     ).fetchone()
     return JobOutcome(

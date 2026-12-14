@@ -1,22 +1,22 @@
 import {
+  MARKET_TIME_ZONE,
   VOLUME_SPIKES_MAX,
   type MarketGroup,
   type MarketMetaResponse,
   type VolumeSpikesResponse,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { zonedDateTimeParts } from "@gemtrade/trading-core";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
 import { readValkeyQuotes, resolveGroupSymbols, vnTradingDate, type WarnLogger } from "./quotes.js";
 import { TtlCache } from "./ttl-cache.js";
 
-const VN_OFFSET_MINUTES = 420; // UTC+7
 const SESSION_OPEN_MINUTES = 540; // 09:00
-const SESSION_LAST_MARK_MINUTES = 345; // 14:45 VN
+const SESSION_LAST_MARK_MINUTES = 345; // 14:45
 const MARK_STEP_MINUTES = 5;
-const MINUTES_PER_DAY = 1440;
-const MS_PER_MINUTE = 60_000;
+const MINUTES_PER_HOUR = 60;
 const META_TTL_MS = 600_000; // 10 minutes
 /** BR-120: the overview refreshes at most every 5 seconds. */
 const SPIKES_TTL_MS = 5_000;
@@ -29,10 +29,11 @@ export interface OverviewDeps {
   readonly log: WarnLogger;
 }
 
-/** Minutes since 09:00 VN rounded down to 5, or null outside 09:00–14:49 VN. */
-export function sessionMark(now: Date): number | null {
-  const vnMinutes = (Math.floor(now.getTime() / MS_PER_MINUTE) + VN_OFFSET_MINUTES) % MINUTES_PER_DAY;
-  const sinceOpen = vnMinutes - SESSION_OPEN_MINUTES;
+/** Minutes since 09:00 in `timeZone` rounded down to 5, or null outside 09:00–14:49. */
+export function sessionMark(now: Date, timeZone: string = MARKET_TIME_ZONE.vn): number | null {
+  const parts = zonedDateTimeParts(now.getTime(), timeZone);
+  const localMinutes = Number(parts.hour) * MINUTES_PER_HOUR + Number(parts.minute);
+  const sinceOpen = localMinutes - SESSION_OPEN_MINUTES;
   if (sinceOpen < 0 || sinceOpen >= SESSION_LAST_MARK_MINUTES + MARK_STEP_MINUTES) return null;
   return Math.floor(sinceOpen / MARK_STEP_MINUTES) * MARK_STEP_MINUTES;
 }

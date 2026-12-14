@@ -338,4 +338,24 @@ describe("POST /accounts/:id/orders exits replay (R3)", () => {
     expect(otherStop.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
     expect(await activeCount(user.baseId)).toBe(1);
   });
+
+  it("rejects creating a conditional order for a US stock with 422 INSTRUMENT_MARKET_UNSUPPORTED", async () => {
+    const user = await signedInHolder("us-cond", 0);
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "S15COND.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    try {
+      const res = await call("POST", `/accounts/${user.baseId}/conditional-orders`, {
+        cookie: user.cookie,
+        body: stopLossBody("sl-us-1", { symbol: "S15COND.US" }),
+      });
+      expect(res.statusCode).toBe(HTTP.unprocessable);
+      expect(res.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+    } finally {
+      await db.deleteFrom("conditional_orders").where("symbol", "=", "S15COND.US").execute();
+      await db.deleteFrom("instruments").where("symbol", "=", "S15COND.US").execute();
+    }
+  });
 });

@@ -1,22 +1,22 @@
-import type { BarsResponse } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type BarsResponse } from "@gemtrade/contracts";
+import { zonedDateString } from "@gemtrade/trading-core";
 import { useQuery } from "@tanstack/react-query";
 import { useApi } from "../api/context";
 
 const INTRADAY_LIMIT = 60;
 const REFRESH_MS = 60_000;
-const VN_OFFSET_MS = 25_200_000;
-const DAY_MS = 86_400_000;
-
-function vnDay(time: string): number {
-  return Math.floor((Number(time) + VN_OFFSET_MS) / DAY_MS);
-}
 
 /** Closes of the latest session only: 60 five-minute bars can reach into the day before. */
-export function lastSessionCloses(response: Pick<BarsResponse, "bars">): readonly number[] {
+export function lastSessionCloses(
+  response: Pick<BarsResponse, "bars">,
+  timeZone: string = MARKET_TIME_ZONE.vn,
+): readonly number[] {
   const last = response.bars.at(-1);
   if (!last) return [];
-  const day = vnDay(last.time);
-  return response.bars.filter((bar) => vnDay(bar.time) === day).map((bar) => bar.close);
+  const day = zonedDateString(Number(last.time), timeZone);
+  return response.bars
+    .filter((bar) => zonedDateString(Number(bar.time), timeZone) === day)
+    .map((bar) => bar.close);
 }
 
 const NO_CLOSES: readonly number[] = [];
@@ -26,7 +26,7 @@ export function useIntradayCloses(symbol: string, enabled: boolean): readonly nu
   const { data } = useQuery({
     queryKey: ["intraday", symbol],
     queryFn: () => api.getBars({ symbol, tf: "5m", limit: INTRADAY_LIMIT }),
-    select: lastSessionCloses,
+    select: (response) => lastSessionCloses(response, MARKET_TIME_ZONE.vn),
     enabled,
     refetchInterval: REFRESH_MS,
   });

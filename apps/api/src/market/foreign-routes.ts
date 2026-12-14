@@ -1,5 +1,6 @@
 import {
   FOREIGN_LATEST_MAX_SYMBOLS,
+  SYMBOL_MAX_LENGTH,
   foreignHistoryResponseSchema,
   foreignLatestResponseSchema,
   foreignTopResponseSchema,
@@ -15,6 +16,7 @@ import { z } from "zod";
 
 import { ProblemError } from "../problem.js";
 import {
+  filterVnSymbols,
   isFromVnDay,
   latestDailyFlows,
   listForeignDays,
@@ -23,12 +25,13 @@ import {
   readForeignHashes,
   type WarnLogger,
 } from "./foreign-queries.js";
+import { assertVnInstrument, findInstrumentMarket } from "./guards.js";
 import { vnTradingDate } from "./quotes.js";
 import { TtlCache } from "./ttl-cache.js";
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-const SYMBOL_MAX = 20;
+const HTTP_UNPROCESSABLE = 422;
 const DAYS_DEFAULT = 30;
 const DAYS_MAX = 120;
 const TOP_DEFAULT = 10;
@@ -47,7 +50,7 @@ export interface ForeignRoutesOptions {
   readonly clock: () => Date;
 }
 
-const symbolSchema = z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX);
+const symbolSchema = z.string().trim().toUpperCase().min(1).max(SYMBOL_MAX_LENGTH);
 
 function parseSymbols(raw: string): string[] {
   const symbols = [...new Set(raw.split(",").map((symbol) => symbol.trim().toUpperCase()).filter((symbol) => symbol !== ""))];
@@ -86,7 +89,8 @@ export const foreignRoutes: FastifyPluginAsyncZod<ForeignRoutesOptions> = async 
     "/market/foreign/latest",
     { schema: { querystring: z.object({ symbols: z.string().max(SYMBOLS_PARAM_MAX) }), response: { [HTTP_OK]: foreignLatestResponseSchema, ...PROBLEMS } } },
     async (request, reply) => {
-      const flows = await readForeignHashes(redis, parseSymbols(request.query.symbols), request.log);
+      const symbols = await filterVnSymbols(db, parseSymbols(request.query.symbols));
+      const flows = await readForeignHashes(redis, symbols, request.log);
       // Keys outlive the session (4-day TTL); an earlier day's snapshot must not pass for today's net.
       const now = clock();
       const today = [...flows.values()].filter((flow) => isFromVnDay(flow, now));
@@ -109,11 +113,16 @@ export const foreignRoutes: FastifyPluginAsyncZod<ForeignRoutesOptions> = async 
       schema: {
         params: z.object({ symbol: symbolSchema }),
         querystring: z.object({ days: z.coerce.number().int().min(1).max(DAYS_MAX).default(DAYS_DEFAULT) }),
-        response: { [HTTP_OK]: foreignHistoryResponseSchema, ...PROBLEMS },
+        response: { [HTTP_OK]: foreignHistoryResponseSchema, [HTTP_UNPROCESSABLE]: problemSchema, ...PROBLEMS },
       },
     },
     async (request, reply) => {
       const { symbol } = request.params;
+      const instrument = await findInstrumentMarket(db, symbol);
+      if (instrument === undefined) {
+        return reply.header("Cache-Control", DAILY_CACHE).send({ symbol, intraday: null, days: [] });
+      }
+      assertVnInstrument(instrument);
       const snapshot: ForeignFlow | undefined = (await readForeignHashes(redis, [symbol], request.log)).get(symbol);
       const intraday = snapshot !== undefined && isFromVnDay(snapshot, clock()) ? snapshot : null;
       const days = await listForeignDays(db, symbol, request.query.days);

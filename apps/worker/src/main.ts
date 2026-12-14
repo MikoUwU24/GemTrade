@@ -8,6 +8,7 @@ import { Redis } from "ioredis";
 import { loadWorkerConfig } from "./config.js";
 import { createEodJobs } from "./eod/jobs.js";
 import { buildJobsServer } from "./eod/server.js";
+import { DEFAULT_FX_POLL_MS, startFxLoop } from "./fx/fx-loop.js";
 import { runMatcher } from "./matcher/matcher.js";
 import { createWorkerMetrics, pollStreamConsumerLag } from "./metrics/registry.js";
 import { type MetricsServerHandle, startMetricsServer } from "./metrics/server.js";
@@ -147,6 +148,10 @@ try {
       runMatcher(
         { db, redis, subscriber, rules: getRules, now, marketClockMode: config.marketClock, consumer: config.consumer, log, channels: { tradeOrders: TRADE_ORDERS_CHANNEL }, marks },
         controller.signal,
+      ),
+      startFxLoop(
+        { db, now, log },
+        { pollMs: DEFAULT_FX_POLL_MS, signal: controller.signal },
       ),
     );
   }

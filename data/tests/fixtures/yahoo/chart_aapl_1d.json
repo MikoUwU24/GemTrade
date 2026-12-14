@@ -1,0 +1,62 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "AAPL",
+          "exchangeName": "NMS",
+          "fullExchangeName": "NasdaqGS",
+          "instrumentType": "EQUITY",
+          "exchangeTimezoneName": "America/New_York",
+          "gmtoffset": -18000,
+          "priceHint": 2,
+          "dataGranularity": "1d",
+          "regularMarketTime": 1797022801,
+          "currentTradingPeriod": {
+            "regular": {
+              "timezone": "EST",
+              "start": 1796999400,
+              "end": 1797022800,
+              "gmtoffset": -18000
+            }
+          }
+        },
+        "timestamp": [1796826600, 1796913000, 1796999400, 1797085800],
+        "indicators": {
+          "quote": [
+            {
+              "open": [336.125, 337.5, 338.005, 339.0],
+              "high": [338.0, 339.25, 340.125, 341.0],
+              "low": [335.5, 336.8, 337.495, 338.5],
+              "close": [337.25, 338.6499938964844, 339.105, null],
+              "volume": [40120000, 41435669, 39800100, null]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [337.25, 338.6499938964844, 339.105, null]
+            }
+          ]
+        },
+        "events": {
+          "dividends": {
+            "1794493800": {
+              "amount": 0.27,
+              "date": 1794493800
+            }
+          },
+          "splits": {
+            "1598880600": {
+              "date": 1598880600,
+              "numerator": 4.0,
+              "denominator": 1.0,
+              "splitRatio": "4:1"
+            }
+          }
+        }
+      }
+    ],
+    "error": null
+  }
+}

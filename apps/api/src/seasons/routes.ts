@@ -19,6 +19,7 @@ import {
   listMySeasons,
   listSeasons,
   SeasonAlreadyJoinedError,
+  SeasonMarketUnsupportedError,
   SeasonNotFoundError,
   SeasonRegistrationClosedError,
 } from "./queries.js";
@@ -30,6 +31,7 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
+const HTTP_UNPROCESSABLE = 422;
 
 const seasonParamsSchema = z.object({ id: z.uuid() });
 
@@ -41,6 +43,9 @@ export interface SeasonRoutesOptions {
 function mapJoinSeasonError(error: unknown): never {
   if (error instanceof SeasonNotFoundError) {
     throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", error.message);
+  }
+  if (error instanceof SeasonMarketUnsupportedError) {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "INSTRUMENT_MARKET_UNSUPPORTED", error.message);
   }
   if (error instanceof SeasonRegistrationClosedError) {
     throw new ProblemError(HTTP_CONFLICT, "SEASON_REGISTRATION_CLOSED", error.message);
@@ -110,6 +115,7 @@ function registerUserSeasonRoutes(app: FastifyInstance, options: SeasonRoutesOpt
           [HTTP_FORBIDDEN]: problemSchema,
           [HTTP_NOT_FOUND]: problemSchema,
           [HTTP_CONFLICT]: problemSchema,
+          [HTTP_UNPROCESSABLE]: problemSchema,
         },
       },
     },

@@ -22,7 +22,8 @@ ONE = Decimal("1")
 _ACTIVE_SEASONS_SQL = """
 SELECT s.id::text, s.starts_on, s.ends_on
 FROM public.seasons s
-WHERE s.cancelled_at IS NULL
+WHERE s.market = 'vn'
+  AND s.cancelled_at IS NULL
   AND s.starts_on <= %s
   AND (
     %s <= s.ends_on
@@ -59,6 +60,7 @@ SELECT o.account_id::text,
        COUNT(DISTINCT o.symbol)::int AS symbol_count
 FROM public.fills f
 JOIN public.orders o ON o.id = f.order_id
+JOIN public.instruments i ON i.symbol = o.symbol AND i.market = 'vn'
 WHERE o.account_id = ANY(%s::uuid[])
   AND o.trading_date >= %s
   AND o.trading_date <= %s

@@ -22,7 +22,7 @@ def _list_equity_symbols(conn: psycopg.Connection) -> list[str]:
         """
         SELECT symbol
         FROM instruments
-        WHERE status = 'listed' AND kind IN ('stock', 'etf')
+        WHERE market = 'vn' AND status = 'listed' AND kind IN ('stock', 'etf')
         ORDER BY symbol
         """
     ).fetchall()

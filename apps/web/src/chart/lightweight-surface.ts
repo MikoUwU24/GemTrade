@@ -1,4 +1,4 @@
-import type { ChartType } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type ChartType } from "@gemtrade/contracts";
 import {
   AreaSeries,
   CandlestickSeries,
@@ -74,7 +74,11 @@ function addOutputSeries(chart: IChartApi, output: { name: string; color: string
   );
 }
 
-function drawIndicators(chart: IChartApi, indicators: readonly IndicatorSeries[]): ISeriesApi<SeriesType>[] {
+function drawIndicators(
+  chart: IChartApi,
+  indicators: readonly IndicatorSeries[],
+  timeZone: string,
+): ISeriesApi<SeriesType>[] {
   const drawn: ISeriesApi<SeriesType>[] = [];
   let ownPaneOrdinal = 0;
   for (const indicator of indicators) {
@@ -84,7 +88,7 @@ function drawIndicators(chart: IChartApi, indicators: readonly IndicatorSeries[]
     for (const [name, points] of Object.entries(indicator.outputs)) {
       const color = LINE_COLORS[drawn.length % LINE_COLORS.length] ?? FALLBACK_LINE_COLOR;
       const series = addOutputSeries(chart, { name, color, paneIndex });
-      series.setData(points.map((point) => ({ time: toChartTime(point.time), value: point.value })));
+      series.setData(points.map((point) => ({ time: toChartTime(point.time, timeZone), value: point.value })));
       drawn.push(series);
     }
   }
@@ -109,17 +113,17 @@ function chartColors(palette: ChartPalette) {
   };
 }
 
-function volumeBars(candles: readonly Candle[], palette: ChartPalette) {
+function volumeBars(candles: readonly Candle[], palette: ChartPalette, timeZone: string) {
   return candles.map(({ time, open, close, volume }) => ({
-    time: toChartTime(time),
+    time: toChartTime(time, timeZone),
     value: volume,
     color: `${close >= open ? palette.up : palette.down}${VOLUME_ALPHA}`,
   }));
 }
 
-function overlayMarkers(overlay: OverlayDrawing, palette: ChartPalette) {
+function overlayMarkers(overlay: OverlayDrawing, palette: ChartPalette, timeZone: string) {
   return overlay.markers.map((marker) => ({
-    time: toChartTime(marker.time),
+    time: toChartTime(marker.time, timeZone),
     position: marker.position === "axis" ? "inBar" as const : marker.position === "above" ? "aboveBar" as const : "belowBar" as const,
     shape: marker.shape,
     color: marker.shape === "arrowUp" ? palette.up : marker.shape === "arrowDown" ? palette.down : palette.text,
@@ -149,11 +153,18 @@ function addMainSeries(chart: IChartApi, type: ChartType, priceFormat: ReturnTyp
   return chart.addSeries(CandlestickSeries, { priceFormat, borderVisible: false }, PRICE_PANE_INDEX);
 }
 
-function mainData(candles: readonly Candle[]) {
-  return candles.map(({ time, open, high, low, close }) => ({ time: toChartTime(time), open, high, low, close, value: close }));
+function mainData(candles: readonly Candle[], timeZone: string) {
+  return candles.map(({ time, open, high, low, close }) => ({
+    time: toChartTime(time, timeZone),
+    open,
+    high,
+    low,
+    close,
+    value: close,
+  }));
 }
 
-function createCompareRenderer(chart: IChartApi) {
+function createCompareRenderer(chart: IChartApi, getTimeZone: () => string) {
   const current = new Map<string, ISeriesApi<"Line">>();
   return (series: readonly CompareSeries[]) => {
     const next = new Set(series.map(({ symbol }) => symbol));
@@ -166,6 +177,7 @@ function createCompareRenderer(chart: IChartApi) {
     if (chart.priceScale("left", PRICE_PANE_INDEX).options().visible !== visible) {
       chart.priceScale("left", PRICE_PANE_INDEX).applyOptions({ visible });
     }
+    const timeZone = getTimeZone();
     for (const [index, { symbol, points }] of series.entries()) {
       const color = COMPARE_COLORS[index] ?? FALLBACK_LINE_COLOR;
       const line = current.get(symbol) ?? chart.addSeries(LineSeries, {
@@ -173,7 +185,7 @@ function createCompareRenderer(chart: IChartApi) {
         priceFormat: { type: "custom", formatter: PERCENT_FORMAT.format },
       }, PRICE_PANE_INDEX);
       line.applyOptions({ color });
-      line.setData(points.map(({ time, value }) => ({ time: toChartTime(time), value })));
+      line.setData(points.map(({ time, value }) => ({ time: toChartTime(time, timeZone), value })));
       current.set(symbol, line);
     }
   };
@@ -189,11 +201,13 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     ...chartColors(DEFAULT_PALETTE),
   });
   let chartType: ChartType = "candle";
+  let timeZone: string = MARKET_TIME_ZONE.vn;
   let priceFormat = candlePriceFormat(0);
   let mainSeries = addMainSeries(chart, chartType, priceFormat);
   const volumeSeries = addVolumeSeries(chart);
-  const renderCompare = createCompareRenderer(chart);
+  const renderCompare = createCompareRenderer(chart, () => timeZone);
   let indicatorSeries: ISeriesApi<SeriesType>[] = [];
+  let drawnIndicators: readonly IndicatorSeries[] = [];
   let drawnCandles: readonly Candle[] = [];
   let palette = DEFAULT_PALETTE;
   let drawnOverlay: OverlayDrawing = { lines: [], markers: [] };
@@ -216,7 +230,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
         axisLabelVisible: true, title: line.label,
       }));
     }
-    seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, palette));
+    seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, palette, timeZone));
     notifyViewport();
   }
 
@@ -224,18 +238,28 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     setCompare: renderCompare,
     firstVisibleTime() {
       const visible = chart.timeScale().getVisibleRange();
-      return visible ? fromChartTime(visible.from) : null;
+      return visible ? fromChartTime(visible.from, timeZone) : null;
     },
     setPalette(next: ChartPalette) {
       palette = next;
       chart.applyOptions(chartColors(next));
       mainSeries.applyOptions(mainColors(next));
-      volumeSeries.setData(volumeBars(drawnCandles, next));
-      seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, next));
+      volumeSeries.setData(volumeBars(drawnCandles, next, timeZone));
+      seriesMarkers.setMarkers(overlayMarkers(drawnOverlay, next, timeZone));
     },
     setPriceScale(priceScale: number) {
       priceFormat = candlePriceFormat(priceScale);
       mainSeries.applyOptions({ priceFormat });
+    },
+    setTimeZone(next: string) {
+      if (timeZone === next) return;
+      timeZone = next;
+      drawingLayer?.port.setTimeZone?.(next);
+      mainSeries.setData(mainData(drawnCandles, timeZone));
+      volumeSeries.setData(volumeBars(drawnCandles, palette, timeZone));
+      for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
+      indicatorSeries = drawIndicators(chart, drawnIndicators, timeZone);
+      paintOverlay();
     },
     setChartType(next: ChartType) {
       if (chartType === next) return;
@@ -243,7 +267,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       const old = mainSeries;
       mainSeries = addMainSeries(chart, next, priceFormat);
       mainSeries.applyOptions(mainColors(palette));
-      mainSeries.setData(mainData(drawnCandles));
+      mainSeries.setData(mainData(drawnCandles, timeZone));
       drawingLayer?.reattach(mainSeries);
       seriesMarkers.detach();
       chart.removeSeries(old);
@@ -253,15 +277,16 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     },
     setCandles(candles: Candle[]) {
       chart.applyOptions({ timeScale: { timeVisible: isIntradayTime(candles[0]?.time ?? ""), secondsVisible: false } });
-      mainSeries.setData(mainData(candles));
+      mainSeries.setData(mainData(candles, timeZone));
       drawnCandles = candles;
-      volumeSeries.setData(volumeBars(candles, palette));
+      volumeSeries.setData(volumeBars(candles, palette, timeZone));
       drawingLayer?.refreshProjection();
       notifyViewport();
     },
     setIndicators(series: IndicatorSeries[]) {
+      drawnIndicators = series;
       for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
-      indicatorSeries = drawIndicators(chart, series);
+      indicatorSeries = drawIndicators(chart, series, timeZone);
     },
     setOverlay(overlay: OverlayDrawing) {
       drawnOverlay = overlay;
@@ -269,7 +294,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     },
     priceToY(price: number) { return mainSeries.priceToCoordinate(price); },
     timeToX(time: string) {
-      const position = chart.timeScale().timeToCoordinate(toChartTime(time));
+      const position = chart.timeScale().timeToCoordinate(toChartTime(time, timeZone));
       return position === null ? null : position + chart.priceScale("left", PRICE_PANE_INDEX).width();
     },
     yToPrice(y: number) { return mainSeries.coordinateToPrice(y); },
@@ -281,11 +306,12 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       drawingLayer ??= createAttachedDrawingLayer({
         chart, series: mainSeries, candleKeys: () => drawnCandles.map((candle) => candle.time),
       }, create);
+      drawingLayer.port.setTimeZone?.(timeZone);
       return drawingLayer.port;
     },
     onCrosshair(listener) {
       const handleMove = (event: MouseEventParams) =>
-        listener(event.time === undefined ? null : fromChartTime(event.time));
+        listener(event.time === undefined ? null : fromChartTime(event.time, timeZone));
       chart.subscribeCrosshairMove(handleMove);
       return () => chart.unsubscribeCrosshairMove(handleMove);
     },

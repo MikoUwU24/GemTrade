@@ -6,7 +6,7 @@ with profiles as (
         cp.industry,
         ri.item_code as revenue_item_code
     from {{ source('public', 'company_profiles') }} cp
-    inner join {{ source('public', 'instruments') }} i
+    inner join {{ vn_instruments() }} i
         on i.symbol = cp.symbol
     left join {{ ref('revenue_items') }} ri
         on ri.company_type = cp.company_type

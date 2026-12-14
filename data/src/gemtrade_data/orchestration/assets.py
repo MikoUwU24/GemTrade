@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date
 
 import httpx
 import psycopg
@@ -17,6 +17,13 @@ from dagster import (
 from gemtrade_data.adapters.vietcap_financials import VietcapFinancials
 from gemtrade_data.bronze import BronzeWriter
 from gemtrade_data.db.job_runs import JobOutcome, run_job
+from gemtrade_data.international.alpaca_stream import US_TZ
+from gemtrade_data.international.yahoo_client import YahooClient
+from gemtrade_data.jobs.calendar_markets import (
+    US_CALENDAR_JOB_NAME,
+    default_us_calendar_window,
+    sync_us_calendar,
+)
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
 from gemtrade_data.jobs.corporate_actions_sync import sync_corporate_actions
 from gemtrade_data.jobs.derivatives_catalog import seed_derivatives, seed_groups
@@ -44,6 +51,7 @@ from gemtrade_data.jobs.foreign_flows import JOB_NAME as FOREIGN_JOB_NAME
 from gemtrade_data.jobs.foreign_flows import sync_foreign_flows
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
+from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
 from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
@@ -54,6 +62,11 @@ from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import seed_reference
+from gemtrade_data.jobs.us_daily import (
+    US_DAILY_JOB_NAME,
+    build_optional_alpaca_client,
+    sync_us_daily,
+)
 from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
 from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.orchestration.resources import EodServices
@@ -65,6 +78,14 @@ CORPORATE_GROUP = "corporate"
 FUNDAMENTALS_GROUP = "fundamentals"
 SCREENER_GROUP = "screener"
 NEWS_GROUP = "news"
+INTERNATIONAL_GROUP = "international"
+US_CALENDAR_METADATA_KEYS = ("market", "start", "end", "trading_days")
+US_DAILY_METADATA_KEYS = (
+    "symbols_ok",
+    "symbols_failed",
+    "delayed_bars_written",
+    "delayed_status",
+)
 NEWS_METADATA_KEYS = ("sources", "inserted", "failed", "alerting")
 VOLUME_PROFILE_METADATA_KEYS = ("sessions", "symbols")
 REFERENCE_METADATA_KEYS = ("candidates", "requests", "failed")
@@ -255,7 +276,12 @@ def alerts_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 def _run_trading_job(context: AssetExecutionContext, gemtrade: EodServices, job_name: str) -> None:
-    trading_date = gemtrade.now().date()
+    _run_trading_job_for(context, gemtrade, job_name, gemtrade.now().date())
+
+
+def _run_trading_job_for(
+    context: AssetExecutionContext, gemtrade: EodServices, job_name: str, trading_date: date
+) -> None:
     recorded_name = f"trading_{job_name.replace('-', '_')}"
     try:
         jobs = gemtrade.trading_jobs()
@@ -567,3 +593,67 @@ def screen_diff(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 SCREENER_ASSETS = [screener_snapshot, screen_diff]
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def trading_calendar_us(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """US (XNYS) trading calendar from exchange_calendars, including early closes (F-31, BR-177)."""
+    today = gemtrade.now().astimezone(UTC).date()
+    start, end = default_us_calendar_window(today)
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            US_CALENDAR_JOB_NAME,
+            f"{start}..{end}",
+            lambda: sync_us_calendar(conn, start=start, end=end),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, US_CALENDAR_METADATA_KEYS))
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def us_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """Nightly US daily bars, S&P 500 index (`^GSPC`), and previous-session 15m backfill."""
+    now = gemtrade.now().astimezone(UTC)
+    alpaca = build_optional_alpaca_client()
+    with gemtrade.connect() as conn, httpx.Client(timeout=20.0) as http_client:
+        yahoo = YahooClient(http_client)
+        outcome = run_recorded(
+            conn,
+            US_DAILY_JOB_NAME,
+            now.date().isoformat(),
+            lambda: sync_us_daily(conn, yahoo=yahoo, now=now, alpaca_client=alpaca),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, US_DAILY_METADATA_KEYS))
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[us_ohlcv_1d])
+def trading_us_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """US splits/dividends for the US session just closed, before that night's NAV (F-31, I1).
+
+    Yahoo reports an event with the bars `us_ohlcv_1d` just stored, so applying here, ahead of
+    `international_portfolio_nav`, keeps the NAV from pricing old quantities at post-split closes.
+    """
+    session_date = gemtrade.now().astimezone(US_TZ).date()
+    _run_trading_job_for(context, gemtrade, "apply-us-corporate-actions", session_date)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_us_corporate_actions])
+def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """USD NAV and TWR of international accounts for the UTC date (F-31, BR-198)."""
+    nav_date = gemtrade.now().astimezone(UTC).date()
+    with gemtrade.connect() as conn:
+        outcome = run_recorded(
+            conn,
+            "international_portfolio_nav",
+            nav_date.isoformat(),
+            lambda: compute_international_nav(conn, nav_date),
+        )
+    context.add_output_metadata(outcome_metadata(outcome, PORTFOLIO_NAV_METADATA_KEYS))
+
+
+INTERNATIONAL_ASSETS = [
+    trading_calendar_us,
+    us_ohlcv_1d,
+    trading_us_corporate_actions,
+    international_portfolio_nav,
+]

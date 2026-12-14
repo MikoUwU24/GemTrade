@@ -43,6 +43,12 @@
   },
   {
     "ecosystem": "pypi",
+    "package": "numpy",
+    "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+    "reason": "Permissive licenses (BSD-3-Clause, 0BSD, MIT, Zlib, CC0-1.0 public domain) transitive dependency of exchange-calendars and pandas."
+  },
+  {
+    "ecosystem": "pypi",
     "package": "pathlib_abc",
     "license": "PSF-2.0",
     "reason": "Python Software Foundation License (permissive) transitive dependency of universal-pathlib/dagster."

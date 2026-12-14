@@ -1,10 +1,16 @@
 import {
+  type AccountKind,
   BASE_INITIAL_CASH,
+  type Currency,
   DERIVATIVES_INITIAL_CASH,
   INITIAL_CASH_BY_KIND,
+  MARKET_CURRENCY,
+  MARKET_TIME_ZONE,
+  type WalletCurrency,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
+  basePolicy,
   derivativesPolicy,
   openingPostings,
   tradingDateOf,
@@ -15,6 +21,7 @@ import { cancelConditionalOrders } from "./conditional-orders.js";
 import { postJournal } from "./journal.js";
 import { closeOrder } from "./lifecycle.js";
 import { lockAccountOrder } from "./orders.js";
+import { loadRuleSet } from "./rules.js";
 
 const DEFAULT_LOCK_TIMEOUT_MS = 5000;
 const LOCK_NOT_AVAILABLE_SQLSTATE = "55P03";
@@ -37,7 +44,7 @@ export const RESET_COOLDOWN_MS = 604_800_000;
 export interface LockedAccount {
   readonly id: string;
   readonly userId: string | null;
-  readonly kind: "system" | "base" | "derivatives";
+  readonly kind: "system" | AccountKind;
   readonly purpose: "system" | "personal" | "competition";
   readonly seasonId: string | null;
   readonly periodNo: number;
@@ -67,6 +74,13 @@ export class AccountNotResettable extends Error {
   constructor(accountId: string) {
     super(`Account ${accountId} is not an active personal account`);
     this.name = "AccountNotResettable";
+  }
+}
+
+export class AccountInternationalExists extends Error {
+  constructor(userId: string) {
+    super(`User ${userId} already has an active international account`);
+    this.name = "AccountInternationalExists";
   }
 }
 
@@ -130,29 +144,32 @@ export async function lockAccount(
 
 function openingPostingsForKind(
   accountId: string,
-  kind: "base" | "derivatives",
+  kind: AccountKind,
   initialCash: number,
 ) {
-  return kind === "base"
-    ? openingPostings({ accountId, initialCash })
-    : derivativesPolicy.openingPostings({ accountId, initialCash });
+  if (kind === "derivatives") {
+    return derivativesPolicy.openingPostings({ accountId, initialCash });
+  }
+  const cashUnit = kind === "international" ? MARKET_CURRENCY.us : basePolicy.cashUnit;
+  return openingPostings({ accountId, initialCash, cashUnit });
 }
 
 async function postAccountOpeningJournal(
   trx: Transaction<DB>,
   input: {
     readonly accountId: string;
-    readonly kind: "base" | "derivatives";
+    readonly kind: AccountKind;
     readonly initialCash: number;
     readonly now: Date;
   },
 ): Promise<void> {
+  const timeZone = input.kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
   await postJournal(trx, {
     accountId: input.accountId,
     kind: "account_open",
     refType: "account",
     refId: input.accountId,
-    tradingDate: tradingDateOf(input.now),
+    tradingDate: tradingDateOf(input.now, timeZone),
     occurredAt: input.now,
     idempotencyKey: `open:${input.accountId}`,
     postings: openingPostingsForKind(input.accountId, input.kind, input.initialCash),
@@ -269,6 +286,47 @@ export async function ensureBaseAccount(
   );
 }
 
+/** Opens the user's opt-in personal international account (BR-188/BR-191); throws AccountInternationalExists if already open. */
+export async function openInternationalAccount(
+  db: Kysely<DB>,
+  input: { readonly userId: string; readonly initialCash: number; readonly now: Date },
+): Promise<LockedAccount> {
+  return db.transaction().execute(async (trx) => {
+    const inserted = await trx
+      .insertInto("paper_accounts")
+      .values({
+        user_id: input.userId,
+        kind: "international",
+        purpose: "personal",
+        period_no: 1,
+        initial_cash: input.initialCash,
+        status: "active",
+        created_at: input.now,
+      })
+      .onConflict((oc) =>
+        oc
+          .columns(["user_id", "kind"])
+          .where("status", "=", "active")
+          .where("purpose", "=", "personal")
+          .doNothing(),
+      )
+      .returning(ACCOUNT_COLUMNS)
+      .executeTakeFirst();
+
+    if (inserted === undefined) {
+      throw new AccountInternationalExists(input.userId);
+    }
+
+    await postAccountOpeningJournal(trx, {
+      accountId: inserted.id,
+      kind: "international",
+      initialCash: input.initialCash,
+      now: input.now,
+    });
+    return toLockedAccount(inserted);
+  });
+}
+
 export async function listUserAccounts(
   db: Kysely<DB>,
   userId: string,
@@ -321,6 +379,55 @@ async function cancelAccountOpenOrders(
   return cancelledOrderIds;
 }
 
+async function cancelAccountPendingFxOrders(
+  trx: Transaction<DB>,
+  accountId: string,
+  now: Date,
+): Promise<void> {
+  const pending = await trx
+    .selectFrom("fx_orders")
+    .select(["id", "from_currency", "amount_from"])
+    .where("account_id", "=", accountId)
+    .where("status", "=", "pending")
+    .forUpdate()
+    .execute();
+
+  const tradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
+  for (const fxOrder of pending) {
+    await trx
+      .updateTable("fx_orders")
+      .set({ status: "cancelled" })
+      .where("id", "=", fxOrder.id)
+      .execute();
+    const unit = fxOrder.from_currency as WalletCurrency;
+    await postJournal(trx, {
+      accountId,
+      kind: "fx_release",
+      refType: "fx_order",
+      refId: fxOrder.id,
+      tradingDate,
+      occurredAt: now,
+      idempotencyKey: `fx_release:${fxOrder.id}`,
+      postings: [
+        { accountId, bucket: "cash.held", unit, amount: -fxOrder.amount_from, availableOn: null },
+        { accountId, bucket: "cash.available", unit, amount: fxOrder.amount_from, availableOn: null },
+      ],
+    });
+  }
+}
+
+async function resolveResetInitialCash(
+  trx: Transaction<DB>,
+  kind: AccountKind,
+  now: Date,
+): Promise<number> {
+  if (kind !== "international") {
+    return INITIAL_CASH_BY_KIND[kind];
+  }
+  const rules = await loadRuleSet(trx, tradingDateOf(now, MARKET_TIME_ZONE.us));
+  return rules.us.initialCashUsdCents;
+}
+
 export async function resetAccount(
   db: Kysely<DB>,
   input: { readonly accountId: string; readonly now: Date; readonly wallNow: Date },
@@ -338,13 +445,16 @@ export async function resetAccount(
 
     const cancelledOrderIds = await cancelAccountOpenOrders(trx, current.id, input.now);
     await cancelConditionalOrders(trx, { accountId: current.id, reason: "account_reset", now: input.now });
+    if (current.kind === "international") {
+      await cancelAccountPendingFxOrders(trx, current.id, input.now);
+    }
     await trx
       .updateTable("paper_accounts")
       .set({ status: "closed", closed_at: input.wallNow })
       .where("id", "=", current.id)
       .execute();
 
-    const initialCash = INITIAL_CASH_BY_KIND[current.kind];
+    const initialCash = await resolveResetInitialCash(trx, current.kind, input.now);
     const nextPeriod = await trx
       .insertInto("paper_accounts")
       .values({
@@ -386,14 +496,14 @@ export async function findOwnedAccount(
 
 export async function readBalances(
   trx: Transaction<DB>,
-  input: { readonly accountId: string; readonly symbol: string },
+  input: { readonly accountId: string; readonly symbol: string; readonly cashUnit?: Currency },
 ): Promise<{ readonly cashAvailable: number; readonly positionAvailable: number }> {
+  const cashUnit = input.cashUnit ?? basePolicy.cashUnit;
   const [cashRow, positionRow] = await Promise.all([
-    trx
-      .selectFrom("cash_balances")
-      .select("available")
-      .where("account_id", "=", input.accountId)
-      .executeTakeFirst(),
+    cashUnit === basePolicy.cashUnit
+      ? trx.selectFrom("cash_balances").select("available").where("account_id", "=", input.accountId).executeTakeFirst()
+      : trx.selectFrom("wallet_balances").select("available")
+        .where("account_id", "=", input.accountId).where("currency", "=", cashUnit).executeTakeFirst(),
     trx
       .selectFrom("positions")
       .select("qty_available")

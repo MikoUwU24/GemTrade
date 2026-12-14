@@ -13,9 +13,12 @@ export {
 } from "./conditional.js";
 export { basePolicy, FillAboveHoldPriceError } from "./base-policy.js";
 export {
+  averageCostAfterSplit,
   averageCostAfterStockDividend,
   cashDividendAmount,
   cashDividendPostings,
+  splitOutcome,
+  splitPostings,
   stockDividendPostings,
   stockDividendShares,
 } from "./corporate-actions.js";
@@ -31,6 +34,40 @@ export {
 } from "./derivatives-policy.js";
 export { estimateBuyHold, sellTax, tradeFee } from "./fees.js";
 export { orderRequestFingerprint } from "./fingerprint.js";
+export {
+  applyFx,
+  FX_RATE_SCALE,
+  fxQuote,
+  parseFxRate,
+  type ApplyFxInput,
+  type FxRates,
+  type RationalRate,
+} from "./fx.js";
+export {
+  barFillCap,
+  isEligibleBar,
+  isUnseenEligibleBar,
+  marketFillPrice,
+  matchInternationalOrder,
+  US_BAR_DURATION_MS,
+  usBarEnd,
+  type BarFeed,
+  type InternationalFillDraft,
+  type MatchBar,
+  type PendingUsOrder,
+} from "./international-matching.js";
+export { deriveMarketStatus, isFeedStale, type SessionBounds, US_DEGRADED_AFTER_MS } from "./market-health.js";
+export {
+  estimateUsBuyHold,
+  internationalPolicy,
+  internationalPolicyFor,
+  usBuyFee,
+  usSecFee,
+  usSellFee,
+  type InternationalFillInput,
+  type InternationalOrderCheckInput,
+  type InternationalPolicy,
+} from "./international-policy.js";
 export {
   applyFuturesFill,
   finalSettlementPnl,
@@ -51,6 +88,7 @@ export {
 } from "./futures.js";
 export {
   CASH_UNIT,
+  VN_CASH_UNIT,
   derivativesOpeningPostings,
   isBalanced,
   nonZeroPostings,
@@ -116,6 +154,7 @@ export {
   type InstrumentRules,
   type RuleSet,
   type TradableInstrument,
+  type UsRules,
 } from "./rule-set.js";
 export { phaseRejection, type OrderPhaseRejection } from "./session.js";
 export { dueSettlementLots, settlementDate, type PendingLot } from "./settlement.js";
@@ -137,4 +176,14 @@ export {
   warrantSettlementPrice,
   type WarrantHoldings,
 } from "./warrant-expiry.js";
+export {
+  wallClockUtcMs,
+  zonedDateString,
+  zonedDateTimeParts,
+  zonedLocalToUtcMs,
+  zonedMidnightMs,
+  zonedWallTimeToUtcMs,
+  type ZonedDateTimeInput,
+  type ZonedParts,
+} from "./time-zone.js";
 export { buildRoundTrips, summarizeTrades, type FillForTrip } from "./round-trips.js";

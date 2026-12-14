@@ -102,6 +102,7 @@ jobs:
       TEST_DATABASE_URL: postgres://gemtrade:gemtrade@localhost:5432/gemtrade_test?sslmode=disable
       TEST_VALKEY_URL: redis://localhost:6379/15
       TEST_ALERT_VALKEY_URL: redis://localhost:6379/11
+      TEST_VALKEY_URL_US: redis://localhost:6379/10
       REQUIRE_VALKEY: "1"
 
     steps:
@@ -302,6 +303,9 @@ jobs:
 
       - name: Run Playwright trading E2E
         run: pnpm --filter @gemtrade/web test:e2e:trading
+
+      - name: Run Playwright international E2E
+        run: pnpm --filter @gemtrade/web test:e2e:international
 
       - name: Run Playwright PWA E2E
         run: pnpm --filter @gemtrade/web test:e2e:pwa

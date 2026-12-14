@@ -1,6 +1,14 @@
-import type { Bar, BarsQuery, BarsResponse, InstrumentsResponse, Timeframe } from "@gemtrade/contracts";
+import type {
+  Bar,
+  BarsQuery,
+  BarsResponse,
+  InstrumentDetail,
+  InstrumentsResponse,
+  QuotesResponse,
+  Timeframe,
+} from "@gemtrade/contracts";
+import { DEFAULT_CHART_LAYOUT, MARKET_TIME_ZONE } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { DEFAULT_CHART_LAYOUT } from "@gemtrade/contracts";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +18,8 @@ import type { ChartSurface } from "../../chart/surface";
 import { createFakeDrawingLayer } from "../../chart/fake-drawing-layer";
 import { ChartSurfaceProvider } from "../../chart/surface-context";
 import type { Candle, IndicatorSeries } from "../../chart-data";
+import { createMarketStore } from "../../realtime/market-store";
+import { RealtimeProvider } from "../../realtime/RealtimeProvider";
 import { createAppRouter } from "../../router";
 import { readGuestLayout, writeGuestLayout } from "./layout/layout-storage";
 
@@ -39,6 +49,7 @@ interface SurfaceRecorder {
   readonly candleCalls: Candle[][];
   readonly indicatorCalls: IndicatorSeries[][];
   readonly priceScales: number[];
+  readonly timeZones: string[];
 }
 
 type FetchBars = (query: BarsQuery) => Promise<BarsResponse>;
@@ -76,6 +87,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   return (): ChartSurface => ({
     setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
+    setTimeZone: (timeZone: string) => recorder.timeZones.push(timeZone),
     setChartType: () => undefined,
     setCompare: () => undefined,
     firstVisibleTime: () => null,
@@ -93,15 +105,17 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
 }
 
 function renderAt(url: string, client: ApiClient) {
-  const recorder: SurfaceRecorder = { candleCalls: [], indicatorCalls: [], priceScales: [] };
+  const recorder: SurfaceRecorder = { candleCalls: [], indicatorCalls: [], priceScales: [], timeZones: [] };
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <ApiProvider client={client}>
       <QueryClientProvider client={queryClient}>
-        <ChartSurfaceProvider factory={createFakeSurfaceFactory(recorder)}>
-          <RouterProvider router={router} />
-        </ChartSurfaceProvider>
+        <RealtimeProvider store={createMarketStore()}>
+          <ChartSurfaceProvider factory={createFakeSurfaceFactory(recorder)}>
+            <RouterProvider router={router} />
+          </ChartSurfaceProvider>
+        </RealtimeProvider>
       </QueryClientProvider>
     </ApiProvider>,
   );
@@ -310,5 +324,179 @@ describe("prices use exactly priceScale decimals", () => {
     const { recorder } = renderAt(`/symbol/${symbol}`, client);
     await waitFor(() => expect(screen.getByLabelText("Chú giải").textContent).toContain(expectedClose));
     await waitFor(() => expect(recorder.priceScales.at(-1)).toBe(shape.priceScale));
+  });
+});
+
+function createUsFakeClient(options: {
+  readonly detail: InstrumentDetail;
+  readonly quotesResponse?: QuotesResponse;
+  readonly fetchBars?: FetchBars;
+}) {
+  const getBars = vi.fn(
+    options.fetchBars ?? (async (query: BarsQuery) => barsResponse(query, { priceScale: options.detail.priceScale, close: 33_865 })),
+  );
+  const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({
+    instruments: [options.detail],
+  }));
+  const send = vi.fn(async (_method: string, path: string) => {
+    if (path === `/instruments/${encodeURIComponent(options.detail.symbol)}`) return options.detail;
+    if (path.startsWith("/quotes?symbols=")) return options.quotesResponse;
+    return undefined;
+  });
+  const client: ApiClient = { send, getBars, searchInstruments };
+  return { client, getBars, send };
+}
+
+const AAPL_DELAYED_DETAIL: InstrumentDetail = {
+  symbol: "AAPL.US",
+  exchange: "NASDAQ",
+  name: "Apple Inc.",
+  kind: "stock",
+  priceScale: 2,
+  liveSymbol: "AAPL.US",
+  market: "us",
+  currency: "USD",
+  priceClass: "delayed",
+};
+
+const AAPL_REALTIME_DETAIL: InstrumentDetail = {
+  ...AAPL_DELAYED_DETAIL,
+  symbol: "NVDA.US",
+  name: "NVIDIA Corp.",
+  liveSymbol: "NVDA.US",
+  priceClass: "realtime",
+};
+
+const AAPL_DELAYED_QUOTE: QuotesResponse = {
+  quotes: [
+    {
+      v: 1,
+      sym: "AAPL.US",
+      ts: Date.parse("2026-06-15T19:30:00Z"),
+      px: 34_123,
+      ref: 33_500,
+      ceil: 0,
+      floor: 0,
+      open: 33_600,
+      high: 34_200,
+      low: 33_400,
+      chg: 623,
+      chgPct: 1.86,
+      vol: 1_200_000,
+      bid: [],
+      ask: [],
+      session: "CLOSED",
+      freshness: { class: "delayed", asOf: "2026-06-15T19:30:00Z" },
+    },
+  ],
+  session: "CLOSED",
+  priceScales: { "AAPL.US": 2 },
+};
+
+const MIN_INDICATOR_OUTPUTS = 2;
+
+describe("US symbol header, freshness, and chart (F-31, BR-196)", () => {
+  it("renders AAPL · NASDAQ, SourceAttribution, FreshnessBadge, FreshPrice (cents scale), and hides VN-only alert button", async () => {
+    const { client } = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: AAPL_DELAYED_QUOTE });
+    const { recorder } = renderAt("/symbol/AAPL.US", client);
+
+    await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+    expect(await screen.findByRole("heading", { name: /AAPL · NASDAQ/ })).toBeTruthy();
+    expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();
+    expect(screen.getByText("Trễ ~15 phút · giá lúc 15:30 (ET)")).toBeTruthy();
+    expect(screen.getByText(/341,23/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Tạo cảnh báo" })).toBeNull();
+    expect(screen.getByLabelText("Chú giải").textContent).toContain("C 338,65");
+    expect(screen.getByLabelText("Chú giải").textContent).toContain("Giờ New York (ET)");
+    expect(recorder.timeZones.at(-1)).toBe(MARKET_TIME_ZONE.us);
+  });
+
+  it("never renders numeric price when US freshness is missing or lost (BR-174)", async () => {
+    const lostQuote: QuotesResponse = {
+      ...AAPL_DELAYED_QUOTE,
+      quotes: [{ ...AAPL_DELAYED_QUOTE.quotes[0]!, freshness: { class: "lost", asOf: "2026-06-15T19:30:00Z" } }],
+    };
+    const { client } = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: lostQuote });
+    renderAt("/symbol/AAPL.US", client);
+
+    expect(await screen.findByText("Mất dữ liệu")).toBeTruthy();
+    expect(screen.queryByText(/341,23/)).toBeNull();
+
+    cleanup();
+    const missingFreshnessQuote: QuotesResponse = {
+      ...AAPL_DELAYED_QUOTE,
+      quotes: [{ ...AAPL_DELAYED_QUOTE.quotes[0]!, freshness: undefined }],
+    };
+    const missingClient = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: missingFreshnessQuote });
+    renderAt("/symbol/AAPL.US", missingClient.client);
+    expect(await screen.findByRole("heading", { name: /AAPL · NASDAQ/ })).toBeTruthy();
+    await waitFor(() => expect(missingClient.send).toHaveBeenCalledWith("GET", "/quotes?symbols=AAPL.US"));
+    expect(screen.queryByText(/341,23/)).toBeNull();
+  });
+
+  it("computes SMA and RSI indicators on US bars at priceScale = 2", async () => {
+    const { client } = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: AAPL_DELAYED_QUOTE });
+    const { recorder } = renderAt("/symbol/AAPL.US?ind=sma:5,rsi:14", client);
+
+    await waitFor(() => expect(lastIndicatorIds(recorder)).toEqual(["sma", "rsi"]));
+    const rawValues = [...screen.getByLabelText("Chú giải").querySelectorAll("[data-output][data-value]")]
+      .map((element) => Number(element.getAttribute("data-value")));
+    expect(rawValues.length).toBeGreaterThanOrEqual(MIN_INDICATOR_OUTPUTS);
+    expect(rawValues.every((value) => Number.isFinite(value))).toBe(true);
+  });
+});
+
+describe("US symbol timeframes by priceClass (BR-197)", () => {
+  it("hides 1m/5m in TimeframeToggle and clamps ?tf=1m to 15m before querying useBars on delayed US symbols", async () => {
+    const { client, getBars } = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: AAPL_DELAYED_QUOTE });
+    const { router, recorder } = renderAt("/symbol/AAPL.US?tf=1m", client);
+
+    await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+    expect(screen.queryByRole("radio", { name: "1m" })).toBeNull();
+    expect(screen.queryByRole("radio", { name: "5m" })).toBeNull();
+    for (const label of ["15m", "1h", "1D", "1W", "1M"]) {
+      expect(screen.getByRole("radio", { name: label })).toBeTruthy();
+    }
+    expect(getBars).not.toHaveBeenCalledWith(expect.objectContaining({ tf: "1m" }));
+    expect(getBars).not.toHaveBeenCalledWith(expect.objectContaining({ tf: "5m" }));
+    expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ symbol: "AAPL.US", tf: "15m" }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ tf: "15m" }));
+  });
+
+  it("shows 1m/5m for US_REALTIME symbols and formats intraday legend times in America/New_York", async () => {
+    const nyBarMs = Date.parse("2026-06-15T14:30:00Z"); // 10:30 EDT in New York, 21:30 in VN
+    const { client, getBars } = createUsFakeClient({
+      detail: AAPL_REALTIME_DETAIL,
+      fetchBars: async (query) => ({
+        symbol: query.symbol,
+        priceScale: 2,
+        timeframe: query.tf,
+        bars: [{ time: String(nyBarMs), open: 33_800, high: 33_900, low: 33_700, close: 33_865, volume: 1_000 }],
+      }),
+    });
+    renderAt("/symbol/NVDA.US?tf=1m", client);
+
+    await waitFor(() => expect(getBars).toHaveBeenCalledWith(expect.objectContaining({ symbol: "NVDA.US", tf: "1m" })));
+    expect(screen.getByRole("radio", { name: "1m" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "5m" })).toBeTruthy();
+    await waitFor(() => {
+      const legendText = screen.getByLabelText("Chú giải").textContent ?? "";
+      expect(legendText).toContain("15/06 10:30");
+      expect(legendText).toContain("Giờ New York (ET)");
+    });
+  });
+
+  it("surfaces 404 instrument error instead of hanging when visiting /symbol/UNKNOWN.US?tf=1m", async () => {
+    const send = vi.fn(async () => {
+      throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
+    });
+    const getBars = vi.fn(async () => {
+      throw new ApiError({ status: NOT_FOUND_STATUS, code: "INSTRUMENT_NOT_FOUND" });
+    });
+    const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({ instruments: [] }));
+    renderAt("/symbol/UNKNOWN.US?tf=1m", { send, getBars, searchInstruments });
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(NOT_FOUND_TEXT);
   });
 });

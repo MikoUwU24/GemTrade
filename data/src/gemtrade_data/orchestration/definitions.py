@@ -19,15 +19,20 @@ from gemtrade_data.orchestration.assets import (
     EOD_GROUP,
     FUNDAMENTALS_ASSETS,
     FUNDAMENTALS_GROUP,
+    INTERNATIONAL_ASSETS,
     NEWS_ASSETS,
     PREOPEN_ASSETS,
     PREOPEN_GROUP,
     SCREENER_ASSETS,
     SCREENER_GROUP,
+    international_portfolio_nav,
     news_items,
     news_retention,
+    trading_calendar_us,
+    trading_us_corporate_actions,
+    us_ohlcv_1d,
 )
-from gemtrade_data.orchestration.checks import EOD_CHECKS
+from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
 
 ASSETS = [
@@ -37,8 +42,9 @@ ASSETS = [
     *FUNDAMENTALS_ASSETS,
     *SCREENER_ASSETS,
     *NEWS_ASSETS,
+    *INTERNATIONAL_ASSETS,
 ]
-CHECKS = EOD_CHECKS
+CHECKS = [*EOD_CHECKS, *INTERNATIONAL_CHECKS]
 
 nightly_eod = define_asset_job("nightly_eod", selection=AssetSelection.groups(EOD_GROUP))
 
@@ -117,6 +123,40 @@ news_purge_schedule = ScheduleDefinition(
     execution_timezone="Asia/Ho_Chi_Minh",
 )
 
+us_calendar_sync = define_asset_job(
+    "us_calendar_sync", selection=AssetSelection.assets(trading_calendar_us)
+)
+
+# Day 1 at 01:00 UTC: refreshes US (XNYS) trading calendar & early-close schedule (F-31, BR-177).
+us_calendar_sync_schedule = ScheduleDefinition(
+    name="us_calendar_sync_schedule",
+    job=us_calendar_sync,
+    cron_schedule="0 1 1 * *",
+    execution_timezone="UTC",
+)
+
+us_daily_sync = define_asset_job(
+    "us_daily_sync",
+    selection=AssetSelection.assets(
+        us_ohlcv_1d, trading_us_corporate_actions, international_portfolio_nav
+    ),
+)
+
+# 00:30 UTC daily: after US regular close (20:00/21:00 UTC), syncs daily bars, ^GSPC, 15m backfill,
+# then applies that session's US corporate actions and only then writes the international NAV row
+# for the UTC day (BR-198, I1). The chain is one job so a failed apply skips the NAV.
+us_daily_sync_schedule = ScheduleDefinition(
+    name="us_daily_sync_schedule",
+    job=us_daily_sync,
+    cron_schedule="30 0 * * *",
+    execution_timezone="UTC",
+)
+
+# Manual rerun of the NAV only; the nightly run is part of `us_daily_sync`.
+international_nav_sync = define_asset_job(
+    "international_nav_sync", selection=AssetSelection.assets(international_portfolio_nav)
+)
+
 defs = Definitions(
     assets=ASSETS,
     asset_checks=CHECKS,
@@ -128,6 +168,9 @@ defs = Definitions(
         screener_build,
         news_fetch,
         news_purge,
+        us_calendar_sync,
+        us_daily_sync,
+        international_nav_sync,
     ],
     schedules=[
         nightly_eod_schedule,
@@ -137,6 +180,8 @@ defs = Definitions(
         screener_build_schedule,
         news_fetch_schedule,
         news_purge_schedule,
+        us_calendar_sync_schedule,
+        us_daily_sync_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(

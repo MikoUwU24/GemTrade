@@ -31,7 +31,28 @@ from gemtrade_data.config import DEFAULT_BRONZE_URI, HistoricalSourceName, Setti
 from gemtrade_data.db.connection import connect
 from gemtrade_data.db.job_runs import JobOutcome, run_job
 from gemtrade_data.domain import Exchange
+from gemtrade_data.international.alpaca_client import AlpacaClient
+from gemtrade_data.international.alpaca_stream import AlpacaIexStream, PgRealtimeBarsStore
+from gemtrade_data.international.delayed_poller import PollOutcome, poll_delayed
+from gemtrade_data.international.freshness import Freshness
+from gemtrade_data.international.fx_poller import FxPollOutcome, FxRatesRepo, poll_fx
+from gemtrade_data.international.seed import seed_international
+from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
+from gemtrade_data.international.us_bars_repo import UsBarsRepo
+from gemtrade_data.international.us_ingest import (
+    load_held_us_symbols,
+    load_us_baskets,
+    resolve_us_realtime_mode,
+    run_us_ingest,
+)
+from gemtrade_data.international.us_replay import load_fixture, replay_us
+from gemtrade_data.international.yahoo_client import AsyncYahooClient, YahooClient
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
+from gemtrade_data.jobs.calendar_markets import (
+    US_CALENDAR_JOB_NAME,
+    default_us_calendar_window,
+    sync_us_calendar,
+)
 from gemtrade_data.jobs.corporate_actions import (
     read_corporate_actions,
     reconcile_corporate_actions,
@@ -70,6 +91,7 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
 from gemtrade_data.jobs.news_retention import JOB_NAME as NEWS_RETENTION_JOB_NAME
@@ -79,10 +101,15 @@ from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
+from gemtrade_data.jobs.us_daily import (
+    US_DAILY_JOB_NAME,
+    build_optional_alpaca_client,
+    sync_us_daily,
+)
 from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
 from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.logging_setup import configure_logging
-from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.bus import MarketSysBus, TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import (
     ALLOWED_SPEEDS,
@@ -189,8 +216,22 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
 
     calendar = commands.add_parser("build-calendar")
-    calendar.add_argument("--start", type=date.fromisoformat, required=True)
+    calendar.add_argument("--market", choices=["vn", "us"], default="vn")
+    calendar.add_argument("--start", type=date.fromisoformat, default=None)
     calendar.add_argument("--end", type=date.fromisoformat, default=None)
+
+    seed_intl = commands.add_parser(
+        "seed-international",
+        help="seed international universe instruments and groups from committed CSV",
+    )
+    seed_intl.add_argument("--market", choices=["us"], required=True)
+    seed_intl.add_argument("--csv", type=Path, default=None)
+
+    sync_us = commands.add_parser(
+        "sync-us-daily",
+        help="sync US daily bars, ^GSPC index, and previous-session 15m delayed backfill",
+    )
+    sync_us.add_argument("--symbols", type=_parse_symbols, default=None)
 
     ingest = commands.add_parser("ingest-daily")
     ingest.add_argument("--start", type=date.fromisoformat, required=True)
@@ -228,6 +269,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     portfolio_nav.add_argument(
         "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+    )
+
+    international_nav = commands.add_parser(
+        "international-nav",
+        help="snapshot daily USD NAV and TWR index of international accounts for a UTC date",
+    )
+    international_nav.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="UTC date; default UTC today"
     )
 
     season_standings = commands.add_parser(
@@ -288,6 +337,29 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "rest_poll seconds between rounds; "
             "default max(5, ~0.514 x symbols) to share the DNSE REST quota"
         ),
+    )
+
+    ingest_us = commands.add_parser(
+        "ingest-us",
+        help="US market data ingestor (15m delayed SIP + optional Alpaca IEX 30-symbol realtime)",
+    )
+    ingest_us.add_argument(
+        "--us-realtime",
+        action="store_true",
+        help="enable Alpaca IEX WebSocket stream for the 30 US_REALTIME symbols",
+    )
+
+    replay_us_parser = commands.add_parser(
+        "replay-us",
+        help="replay a recorded US session fixture into the streams ingest-us writes (demo, E2E)",
+    )
+    replay_us_parser.add_argument(
+        "--fixture", type=Path, required=True, help="JSON file with bars_1m, bars_15m, fx_rates"
+    )
+    replay_us_parser.add_argument(
+        "--valkey-only",
+        action="store_true",
+        help="skip Postgres (ohlcv_1m, ohlcv_15m_delayed, fx_rates); write Valkey only",
     )
 
     process = commands.add_parser(
@@ -393,7 +465,10 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     build.add_argument(
         "--bronze-dir", type=Path, default=None, help="default: from BRONZE_URI (file:// only)"
     )
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.command == "build-calendar" and args.market == "vn" and args.start is None:
+        parser.error("--start is required when --market is vn")
+    return args
 
 
 def _add_md_source_args(parser: argparse.ArgumentParser) -> None:
@@ -522,6 +597,21 @@ def load_vn_market(
     standby_requested: Sequence[str] | None = None,
 ) -> VnMarket:
     day = trading_date or vn_today()
+    excluded = [symbol for symbol in requested if is_us_symbol(symbol)]
+    if excluded:
+        _LOGGER.warning("DNSE ignoring international symbols: %s", ", ".join(excluded))
+        requested = [symbol for symbol in requested if not is_us_symbol(symbol)]
+        if not requested:
+            raise ValueError("DNSE requires at least one Vietnamese symbol")
+    if standby_requested is not None:
+        excluded_standby = [s for s in standby_requested if is_us_symbol(s)]
+        if excluded_standby:
+            _LOGGER.warning(
+                "DNSE ignoring international standby symbols: %s", ", ".join(excluded_standby)
+            )
+            standby_requested = [s for s in standby_requested if not is_us_symbol(s)]
+            if not standby_requested:
+                raise ValueError("--standby-symbols requires at least one Vietnamese symbol")
     with connect(settings) as conn:
         instruments = load_instruments(conn)
         if alias_resolver is None:
@@ -766,6 +856,171 @@ def _run_ingest(args: argparse.Namespace) -> int:
     return EXIT_FAILED
 
 
+async def _run_ingest_us_async(
+    settings: Settings,
+    valkey: redis.Redis,
+    key_id: str,
+    secret: str,
+    realtime_enabled: bool,
+) -> int:
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    previous_sigterm = signal.signal(
+        signal.SIGTERM, lambda _signum, _frame: loop.call_soon_threadsafe(stop_event.set)
+    )
+    us_repo: UsBarsRepo | None = None
+    bars_1m_store: PgRealtimeBarsStore | None = None
+    fx_repo: FxRatesRepo | None = None
+    try:
+        with connect(settings, autocommit=True) as basket_conn:
+            realtime_symbols, delayed_only_symbols = load_us_baskets(basket_conn)
+        us_repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
+        bars_1m_store = PgRealtimeBarsStore(connect=lambda: connect(settings, autocommit=True))
+        fx_repo = FxRatesRepo(connect=lambda: connect(settings, autocommit=True))
+        freshness = Freshness(valkey, session_window=us_repo.session_for)
+        active_delayed: set[str] = set(delayed_only_symbols)
+        if not realtime_enabled:
+            active_delayed.update(realtime_symbols)
+
+        def _held_symbols() -> list[str]:
+            with connect(settings, autocommit=True) as held_conn:
+                return load_held_us_symbols(held_conn)
+
+        def _session_open_for(moment: datetime) -> datetime | None:
+            assert us_repo is not None
+            window = us_repo.session_for(US_MARKET, moment)
+            return window.opens_at if window is not None else None
+
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            alpaca_client = AlpacaClient(http, key_id, secret)
+            yahoo_client = AsyncYahooClient(http)
+
+            async def run_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+                assert us_repo is not None
+                if not key_id or not secret:
+                    _LOGGER.warning(
+                        "US delayed poll skipped: missing ALPACA_API_KEY / ALPACA_API_SECRET"
+                    )
+                    return PollOutcome(
+                        status="failed",
+                        requested=len(symbols),
+                        bars_fetched=0,
+                        bars_written=0,
+                        symbols_ok=0,
+                        symbols_failed=len(symbols),
+                        market_status=freshness.market_status(US_MARKET, now),
+                    )
+                return await poll_delayed(
+                    now,
+                    client=alpaca_client,
+                    repo=us_repo,
+                    freshness=freshness,
+                    bus=valkey,
+                    symbols=symbols,
+                )
+
+            async def run_fx(now: datetime) -> FxPollOutcome:
+                assert fx_repo is not None
+                return await poll_fx(now, client=yahoo_client, repo=fx_repo)
+
+            stream_runner = None
+            if realtime_enabled and realtime_symbols:
+                stream = AlpacaIexStream(
+                    key_id,
+                    secret,
+                    symbols=realtime_symbols,
+                    rest_client=alpaca_client,
+                    store=bars_1m_store,
+                    freshness=freshness,
+                    valkey=valkey,
+                    active_delayed_symbols=active_delayed,
+                    session_open_lookup=_session_open_for,
+                )
+                stream_runner = stream.run
+
+            await run_us_ingest(
+                clock=lambda: datetime.now(UTC),
+                sleep=asyncio.sleep,
+                poll_delayed=run_delayed,
+                poll_fx=run_fx,
+                session_lookup=us_repo.session_for,
+                freshness=freshness,
+                bus=MarketSysBus(valkey, "us"),
+                valkey=valkey,
+                realtime_symbols=realtime_symbols,
+                delayed_symbols=delayed_only_symbols,
+                active_delayed_symbols=active_delayed,
+                stream_runner=stream_runner,
+                held_symbols=_held_symbols,
+                stop_event=stop_event,
+            )
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        if us_repo is not None:
+            us_repo.close()
+        if bars_1m_store is not None:
+            bars_1m_store.close()
+        if fx_repo is not None:
+            fx_repo.close()
+
+
+def _run_ingest_us(args: argparse.Namespace) -> int:
+    configure_logging()
+    settings = Settings.from_env()
+    key_id = os.environ.get("ALPACA_API_KEY", "").strip()
+    secret = os.environ.get("ALPACA_API_SECRET", "").strip()
+    realtime_enabled, reason = resolve_us_realtime_mode(bool(args.us_realtime), os.environ)
+    if not realtime_enabled:
+        _LOGGER.info("%s", reason)
+    valkey = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    try:
+        return asyncio.run(_run_ingest_us_async(settings, valkey, key_id, secret, realtime_enabled))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        valkey.close()
+
+
+def _run_replay_us(args: argparse.Namespace) -> int:
+    configure_logging()
+    fixture = load_fixture(args.fixture)
+    valkey = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    freshness = Freshness(valkey)
+    try:
+        if args.valkey_only:
+            report = replay_us(fixture, valkey=valkey, freshness=freshness)
+        else:
+            settings = Settings.from_env()
+            bars_1m_store = PgRealtimeBarsStore(connect=lambda: connect(settings, autocommit=True))
+            us_repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
+            fx_repo = FxRatesRepo(connect=lambda: connect(settings, autocommit=True))
+            try:
+                report = replay_us(
+                    fixture,
+                    valkey=valkey,
+                    freshness=freshness,
+                    bars_1m_store=bars_1m_store,
+                    delayed_store=us_repo,
+                    fx_store=fx_repo,
+                )
+            finally:
+                bars_1m_store.close()
+                us_repo.close()
+                fx_repo.close()
+    finally:
+        valkey.close()
+    print(
+        f"replayed {report.bars_1m} 1m bars, {report.bars_15m} 15m bars, "
+        f"{report.fx_rates} FX rates from {args.fixture}"
+    )
+    return EXIT_SUCCESS
+
+
 def _run_process(args: argparse.Namespace) -> int:
     configure_logging()
     settings = Settings.from_env()
@@ -959,6 +1214,55 @@ def _build_calendar(
     )
 
 
+def _build_calendar_us(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    default_start, default_end = default_us_calendar_window()
+    start = args.start or default_start
+    end = args.end or default_end
+    outcome = run_job(
+        conn,
+        US_CALENDAR_JOB_NAME,
+        f"{start}..{end}",
+        lambda: sync_us_calendar(conn, start=start, end=end),
+    )
+    print(f"build-calendar (us): {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
+def _seed_international(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    outcome = run_job(
+        conn,
+        f"seed_international_{args.market}",
+        args.market,
+        lambda: seed_international(conn, market=args.market, csv_path=args.csv),
+    )
+    print(
+        f"seed-international ({args.market}): {outcome.status}, {outcome.rows} rows, "
+        f"{outcome.detail}"
+    )
+    return outcome
+
+
+def _sync_us_daily(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    now = datetime.now(UTC)
+    alpaca = build_optional_alpaca_client()
+    with httpx.Client(timeout=20.0) as http_client:
+        yahoo = YahooClient(http_client)
+        outcome = run_job(
+            conn,
+            US_DAILY_JOB_NAME,
+            now.date().isoformat(),
+            lambda: sync_us_daily(
+                conn,
+                yahoo=yahoo,
+                now=now,
+                symbols=args.symbols,
+                alpaca_client=alpaca,
+            ),
+        )
+    print(f"sync-us-daily: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _ingest_daily(
     conn: psycopg.Connection,
     source: HistoricalSource,
@@ -1068,6 +1372,18 @@ def _evaluate_alerts(conn: psycopg.Connection, args: argparse.Namespace) -> JobO
     return outcome
 
 
+def _international_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    nav_date = args.date or datetime.now(UTC).date()
+    outcome = run_job(
+        conn,
+        "international_portfolio_nav",
+        nav_date.isoformat(),
+        lambda: compute_international_nav(conn, nav_date),
+    )
+    print(f"international-nav: {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     trading_date = args.date or vn_today()
     outcome = run_job(
@@ -1130,8 +1446,17 @@ def _import_corporate_actions(conn: psycopg.Connection, args: argparse.Namespace
     observations = read_corporate_actions(args.file)
 
     def _work() -> JobOutcome:
-        upsert_observations(conn, observations)
-        keys = [(o.symbol, o.kind, o.ex_date) for o in observations]
+        symbols = sorted({row.symbol for row in observations})
+        foreign = conn.execute(
+            "SELECT symbol FROM instruments WHERE market <> 'vn' AND symbol = ANY(%s)",
+            (symbols,),
+        ).fetchall()
+        excluded = {row[0] for row in foreign}
+        if excluded:
+            _LOGGER.warning("Skipping non-VN corporate actions for %s", sorted(excluded))
+        vn_rows = [row for row in observations if row.symbol not in excluded]
+        upsert_observations(conn, vn_rows)
+        keys = [(o.symbol, o.kind, o.ex_date) for o in vn_rows]
         return reconcile_corporate_actions(conn, keys)
 
     return run_job(conn, "import_corporate_actions", str(args.file), _work)
@@ -1257,6 +1582,8 @@ def _run(
         if args.command == "portfolio-nav":
             # Reads only the database, so no source credentials are required.
             return _portfolio_nav(conn, args)
+        if args.command == "international-nav":
+            return _international_nav(conn, args)
         if args.command == "season-standings":
             # Reads only the database, so no source credentials are required.
             return _season_standings(conn, args)
@@ -1271,6 +1598,12 @@ def _run(
         if args.command == "export-gold":
             # Reads only the database, so no source credentials are required.
             return _export_gold(conn, settings)
+        if args.command == "build-calendar" and args.market == "us":
+            return _build_calendar_us(conn, args)
+        if args.command == "seed-international":
+            return _seed_international(conn, args)
+        if args.command == "sync-us-daily":
+            return _sync_us_daily(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)
@@ -1300,6 +1633,18 @@ def main(
             return _run_ingest(args)
         except Exception as exc:
             print(f"ingest failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "ingest-us":
+        try:
+            return _run_ingest_us(args)
+        except Exception as exc:
+            print(f"ingest-us failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "replay-us":
+        try:
+            return _run_replay_us(args)
+        except Exception as exc:
+            print(f"replay-us failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     if args.command == "archive":
         try:

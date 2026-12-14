@@ -1,12 +1,17 @@
 import type { DB } from "@gemtrade/db";
-import { isBalanced, type PostingDraft, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
+import { basePolicy, isBalanced, type PostingDraft, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import { sql, type Transaction } from "kysely";
+
+import { applyWalletProjection } from "./wallets.js";
 
 export type JournalKind =
   | "account_open"
   | "order_hold"
   | "order_fill"
   | "order_release"
+  | "fx_hold"
+  | "fx_fill"
+  | "fx_release"
   | "settlement"
   | "corporate_action"
   | "instrument_expiry"
@@ -16,7 +21,7 @@ export type JournalKind =
 export interface JournalDraft {
   readonly accountId: string;
   readonly kind: JournalKind;
-  readonly refType: "account" | "order" | "corporate_action" | "instrument";
+  readonly refType: "account" | "order" | "corporate_action" | "instrument" | "fx_order";
   readonly refId: string;
   readonly tradingDate: string;
   readonly occurredAt: Date;
@@ -139,9 +144,11 @@ async function applyFuturesPositionProjection(
 async function applyPostingProjection(
   trx: Transaction<DB>,
   posting: PostingDraft,
+  occurredAt: Date,
 ): Promise<void> {
   if (posting.bucket === "cash.available" || posting.bucket === "cash.held") {
-    await applyCashProjection(trx, posting);
+    if (posting.unit === basePolicy.cashUnit) await applyCashProjection(trx, posting);
+    else await applyWalletProjection(trx, posting, occurredAt);
   } else if (
     posting.bucket === "sec.available" ||
     posting.bucket === "sec.held" ||
@@ -194,7 +201,7 @@ export async function postJournal(trx: Transaction<DB>, journal: JournalDraft): 
 
   for (const posting of journal.postings) {
     if (posting.accountId === SYSTEM_ACCOUNT_ID) continue;
-    await applyPostingProjection(trx, posting);
+    await applyPostingProjection(trx, posting, journal.occurredAt);
   }
   return true;
 }

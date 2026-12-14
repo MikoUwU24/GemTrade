@@ -1,5 +1,6 @@
 import type { DB } from "@gemtrade/db";
 import {
+  basePolicy,
   parseConversionRatio,
   type RuleSet,
   sellTax,
@@ -149,6 +150,7 @@ async function settleWarrantForAccount(
     const tax = payout > 0 ? sellTax(payout, context.ruleSet.fees) : 0;
     const postings = warrantExpiryPostings({
       accountId: context.accountId,
+      cashUnit: basePolicy.cashUnit,
       symbol: warrant.symbol,
       holdings: { available, held, pendingLots },
       payout,

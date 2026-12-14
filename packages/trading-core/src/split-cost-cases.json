@@ -1,0 +1,8 @@
+[
+  { "name": "10:1 normal", "n": 10, "d": 1, "entitled": 3, "before": 3, "delta": 27, "avg": 100000, "after": 30, "expected": 10000 },
+  { "name": "3:2 normal", "n": 3, "d": 2, "entitled": 3, "before": 3, "delta": 1, "avg": 100000, "after": 4, "expected": 66667 },
+  { "name": "3:2 mixed with later-bought shares", "n": 3, "d": 2, "entitled": 3, "before": 5, "delta": 1, "avg": 100000, "after": 6, "expected": 77778 },
+  { "name": "10:1 entitled shares all sold", "n": 10, "d": 1, "entitled": 3, "before": 0, "delta": 27, "avg": 100000, "after": 27, "expected": 10000 },
+  { "name": "3:2 entitled shares all sold", "n": 3, "d": 2, "entitled": 3, "before": 0, "delta": 1, "avg": 100000, "after": 1, "expected": 66667 },
+  { "name": "1:10 reverse split", "n": 1, "d": 10, "entitled": 15, "before": 15, "delta": -14, "avg": 100000, "after": 1, "expected": 1000000 }
+]

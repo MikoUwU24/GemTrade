@@ -211,6 +211,7 @@ export interface CorporateActionObservations {
 export interface CorporateActions {
   applied_at: Timestamp | null;
   cash_per_share: number | null;
+  cash_per_share_scale: Generated<number>;
   created_at: Generated<Timestamp>;
   ex_date: string;
   id: Generated<number>;
@@ -315,6 +316,27 @@ export interface FuturesPositions {
   updated_at: Generated<Timestamp>;
 }
 
+export interface FxOrders {
+  account_id: string;
+  amount_from: number;
+  amount_to: number | null;
+  client_order_id: string;
+  filled_at: Timestamp | null;
+  from_currency: string;
+  id: Generated<string>;
+  placed_at: Timestamp;
+  rate: Numeric | null;
+  status: Generated<string>;
+  to_currency: string;
+}
+
+export interface FxRates {
+  pair: string;
+  rate: Numeric;
+  source: string;
+  ts: Timestamp;
+}
+
 export interface IndicatorsDaily {
   atr14: number | null;
   bb_lower: number | null;
@@ -343,8 +365,10 @@ export interface InstrumentGroups {
 }
 
 export interface Instruments {
+  currency: Generated<string>;
   exchange: string;
   kind: string;
+  market: Generated<string>;
   name: string | null;
   price_scale: number;
   status: Generated<string>;
@@ -496,6 +520,16 @@ export interface Ohlcv15m {
   volume: number | null;
 }
 
+export interface Ohlcv15mDelayed {
+  close: number;
+  high: number;
+  low: number;
+  open: number;
+  symbol: string;
+  ts: Timestamp;
+  volume: number;
+}
+
 export interface Ohlcv1d {
   close: number;
   date: string;
@@ -570,6 +604,7 @@ export interface Orders {
   limit_price: number | null;
   margin_price: number | null;
   market: string;
+  matched_through: Timestamp | null;
   origin: Generated<string>;
   placed_at: Timestamp;
   qty: number;
@@ -709,8 +744,11 @@ export interface TelegramLinks {
 }
 
 export interface TradingCalendar {
+  closes_at: Timestamp | null;
   date: string;
   is_trading_day: boolean;
+  market: Generated<string>;
+  opens_at: Timestamp | null;
   source: string;
 }
 
@@ -743,6 +781,14 @@ export interface VolumeProfiles {
   minute_of_session: number;
   sessions: number;
   symbol: string;
+}
+
+export interface WalletBalances {
+  account_id: string;
+  available: Generated<number>;
+  currency: string;
+  held: Generated<number>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface WatchlistItems {
@@ -787,6 +833,8 @@ export interface DB {
   future_details: FutureDetails;
   futures_balances: FuturesBalances;
   futures_positions: FuturesPositions;
+  fx_orders: FxOrders;
+  fx_rates: FxRates;
   indicators_daily: IndicatorsDaily;
   instrument_groups: InstrumentGroups;
   instrument_settlements: InstrumentSettlements;
@@ -805,6 +853,7 @@ export interface DB {
   notification_settings: NotificationSettings;
   notifications: Notifications;
   ohlcv_15m: Ohlcv15m;
+  ohlcv_15m_delayed: Ohlcv15mDelayed;
   ohlcv_1d: Ohlcv1d;
   ohlcv_1d_raw: Ohlcv1dRaw;
   ohlcv_1h: Ohlcv1h;
@@ -829,6 +878,7 @@ export interface DB {
   user_settings: UserSettings;
   users: Users;
   volume_profiles: VolumeProfiles;
+  wallet_balances: WalletBalances;
   watchlist_items: WatchlistItems;
   watchlists: Watchlists;
 }

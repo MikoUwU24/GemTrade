@@ -24,7 +24,8 @@ SELECT m.symbol,
        sum(m.volume)::bigint AS volume
 FROM ohlcv_1m m
 JOIN instruments i ON i.symbol = m.symbol
-WHERE i.kind = 'future'
+WHERE i.market = 'vn'
+  AND i.kind = 'future'
   AND (m.ts AT TIME ZONE '{VN_TZ_NAME}')::date = %(trading_date)s
 GROUP BY m.symbol
 ORDER BY m.symbol
@@ -40,7 +41,7 @@ class FuturesDailyReport:
 
 def _is_trading_day(conn: psycopg.Connection, trading_date: datetime.date) -> bool:
     row = conn.execute(
-        "SELECT is_trading_day FROM trading_calendar WHERE date = %s",
+        "SELECT is_trading_day FROM trading_calendar WHERE market = 'vn' AND date = %s",
         (trading_date,),
     ).fetchone()
     return bool(row[0]) if row is not None else False
@@ -49,7 +50,7 @@ def _is_trading_day(conn: psycopg.Connection, trading_date: datetime.date) -> bo
 def _active_future_symbols(conn: psycopg.Connection) -> list[str]:
     rows = conn.execute(
         "SELECT symbol FROM instruments "
-        "WHERE kind = 'future' AND status != 'expired' ORDER BY symbol"
+        "WHERE market = 'vn' AND kind = 'future' AND status != 'expired' ORDER BY symbol"
     ).fetchall()
     return [str(row[0]) for row in rows]
 

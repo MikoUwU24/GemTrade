@@ -18,14 +18,17 @@ MS_PER_SECOND = 1_000
 
 _SELECT_ALERT_COLUMNS = """
 SELECT
-  id, user_id, symbol, timeframe, condition, mode,
-  cooldown_sec, tick_price, status, note, expires_at,
-  last_fired_at, last_fired_bar_ts, updated_at
-FROM alerts
+  a.id, a.user_id, a.symbol, a.timeframe, a.condition, a.mode,
+  a.cooldown_sec, a.tick_price, a.status, a.note, a.expires_at,
+  a.last_fired_at, a.last_fired_bar_ts, a.updated_at
+FROM alerts a
+JOIN instruments i ON i.symbol = a.symbol
 """
 
-_LOAD_ACTIVE_SQL = _SELECT_ALERT_COLUMNS + "WHERE status = 'active' AND timeframe = %s"
-_LOAD_ONE_SQL = _SELECT_ALERT_COLUMNS + "WHERE id = %s"
+_LOAD_ACTIVE_SQL = (
+    _SELECT_ALERT_COLUMNS + "WHERE a.status = 'active' AND a.timeframe = %s AND i.market = 'vn'"
+)
+_LOAD_ONE_SQL = _SELECT_ALERT_COLUMNS + "WHERE a.id = %s AND i.market = 'vn'"
 
 _INSERT_EVENT_SQL = """
 INSERT INTO alert_events (alert_id, bar_ts, payload, created_at)

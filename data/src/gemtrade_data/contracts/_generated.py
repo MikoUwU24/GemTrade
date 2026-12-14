@@ -9,6 +9,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -254,6 +255,7 @@ class Job(StrEnum):
     screen_diff = "screen-diff"
     expire_conditional_orders = "expire-conditional-orders"
     calendar_reminders = "calendar-reminders"
+    apply_us_corporate_actions = "apply-us-corporate-actions"
 
 
 class Status(StrEnum):
@@ -612,7 +614,7 @@ class CwScreenQuery(BaseModel):
         extra="forbid",
     )
     kind: Literal["cw"]
-    underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
+    underlying: StrictStr | None = Field(None, max_length=24, min_length=1)
     maturityFrom: date_aliased | None = None
     maturityTo: date_aliased | None = None
     moneyness: Moneyness | None = None
@@ -623,7 +625,7 @@ class FutureScreenQuery(BaseModel):
         extra="forbid",
     )
     kind: Literal["future"]
-    underlying: StrictStr | None = Field(None, max_length=20, min_length=1)
+    underlying: StrictStr | None = Field(None, max_length=24, min_length=1)
     maturityFrom: date_aliased | None = None
     maturityTo: date_aliased | None = None
 
@@ -716,7 +718,7 @@ class BacktestSymbolUniverse(BaseModel):
         extra="forbid",
     )
     kind: Literal["symbol"]
-    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    symbol: StrictStr = Field(..., max_length=24, min_length=1)
 
 
 class BacktestWatchlistUniverse(BaseModel):
@@ -825,7 +827,7 @@ class ForeignFlow(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    symbol: StrictStr = Field(..., max_length=24, min_length=1)
     ts: StrictInt = Field(..., ge=0, le=9007199254740991)
     buyVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
     buyValue: StrictInt = Field(..., ge=0, le=9007199254740991)
@@ -840,7 +842,7 @@ class ForeignDaily(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    symbol: StrictStr = Field(..., max_length=24, min_length=1)
     buyVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
     buyValue: StrictInt = Field(..., ge=0, le=9007199254740991)
     sellVolume: StrictInt = Field(..., ge=0, le=9007199254740991)
@@ -862,7 +864,7 @@ class ForeignHistoryResponse(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    symbol: StrictStr = Field(..., max_length=24, min_length=1)
     intraday: ForeignFlow | None
     days: list[ForeignDaily]
 
@@ -905,10 +907,127 @@ class TimeSalesResponse(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    symbol: StrictStr = Field(..., max_length=20, min_length=1)
+    symbol: StrictStr = Field(..., max_length=24, min_length=1)
     session: Session1
     date: date_aliased
     rows: list[TimeSalesRow] = Field(..., max_length=500)
+
+
+class Market(StrEnum):
+    vn = "vn"
+    us = "us"
+
+
+class Currency(StrEnum):
+    VND = "VND"
+    USD = "USD"
+    EUR = "EUR"
+    GBP = "GBP"
+    JPY = "JPY"
+
+
+class WalletCurrency(StrEnum):
+    USD = "USD"
+    EUR = "EUR"
+    GBP = "GBP"
+    JPY = "JPY"
+
+
+class FreshnessClass(StrEnum):
+    realtime = "realtime"
+    delayed = "delayed"
+    lost = "lost"
+
+
+class Freshness(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    class_: FreshnessClass = Field(..., alias="class")
+    asOf: AwareDatetime
+
+
+class MarketStatusValue(StrEnum):
+    open = "open"
+    closed = "closed"
+    degraded = "degraded"
+
+
+class MarketStatus(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    market: Market
+    status: MarketStatusValue
+
+
+class WalletBalance(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    currency: WalletCurrency
+    available: StrictInt = Field(..., ge=0, le=9007199254740991)
+    held: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class InternationalAccount(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    kind: Literal["international"]
+    wallets: list[WalletBalance]
+    navUsdCents: StrictInt = Field(..., ge=0, le=9007199254740991)
+
+
+class OpenInternationalAccountResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    account: InternationalAccount
+
+
+class FxOrderStatus(StrEnum):
+    pending = "pending"
+    filled = "filled"
+    cancelled = "cancelled"
+    expired = "expired"
+
+
+class AmountTo(RootModel[StrictInt]):
+    root: StrictInt = Field(..., gt=0, le=9007199254740991)
+
+
+class Rate(RootModel[StrictStr]):
+    root: StrictStr = Field(..., pattern="^\\d+(\\.\\d+)?$")
+
+
+class FilledAt(RootModel[AwareDatetime]):
+    root: AwareDatetime
+
+
+class FxOrder(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: UUID
+    accountId: UUID
+    clientOrderId: StrictStr
+    from_: WalletCurrency = Field(..., alias="from")
+    to: WalletCurrency
+    amount: StrictInt = Field(..., gt=0, le=9007199254740991)
+    amountTo: AmountTo | None
+    rate: Rate | None
+    status: FxOrderStatus
+    placedAt: AwareDatetime
+    filledAt: FilledAt | None
+
+
+class FxOrderListResponse(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    orders: list[FxOrder]
 
 
 class Model(RootModel[IndicatorParams]):

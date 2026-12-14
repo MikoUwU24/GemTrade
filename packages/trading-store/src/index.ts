@@ -1,4 +1,5 @@
 export {
+  AccountInternationalExists,
   AccountLockTimeout,
   AccountNotResettable,
   AccountResetTooSoon,
@@ -8,13 +9,14 @@ export {
   findOwnedAccount,
   listUserAccounts,
   lockAccount,
+  openInternationalAccount,
   readBalances,
   RESET_COOLDOWN_MS,
   resetAccount,
   resetAvailableAt,
   type LockedAccount,
 } from "./accounts.js";
-export { loadSettlementDate } from "./calendar.js";
+export { loadMarketSessionWindow, loadSettlementDate, type MarketSessionWindow } from "./calendar.js";
 export {
   cancelConditionalOrders,
   cancelOrphanedChildren,
@@ -40,6 +42,13 @@ export {
   type CorporateActionRun,
 } from "./corporate-actions.js";
 export {
+  applyUsCorporateActions,
+  type CancelledOrder,
+  type FailedUsAction,
+  type SplitShortfall,
+  type UsCorporateActionRun,
+} from "./us-corporate-actions.js";
+export {
   cancelOpenUserFuturesOrders,
   freezeAccount,
   listAccountsWithPosition,
@@ -52,11 +61,12 @@ export {
 } from "./futures.js";
 export { settleExpiredFutures, type FuturesExpiryRun } from "./futures-expiry.js";
 export { markFuturesToMarket } from "./futures-mtm.js";
-export { loadLastTradingDate, loadTradableInstrument } from "./instruments.js";
+export { loadLastTradingDate, loadTradableInstrument, type LoadedInstrument } from "./instruments.js";
 export { postJournal, UnbalancedJournalError, type JournalDraft, type JournalKind } from "./journal.js";
 export { closeOrder } from "./lifecycle.js";
 export { loadPriceLimits } from "./limits.js";
 export {
+  advanceOrderMatchedThrough,
   findOrderByClientId,
   findOrderWithFills,
   insertFill,
@@ -65,6 +75,7 @@ export {
   listOpenOrderIdsBefore,
   listOpenOrderIdsByMarket,
   listOpenOrderIdsOnInactiveInstruments,
+  listOpenUsOrders,
   listOrders,
   listUnfilledMarketOrderIds,
   lockAccountOrder,
@@ -73,13 +84,16 @@ export {
   type FillRow,
   type NewFill,
   type NewOrder,
+  type OpenUsOrder,
   type OrderRow,
 } from "./orders.js";
 export {
   checkAccountCanTrade,
   placeBaseOrderInTx,
+  placeInternationalOrderInTx,
   type BaseOrderContext,
   type BaseOrderDraft,
+  type InternationalOrderContext,
   type PlaceBaseOrderFailure,
   type PlaceBaseOrderResult,
 } from "./place-base-order.js";
@@ -92,6 +106,27 @@ export {
 export { loadRuleSet } from "./rules.js";
 export { addTradingSessions } from "./session-count.js";
 export { listPendingLots, settleAccount, settleDueSecurities } from "./settlement.js";
+export { readWallets } from "./wallets.js";
+export {
+  fillFxOrderInTx,
+  findActiveInternationalAccount,
+  findFxOrderByClientId,
+  findOwnedFxOrderAccount,
+  formatFxRate,
+  fxFillIdempotencyKey,
+  fxFillPostings,
+  fxHoldIdempotencyKey,
+  fxHoldPostings,
+  fxReleaseIdempotencyKey,
+  fxReleasePostings,
+  insertFxOrder,
+  listAccountFxOrders,
+  lockAccountFxOrder,
+  readWalletAvailable,
+  releaseFxOrderInTx,
+  toFxOrderDto,
+  type FxOrderRow,
+} from "./fx-orders.js";
 export {
   createTestFutureContract,
   createTestInstrument,

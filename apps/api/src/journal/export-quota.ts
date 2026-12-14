@@ -1,8 +1,7 @@
-import { CSV_EXPORTS_PER_DAY } from "@gemtrade/contracts";
-import { tradingDateOf } from "@gemtrade/trading-core";
+import { CSV_EXPORTS_PER_DAY, MARKET_TIME_ZONE } from "@gemtrade/contracts";
+import { tradingDateOf, zonedMidnightMs } from "@gemtrade/trading-core";
 import type { Redis } from "ioredis";
 
-const VN_OFFSET_MS = 25_200_000;
 const DAY_MS = 86_400_000;
 const SLACK_MS = 3_600_000;
 const MS_PER_SECOND = 1000;
@@ -17,7 +16,7 @@ function quotaKey({ userId, now }: QuotaInput): string {
 }
 
 function endOfVnDaySeconds(now: Date): number {
-  const vnMidnightUtc = Date.parse(`${tradingDateOf(now)}T00:00:00.000Z`) - VN_OFFSET_MS;
+  const vnMidnightUtc = zonedMidnightMs(tradingDateOf(now, MARKET_TIME_ZONE.vn), MARKET_TIME_ZONE.vn);
   return Math.ceil((vnMidnightUtc + DAY_MS + SLACK_MS) / MS_PER_SECOND);
 }
 

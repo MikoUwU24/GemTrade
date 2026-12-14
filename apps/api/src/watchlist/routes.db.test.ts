@@ -15,6 +15,7 @@ const TEST_VALKEY_URL = process.env["TEST_VALKEY_URL"] ?? "redis://localhost:638
 const TEST_VALKEY_DB = 15;
 
 const APP_ORIGIN = "http://app.test";
+const WATCHLISTS_PATH = "/watchlists";
 const EMAIL_DOMAIN = "@watchlist-test.example";
 const SYMBOL_PREFIX = "WLT";
 const SYMBOL_COUNT = 101;
@@ -51,6 +52,7 @@ const SYMBOL = {
   echo: `${SYMBOL_PREFIX}ECHO`,
   foxtrot: `${SYMBOL_PREFIX}FOXTROT`,
 } as const;
+const US_FIXTURE_SYMBOL = `${SYMBOL_PREFIX}US.US`;
 const symbols = (count: number): string[] => Array.from({ length: count }, (_, index) => symbolAt(index));
 
 interface CallOptions {
@@ -108,7 +110,7 @@ async function userIdOf(name: string): Promise<string> {
 }
 
 async function createList(cookie: string, name = "Main", listSymbols: string[] = []) {
-  return call("POST", "/watchlists", { cookie, body: { name, symbols: listSymbols } });
+  return call("POST", WATCHLISTS_PATH, { cookie, body: { name, symbols: listSymbols } });
 }
 
 function bodyOf(response: LightMyRequestResponse) {
@@ -146,9 +148,9 @@ afterAll(async () => {
 
 describe("access", () => {
   it("answers a guest with 401 and an unverified user with 403 EMAIL_NOT_VERIFIED", async () => {
-    expect((await call("GET", "/watchlists")).statusCode).toBe(HTTP.unauthorized);
+    expect((await call("GET", WATCHLISTS_PATH)).statusCode).toBe(HTTP.unauthorized);
     const cookie = await createUserCookie("unverified", false);
-    const response = await call("GET", "/watchlists", { cookie });
+    const response = await call("GET", WATCHLISTS_PATH, { cookie });
     expect(response.statusCode).toBe(HTTP.forbidden);
     expect(response.json()).toMatchObject({ code: "EMAIL_NOT_VERIFIED" });
     expect((await createList(cookie)).statusCode).toBe(HTTP.forbidden);
@@ -176,11 +178,11 @@ describe("create and read", () => {
     expect(first.headers["etag"]).toBe('"1"');
     expect(bodyOf(first)).toMatchObject({ version: 1, name: "First" });
     expect(bodyOf(first).items).toEqual([
-      { symbol: SYMBOL.charlie, position: 0, tradable: true },
-      { symbol: SYMBOL.alpha, position: 1, tradable: true },
-      { symbol: SYMBOL.bravo, position: 2, tradable: true },
+      { symbol: SYMBOL.charlie, position: 0, tradable: true, market: "vn", currency: "VND", priceScale: 2 },
+      { symbol: SYMBOL.alpha, position: 1, tradable: true, market: "vn", currency: "VND", priceScale: 2 },
+      { symbol: SYMBOL.bravo, position: 2, tradable: true, market: "vn", currency: "VND", priceScale: 2 },
     ]);
-    const listed = (await call("GET", "/watchlists", { cookie })).json<{ watchlists: { name: string }[] }>();
+    const listed = (await call("GET", WATCHLISTS_PATH, { cookie })).json<{ watchlists: { name: string }[] }>();
     expect(listed.watchlists.map((list) => list.name)).toEqual(["First", "Second"]);
   });
 
@@ -302,8 +304,36 @@ describe("tradable flag", () => {
     const { id } = bodyOf(await createList(cookie, "Mixed", [SYMBOL.alpha, SYMBOL.bravo]));
     const stored = bodyOf(await call("GET", `/watchlists/${id}`, { cookie }));
     expect(stored.items).toEqual([
-      { symbol: SYMBOL.alpha, position: 0, tradable: true },
-      { symbol: SYMBOL.bravo, position: 1, tradable: false },
+      { symbol: SYMBOL.alpha, position: 0, tradable: true, market: "vn", currency: "VND", priceScale: 2 },
+      { symbol: SYMBOL.bravo, position: 1, tradable: false, market: "vn", currency: "VND", priceScale: 2 },
+    ]);
+  });
+
+  it("returns currency, market, priceScale, and freshness on mixed VN + US watchlist items", async () => {
+    const cookie = await createUserCookie("mixed-wl", true);
+    const asOf = "2026-11-24T14:30:00.000Z";
+    await db
+      .insertInto("instruments")
+      .values({ symbol: US_FIXTURE_SYMBOL, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD" })
+      .execute();
+    await redis.hset(`fresh:${US_FIXTURE_SYMBOL}`, { class: "delayed", asOf });
+    const created = await createList(cookie, "Mixed VN+US", [SYMBOL.alpha, US_FIXTURE_SYMBOL]);
+    expect(created.statusCode).toBe(HTTP.created);
+
+    const listed = await call("GET", WATCHLISTS_PATH, { cookie });
+    expect(listed.statusCode).toBe(HTTP.ok);
+    const watchlists = (listed.json() as { watchlists: Array<{ items: unknown[] }> }).watchlists;
+    expect(watchlists[0]?.items).toEqual([
+      { symbol: SYMBOL.alpha, position: 0, tradable: true, market: "vn", currency: "VND", priceScale: 2 },
+      {
+        symbol: US_FIXTURE_SYMBOL,
+        position: 1,
+        tradable: true,
+        market: "us",
+        currency: "USD",
+        priceScale: 2,
+        freshness: { class: "delayed", asOf },
+      },
     ]);
   });
 });

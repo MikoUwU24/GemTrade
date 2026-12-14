@@ -1,4 +1,4 @@
-import type { FeeRuleParams, OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
+import type { AccountKind, Currency, FeeRuleParams, OrderSide, OrderType, SessionPhase } from "@gemtrade/contracts";
 
 import type { PostingDraft } from "./ledger.js";
 import type { PriceLimits } from "./price-limits.js";
@@ -22,12 +22,12 @@ export interface OrderDraft {
   readonly limitPrice: number | null;
 }
 
-export interface OrderCheckInput {
+export interface OrderCheckInput<TLimits = PriceLimits, TRules = RuleSet> {
   readonly draft: OrderDraft;
   readonly instrument: TradableInstrument;
   readonly phase: SessionPhase;
-  readonly limits: PriceLimits;
-  readonly rules: RuleSet;
+  readonly limits: TLimits;
+  readonly rules: TRules;
   readonly balances: {
     readonly cashAvailable: number;
     readonly positionAvailable: number;
@@ -46,7 +46,7 @@ export interface HoldInput {
   readonly holdCash: number;
 }
 
-export interface FillInput {
+export interface FillInput<TFees = FeeRuleParams> {
   readonly accountId: string;
   readonly symbol: string;
   readonly side: OrderSide;
@@ -57,7 +57,7 @@ export interface FillInput {
     readonly holdPrice: number | null;
     readonly heldCashRemaining: number;
   };
-  readonly fees: FeeRuleParams;
+  readonly fees: TFees;
   readonly lotSize: number;
   readonly availableOn: string;
 }
@@ -82,12 +82,13 @@ export interface SettlementInput {
   readonly dueLots: readonly PendingLot[];
 }
 
-export interface AccountPolicy {
-  readonly kind: "base" | "derivatives";
+export interface AccountPolicy<TFees = FeeRuleParams, TLimits = PriceLimits, TRules = RuleSet> {
+  readonly kind: AccountKind;
+  readonly cashUnit: Currency;
   allowsInstrument(kind: TradableInstrument["kind"]): boolean;
-  checkOrder(input: OrderCheckInput): OrderCheckResult;
+  checkOrder(input: OrderCheckInput<TLimits, TRules>): OrderCheckResult;
   holdPostings(input: HoldInput): readonly PostingDraft[];
-  fillPostings(input: FillInput): FillOutcome;
+  fillPostings(input: FillInput<TFees>): FillOutcome;
   releasePostings(input: ReleaseInput): readonly PostingDraft[];
   settlementPostings(input: SettlementInput): readonly PostingDraft[];
 }

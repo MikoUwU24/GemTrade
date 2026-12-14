@@ -170,6 +170,7 @@ function registerDerivativesRoute(app: ScreenerApp, { db, clock }: ScreenerRoute
         body: derivativeScreenQuerySchema,
         response: {
           [HTTP.ok]: derivativeScreenResultSchema,
+          [HTTP.unprocessableEntity]: problemSchema,
           ...PROBLEMS,
         },
       },

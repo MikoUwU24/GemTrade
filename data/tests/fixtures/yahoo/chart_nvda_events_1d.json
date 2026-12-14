@@ -1,0 +1,68 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "currency": "USD",
+          "symbol": "NVDA",
+          "exchangeName": "NMS",
+          "fullExchangeName": "NasdaqGS",
+          "instrumentType": "EQUITY",
+          "exchangeTimezoneName": "America/New_York",
+          "gmtoffset": -18000,
+          "priceHint": 2,
+          "dataGranularity": "1d",
+          "regularMarketTime": 1797022800,
+          "currentTradingPeriod": {
+            "regular": {
+              "timezone": "EST",
+              "start": 1796999400,
+              "end": 1797022800,
+              "gmtoffset": -18000
+            }
+          }
+        },
+        "timestamp": [1796913000, 1796999400],
+        "indicators": {
+          "quote": [
+            {
+              "open": [126.1, 127.0],
+              "high": [128.0, 128.5],
+              "low": [125.5, 126.4],
+              "close": [127.15, 127.52999877929688],
+              "volume": [210000000, 198500000]
+            }
+          ],
+          "adjclose": [
+            {
+              "adjclose": [127.15, 127.52999877929688]
+            }
+          ]
+        },
+        "events": {
+          "dividends": {
+            "1796221800": {
+              "amount": 0.25,
+              "date": 1796221800
+            }
+          },
+          "splits": {
+            "1626787800": {
+              "date": 1626787800,
+              "numerator": 4.0,
+              "denominator": 1.0,
+              "splitRatio": "4:1"
+            },
+            "1718026200": {
+              "date": 1718026200,
+              "numerator": 10.0,
+              "denominator": 1.0,
+              "splitRatio": "10:1"
+            }
+          }
+        }
+      }
+    ],
+    "error": null
+  }
+}

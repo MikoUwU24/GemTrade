@@ -1,17 +1,22 @@
 import {
+  MARKET_TIME_ZONE,
   QUOTES_SYMBOLS_MAX,
   quoteSchema,
   sessionPhaseSchema,
+  splitMarketSymbol,
   type Quote,
+  type QuoteWithFreshness,
   type SessionPhase,
   type SessionResponse,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { tradingDateOf } from "@gemtrade/trading-core";
 import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import { type Kysely, sql } from "kysely";
 
 import { ProblemError } from "../problem.js";
+import { readSymbolFreshness } from "./freshness.js";
 import { resolveActualSymbol } from "./queries.js";
 
 const SYS_STATE_KEY = "sys:state";
@@ -20,8 +25,6 @@ export const BOARD_SESSION_MARKET = "HOSE";
 const DEFAULT_PHASE: SessionPhase = "CLOSED";
 const DEFAULT_SOURCE = "unknown";
 const WATCHLIST_PREFIX = "watchlist:";
-const VIETNAM_OFFSET_MS = 25_200_000;
-const ISO_DATE_LENGTH = 10;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const PERCENT_DIVISOR = 100;
@@ -53,8 +56,8 @@ function parseValkeyJson(raw: string, context: { readonly key: string; readonly 
   }
 }
 
-export function vnTradingDate(now: Date): string {
-  return new Date(now.getTime() + VIETNAM_OFFSET_MS).toISOString().slice(0, ISO_DATE_LENGTH);
+export function vnTradingDate(now: Date, timeZone: string = MARKET_TIME_ZONE.vn): string {
+  return tradingDateOf(now, timeZone);
 }
 
 function parsePhaseField(raw: string | undefined, log: WarnLogger): SessionPhase {
@@ -103,6 +106,39 @@ async function resolveWatchlistSymbols(
   return items.map((item) => item.symbol);
 }
 
+const US_GROUP_CODES = new Set(["US_UNIVERSE", "US_REALTIME"]);
+const US_EXCHANGES = new Set(["NYSE", "NASDAQ"]);
+
+async function resolveUsGroupSymbols(db: Kysely<DB>, group: string): Promise<string[] | undefined> {
+  if (US_GROUP_CODES.has(group)) {
+    const rows = await db
+      .selectFrom("instrument_groups")
+      .innerJoin("instruments", "instruments.symbol", "instrument_groups.symbol")
+      .select("instrument_groups.symbol as symbol")
+      .where("instrument_groups.code", "=", group)
+      .where("instruments.market", "=", "us")
+      .where("instruments.status", "=", "listed")
+      .orderBy("instrument_groups.symbol")
+      .limit(QUOTES_SYMBOLS_MAX)
+      .execute();
+    return rows.map((row) => row.symbol);
+  }
+  if (US_EXCHANGES.has(group)) {
+    const rows = await db
+      .selectFrom("instruments")
+      .select("symbol")
+      .where("market", "=", "us")
+      .where("exchange", "=", group)
+      .where("kind", "in", ["stock", "etf"])
+      .where("status", "=", "listed")
+      .orderBy("symbol")
+      .limit(QUOTES_SYMBOLS_MAX)
+      .execute();
+    return rows.map((row) => row.symbol);
+  }
+  return undefined;
+}
+
 export async function resolveGroupSymbols(
   db: Kysely<DB>,
   group: string,
@@ -111,12 +147,15 @@ export async function resolveGroupSymbols(
   if (group.startsWith(WATCHLIST_PREFIX)) {
     return resolveWatchlistSymbols(db, group.slice(WATCHLIST_PREFIX.length), userId);
   }
+  const usSymbols = await resolveUsGroupSymbols(db, group);
+  if (usSymbols !== undefined) return usSymbols;
   if (group === "VN30") {
     const rows = await db
       .selectFrom("instrument_groups")
       .innerJoin("instruments", "instruments.symbol", "instrument_groups.symbol")
       .select("instrument_groups.symbol as symbol")
       .where("instrument_groups.code", "=", "VN30")
+      .where("instruments.market", "=", "vn")
       .where("instruments.status", "=", "listed")
       .orderBy("instrument_groups.symbol")
       .execute();
@@ -127,6 +166,7 @@ export async function resolveGroupSymbols(
     const rows = await db
       .selectFrom("instruments")
       .select("symbol")
+      .where("market", "=", "vn")
       .where("kind", "=", kind)
       .where("status", "=", "listed")
       .orderBy("symbol")
@@ -137,6 +177,7 @@ export async function resolveGroupSymbols(
   const rows = await db
     .selectFrom("instruments")
     .select("symbol")
+    .where("market", "=", "vn")
     .where("exchange", "=", group)
     .where("kind", "in", ["stock", "etf"])
     .where("status", "=", "listed")
@@ -192,17 +233,18 @@ interface FallbackRow {
   readonly ref: number | null;
   readonly ceil: number | null;
   readonly floor: number | null;
+  readonly latestClose: number | null;
   readonly lastClose: number | null;
 }
 
 function bandPctFor(row: { readonly kind: string; readonly exchange: string }): number {
-  if (row.kind === "index") return 0;
+  if (row.kind === "index" || US_EXCHANGES.has(row.exchange)) return 0;
   if (row.kind === "cw" || row.kind === "future") return HOSE_BAND_PCT;
   return EXCHANGE_BAND_PCT[row.exchange] ?? HOSE_BAND_PCT;
 }
 
 function toFallbackQuote(row: FallbackRow, session: SessionPhase): Quote {
-  const ref = row.ref ?? row.lastClose ?? 0;
+  const ref = row.ref ?? row.latestClose ?? row.lastClose ?? 0;
   const pct = bandPctFor(row);
   const ceil =
     row.ceil ??
@@ -262,10 +304,13 @@ async function loadFallbackQuotes(
            rp.ref,
            rp.ceil,
            rp.floor,
+           lp.close AS "latestClose",
            d.close AS "lastClose"
     FROM instruments i
     LEFT JOIN reference_prices rp
       ON rp.symbol = i.symbol AND rp.trading_date = ${context.tradingDate}::date
+    LEFT JOIN latest_prices lp
+      ON lp.symbol = i.symbol
     LEFT JOIN LATERAL (
       SELECT close
       FROM ohlcv_1d
@@ -287,7 +332,7 @@ export async function loadQuotesSnapshot(
   query: { readonly symbols?: string | undefined; readonly group?: string | undefined },
   userId: string | undefined,
 ): Promise<{
-  readonly quotes: Quote[];
+  readonly quotes: QuoteWithFreshness[];
   readonly session: SessionPhase;
   readonly priceScales: Record<string, number>;
 }> {
@@ -299,21 +344,26 @@ export async function loadQuotesSnapshot(
       : parseRequestedSymbols(query.symbols ?? "");
   // VN30F1M/VN30F2M are aliases: read the front-month contract, answer under the alias.
   const symbolList = await Promise.all(requested.map((symbol) => resolveActualSymbol(db, symbol)));
-  const [cached, actualScales] = await Promise.all([
+  const [cached, actualScales, freshnessBySymbol] = await Promise.all([
     readValkeyQuotes(redis, symbolList, log),
     loadInstrumentScales(db, symbolList),
+    readSymbolFreshness(redis, symbolList, log),
   ]);
   const missing = symbolList.filter((symbol) => !cached.has(symbol));
   const fallbacks = await loadFallbackQuotes(db, missing, {
     tradingDate: vnTradingDate(clock()),
     session,
   });
-  const quotes: Quote[] = [];
+  const quotes: QuoteWithFreshness[] = [];
   const priceScales: Record<string, number> = {};
   requested.forEach((symbol, index) => {
     const actual = symbolList[index] ?? symbol;
     const quote = cached.get(actual) ?? fallbacks.get(actual);
-    if (quote !== undefined) quotes.push(actual === symbol ? quote : { ...quote, sym: symbol });
+    if (quote !== undefined) {
+      const normalized = actual === symbol ? quote : { ...quote, sym: symbol };
+      const freshness = freshnessBySymbol.get(actual);
+      quotes.push(freshness === undefined ? normalized : { ...normalized, freshness });
+    }
     const scale = actualScales[actual];
     if (scale !== undefined) priceScales[symbol] = scale;
   });
@@ -326,7 +376,8 @@ function extractQuoteTimestamp(raw: unknown, log: WarnLogger): number {
   return typeof parsed?.ts === "number" ? parsed.ts : 0;
 }
 
-const QUOTE_KEY_PATTERN = "quote:*";
+const QUOTE_PREFIX = "quote:";
+const QUOTE_KEY_PATTERN = `${QUOTE_PREFIX}*`;
 const SCAN_BATCH = 1000;
 
 /** SCAN, not KEYS: KEYS blocks Valkey for the whole keyspace walk. Callers cache the result (I-8). */
@@ -339,9 +390,10 @@ export async function readLatestQuoteTimestamp(
   do {
     const [nextCursor, keys] = await redis.scan(cursor, "MATCH", QUOTE_KEY_PATTERN, "COUNT", SCAN_BATCH);
     cursor = nextCursor;
-    if (keys.length === 0) continue;
+    const vnKeys = keys.filter((key) => splitMarketSymbol(key.slice(QUOTE_PREFIX.length)).market === "vn");
+    if (vnKeys.length === 0) continue;
     const pipe = redis.pipeline();
-    for (const key of keys) pipe.hget(key, "json");
+    for (const key of vnKeys) pipe.hget(key, "json");
     for (const [, raw] of (await pipe.exec()) ?? []) {
       latest = Math.max(latest, extractQuoteTimestamp(raw, log));
     }

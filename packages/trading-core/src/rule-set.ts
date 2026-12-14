@@ -1,5 +1,6 @@
 import type {
   CorporateRuleParams,
+  CorporateUsRuleParams,
   CwRuleParams,
   ExchangeRuleParams,
   FeeRuleParams,
@@ -8,9 +9,12 @@ import type {
   RuleScope,
   RuleSetRecord,
   TickTable,
+  UsFeeRuleParams,
+  UsRuleParams,
 } from "@gemtrade/contracts";
 
 export type Exchange = "HOSE" | "HNX" | "UPCOM";
+export type UsRules = UsRuleParams;
 
 export interface RuleSet {
   readonly exchanges: Readonly<Record<Exchange, ExchangeRuleParams>>;
@@ -19,12 +23,15 @@ export interface RuleSet {
   readonly fees: FeeRuleParams;
   readonly matching: MatchingRuleParams;
   readonly corporate: CorporateRuleParams;
+  readonly corporateUs: CorporateUsRuleParams;
+  readonly us: UsRuleParams;
+  readonly usFees: UsFeeRuleParams;
 }
 
 export interface TradableInstrument {
   readonly symbol: string;
   readonly kind: "stock" | "etf" | "cw" | "future" | "index";
-  readonly exchange: "HOSE" | "HNX" | "UPCOM" | "INDEX";
+  readonly exchange: "HOSE" | "HNX" | "UPCOM" | "INDEX" | "NYSE" | "NASDAQ";
   readonly status: "listed" | "suspended" | "delisted" | "expired";
 }
 
@@ -72,11 +79,20 @@ export function buildRuleSet(records: readonly RuleSetRecord[], tradingDate: str
     fees: latestRecord(records, "FEES", tradingDate).params,
     matching: latestRecord(records, "MATCHING", tradingDate).params,
     corporate: latestRecord(records, "CORPORATE", tradingDate).params,
+    corporateUs: latestRecord(records, "CORPORATE_US", tradingDate).params,
+    us: latestRecord(records, "US", tradingDate).params,
+    usFees: latestRecord(records, "US_FEES", tradingDate).params,
   };
 }
 
 export function instrumentRules(instrument: TradableInstrument, rules: RuleSet): InstrumentRules {
-  if (instrument.kind === "future" || instrument.kind === "index" || instrument.exchange === "INDEX") {
+  if (
+    instrument.kind === "future" ||
+    instrument.kind === "index" ||
+    instrument.exchange === "INDEX" ||
+    instrument.exchange === "NYSE" ||
+    instrument.exchange === "NASDAQ"
+  ) {
     throw new Error(`Instrument ${instrument.symbol} (${instrument.kind}) is not tradable on a base account`);
   }
   if (instrument.kind === "cw") {

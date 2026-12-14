@@ -96,3 +96,13 @@ it("keeps only the latest session's closes", () => {
   ];
   expect(lastSessionCloses({ bars })).toEqual([SECOND_CLOSE, LAST_CLOSE]);
 });
+
+it("keeps only the latest session's closes in America/New_York across the 2027-03-14 DST change", () => {
+  const bar = (time: number, close: number) => ({ time: String(time), open: 1, high: 1, low: 1, close, volume: 1 });
+  const bars = [
+    bar(Date.parse("2027-03-15T03:59:00Z"), 1), // 2027-03-14 23:59 EDT
+    bar(Date.parse("2027-03-15T04:01:00Z"), SECOND_CLOSE), // 2027-03-15 00:01 EDT
+    bar(Date.parse("2027-03-15T19:00:00Z"), LAST_CLOSE), // 2027-03-15 15:00 EDT
+  ];
+  expect(lastSessionCloses({ bars }, "America/New_York")).toEqual([SECOND_CLOSE, LAST_CLOSE]);
+});

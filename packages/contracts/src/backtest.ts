@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { clauseSchema } from "./alerts.js";
+import { SYMBOL_MAX_LENGTH } from "./markets.js";
 import { benchmarkSymbolSchema, performanceMetricsSchema } from "./performance.js";
 
 export const BACKTEST_MAX_YEARS = 10;
@@ -11,7 +12,6 @@ export const BACKTEST_KEEP_RESULTS = 20;
 export const BACKTEST_DISCLAIMER =
   "Kết quả quá khứ không đảm bảo kết quả tương lai; mô phỏng không tính trượt giá thực tế và thanh khoản. Dữ liệu sử dụng giá điều chỉnh (đã phản ánh cổ tức/chia tách), không cộng thêm cổ tức tiền mặt riêng.";
 
-const SYMBOL_MAX_LENGTH = 20;
 const BACKTEST_MAX_ENTRY_CLAUSES = 3;
 const BACKTEST_MAX_EXIT_CLAUSES = 3;
 const MAX_TAKE_PROFIT_PCT = 10;

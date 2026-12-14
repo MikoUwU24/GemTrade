@@ -77,6 +77,32 @@ describe("performance API contracts", () => {
     expect(performanceQuerySchema.safeParse({ benchmark: "SP500" }).success).toBe(false);
   });
 
+});
+
+describe("performance international contracts", () => {
+  it("accepts the international account scope and the optional USD block", () => {
+    expect(performanceQuerySchema.parse({ account: "international" }).account).toBe("international");
+    const result = {
+      currency: "USD",
+      range: "1m",
+      from: null,
+      to: null,
+      series: [],
+      metrics: EMPTY_METRICS,
+      international: {
+        benchmarkSymbol: "GSPC.US",
+        benchmarkNote: "S&P 500 tính bằng USD",
+        navUsdCents: 1_000_000,
+        dailyPnlUsdCents: -250,
+        allocationByMarket: [{ key: "us", valueUsdCents: 600_000 }],
+        allocationByCurrency: [{ key: "USD", valueUsdCents: 1_000_000 }],
+      },
+    };
+    expect(performanceResultSchema.parse(result)).toEqual(result);
+  });
+});
+
+describe("performance result contracts", () => {
   it("validates performanceResultSchema and problemCodeSchema", () => {
     const emptyResult = {
       currency: "VND",

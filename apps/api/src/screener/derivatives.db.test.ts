@@ -420,6 +420,49 @@ describe("runDerivativeScreen futures maturity filter (BR-80)", () => {
   });
 });
 
+describe("US underlying isolation in derivative screens", () => {
+  const underlying = "AAPL.US";
+  const cw = "S15CW";
+  const future = "S15FUT";
+  const unprocessable = 422;
+
+  beforeAll(async () => {
+    await db.insertInto("instruments").values([
+      { symbol: underlying, exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD" },
+      { symbol: cw, exchange: "HOSE", kind: "cw", price_scale: PRICE_SCALE_CW },
+      { symbol: future, exchange: "HNX", kind: "future", price_scale: PRICE_SCALE_FUTURE },
+    ]).execute();
+    await db.insertInto("cw_details").values({ ...SEED_CW_DETAILS[0], symbol: cw, underlying }).execute();
+    await db.insertInto("future_details")
+      .values({ ...SEED_FUTURE_DETAILS[0], symbol: future, underlying_index: underlying })
+      .execute();
+  });
+
+  afterAll(async () => {
+    await db.deleteFrom("cw_details").where("symbol", "=", cw).execute();
+    await db.deleteFrom("future_details").where("symbol", "=", future).execute();
+    await db.deleteFrom("instruments").where("symbol", "in", [underlying, cw, future]).execute();
+  });
+
+  it.each(["cw", "future"] as const)("rejects an explicit US underlying for %s", async (kind) => {
+    const response = await app.inject({
+      method: "POST",
+      url: DERIVATIVES_PATH,
+      headers: { origin: APP_ORIGIN },
+      payload: { kind, underlying },
+    });
+    expect(response.statusCode).toBe(unprocessable);
+    expect(response.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+  });
+
+  it.each(["cw", "future"] as const)("omits %s rows linked to a US underlying without an explicit filter", async (kind) => {
+    const { rows } = await runDerivativeScreen(db, { kind }, TODAY);
+    const symbols = rows.map((row) => row.symbol);
+    expect(symbols).not.toContain(kind === "cw" ? cw : future);
+    expect(symbols).toContain(kind === "cw" ? SYM.cwToday : SYM.fut1);
+  });
+});
+
 describe("POST /api/v1/screener/derivatives", () => {
   it("exposes public endpoint using VN date from clock() and validates body", async () => {
     const cwResponse = await app.inject({

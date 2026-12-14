@@ -101,10 +101,10 @@ async function seedEvents(): Promise<void> {
   await db
     .insertInto("trading_calendar")
     .values([
-      { date: HOLIDAY, is_trading_day: false, source: "test" },
-      { date: SATURDAY_CLOSED, is_trading_day: false, source: "test" },
+      { market: "vn", date: HOLIDAY, is_trading_day: false, source: "test" },
+      { market: "vn", date: SATURDAY_CLOSED, is_trading_day: false, source: "test" },
     ])
-    .onConflict((oc) => oc.column("date").doNothing())
+    .onConflict((oc) => oc.columns(["market", "date"]).doNothing())
     .execute();
 }
 
@@ -126,6 +126,42 @@ afterAll(async () => {
   await db.deleteFrom("trading_calendar").where("source", "=", "test").where("date", "in", [HOLIDAY, SATURDAY_CLOSED]).execute();
   await redis.quit();
   await closeDb(db);
+});
+
+describe("VN calendar market isolation", () => {
+  it("keeps US dividends, splits and closed days out of the VN calendar and mixed watchlists", async () => {
+    const usStock = `${PREFIX}EQ.US`;
+    const usClosure = "2030-03-18";
+    const source = "api-calendar-us-test";
+    const list = await db.selectFrom("watchlists")
+      .innerJoin("users", "users.id", "watchlists.user_id")
+      .select("watchlists.id")
+      .where("users.email", "=", `cal@${DOMAIN}`)
+      .executeTakeFirstOrThrow();
+    try {
+      await db.insertInto("instruments").values({
+        symbol: usStock, exchange: "NYSE", kind: "stock", price_scale: 2, market: "us", currency: "USD",
+      }).execute();
+      await db.insertInto("watchlist_items").values({ watchlist_id: list.id, symbol: usStock, position: 1 }).execute();
+      await db.insertInto("trading_calendar").values({ market: "us", date: usClosure, is_trading_day: false, source }).execute();
+      await db.insertInto("corporate_actions").values([
+        { symbol: usStock, kind: "cash_dividend", ex_date: "2030-03-12", payment_date: "2030-03-19", cash_per_share: 27, status: "confirmed", source: "yahoo" },
+        { symbol: usStock, kind: "split", ex_date: "2030-03-20", ratio_numerator: 4, ratio_denominator: 1, status: "single_source", source: "yahoo" },
+      ]).execute();
+
+      for (const result of [await events(MARCH), await events(`${MARCH}&scope=watchlist`, true)]) {
+        expect(result.status).toBe(HTTP.ok);
+        expect(result.body.events).toContainEqual(expect.objectContaining({ symbol: WATCHED, kind: "ex_date" }));
+        expect(result.body.events).toContainEqual(expect.objectContaining({ date: HOLIDAY, kind: "holiday" }));
+        expect(result.body.events).not.toContainEqual(expect.objectContaining({ symbol: usStock }));
+        expect(result.body.events).not.toContainEqual(expect.objectContaining({ date: usClosure, kind: "holiday" }));
+      }
+    } finally {
+      await db.deleteFrom("trading_calendar").where("market", "=", "us").where("source", "=", source).execute();
+      await db.deleteFrom("watchlist_items").where("watchlist_id", "=", list.id).where("symbol", "=", usStock).execute();
+      await deleteTestInstruments(db, usStock);
+    }
+  });
 });
 
 describe("GET /calendar/events (F-24, BR-128)", () => {

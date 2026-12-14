@@ -31,7 +31,11 @@ ZERO = Decimal("0")
 ONE = Decimal("1")
 TEN = Decimal("10")
 
-_LATEST_NAV_DATE_SQL = "SELECT max(date) FROM public.portfolio_nav_daily"
+_LATEST_NAV_DATE_SQL = """
+SELECT max(n.date) FROM public.portfolio_nav_daily n
+JOIN public.paper_accounts a ON a.id = n.account_id
+WHERE a.kind IN ('base', 'derivatives')
+"""
 
 _ACCOUNTS_SQL = """
 SELECT pa.id::text,
@@ -55,6 +59,7 @@ SELECT p.account_id::text,
 FROM public.positions p
 JOIN public.instruments i ON i.symbol = p.symbol
 WHERE p.account_id = ANY(%s::uuid[])
+  AND i.market = 'vn'
   AND (p.qty_available + p.qty_held + p.qty_pending) > 0
 ORDER BY p.account_id, p.symbol
 """
@@ -71,6 +76,7 @@ FROM public.futures_positions fp
 JOIN public.instruments i ON i.symbol = fp.symbol
 JOIN public.future_details fd ON fd.symbol = fp.symbol
 WHERE fp.account_id = ANY(%s::uuid[])
+  AND i.market = 'vn'
   AND fp.net_qty <> 0
 ORDER BY fp.account_id, fp.symbol
 """
@@ -146,6 +152,7 @@ class _NavRow:
     nav: Decimal
     net_flow: Decimal
     twr_index: Decimal
+    currency: str = CURRENCY_VND
 
 
 def _load_accounts(conn: psycopg.Connection) -> list[_AccountRow]:
@@ -285,7 +292,7 @@ def _upsert_rows(conn: psycopg.Connection, rows: list[_NavRow]) -> None:
                 (
                     row.account_id,
                     row.date,
-                    CURRENCY_VND,
+                    row.currency,
                     row.cash,
                     row.market_value,
                     row.nav,

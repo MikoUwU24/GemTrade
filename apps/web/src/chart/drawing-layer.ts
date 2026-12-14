@@ -2,6 +2,7 @@ import type { Drawing, DrawingKind } from "@gemtrade/contracts";
 
 export interface DrawingLayer {
   setDrawings(drawings: readonly Drawing[]): void;
+  setTimeZone?(timeZone: string): void;
   startTool(kind: DrawingKind): void;
   cancelTool(): void;
   removeSelected(): void;

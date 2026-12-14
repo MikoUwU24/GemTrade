@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { marketSymbolSchema } from "./markets.js";
+
 export const DRAWING_KINDS = ["trend_line", "horizontal_line", "vertical_line", "parallel_channel", "rectangle", "fib_retracement", "text"] as const;
 export type DrawingKind = (typeof DRAWING_KINDS)[number];
 export const CHART_TYPES = ["candle", "line", "area", "heikin_ashi"] as const;
@@ -39,7 +41,7 @@ export type Drawing = z.infer<typeof drawingSchema>;
 export const chartLayoutSchema = z.object({
   chartType: z.enum(CHART_TYPES),
   indicators: z.string().max(INDICATORS_LENGTH_MAX),
-  compare: z.array(z.string().regex(/^[A-Z0-9]{1,20}$/)).max(CHART_COMPARE_MAX)
+  compare: z.array(marketSymbolSchema).max(CHART_COMPARE_MAX)
     .refine((symbols) => new Set(symbols).size === symbols.length, { message: "Compare symbols must be distinct." }),
   layers: z.object({ cost: z.boolean(), orders: z.boolean(), fills: z.boolean(), events: z.boolean(), liquidation: z.boolean() }),
   drawings: z.array(drawingSchema).max(CHART_DRAWINGS_PER_SYMBOL_MAX)
@@ -53,7 +55,7 @@ export const DEFAULT_CHART_LAYOUT: ChartLayout = {
 };
 
 export const chartLayoutResponseSchema = z.object({
-  symbol: z.string(), version: z.int().positive(), layout: chartLayoutSchema,
+  symbol: marketSymbolSchema, version: z.int().positive(), layout: chartLayoutSchema,
   adjustedSince: z.record(z.string(), z.iso.date()),
 });
 export type ChartLayoutResponse = z.infer<typeof chartLayoutResponseSchema>;

@@ -1,4 +1,4 @@
-import type { OrderType } from "@gemtrade/contracts";
+import type { Market, OrderType } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { Insertable, Kysely, Selectable, Transaction } from "kysely";
 
@@ -73,7 +73,23 @@ export async function listOpenOrderIdsByMarket(
   return rows.map((row) => row.id);
 }
 
-export async function listOpenOrderIdsBefore(db: Kysely<DB>, tradingDate: string): Promise<string[]> {
+export async function listOpenOrderIdsBefore(
+  db: Kysely<DB>,
+  tradingDate: string,
+  market?: Market,
+): Promise<string[]> {
+  if (market !== undefined) {
+    const rows = await db
+      .selectFrom("orders")
+      .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+      .select("orders.id")
+      .where("instruments.market", "=", market)
+      .where("orders.trading_date", "<", tradingDate)
+      .where("orders.status", "in", [...OPEN_STATUSES])
+      .orderBy("orders.placed_at", "asc")
+      .execute();
+    return rows.map((row) => row.id);
+  }
   const rows = await db
     .selectFrom("orders")
     .select("id")
@@ -82,6 +98,38 @@ export async function listOpenOrderIdsBefore(db: Kysely<DB>, tradingDate: string
     .orderBy("placed_at", "asc")
     .execute();
   return rows.map((row) => row.id);
+}
+
+export interface OpenUsOrder {
+  readonly id: string;
+  readonly symbol: string;
+}
+
+export async function listOpenUsOrders(
+  db: Kysely<DB>,
+  throughTradingDate: string,
+): Promise<OpenUsOrder[]> {
+  return db
+    .selectFrom("orders")
+    .innerJoin("instruments", "instruments.symbol", "orders.symbol")
+    .select(["orders.id", "orders.symbol"])
+    .where("instruments.market", "=", "us")
+    .where("orders.trading_date", "<=", throughTradingDate)
+    .where("orders.status", "in", [...OPEN_STATUSES])
+    .orderBy("orders.placed_at", "asc")
+    .execute();
+}
+
+/** I4: records the end of the last US bar the locked order was matched against (either stream). */
+export async function advanceOrderMatchedThrough(
+  trx: Transaction<DB>,
+  input: { readonly orderId: string; readonly matchedThrough: Date },
+): Promise<void> {
+  await trx
+    .updateTable("orders")
+    .set({ matched_through: input.matchedThrough })
+    .where("id", "=", input.orderId)
+    .execute();
 }
 
 export async function listOpenOrderIdsOnInactiveInstruments(db: Kysely<DB>): Promise<string[]> {

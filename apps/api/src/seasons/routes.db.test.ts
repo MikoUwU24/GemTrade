@@ -44,6 +44,7 @@ const HTTP = {
   forbidden: 403,
   notFound: 404,
   conflict: 409,
+  unprocessable: 422,
 } as const;
 
 const db = createDb(TEST_DATABASE_URL);
@@ -363,5 +364,31 @@ describe("Review Focus 5: competition trading & reset guards", () => {
 
     const personalReset = await call("POST", `/accounts/${personalBaseId}/reset`, { cookie });
     expect(personalReset.statusCode).toBe(HTTP.created);
+  });
+});
+
+describe("Season international market guard", () => {
+  it("rejects placing a season competition order on AAPL.US with 422 INSTRUMENT_MARKET_UNSUPPORTED", async () => {
+    const vnSeasonId = await insertSeason({ name: "guard-us-order", accountKind: "base" });
+    const { cookie } = await createUserCookie("us-season-user");
+
+    await db
+      .insertInto("instruments")
+      .values({ symbol: "AAPL.US", exchange: "NASDAQ", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" })
+      .onConflict((oc) => oc.column("symbol").doNothing())
+      .execute();
+    try {
+      const vnEntry = (await call("POST", `/seasons/${vnSeasonId}/entries`, { cookie })).json() as { accountId: string };
+      nowMs = RUNNING_MS;
+      await setContPhases(nowMs);
+      const usOrder = await call("POST", `/accounts/${vnEntry.accountId}/orders`, {
+        cookie,
+        body: { clientOrderId: "us-season-ord", symbol: "AAPL.US", side: "buy", type: "LO", quantity: 10, limitPrice: 20_000 },
+      });
+      expect(usOrder.statusCode).toBe(HTTP.unprocessable);
+      expect(usOrder.json()).toMatchObject({ code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+    } finally {
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
   });
 });

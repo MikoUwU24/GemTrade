@@ -1,0 +1,319 @@
+{
+ "AAPL": {
+  "status": 200,
+  "secs": 0.22,
+  "currency": "USD",
+  "exchangeName": "NMS",
+  "fullExchangeName": "NasdaqGS",
+  "tz": "America/New_York",
+  "gmtoffset": -18000,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T21:00:01+00:00",
+  "lastBar": "2026-12-11T21:00:00+00:00",
+  "bars": 131,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "EST",
+   "end": 1797022800,
+   "start": 1796999400,
+   "gmtoffset": -18000
+  },
+  "sampleClose": 338.6499938964844
+ },
+ "SAP.DE": {
+  "status": 200,
+  "secs": 0.15,
+  "currency": "EUR",
+  "exchangeName": "GER",
+  "fullExchangeName": "XETRA",
+  "tz": "Europe/Berlin",
+  "gmtoffset": 3600,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T16:38:25+00:00",
+  "lastBar": "2026-12-11T16:30:00+00:00",
+  "bars": 171,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "CET",
+   "end": 1797006600,
+   "start": 1796976000,
+   "gmtoffset": 3600
+  },
+  "sampleClose": 183.1199951171875
+ },
+ "VOD.L": {
+  "status": 200,
+  "secs": 0.18,
+  "currency": "GBp",
+  "exchangeName": "LSE",
+  "fullExchangeName": "LSE",
+  "tz": "Europe/London",
+  "gmtoffset": 0,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T16:44:47+00:00",
+  "lastBar": "2026-12-11T16:30:00+00:00",
+  "bars": 171,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "GMT",
+   "end": 1797006600,
+   "start": 1796976000,
+   "gmtoffset": 0
+  },
+  "sampleClose": 115.5
+ },
+ "MC.PA": {
+  "status": 200,
+  "secs": 0.19,
+  "currency": "EUR",
+  "exchangeName": "PAR",
+  "fullExchangeName": "Paris",
+  "tz": "Europe/Paris",
+  "gmtoffset": 3600,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T16:36:44+00:00",
+  "lastBar": "2026-12-11T16:30:00+00:00",
+  "bars": 171,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "CET",
+   "end": 1797006600,
+   "start": 1796976000,
+   "gmtoffset": 3600
+  },
+  "sampleClose": 388.0
+ },
+ "7203.T": {
+  "status": 200,
+  "secs": 0.18,
+  "currency": "JPY",
+  "exchangeName": "JPX",
+  "fullExchangeName": "Tokyo",
+  "tz": "Asia/Tokyo",
+  "gmtoffset": 32400,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T06:30:00+00:00",
+  "lastBar": "2026-12-11T06:30:00+00:00",
+  "bars": 131,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "JST",
+   "end": 1796970600,
+   "start": 1796947200,
+   "gmtoffset": 32400
+  },
+  "sampleClose": 3365.0
+ },
+ "NVDA": {
+  "status": 200,
+  "secs": 0.18,
+  "currency": "USD",
+  "exchangeName": "NMS",
+  "fullExchangeName": "NasdaqGS",
+  "tz": "America/New_York",
+  "gmtoffset": -18000,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T21:00:00+00:00",
+  "lastBar": "2026-12-11T21:00:00+00:00",
+  "bars": 131,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "EST",
+   "start": 1796999400,
+   "end": 1797022800,
+   "gmtoffset": -18000
+  },
+  "sampleClose": 127.52999877929688
+ },
+ "BRK-B": {
+  "status": 200,
+  "secs": 0.18,
+  "currency": "USD",
+  "exchangeName": "NYQ",
+  "fullExchangeName": "NYSE",
+  "tz": "America/New_York",
+  "gmtoffset": -18000,
+  "priceHint": 2,
+  "instrumentType": "EQUITY",
+  "regularMarketTime": "2026-12-11T21:00:02+00:00",
+  "lastBar": "2026-12-11T21:00:00+00:00",
+  "bars": 131,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "EST",
+   "end": 1797022800,
+   "start": 1796999400,
+   "gmtoffset": -18000
+  },
+  "sampleClose": 560.719970703125
+ },
+ "EURUSD=X": {
+  "status": 200,
+  "secs": 0.36,
+  "currency": "USD",
+  "exchangeName": "CCY",
+  "fullExchangeName": "CCY",
+  "tz": "Europe/London",
+  "gmtoffset": 0,
+  "priceHint": 4,
+  "instrumentType": "CURRENCY",
+  "regularMarketTime": "2026-12-11T22:29:09+00:00",
+  "lastBar": "2026-12-11T23:45:00+00:00",
+  "bars": 480,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "GMT",
+   "end": 1797033540,
+   "start": 1796947200,
+   "gmtoffset": 0
+  },
+  "sampleClose": null
+ },
+ "GBPUSD=X": {
+  "status": 200,
+  "secs": 0.18,
+  "currency": "USD",
+  "exchangeName": "CCY",
+  "fullExchangeName": "CCY",
+  "tz": "Europe/London",
+  "gmtoffset": 0,
+  "priceHint": 4,
+  "instrumentType": "CURRENCY",
+  "regularMarketTime": "2026-12-11T22:29:09+00:00",
+  "lastBar": "2026-12-11T23:45:00+00:00",
+  "bars": 480,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "GMT",
+   "end": 1797033540,
+   "start": 1796947200,
+   "gmtoffset": 0
+  },
+  "sampleClose": null
+ },
+ "JPY=X": {
+  "status": 200,
+  "secs": 0.21,
+  "currency": "JPY",
+  "exchangeName": "CCY",
+  "fullExchangeName": "CCY",
+  "tz": "Europe/London",
+  "gmtoffset": 0,
+  "priceHint": 4,
+  "instrumentType": "CURRENCY",
+  "regularMarketTime": "2026-12-11T21:59:47+00:00",
+  "lastBar": "2026-12-11T23:45:00+00:00",
+  "bars": 480,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "GMT",
+   "end": 1797033540,
+   "start": 1796947200,
+   "gmtoffset": 0
+  },
+  "sampleClose": null
+ },
+ "^GSPC": {
+  "status": 200,
+  "secs": 0.2,
+  "currency": "USD",
+  "exchangeName": "SNP",
+  "fullExchangeName": "SNP",
+  "tz": "America/New_York",
+  "gmtoffset": -18000,
+  "priceHint": 2,
+  "instrumentType": "INDEX",
+  "regularMarketTime": "2026-12-11T21:39:52+00:00",
+  "lastBar": "2026-12-11T21:00:00+00:00",
+  "bars": 131,
+  "dataGranularity": "15m",
+  "tradingPeriods_regular_sample": {
+   "timezone": "EST",
+   "start": 1796999400,
+   "end": 1797022800,
+   "gmtoffset": -18000
+  },
+  "sampleClose": 7066.169921875
+ },
+ "events:AAPL": {
+  "status": 200,
+  "splits": [
+   {
+    "date": 1598880600,
+    "numerator": 4.0,
+    "denominator": 1.0,
+    "splitRatio": "4:1"
+   }
+  ],
+  "dividends_count": 40,
+  "dividend_sample": {
+   "amount": 0.27,
+   "date": 1794493800
+  },
+  "has_adjclose": true,
+  "bars": 2514
+ },
+ "events:NVDA": {
+  "status": 200,
+  "splits": [
+   {
+    "date": 1626787800,
+    "numerator": 4.0,
+    "denominator": 1.0,
+    "splitRatio": "4:1"
+   },
+   {
+    "date": 1718026200,
+    "numerator": 10.0,
+    "denominator": 1.0,
+    "splitRatio": "10:1"
+   }
+  ],
+  "dividends_count": 40,
+  "dividend_sample": {
+   "amount": 0.25,
+   "date": 1796221800
+  },
+  "has_adjclose": true,
+  "bars": 2514
+ },
+ "events:7203.T": {
+  "status": 200,
+  "splits": [
+   {
+    "date": 1632873600,
+    "numerator": 5.0,
+    "denominator": 1.0,
+    "splitRatio": "5:1"
+   }
+  ],
+  "dividends_count": 20,
+  "dividend_sample": {
+   "amount": 50.0,
+   "date": 1790640000
+  },
+  "has_adjclose": true,
+  "bars": 2463
+ },
+ "events:VOD.L": {
+  "status": 200,
+  "splits": [],
+  "dividends_count": 20,
+  "dividend_sample": {
+   "amount": 1.9242417,
+   "date": 1795075200
+  },
+  "has_adjclose": true,
+  "bars": 2527
+ },
+ "AAPL 1m": {
+  "status": 200,
+  "bars": 391
+ }
+}

@@ -9,6 +9,7 @@ import {
   deleteTestUsers,
   ensurePersonalAccounts,
   loadFuturesContract,
+  openInternationalAccount,
   loadRuleSet,
   lockAccount,
   lockFuturesPosition,
@@ -37,6 +38,18 @@ const BUY_DATE = "2026-11-23";
 const SETTLE_DATE = "2026-11-25";
 const PAY_DATE = "2026-11-26";
 const NOW_AT = new Date("2026-11-25T01:00:00.000Z");
+// eslint-disable-next-line sonarjs/no-duplicate-string -- same ledger bucket literal as the pre-existing VN seeds in this file
+const SYS_MARKET = "sys.market";
+const US_EX_DATE = "2026-11-24";
+const US_PAY_DATE = "2026-12-01";
+const US_INITIAL_USD = 1_000_000;
+const US_HOLDER_QTY = 100;
+const US_DIVIDEND_RATE_1E4 = 2_700; // 0.27 USD in 1/10,000 USD (I5)
+const US_DIVIDEND_CENTS = 27;
+const US_RATE_SCALE = 2;
+const US_SPLIT_QTY = 3;
+const SPLIT_NUMERATOR = 3;
+const SPLIT_DENOMINATOR = 2;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -145,6 +158,73 @@ describe("eod jobs corporate actions", () => {
 
     const result = await makeJobs()["apply-corporate-actions"](PAY_DATE);
     expect(result).toMatchObject({ job: "apply-corporate-actions", status: "success", rows: 1 });
+  });
+});
+
+const US_SYM = `${PREFIX}NV.US`;
+const SPLIT_SYM = `${PREFIX}SP.US`;
+
+async function usHolder(email: string, symbol: string, qty: number): Promise<string> {
+  const userId = await createVerifiedTestUser(db, `${email}@${DOMAIN}`);
+  const account = await openInternationalAccount(db, { userId, initialCash: US_INITIAL_USD, now: NOW_AT });
+  await db.transaction().execute((trx) =>
+    postJournal(trx, {
+      accountId: account.id, kind: "order_fill", refType: "order", refId: account.id, tradingDate: BUY_DATE,
+      occurredAt: NOW_AT, idempotencyKey: `us-seed:${account.id}:${symbol}`,
+      postings: [
+        { accountId: account.id, bucket: "sec.available", unit: symbol, amount: qty, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: symbol, amount: -qty, availableOn: null },
+      ],
+    }),
+  );
+  return account.id;
+}
+
+beforeAll(async () => {
+  for (const symbol of [US_SYM, SPLIT_SYM]) {
+    await db.insertInto("instruments").values({
+      symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: "USD", price_scale: 2,
+    }).execute();
+  }
+});
+
+describe("eod jobs US corporate actions (RF15)", () => {
+
+  it("apply-us-corporate-actions pays a US dividend in USD on the payment date, once; the VN job leaves it alone (I1)", async () => {
+    const accountId = await usHolder("us-div", US_SYM, US_HOLDER_QTY);
+    await db.insertInto("corporate_actions").values({
+      symbol: US_SYM, kind: "cash_dividend", ex_date: US_EX_DATE, payment_date: US_PAY_DATE,
+      cash_per_share: US_DIVIDEND_RATE_1E4, cash_per_share_scale: US_RATE_SCALE, status: "single_source", source: "yahoo",
+    }).execute();
+
+    const jobs = makeJobs();
+    expect(await jobs["apply-corporate-actions"](US_PAY_DATE)).toMatchObject({ status: "success", rows: 0 });
+    expect(await jobs["apply-us-corporate-actions"]("2026-11-30")).toMatchObject({ status: "success", rows: 0 });
+    const paid = await jobs["apply-us-corporate-actions"](US_PAY_DATE);
+    expect(paid).toMatchObject({
+      job: "apply-us-corporate-actions", status: "success", rows: 1, detail: { actionsApplied: 1, journalsPosted: 1 },
+    });
+    expect(await jobs["apply-us-corporate-actions"](US_PAY_DATE)).toMatchObject({ rows: 0 });
+
+    const wallet = await db.selectFrom("wallet_balances").select("available")
+      .where("account_id", "=", accountId).where("currency", "=", "USD").executeTakeFirstOrThrow();
+    expect(wallet.available).toBe(US_INITIAL_USD + US_HOLDER_QTY * US_DIVIDEND_CENTS);
+  });
+
+  it("reports partial and leaves holdings alone when a split cannot pay its fractional share", async () => {
+    const accountId = await usHolder("us-split", SPLIT_SYM, US_SPLIT_QTY);
+    await db.insertInto("corporate_actions").values({
+      symbol: SPLIT_SYM, kind: "split", ex_date: US_EX_DATE, ratio_numerator: SPLIT_NUMERATOR,
+      ratio_denominator: SPLIT_DENOMINATOR, status: "single_source", source: "yahoo",
+    }).execute();
+
+    expect(await makeJobs()["apply-corporate-actions"](US_EX_DATE)).toMatchObject({ status: "success", rows: 0 });
+    const result = await makeJobs()["apply-us-corporate-actions"](US_EX_DATE);
+
+    expect(result).toMatchObject({ status: "partial", detail: { actionsFailed: 1, actionsApplied: 0 } });
+    const position = await db.selectFrom("positions").select("qty_available")
+      .where("account_id", "=", accountId).where("symbol", "=", SPLIT_SYM).executeTakeFirstOrThrow();
+    expect(position.qty_available).toBe(US_SPLIT_QTY);
   });
 });
 

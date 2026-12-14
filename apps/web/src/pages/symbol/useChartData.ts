@@ -1,4 +1,4 @@
-import type { IndicatorParams, Timeframe } from "@gemtrade/contracts";
+import type { IndicatorParams, PriceClass, Timeframe } from "@gemtrade/contracts";
 import { useMemo } from "react";
 import { barsLimit, computeOverlay, toCandles } from "../../chart-data";
 import { useBars } from "./useBars";
@@ -10,10 +10,21 @@ interface ChartDataRequest {
   readonly liveSymbol: string;
   readonly tf: Timeframe;
   readonly indicators: readonly IndicatorParams[];
+  readonly timeZone?: string | undefined;
+  readonly priceClass?: PriceClass | undefined;
+  readonly enabled?: boolean | undefined;
 }
 
-export function useChartData({ symbol, liveSymbol, tf, indicators }: ChartDataRequest) {
-  const { data, error, isPending } = useBars(symbol, tf, barsLimit(indicators));
+export function useChartData({
+  symbol,
+  liveSymbol,
+  tf,
+  indicators,
+  timeZone,
+  priceClass,
+  enabled = true,
+}: ChartDataRequest) {
+  const { data, error, isPending } = useBars({ symbol, tf, limit: barsLimit(indicators) }, { enabled });
   const basePriced = useMemo(
     () => (data ? { candles: toCandles(data.bars, data.priceScale), priceScale: data.priceScale } : undefined),
     [data],
@@ -24,6 +35,8 @@ export function useChartData({ symbol, liveSymbol, tf, indicators }: ChartDataRe
     tf,
     baseCandles: basePriced?.candles,
     priceScale: basePriced?.priceScale ?? 0,
+    timeZone,
+    priceClass,
   });
   const priced = useMemo(
     () => (basePriced && candles ? { candles, priceScale: basePriced.priceScale } : undefined),

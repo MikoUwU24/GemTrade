@@ -28,6 +28,8 @@ const FIXTURE_SYMBOLS = [
   "41I1GC000",
   "41I1H1000",
   "UP10",
+  "AAPL.US",
+  "NVDA.US",
 ];
 const HTTP = { ok: 200, badRequest: 400, notFound: 404 } as const;
 const PROBLEM_JSON = /^application\/problem\+json/;
@@ -98,7 +100,7 @@ async function deleteFixtures(): Promise<void> {
   await db.deleteFrom("cw_details").where("symbol", "in", FIXTURE_SYMBOLS).execute();
   await db.deleteFrom("future_details").where("symbol", "in", FIXTURE_SYMBOLS).execute();
   await db.deleteFrom("reference_prices").where("symbol", "in", FIXTURE_SYMBOLS).execute();
-  for (const table of ["indicators_daily", "ohlcv_1d_raw", "adjustment_events", "ohlcv_1d", "ohlcv_1m"] as const) {
+  for (const table of ["indicators_daily", "ohlcv_1d_raw", "adjustment_events", "ohlcv_1d", "ohlcv_1m", "ohlcv_15m_delayed"] as const) {
     await db.deleteFrom(table).where("symbol", "in", FIXTURE_SYMBOLS).execute();
   }
   await db.deleteFrom("instruments").where("symbol", "in", FIXTURE_SYMBOLS).execute();
@@ -570,6 +572,8 @@ describe("GET /api/v1/instruments/:symbol", () => {
       kind: "cw",
       priceScale: 0,
       liveSymbol: "CFPT2601",
+      market: "vn",
+      currency: "VND",
       cw: {
         underlying: "FPT",
         issuer: "SSI",
@@ -590,6 +594,8 @@ describe("GET /api/v1/instruments/:symbol", () => {
       kind: "future",
       priceScale: 1,
       liveSymbol: "41I1GC000",
+      market: "vn",
+      currency: "VND",
       future: {
         underlyingIndex: "VN30",
         contractMonth: "2026-12-01",
@@ -660,5 +666,174 @@ describe("GET /api/v1/openapi.json", () => {
     const { response, body } = await getJson("/api/v1/openapi.json");
     expect(response.statusCode).toBe(HTTP.ok);
     expect(body.paths).toHaveProperty("/api/v1/bars");
+  });
+});
+
+describe("international symbol visibility (F-31, P9.1a)", () => {
+  it("excludes seeded AAPL.US from VN board groups even if grouped, while search and detail find it", async () => {
+    await db
+      .insertInto("instruments")
+      .values({
+        symbol: "AAPL.US",
+        exchange: "NASDAQ",
+        name: "Apple Inc.",
+        kind: "stock",
+        price_scale: 2,
+        market: "us",
+        currency: "USD",
+        status: "listed",
+      })
+      .execute();
+    await db.insertInto("instrument_groups").values({ code: "VN30", symbol: "AAPL.US" }).execute();
+    try {
+      const vn30Board = await getJson("/api/v1/quotes?group=VN30");
+      expect(vn30Board.response.statusCode).toBe(HTTP.ok);
+      expect(vn30Board.body.quotes.map((q: { sym: string }) => q.sym)).not.toContain("AAPL.US");
+
+      const hoseBoard = await getJson("/api/v1/quotes?group=HOSE");
+      expect(hoseBoard.response.statusCode).toBe(HTTP.ok);
+      expect(hoseBoard.body.quotes.map((q: { sym: string }) => q.sym)).not.toContain("AAPL.US");
+
+      const search = await getJson("/api/v1/instruments?q=AAPL");
+      expect(search.response.statusCode).toBe(HTTP.ok);
+      expect(search.body.instruments.map((inst: { symbol: string }) => inst.symbol)).toContain("AAPL.US");
+
+      const detail = await getJson("/api/v1/instruments/AAPL.US");
+      expect(detail.response.statusCode).toBe(HTTP.ok);
+      expect(detail.body).toMatchObject({
+        symbol: "AAPL.US",
+        exchange: "NASDAQ",
+        kind: "stock",
+        priceScale: 2,
+        market: "us",
+        currency: "USD",
+        priceClass: "delayed",
+      });
+    } finally {
+      await db.deleteFrom("instrument_groups").where("symbol", "=", "AAPL.US").execute();
+      await db.deleteFrom("instruments").where("symbol", "=", "AAPL.US").execute();
+    }
+  });
+});
+
+const US_DELAYED_SYM = "AAPL.US";
+const US_REALTIME_SYM = "NVDA.US";
+const DELAYED_BAR_1_MS = Date.parse("2026-11-23T14:30:00Z");
+const DELAYED_BAR_2_MS = Date.parse("2026-11-23T14:45:00Z");
+const DELAYED_1H_BUCKET_MS = Date.parse("2026-11-23T14:00:00Z");
+const RT_BAR_1_MS = Date.parse("2026-11-24T14:30:00Z");
+const RT_BAR_2_MS = Date.parse("2026-11-24T14:31:00Z");
+const US_DAILY_DATE = "2026-11-20";
+const HTTP_UNPROCESSABLE = 422;
+
+async function seedUsBarsFixtures(): Promise<void> {
+  await db
+    .insertInto("instruments")
+    .values([
+      { symbol: US_DELAYED_SYM, exchange: "NASDAQ", name: "Apple Inc.", kind: "stock", price_scale: 2, market: "us", currency: "USD" },
+      { symbol: US_REALTIME_SYM, exchange: "NASDAQ", name: "NVIDIA Corp.", kind: "stock", price_scale: 2, market: "us", currency: "USD" },
+    ])
+    .execute();
+  await db.insertInto("instrument_groups").values({ code: "US_REALTIME", symbol: US_REALTIME_SYM }).execute();
+  await db
+    .insertInto("ohlcv_15m_delayed")
+    .values([
+      { symbol: US_DELAYED_SYM, ts: new Date(DELAYED_BAR_1_MS), open: 22_500, high: 22_700, low: 22_400, close: 22_600, volume: 10_000 },
+      { symbol: US_DELAYED_SYM, ts: new Date(DELAYED_BAR_2_MS), open: 22_600, high: 22_900, low: 22_550, close: 22_850, volume: 15_000 },
+    ])
+    .execute();
+  await db
+    .insertInto("ohlcv_1m")
+    .values([
+      { symbol: US_REALTIME_SYM, ts: new Date(RT_BAR_1_MS), open: 13_500, high: 13_550, low: 13_480, close: 13_520, volume: 5_000 },
+      { symbol: US_REALTIME_SYM, ts: new Date(RT_BAR_2_MS), open: 13_520, high: 13_600, low: 13_510, close: 13_580, volume: 7_000 },
+    ])
+    .execute();
+  await db
+    .insertInto("ohlcv_1d")
+    .values([
+      { symbol: US_DELAYED_SYM, date: US_DAILY_DATE, open: 22_400, high: 22_800, low: 22_300, close: 22_750, volume: 500_000, source: "yahoo" },
+      { symbol: US_REALTIME_SYM, date: US_DAILY_DATE, open: 13_400, high: 13_700, low: 13_300, close: 13_600, volume: 900_000, source: "alpaca" },
+    ])
+    .execute();
+  await sql`CALL refresh_continuous_aggregate('ohlcv_15m', ${"2026-11-24T00:00:00Z"}::timestamptz, ${"2026-11-25T00:00:00Z"}::timestamptz)`.execute(db);
+}
+
+async function cleanupUsBarsFixtures(): Promise<void> {
+  await db.deleteFrom("instrument_groups").where("symbol", "in", [US_DELAYED_SYM, US_REALTIME_SYM]).execute();
+  await db.deleteFrom("ohlcv_15m_delayed").where("symbol", "in", [US_DELAYED_SYM, US_REALTIME_SYM]).execute();
+  await db.deleteFrom("ohlcv_1m").where("symbol", "in", [US_DELAYED_SYM, US_REALTIME_SYM]).execute();
+  await db.deleteFrom("ohlcv_1d").where("symbol", "in", [US_DELAYED_SYM, US_REALTIME_SYM]).execute();
+  await db.deleteFrom("instruments").where("symbol", "in", [US_DELAYED_SYM, US_REALTIME_SYM]).execute();
+}
+
+describe("US delayed bars and exchange-time Cache-Control (F-31, BR-197)", () => {
+  it("routes delayed US bars to ohlcv_15m_delayed/ohlcv_1d, rejects 1m/5m with 422, and uses ET Cache-Control", async () => {
+    await seedUsBarsFixtures();
+    try {
+      const delayed1m = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=1m`);
+      expect(delayed1m.response.statusCode).toBe(HTTP_UNPROCESSABLE);
+      expect(delayed1m.body).toMatchObject({ status: HTTP_UNPROCESSABLE, code: "INSTRUMENT_MARKET_UNSUPPORTED" });
+
+      const delayed5m = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=5m`);
+      expect(delayed5m.response.statusCode).toBe(HTTP_UNPROCESSABLE);
+
+      const delayed15m = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=15m`);
+      expect(delayed15m.response.statusCode).toBe(HTTP.ok);
+      expect(delayed15m.body.bars).toEqual([
+        { time: String(DELAYED_BAR_1_MS), open: 22_500, high: 22_700, low: 22_400, close: 22_600, volume: 10_000 },
+        { time: String(DELAYED_BAR_2_MS), open: 22_600, high: 22_900, low: 22_550, close: 22_850, volume: 15_000 },
+      ]);
+
+      const delayed1h = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=1h`);
+      expect(delayed1h.response.statusCode).toBe(HTTP.ok);
+      expect(delayed1h.body.bars).toEqual([
+        { time: String(DELAYED_1H_BUCKET_MS), open: 22_500, high: 22_900, low: 22_400, close: 22_850, volume: 25_000 },
+      ]);
+
+      const delayed1d = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=1D`);
+      expect(delayed1d.response.statusCode).toBe(HTTP.ok);
+      expect(delayed1d.body.bars).toEqual([
+        { time: US_DAILY_DATE, open: 22_400, high: 22_800, low: 22_300, close: 22_750, volume: 500_000 },
+      ]);
+
+      // Clock is 2026-11-24T03:00:00Z = 2026-11-23 22:00 ET (still Nov 23 in New York!).
+      const nyToday = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=1D&to=2026-11-23`);
+      expect(nyToday.response.headers["cache-control"]).toBe("no-store");
+      const nyPast = await getJson(`/api/v1/bars?symbol=${US_DELAYED_SYM}&tf=1D&to=${US_DAILY_DATE}`);
+      expect(nyPast.response.headers["cache-control"]).toBe("public, max-age=86400");
+    } finally {
+      await cleanupUsBarsFixtures();
+    }
+  });
+});
+
+describe("US_REALTIME detail and bars (F-31, BR-197)", () => {
+  it("marks US_REALTIME as realtime and routes 1m/15m/1D to ohlcv_1m/caggs/ohlcv_1d", async () => {
+    await seedUsBarsFixtures();
+    try {
+      const rtDetail = await getJson(`/api/v1/instruments/${US_REALTIME_SYM}`);
+      expect(rtDetail.response.statusCode).toBe(HTTP.ok);
+      expect(rtDetail.body).toMatchObject({ market: "us", currency: "USD", priceClass: "realtime" });
+
+      const rt1m = await getJson(`/api/v1/bars?symbol=${US_REALTIME_SYM}&tf=1m`);
+      expect(rt1m.response.statusCode).toBe(HTTP.ok);
+      expect(rt1m.body.bars).toEqual([
+        { time: String(RT_BAR_1_MS), open: 13_500, high: 13_550, low: 13_480, close: 13_520, volume: 5_000 },
+        { time: String(RT_BAR_2_MS), open: 13_520, high: 13_600, low: 13_510, close: 13_580, volume: 7_000 },
+      ]);
+
+      const rt15m = await getJson(`/api/v1/bars?symbol=${US_REALTIME_SYM}&tf=15m`);
+      expect(rt15m.response.statusCode).toBe(HTTP.ok);
+      expect(rt15m.body.bars).toEqual([
+        { time: String(RT_BAR_1_MS), open: 13_500, high: 13_600, low: 13_480, close: 13_580, volume: 12_000 },
+      ]);
+
+      const rt1d = await getJson(`/api/v1/bars?symbol=${US_REALTIME_SYM}&tf=1D`);
+      expect(rt1d.response.statusCode).toBe(HTTP.ok);
+      expect(rt1d.body.bars).toHaveLength(1);
+    } finally {
+      await cleanupUsBarsFixtures();
+    }
   });
 });
