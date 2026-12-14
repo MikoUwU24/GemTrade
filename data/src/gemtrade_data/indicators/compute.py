@@ -1,5 +1,6 @@
 """Batch indicator computation built on the incremental streams."""
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
@@ -18,6 +19,9 @@ Column = list[float | None]
 Outputs = dict[str, Column]
 SMOOTHED_WARMUP_FACTOR = 3
 STOCHASTIC_WARMUP_OFFSET = 2
+# Weight left on a smoothed indicator's seed after `history_bars`; at 1e-8 a run that starts
+# late reproduces the full-history value to the 1e-6 of BR-24.
+SEED_WEIGHT_LIMIT = 1e-8
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,3 +125,24 @@ def warmup_bars(indicator_id: str, params: Mapping[str, float]) -> int:
                 - STOCHASTIC_WARMUP_OFFSET
             )
     raise ValueError(f"Unknown indicator id {indicator_id!r}; expected one of {sorted(_COMPUTERS)}")
+
+
+def _decay_bars(alpha: float) -> int:
+    """Bars after which a smoother with factor `alpha` keeps < SEED_WEIGHT_LIMIT of its seed."""
+    return math.ceil(math.log(SEED_WEIGHT_LIMIT) / math.log(1.0 - alpha))
+
+
+def history_bars(indicator_id: str, params: Mapping[str, float]) -> int:
+    """History a late-starting run needs to match a full-history run (BR-24): the warm-up plus,
+    for EMA, Wilder RSI/ATR and MACD, the bars their seed takes to fade below SEED_WEIGHT_LIMIT."""
+    warmup = warmup_bars(indicator_id, params)
+    match indicator_id:
+        case "ema":
+            return warmup + _decay_bars(2.0 / (_period(params, "n") + 1))
+        case "rsi" | "atr":
+            return warmup + _decay_bars(1.0 / _period(params, "n"))
+        case "macd":
+            slow = _decay_bars(2.0 / (_period(params, "slow") + 1))
+            signal = _decay_bars(2.0 / (_period(params, "signal") + 1))
+            return warmup + slow + signal
+    return warmup

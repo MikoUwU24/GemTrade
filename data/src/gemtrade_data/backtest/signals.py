@@ -26,7 +26,12 @@ from gemtrade_data.contracts._generated import (
     VolumeMaParams,
     VolumeOperand,
 )
-from gemtrade_data.indicators.compute import OhlcvSeries, compute_indicator, warmup_bars
+from gemtrade_data.indicators.compute import (
+    OhlcvSeries,
+    compute_indicator,
+    history_bars,
+    warmup_bars,
+)
 
 PERCENT_SCALE = 100.0
 _SINGLE_OUTPUT_IDS = frozenset({"sma", "ema", "rsi", "volumeMa", "atr"})
@@ -82,11 +87,12 @@ def _collect_indicator_specs(clauses: Sequence[Clause]) -> dict[str, IndicatorPa
 
 
 def required_warmup_bars(clauses: Sequence[Clause]) -> int:
-    """Return the minimum number of pre-start bars required to warm up all clauses."""
+    """Pre-start bars the backtest loads so every clause's indicator equals its full-history value
+    (the one the chart and screener show, BR-24) from the first bar of the window."""
     max_warmup = 1
     for params in _collect_indicator_specs(clauses).values():
         indicator_id, param_map = _indicator_id_and_params(params)
-        max_warmup = max(max_warmup, warmup_bars(indicator_id, param_map) + 1)
+        max_warmup = max(max_warmup, history_bars(indicator_id, param_map) + 1)
     return max_warmup
 
 
