@@ -10,7 +10,7 @@ import type {
 } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiProvider } from "../api/context";
 import { createFakeClient, route, SAMPLE_ME } from "../auth/test-utils";
 import { ToastProvider } from "../components/Toaster";
@@ -404,5 +404,41 @@ describe("TradePage opened from a US symbol (D1)", () => {
 
     const sellButton = await screen.findByRole("button", { name: "Bán" });
     expect(sellButton.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+const DEGRADED_TEXT = /Dữ liệu thị trường Mỹ đang gián đoạn/;
+const DETAIL_REFRESH_MS = 60_000;
+
+describe("TradePage US degraded state refreshes by itself (D2)", () => {
+  it("clears the banner and re-enables submit when the account detail turns open, without user action", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let marketStatus: InternationalAccountDetail["marketStatus"] = "degraded";
+      renderTradePageIntl(
+        [
+          route("GET", "/accounts", () => ({ accounts: [BASE_SUMMARY, INTL_SUMMARY] })),
+          route("GET", `/accounts/${INTL_ID}`, () => ({ ...INTL_DETAIL, marketStatus })),
+          route("GET", FX_ORDERS_ROUTE, () => ({ orders: [] as FxOrder[] })),
+        ],
+        "AAPL.US",
+      );
+
+      expect(await screen.findByText(DEGRADED_TEXT)).toBeTruthy();
+      const submit = await screen.findByRole("button", { name: "Đặt lệnh" });
+      expect((submit as HTMLButtonElement).disabled).toBe(true);
+
+      marketStatus = "open";
+      await vi.advanceTimersByTimeAsync(DETAIL_REFRESH_MS);
+
+      await waitFor(() => expect(screen.queryByText(DEGRADED_TEXT)).toBeNull());
+      expect((screen.getByRole("button", { name: "Đặt lệnh" }) as HTMLButtonElement).disabled).toBe(false);
+
+      marketStatus = "degraded";
+      await vi.advanceTimersByTimeAsync(DETAIL_REFRESH_MS);
+      expect(await screen.findByText(DEGRADED_TEXT)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

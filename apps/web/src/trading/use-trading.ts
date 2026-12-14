@@ -1,4 +1,5 @@
 import type {
+  AccountDetail,
   ConditionalOrderCreateBody,
   ConditionalReplaceBody,
   FxOrderCreate,
@@ -47,12 +48,25 @@ export function useAccounts(enabled = true) {
   });
 }
 
+/**
+ * The international detail carries `marketStatus` (degraded gate and banner); nothing pushes its
+ * changes to the page, so poll it while it is shown (D2). Base and derivatives details do not poll.
+ */
+const INTERNATIONAL_DETAIL_REFETCH_MS = 60_000;
+
+export function accountDetailRefetchInterval(query: {
+  readonly state: { readonly data?: AccountDetail };
+}): number | false {
+  return query.state.data?.kind === "international" ? INTERNATIONAL_DETAIL_REFETCH_MS : false;
+}
+
 export function useAccountDetail(accountId: string | undefined) {
   const api = useTradingApi();
   return useQuery({
     queryKey: TRADING_QUERY_KEYS.account(accountId ?? ""),
     queryFn: () => api.getAccount(accountId!),
     enabled: Boolean(accountId),
+    refetchInterval: accountDetailRefetchInterval,
   });
 }
 
