@@ -13,6 +13,7 @@ from dagster import (
 )
 
 from gemtrade_data.orchestration.assets import (
+    ACCOUNT_ASSETS,
     CORPORATE_ASSETS,
     CORPORATE_GROUP,
     EOD_ASSETS,
@@ -43,6 +44,7 @@ ASSETS = [
     *SCREENER_ASSETS,
     *NEWS_ASSETS,
     *INTERNATIONAL_ASSETS,
+    *ACCOUNT_ASSETS,
 ]
 CHECKS = [*EOD_CHECKS, *INTERNATIONAL_CHECKS]
 
@@ -153,6 +155,17 @@ us_daily_sync_schedule = ScheduleDefinition(
 )
 
 # Manual rerun of the NAV only; the nightly run is part of `us_daily_sync`.
+account_purge = define_asset_job("account_purge", selection=AssetSelection.assets(*ACCOUNT_ASSETS))
+
+# BR-05: every day, weekends and holidays included, so an account is gone within 7 days + 1 day.
+# 03:30 VN follows news_purge and stays clear of the 05:30 preopen jobs.
+account_purge_schedule = ScheduleDefinition(
+    name="account_purge_schedule",
+    job=account_purge,
+    cron_schedule="30 3 * * *",
+    execution_timezone="Asia/Ho_Chi_Minh",
+)
+
 international_nav_sync = define_asset_job(
     "international_nav_sync", selection=AssetSelection.assets(international_portfolio_nav)
 )
@@ -171,6 +184,7 @@ defs = Definitions(
         us_calendar_sync,
         us_daily_sync,
         international_nav_sync,
+        account_purge,
     ],
     schedules=[
         nightly_eod_schedule,
@@ -182,6 +196,7 @@ defs = Definitions(
         news_purge_schedule,
         us_calendar_sync_schedule,
         us_daily_sync_schedule,
+        account_purge_schedule,
     ],
     resources={
         "gemtrade": GemtradeResource(

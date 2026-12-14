@@ -1,3 +1,4 @@
+import { DELETED_USER_NICKNAME } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import {
   createTestInstrument,
@@ -422,5 +423,42 @@ describe("Admin disqualify cancels open orders and releases held cash (C6)", () 
 
     const openAfter = await listOpenOrderIds(db, { symbol: STOCK_SYM, tradingDate: "2030-08-12" });
     expect(openAfter).not.toContain(placedOrder.id);
+  });
+});
+
+const SECOND_RANK = 2;
+
+describe("Admin disqualify re-ranks around anonymised standings (BR-05)", () => {
+  it("re-ranks a finished season that holds a purged user's row, keeping that row ranked", async () => {
+    const { cookie: adminCookie } = await createUserCookie("admin-br05", "admin");
+    const alice = await createUserCookie("alice-br05", "user");
+    const bob = await createUserCookie("bob-br05", "user");
+    const season = (await call("POST", ADMIN_SEASONS_PATH, { cookie: adminCookie, body: seasonPayload("br05-dq") })).json() as { id: string };
+    const aliceEntry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: alice.cookie })).json() as { accountId: string };
+    const bobEntry = (await call("POST", `/seasons/${season.id}/entries`, { cookie: bob.cookie })).json() as { accountId: string };
+    await db
+      .insertInto("season_standings")
+      .values([
+        { season_id: season.id, date: END_DATE, user_id: alice.userId, account_id: aliceEntry.accountId, rank: 1, twr: "0.25", max_drawdown: "0.02", fill_count: 5, symbol_count: 3, eligible: true },
+        { season_id: season.id, date: END_DATE, user_id: null, account_id: null, rank: 2, twr: "0.20", max_drawdown: "0.02", fill_count: 5, symbol_count: 3, eligible: true },
+        { season_id: season.id, date: END_DATE, user_id: bob.userId, account_id: bobEntry.accountId, rank: 3, twr: "0.10", max_drawdown: "0.01", fill_count: 5, symbol_count: 3, eligible: true },
+      ])
+      .execute();
+
+    nowMs = Date.parse("2030-08-20T03:00:00.000Z");
+    const dq = await call("POST", `${ADMIN_SEASONS_PATH}/${season.id}/disqualify`, {
+      cookie: adminCookie,
+      body: { userId: alice.userId, reason: "Gian lận khớp lệnh" },
+    });
+    expect(dq.statusCode).toBe(HTTP.ok);
+
+    const standings = (await call("GET", `/seasons/${season.id}/standings`)).json() as {
+      standings: Array<{ rank: number | null; nickname: string }>;
+    };
+    expect(standings.standings.map((row) => [row.rank, row.nickname])).toEqual([
+      [1, DELETED_USER_NICKNAME],
+      [SECOND_RANK, "bob-br05"],
+      [null, "alice-br05"],
+    ]);
   });
 });

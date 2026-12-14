@@ -79,6 +79,7 @@ FUNDAMENTALS_GROUP = "fundamentals"
 SCREENER_GROUP = "screener"
 NEWS_GROUP = "news"
 INTERNATIONAL_GROUP = "international"
+ACCOUNTS_GROUP = "accounts"
 US_CALENDAR_METADATA_KEYS = ("market", "start", "end", "trading_days")
 US_DAILY_METADATA_KEYS = (
     "symbols_ok",
@@ -434,6 +435,15 @@ def news_retention(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
 
 
 NEWS_ASSETS = [news_items, news_retention]
+
+
+@asset(group_name=ACCOUNTS_GROUP)
+def deleted_users_purge(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """BR-05: hard-delete accounts soft-deleted 7+ days ago (worker `purge-deleted-users`)."""
+    _run_trading_job(context, gemtrade, "purge-deleted-users")
+
+
+ACCOUNT_ASSETS = [deleted_users_purge]
 
 
 @asset(group_name=CORPORATE_GROUP)

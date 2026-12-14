@@ -74,6 +74,9 @@ export function seasonStatus(
   return "running";
 }
 
+/** BR-05: nickname shown for a finished-season standing whose user has been purged. */
+export const DELETED_USER_NICKNAME = "Người dùng đã xóa";
+
 export const standingRowSchema = z.strictObject({
   rank: z.int().positive().nullable(),
   nickname: z.string(),
