@@ -670,3 +670,139 @@ def test_us_ingest_polls_held_symbols_fetched_on_each_delayed_cycle() -> None:
         ["AAPL.US", "ABT.US", "XYZ.US"],
         ["AAPL.US", "ABT.US", "NEW.US", "XYZ.US"],
     ]
+
+
+class _OpenStatusFreshness:
+    def market_status(self, _market: str, _now: datetime) -> MarketStatus:
+        return "open"
+
+    def has_recent_ok(self, _market: str, _now: datetime, _opens_at: datetime) -> bool:
+        return True
+
+    def mark_delayed(self, _symbols: Sequence[str]) -> None:
+        return None
+
+
+class _SilentBus:
+    def publish_sys(self, _msg: object) -> int:
+        return 0
+
+
+class _MemoryValkey:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    def set(self, key: str, value: str) -> None:
+        self.values[key] = value
+
+
+def test_us_ingest_slow_fx_poll_does_not_drop_the_delayed_slot() -> None:
+    """B4: a 90 s FX poll on the 10:00 tick must not swallow the 10:01 delayed slot."""
+    clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
+    delayed_calls: list[datetime] = []
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(now.astimezone(ET))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def slow_poll_fx(_now: datetime) -> None:
+        await clock.sleep(90)
+
+    asyncio.run(
+        run_us_ingest(
+            clock=clock.now,
+            sleep=clock.sleep,
+            poll_delayed=fake_poll_delayed,
+            poll_fx=slow_poll_fx,
+            session_lookup=_session_2030_01_02,
+            freshness=_OpenStatusFreshness(),  # type: ignore[arg-type]
+            bus=_SilentBus(),  # type: ignore[arg-type]
+            valkey=_MemoryValkey(),  # type: ignore[arg-type]
+            delayed_symbols=["ABT.US"],
+            max_ticks=4,
+        )
+    )
+
+    assert len(delayed_calls) == 1
+    assert delayed_calls[0] >= datetime(2030, 1, 2, 10, 1, tzinfo=ET)
+    assert delayed_calls[0] < datetime(2030, 1, 2, 10, 16, tzinfo=ET)
+
+
+def test_us_ingest_logs_a_delayed_slot_missed_after_the_poll_window(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """B4: a slot that can no longer run (post-close window over) is logged, never silent."""
+    clock = FakeClock(datetime(2030, 1, 2, 16, 15, tzinfo=ET))
+    delayed_calls: list[datetime] = []
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(now.astimezone(ET))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "closed")
+
+    async def stalled_poll_fx(_now: datetime) -> None:
+        await clock.sleep(20 * 60)
+
+    with caplog.at_level(logging.WARNING):
+        asyncio.run(
+            run_us_ingest(
+                clock=clock.now,
+                sleep=clock.sleep,
+                poll_delayed=fake_poll_delayed,
+                poll_fx=stalled_poll_fx,
+                session_lookup=_session_2030_01_02,
+                freshness=_OpenStatusFreshness(),  # type: ignore[arg-type]
+                bus=_SilentBus(),  # type: ignore[arg-type]
+                valkey=_MemoryValkey(),  # type: ignore[arg-type]
+                delayed_symbols=["ABT.US"],
+                max_ticks=2,
+            )
+        )
+
+    assert delayed_calls == []
+    assert "missed" in caplog.text
+    assert "2030-01-02T21:16:00" in caplog.text
+
+
+def test_us_ingest_loop_survives_a_db_error_and_keeps_polling(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """B6: one failed DB read in a tick is logged; the loop backs off and keeps ticking."""
+    clock = FakeClock(datetime(2030, 1, 2, 10, 1, tzinfo=ET))
+    delayed_calls: list[datetime] = []
+    lookups = 0
+
+    def flaky_session_lookup(market: str, moment: datetime) -> SessionWindow | None:
+        nonlocal lookups
+        lookups += 1
+        if lookups == 1:
+            raise psycopg.OperationalError("server closed the connection unexpectedly")
+        return _session_2030_01_02(market, moment)
+
+    async def fake_poll_delayed(now: datetime, symbols: Sequence[str]) -> PollOutcome:
+        delayed_calls.append(now.astimezone(ET))
+        return PollOutcome("success", len(symbols), 0, 0, len(symbols), 0, "open")
+
+    async def fake_poll_fx(_now: datetime) -> None:
+        return None
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(
+            run_us_ingest(
+                clock=clock.now,
+                sleep=clock.sleep,
+                poll_delayed=fake_poll_delayed,
+                poll_fx=fake_poll_fx,
+                session_lookup=flaky_session_lookup,
+                freshness=_OpenStatusFreshness(),  # type: ignore[arg-type]
+                bus=_SilentBus(),  # type: ignore[arg-type]
+                valkey=_MemoryValkey(),  # type: ignore[arg-type]
+                delayed_symbols=["ABT.US"],
+                max_ticks=3,
+            )
+        )
+
+    assert "server closed the connection unexpectedly" in caplog.text
+    assert [(dt.hour, dt.minute) for dt in delayed_calls] == [(10, 1)]

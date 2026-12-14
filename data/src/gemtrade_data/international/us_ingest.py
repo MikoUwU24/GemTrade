@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -14,11 +15,16 @@ import redis
 
 from gemtrade_data.contracts._generated import ClockEvent, SessionEvent, SourceSwitchEvent
 from gemtrade_data.international.alpaca_client import wait_or_stop
-from gemtrade_data.international.delayed_poller import PollOutcome, delayed_poll_session
+from gemtrade_data.international.delayed_poller import (
+    PollOutcome,
+    delayed_poll_session,
+    floor_15,
+)
 from gemtrade_data.international.freshness import (
     Freshness,
     MarketStatus,
     SessionLookup,
+    SessionWindow,
     market_status_key,
 )
 from gemtrade_data.international.seed import US_REALTIME_GROUP, US_UNIVERSE_GROUP
@@ -27,6 +33,10 @@ from gemtrade_data.international.symbols import US_MARKET
 logger = logging.getLogger(__name__)
 
 DELAYED_POLL_MINUTES = frozenset({1, 16, 31, 46})
+DELAYED_SLOT_OFFSET = timedelta(minutes=1)
+DELAYED_SLOT_INTERVAL = timedelta(minutes=15)
+TICK_ERROR_BACKOFF_BASE_S = 1.0
+TICK_ERROR_BACKOFF_MAX_EXPONENT = 6
 FX_POLL_INTERVAL_SECONDS = 900
 RECOVERY_RETRY_INTERVAL = timedelta(minutes=15)
 WEEKEND_START_WEEKDAY = 5
@@ -191,6 +201,155 @@ def _emit_switch(bus: SysBus, from_source: str, to_source: str, now_utc: datetim
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _IngestDeps:
+    clock: Callable[[], datetime]
+    poll_delayed: DelayedPollFn
+    poll_fx: FxPollFn
+    session_lookup: SessionLookup
+    freshness: Freshness
+    bus: SysBus
+    valkey: redis.Redis
+    realtime_symbols: Sequence[str]
+    held_symbols: HeldSymbolsFn | None
+
+
+def delayed_slots_due(previous_check: datetime, now_utc: datetime) -> list[datetime]:
+    """Delayed poll slots (minute 1, 16, 31, 46) in `(previous_check, now_utc]` (B4)."""
+    slots: list[datetime] = []
+    slot = floor_15(now_utc - DELAYED_SLOT_OFFSET) + DELAYED_SLOT_OFFSET
+    while slot > previous_check:
+        slots.append(slot)
+        slot -= DELAYED_SLOT_INTERVAL
+    return sorted(slots)
+
+
+class _UsIngestLoop:
+    """State of one `run_us_ingest` run: poll slots, the degraded state machine and the stream."""
+
+    def __init__(
+        self, deps: _IngestDeps, active_delayed: set[str], prev_status: MarketStatus | None
+    ):
+        self._deps = deps
+        self._active_delayed = active_delayed
+        self._prev_status = prev_status
+        self._last_fx_slot: int | None = None
+        self._last_slot_check: datetime | None = None
+        self._last_failed_recovery_at: datetime | None = None
+
+    def _now(self) -> datetime:
+        return self._deps.clock().astimezone(UTC)
+
+    def _poll_symbols(self) -> list[str]:
+        return _delayed_poll_symbols(
+            self._active_delayed, self._deps.held_symbols, self._deps.realtime_symbols
+        )
+
+    async def _poll_fx_if_due(self, now_utc: datetime) -> None:
+        if now_utc.weekday() >= WEEKEND_START_WEEKDAY:
+            return
+        fx_slot = int(now_utc.timestamp()) // FX_POLL_INTERVAL_SECONDS
+        if fx_slot != self._last_fx_slot:
+            self._last_fx_slot = fx_slot
+            await _safe_poll_fx(self._deps.poll_fx, now_utc)
+
+    async def _poll_delayed_if_due(self, tick_start: datetime) -> tuple[bool, PollOutcome | None]:
+        # Re-read the clock: a slow FX poll earlier in this tick must not hide a slot (B4). The
+        # first check only counts a slot that began under a minute before the tick, so a restart
+        # waits for the next slot as before.
+        now_utc = self._now()
+        previous = self._last_slot_check or tick_start - DELAYED_SLOT_OFFSET
+        due = delayed_slots_due(previous, now_utc)
+        self._last_slot_check = now_utc
+        if not due:
+            return False, None
+        lookup = self._deps.session_lookup
+        if delayed_poll_session(lookup, US_MARKET, now_utc) is None:
+            for slot in due:
+                if delayed_poll_session(lookup, US_MARKET, slot) is not None:
+                    logger.warning(
+                        "US delayed poll slot %s missed (now %s): its poll window has closed; "
+                        "the nightly sync-us-daily back-fill must supply its bars",
+                        slot.isoformat(),
+                        now_utc.isoformat(),
+                    )
+            return False, None
+        if now_utc - due[-1] >= DELAYED_SLOT_OFFSET:
+            logger.info(
+                "running US delayed poll late for slot(s) %s at %s",
+                ", ".join(slot.isoformat() for slot in due),
+                now_utc.isoformat(),
+            )
+        return True, await _safe_poll_delayed(
+            self._deps.poll_delayed, now_utc, self._poll_symbols()
+        )
+
+    async def _recover_from_degraded(
+        self,
+        now_utc: datetime,
+        session: SessionWindow,
+        delayed: tuple[bool, PollOutcome | None],
+    ) -> None:
+        freshness = self._deps.freshness
+        delayed_ran, delayed_outcome = delayed
+        recovered_ok = False
+        if delayed_ran:
+            recovered_ok = delayed_outcome is not None and delayed_outcome.status in (
+                "success",
+                "partial",
+            )
+            if recovered_ok:
+                self._last_failed_recovery_at = None
+            elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at):
+                self._last_failed_recovery_at = now_utc
+        elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at) and (
+            self._last_failed_recovery_at is None
+            or (now_utc - self._last_failed_recovery_at) >= RECOVERY_RETRY_INTERVAL
+        ):
+            # Back-fill missing 15m bars BEFORE clearing `degraded`, throttled on fail.
+            backfill = await _safe_poll_delayed(
+                self._deps.poll_delayed, now_utc, self._poll_symbols()
+            )
+            recovered_ok = backfill is not None and backfill.status in ("success", "partial")
+            self._last_failed_recovery_at = None if recovered_ok else now_utc
+        if recovered_ok:
+            new_status = freshness.market_status(US_MARKET, now_utc)
+            if new_status == "open":
+                _emit_switch(self._deps.bus, DEGRADED_SOURCE_NAME, ALPACA_SOURCE_NAME, now_utc)
+                self._prev_status = "open"
+            else:
+                self._prev_status = new_status
+        else:
+            # Keep `market:us:status` degraded until 15m backfill actually succeeds.
+            self._deps.valkey.set(market_status_key(US_MARKET), DEGRADED_SOURCE_NAME)
+
+    async def tick(self) -> None:
+        now_utc = self._now()
+        session = self._deps.session_lookup(US_MARKET, now_utc)
+        await self._poll_fx_if_due(now_utc)
+        delayed = await self._poll_delayed_if_due(now_utc)
+        freshness = self._deps.freshness
+        if self._prev_status == "degraded":
+            if session is None:
+                self._prev_status = freshness.market_status(US_MARKET, now_utc)
+                self._last_failed_recovery_at = None
+            else:
+                await self._recover_from_degraded(now_utc, session, delayed)
+            return
+        self._last_failed_recovery_at = None
+        new_status = freshness.market_status(US_MARKET, now_utc)
+        if new_status == "degraded":
+            _emit_switch(self._deps.bus, ALPACA_SOURCE_NAME, DEGRADED_SOURCE_NAME, now_utc)
+        self._prev_status = new_status
+
+
+def _error_backoff_s(consecutive_errors: int, max_interval_s: float) -> float:
+    # The exponent is capped so a long outage never overflows the float.
+    exponent = min(consecutive_errors - 1, TICK_ERROR_BACKOFF_MAX_EXPONENT)
+    backoff_s: float = TICK_ERROR_BACKOFF_BASE_S * 2.0**exponent
+    return min(max_interval_s, backoff_s)
+
+
 async def run_us_ingest(
     *,
     clock: Callable[[], datetime],
@@ -231,104 +390,60 @@ async def run_us_ingest(
         asyncio.create_task(_run_stream()) if stream_runner else None
     )
 
-    prev_status = _read_prev_status(valkey)
-    last_delayed_slot: tuple[int, int, int, int, int] | None = None
-    last_fx_slot: int | None = None
-    last_failed_recovery_at: datetime | None = None
+    deps = _IngestDeps(
+        clock=clock,
+        poll_delayed=poll_delayed,
+        poll_fx=poll_fx,
+        session_lookup=session_lookup,
+        freshness=freshness,
+        bus=bus,
+        valkey=valkey,
+        realtime_symbols=realtime_symbols,
+        held_symbols=held_symbols,
+    )
+    loop: _UsIngestLoop | None = None
     stream_handled = False
+    consecutive_errors = 0
     ticks = 0
 
     try:
         while not stop.is_set():
-            if stream_task is not None and stream_task.done() and not stream_handled:
-                stream_handled = True
-                if stream_task.cancelled():
-                    logger.warning(
-                        "US realtime stream task was cancelled; keeping delayed poller alive"
-                    )
-                elif (stream_exc := stream_task.exception()) is not None:
-                    logger.error(
-                        "US realtime stream task failed (%r); keeping delayed poller alive",
-                        stream_exc,
-                        exc_info=stream_exc,
-                    )
-                active_delayed.update(realtime_symbols)
-                freshness.mark_delayed(realtime_symbols)
-
-            now_utc = clock().astimezone(UTC)
-            session = session_lookup(US_MARKET, now_utc)
-
-            if now_utc.weekday() < WEEKEND_START_WEEKDAY:
-                fx_slot = int(now_utc.timestamp()) // FX_POLL_INTERVAL_SECONDS
-                if fx_slot != last_fx_slot:
-                    last_fx_slot = fx_slot
-                    await _safe_poll_fx(poll_fx, now_utc)
-
-            delayed_outcome: PollOutcome | None = None
-            delayed_ran = False
-            poll_session = delayed_poll_session(session_lookup, US_MARKET, now_utc)
-            if poll_session is not None and now_utc.minute in DELAYED_POLL_MINUTES:
-                slot = (now_utc.year, now_utc.month, now_utc.day, now_utc.hour, now_utc.minute)
-                if slot != last_delayed_slot:
-                    last_delayed_slot = slot
-                    delayed_outcome = await _safe_poll_delayed(
-                        poll_delayed,
-                        now_utc,
-                        _delayed_poll_symbols(active_delayed, held_symbols, realtime_symbols),
-                    )
-                    delayed_ran = True
-
-            if prev_status == "degraded":
-                if session is None:
-                    prev_status = freshness.market_status(US_MARKET, now_utc)
-                    last_failed_recovery_at = None
-                else:
-                    recovered_ok = False
-                    if delayed_ran:
-                        recovered_ok = delayed_outcome is not None and delayed_outcome.status in (
-                            "success",
-                            "partial",
+            try:
+                if loop is None:
+                    loop = _UsIngestLoop(deps, active_delayed, _read_prev_status(valkey))
+                if stream_task is not None and stream_task.done() and not stream_handled:
+                    stream_handled = True
+                    if stream_task.cancelled():
+                        logger.warning(
+                            "US realtime stream task was cancelled; keeping delayed poller alive"
                         )
-                        if recovered_ok:
-                            last_failed_recovery_at = None
-                        elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at):
-                            last_failed_recovery_at = now_utc
-                    elif freshness.has_recent_ok(US_MARKET, now_utc, session.opens_at) and (
-                        last_failed_recovery_at is None
-                        or (now_utc - last_failed_recovery_at) >= RECOVERY_RETRY_INTERVAL
-                    ):
-                        # Back-fill missing 15m bars BEFORE clearing `degraded`, throttled on fail.
-                        backfill = await _safe_poll_delayed(
-                            poll_delayed,
-                            now_utc,
-                            _delayed_poll_symbols(active_delayed, held_symbols, realtime_symbols),
+                    elif (stream_exc := stream_task.exception()) is not None:
+                        logger.error(
+                            "US realtime stream task failed (%r); keeping delayed poller alive",
+                            stream_exc,
+                            exc_info=stream_exc,
                         )
-                        recovered_ok = backfill is not None and backfill.status in (
-                            "success",
-                            "partial",
-                        )
-                        last_failed_recovery_at = None if recovered_ok else now_utc
-                    if recovered_ok:
-                        new_status = freshness.market_status(US_MARKET, now_utc)
-                        if new_status == "open":
-                            _emit_switch(bus, DEGRADED_SOURCE_NAME, ALPACA_SOURCE_NAME, now_utc)
-                            prev_status = "open"
-                        else:
-                            prev_status = new_status
-                    else:
-                        # Keep `market:us:status` degraded until 15m backfill actually succeeds.
-                        valkey.set(market_status_key(US_MARKET), DEGRADED_SOURCE_NAME)
-            else:
-                last_failed_recovery_at = None
-                new_status = freshness.market_status(US_MARKET, now_utc)
-                if new_status == "degraded":
-                    _emit_switch(bus, ALPACA_SOURCE_NAME, DEGRADED_SOURCE_NAME, now_utc)
-                prev_status = new_status
-
+                    active_delayed.update(realtime_symbols)
+                    freshness.mark_delayed(realtime_symbols)
+                await loop.tick()
+                consecutive_errors = 0
+                # Measured after the work, so a slow tick does not push the next one a minute late.
+                delay_s = _next_sleep_s(clock().astimezone(UTC), tick_interval_s)
+            except Exception as exc:
+                # B6: a DB or Valkey blip costs one tick, not the process (and its IEX connection).
+                consecutive_errors += 1
+                delay_s = _error_backoff_s(consecutive_errors, tick_interval_s)
+                logger.error(
+                    "ingest-us tick failed (%d in a row), retrying in %.0f s: %r",
+                    consecutive_errors,
+                    delay_s,
+                    exc,
+                    exc_info=exc,
+                )
             ticks += 1
             if max_ticks is not None and ticks >= max_ticks:
                 break
-            await wait_or_stop(sleep, _next_sleep_s(now_utc, tick_interval_s), stop)
+            await wait_or_stop(sleep, delay_s, stop)
     finally:
         stream_stop.set()
         if stream_task is not None and not stream_task.done():
