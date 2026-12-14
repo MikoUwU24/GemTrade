@@ -19,6 +19,7 @@ from gemtrade_data.international.freshness import (
     MarketStatus,
     SessionLookup,
     SessionWindow,
+    is_in_session,
 )
 from gemtrade_data.international.symbols import US_MARKET
 from gemtrade_data.international.us_bars_repo import DelayedBarRow, SessionBarSummary
@@ -218,7 +219,9 @@ def _group_batches(
 ) -> list[tuple[datetime, list[str]]]:
     by_start: dict[datetime, list[str]] = {}
     for sym in symbols:
-        start = last_bars.get(sym, opens_at)
+        # A last bar from an earlier session would pull that evening's after-hours and this
+        # morning's pre-market bars (B3): never request before the session opens.
+        start = max(last_bars.get(sym, opens_at), opens_at)
         if start <= end:
             by_start.setdefault(start, []).append(sym)
     batches: list[tuple[datetime, list[str]]] = []
@@ -234,11 +237,13 @@ def _filter_closed_delayed(
     bars: Sequence[AlpacaBar],
     start_ts: datetime,
     cutoff: datetime,
+    session: SessionWindow,
 ) -> list[DelayedBarRow]:
+    """Closed regular-session bars only: start in `[opens_at, closes_at)`, end by `cutoff`."""
     rows: list[DelayedBarRow] = []
     for bar in bars:
         bar_ts = bar.ts.astimezone(UTC)
-        if bar_ts < start_ts:
+        if bar_ts < start_ts or not is_in_session(session, bar_ts):
             continue
         if bar_ts + BAR_INTERVAL > cutoff:
             continue
@@ -321,7 +326,7 @@ async def _poll_session_bars(
         eligible_by_sym: dict[str, list[DelayedBarRow]] = {}
         all_rows: list[DelayedBarRow] = []
         for sym in batch:
-            filtered = _filter_closed_delayed(sym, fetched.get(sym, ()), start_ts, cutoff)
+            filtered = _filter_closed_delayed(sym, fetched.get(sym, ()), start_ts, cutoff, session)
             eligible_by_sym[sym] = filtered
             all_rows.extend(filtered)
 

@@ -17,6 +17,7 @@ from gemtrade_data.international.alpaca_client import AlpacaBar
 from gemtrade_data.international.delayed_poller import (
     BARS_15M_STREAM,
     DelayedBarBus,
+    backfill_delayed_session,
     bar15_channel,
     floor_15,
     poll_delayed,
@@ -355,6 +356,91 @@ def test_poll_delayed_idempotent_and_resumes_from_last_bar_on_restart(
     starts_by_sym = {syms[0]: start for syms, _, start, _, _ in client2.calls}
     assert starts_by_sym["AAPL.US"] == bar_1500.ts.astimezone(UTC)
     assert starts_by_sym["BRK.B.US"] == OPENS_AT
+
+
+@pytest.mark.db
+@pytest.mark.redis
+def test_poll_delayed_first_poll_of_day_stores_no_extended_hours_bar(
+    db_conn: psycopg.Connection, valkey_us: redis.Redis
+) -> None:
+    """B3 (BR-174, BR-175): last stored bar is yesterday's 15:45 ET; SIP also returns yesterday's
+    after-hours and today's pre-market bars. Only `[opens_at, closes_at)` bars are stored."""
+    _seed_day_and_symbols(db_conn)
+    yesterday_1545 = datetime(2030, 1, 1, 15, 45, tzinfo=ET).astimezone(UTC)
+    db_conn.execute(
+        "INSERT INTO ohlcv_15m_delayed (symbol, ts, open, high, low, close, volume)"
+        " VALUES ('AAPL.US', %s, 33000, 33100, 32900, 33050, 700)",
+        (yesterday_1545,),
+    )
+    after_hours = AlpacaBar(datetime(2030, 1, 1, 16, 0, tzinfo=ET), 33050, 33060, 33000, 33010, 40)
+    pre_market_0800 = AlpacaBar(
+        datetime(2030, 1, 2, 8, 0, tzinfo=ET), 33500, 33600, 33400, 33550, 30
+    )
+    pre_market_0915 = AlpacaBar(
+        datetime(2030, 1, 2, 9, 15, tzinfo=ET), 33550, 33700, 33500, 33650, 60
+    )
+    regular_0930 = AlpacaBar(
+        datetime(2030, 1, 2, 9, 30, tzinfo=ET), 33650, 33800, 33600, 33750, 900
+    )
+    client = _RecordingClient(
+        {"AAPL.US": [after_hours, pre_market_0800, pre_market_0915, regular_0930]}
+    )
+
+    outcome = asyncio.run(
+        poll_delayed(
+            datetime(2030, 1, 2, 10, 1, tzinfo=ET),
+            client=client,
+            repo=UsBarsRepo(db_conn),
+            freshness=Freshness(valkey_us, conn=db_conn),
+            bus=valkey_us,
+            symbols=["AAPL.US"],
+        )
+    )
+
+    assert outcome.status == "success"
+    assert client.calls[0][2] == OPENS_AT
+    stored = db_conn.execute(
+        "SELECT ts FROM ohlcv_15m_delayed WHERE symbol = 'AAPL.US' ORDER BY ts"
+    ).fetchall()
+    assert [row[0] for row in stored] == [yesterday_1545, regular_0930.ts.astimezone(UTC)]
+    published = [json.loads(fields["b"])[0] for _, fields in valkey_us.xrange(BARS_15M_STREAM)]
+    assert published == [int(regular_0930.ts.timestamp() * 1000)]
+    assert db_conn.execute("SELECT ts FROM latest_prices WHERE symbol = 'AAPL.US'").fetchone() == (
+        regular_0930.ts.astimezone(UTC),
+    )
+
+
+@pytest.mark.db
+@pytest.mark.redis
+def test_backfill_delayed_session_keeps_only_regular_session_bars(
+    db_conn: psycopg.Connection, valkey_us: redis.Redis
+) -> None:
+    """B3: the nightly back-fill applies the same `[opens_at, closes_at)` bounds."""
+    _seed_day_and_symbols(db_conn)
+    pre_market = AlpacaBar(datetime(2030, 1, 2, 9, 15, tzinfo=ET), 33550, 33700, 33500, 33650, 60)
+    last_regular = AlpacaBar(
+        datetime(2030, 1, 2, 15, 45, tzinfo=ET), 34280, 34400, 34200, 34350, 800
+    )
+    after_hours = AlpacaBar(datetime(2030, 1, 2, 16, 0, tzinfo=ET), 34350, 34360, 34300, 34310, 50)
+    client = _RecordingClient({"AAPL.US": [pre_market, last_regular, after_hours]})
+
+    asyncio.run(
+        backfill_delayed_session(
+            SessionWindow(opens_at=OPENS_AT, closes_at=CLOSES_AT),
+            now=datetime(2030, 1, 3, 0, 30, tzinfo=UTC),
+            client=client,
+            repo=UsBarsRepo(db_conn),
+            freshness=Freshness(valkey_us, conn=db_conn),
+            bus=valkey_us,
+            symbols=["AAPL.US"],
+        )
+    )
+
+    assert client.calls[0][2] == OPENS_AT
+    stored = db_conn.execute(
+        "SELECT ts FROM ohlcv_15m_delayed WHERE symbol = 'AAPL.US' ORDER BY ts"
+    ).fetchall()
+    assert [row[0] for row in stored] == [last_regular.ts.astimezone(UTC)]
 
 
 @pytest.mark.db

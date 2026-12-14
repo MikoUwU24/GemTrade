@@ -43,6 +43,12 @@ class SessionWindow:
 SessionLookup = Callable[[str, datetime], SessionWindow | None]
 
 
+def is_in_session(session: SessionWindow, bar_start: datetime) -> bool:
+    """True when a bar starting at `bar_start` belongs to the regular session (B2, B3)."""
+    start_utc = bar_start.astimezone(UTC)
+    return session.opens_at.astimezone(UTC) <= start_utc < session.closes_at.astimezone(UTC)
+
+
 def fresh_key(sym: str) -> str:
     return f"fresh:{sym}"
 
