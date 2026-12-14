@@ -1,6 +1,6 @@
 # Conditional Orders, Event Calendar & PWA (merged spec + plan)
 
-**Status:** Built on `feat/s11` (2026-12-10), local commits only (not pushed). `F-26` 🟡 (base accounts only, futures deferred by R2), `F-24` ✅, `F-28` 🟡 (PWA part only; the rest of F-28 belongs to S14). `BR-128`, `BR-129`, `BR-135…139`, `BR-145` ✅. Production-like check: E2E through a local Caddy `edge` profile passed; whole-stack RAM measured (see Numbers). Verify against `packages/trading-store/src/{conditional-orders,place-base-order}.ts`, `apps/worker/src/matcher/conditional-trigger.ts`, `apps/api/src/calendar/`, `apps/web/public/sw.js` and `infra/Caddyfile` before relying on it.
+**Status:** Built on `feat/s11` (2026-12-10); merged to `main` via PR #37 (merge `01ac053`, 2026-12-10, all five CI jobs green). `F-26` 🟡 (base accounts only, futures deferred by R2), `F-24` ✅, `F-28` 🟡 (PWA part only; the rest of F-28 belongs to S14). `BR-128`, `BR-129`, `BR-135…139`, `BR-145` ✅. Production-like check: E2E through a local Caddy `edge` profile passed; whole-stack RAM measured (see Numbers). Verify against `packages/trading-store/src/{conditional-orders,place-base-order}.ts`, `apps/worker/src/matcher/conditional-trigger.ts`, `apps/api/src/calendar/`, `apps/web/public/sw.js` and `infra/Caddyfile` before relying on it.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-10-s11-conditional-calendar-pwa-design.md` (Rulings R1–R9)
@@ -112,4 +112,3 @@ E2E through the proxy (`pnpm e2e:edge`): 7/7. The run covers `edge.spec.ts` (Sec
 - Rest of F-28 (non-PWA UI utilities) — S14.
 - `db/schema.sql` was not regenerated (stale since S6, as in S7–S10).
 - Live Telegram / real Web Push delivery of `calendar_event` and `conditional_*` untested (same as F-13).
-- CI has not run the new `conditional`/`calendar`/`pwa` E2E yet (branch not pushed).
