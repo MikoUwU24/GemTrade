@@ -72,7 +72,9 @@ def side_coverage(ticks: Iterable[Tick]) -> set[Side]:
 
 US_TZ = ZoneInfo("America/New_York")
 US_SESSION_WINDOW = (datetime.time(9, 35), datetime.time(15, 55))
-US_WINDOW_TEXT = "09:35-15:55 ET (21:35-02:55 VN) on a US trading weekday"
+US_WINDOW_TEXT = (
+    "09:35-15:55 ET (winter 21:35-03:55 VN, summer 20:35-02:55 VN) on a US trading weekday"
+)
 
 
 def us_session_skip_reason(now: datetime.datetime) -> str | None:

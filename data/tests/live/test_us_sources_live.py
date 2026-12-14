@@ -37,6 +37,7 @@ pytestmark = pytest.mark.live
 
 HTTP_TIMEOUT_S = 30.0
 STREAM_SYMBOLS = ("AAPL.US", "MSFT.US")
+STREAM_HANDSHAKE_S = 15.0
 STREAM_WAIT_S = 180.0
 STREAM_BAR_FIELDS = frozenset("TSohlcvt")
 STREAM_TRADE_FIELDS = frozenset("TSpst")
@@ -125,8 +126,15 @@ async def _listen_for_first_bar(keys: AlpacaKeys) -> tuple[list[dict[str, object
     others: list[object] = []
     async with websockets.connect(ALPACA_IEX_STREAM_URL) as socket:
         # A bad key raises the stream auth error here, failing the test with a clear cause.
-        await stream._authenticate(socket)
-        await stream._subscribe(socket)
+        # Own timeout so a stuck handshake is not reported as "no bar within 180 s".
+        try:
+            async with asyncio.timeout(STREAM_HANDSHAKE_S):
+                await stream._authenticate(socket)
+                await stream._subscribe(socket)
+        except TimeoutError as exc:
+            raise AssertionError(
+                f"Alpaca IEX handshake got no answer within {STREAM_HANDSHAKE_S:.0f}s"
+            ) from exc
         async with asyncio.timeout(STREAM_WAIT_S):
             while not bars:
                 for frame in _decode_frames(await socket.recv()):
@@ -151,6 +159,7 @@ def test_alpaca_stream_authenticates_subscribes_and_delivers_a_bar(
         frame for frame in others if isinstance(frame, dict) and frame.get("T") == "subscription"
     ]
     print(f"first bar={bars[0]} control/trade frames before it={len(others)}")
+    assert acks, f"no subscription ack before the first bar; frames: {others}"
     for ack in acks:
         assert set(wanted) <= set(ack.get("bars", [])), f"bars subscription missing {wanted}: {ack}"
     bar = bars[0]

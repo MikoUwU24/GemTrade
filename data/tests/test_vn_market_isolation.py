@@ -19,11 +19,13 @@ import pytest
 import test_season_standings as season
 from conftest import (
     DEFAULT_TEST_DATABASE_URL,
+    SAFE_DATABASE_NAME,
     TRUNCATE_SQL,
     US_TEST_SYMBOL,
     RangedFakeSource,
     seed_us_symbol,
 )
+from psycopg.conninfo import conninfo_to_dict
 
 from gemtrade_data import cli
 from gemtrade_data.adapters.corporate_events import CorporateEventSource
@@ -114,7 +116,14 @@ def _clean_committed_inputs(db_conn: psycopg.Connection) -> Iterator[None]:
 
 
 def _test_db_url() -> str:
-    return os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    """The URL handed to the CLI and dbt, which DROP/TRUNCATE outside the guarded `db_conn`."""
+    url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    database_name = conninfo_to_dict(url).get("dbname")
+    if database_name != SAFE_DATABASE_NAME:
+        pytest.fail(
+            f"refusing to run against database {database_name!r}; expected {SAFE_DATABASE_NAME!r}"
+        )
+    return url
 
 
 def _settings(tmp_path: Path) -> Settings:
