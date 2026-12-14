@@ -14,7 +14,11 @@ import pytest
 from conftest import TRUNCATE_SQL
 
 from gemtrade_data.international.yahoo_client import YahooClient, parse_chart
-from gemtrade_data.jobs.us_corporate_actions import ingest_us_corporate_actions
+from gemtrade_data.jobs import us_daily as us_daily_module
+from gemtrade_data.jobs.us_corporate_actions import (
+    MissingRuleSetError,
+    ingest_us_corporate_actions,
+)
 from gemtrade_data.jobs.us_daily import sync_us_daily
 
 FIXTURES_DIR = Path(__file__).parent / "fixtures" / "yahoo"
@@ -198,3 +202,56 @@ def test_sub_cent_dividends_and_fractional_ratios_are_skipped_with_a_warning(
 
     assert db_conn.execute("SELECT count(*) FROM corporate_actions").fetchone() == (0,)
     assert "NVDA.US" in caplog.text
+
+
+def _sync_once(db_conn: psycopg.Connection, payload: dict[str, Any]) -> Any:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=payload)
+
+    with YahooClient(transport=httpx.MockTransport(handler)) as yahoo:
+        return sync_us_daily(
+            db_conn,
+            yahoo=yahoo,
+            now=datetime(2026, 12, 12, 0, 30, tzinfo=UTC),
+            sleep=lambda _s: None,
+        )
+
+
+@pytest.mark.db
+def test_missing_corporate_us_rule_set_fails_only_that_symbol_and_rolls_back_its_bars(
+    db_conn: psycopg.Connection,
+) -> None:
+    _seed(db_conn, "AAPL.US")
+    db_conn.execute("DELETE FROM market_rule_sets WHERE scope = 'CORPORATE_US'")
+    db_conn.commit()
+    try:
+        chart = parse_chart(_payload("chart_aapl_1d.json"))
+        with pytest.raises(MissingRuleSetError):
+            ingest_us_corporate_actions(db_conn, symbol="AAPL.US", chart=chart)
+        db_conn.rollback()
+        outcome = _sync_once(db_conn, _payload("chart_aapl_1d.json"))
+        assert outcome.status == "failed"
+        assert outcome.detail["symbols_failed"] == ["AAPL.US"]
+        assert db_conn.execute("SELECT count(*) FROM ohlcv_1d").fetchone() == (0,)
+    finally:
+        db_conn.rollback()
+        db_conn.execute(
+            "INSERT INTO market_rule_sets (scope, effective_from, params) VALUES"
+            " ('CORPORATE_US', '2000-01-01',"
+            ' \'{"cashPaymentFallbackDays": 7, "primarySource": "yahoo"}\')'
+        )
+        db_conn.commit()
+
+
+@pytest.mark.db
+def test_programming_errors_in_ingest_are_not_swallowed_as_symbol_failures(
+    db_conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(db_conn, "AAPL.US")
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise KeyError("bug")
+
+    monkeypatch.setattr(us_daily_module, "ingest_us_corporate_actions", broken)
+    with pytest.raises(KeyError):
+        _sync_once(db_conn, _payload("chart_aapl_1d.json"))

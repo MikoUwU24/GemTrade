@@ -104,94 +104,75 @@ export function stockDividendPostings(input: {
 
 const HALF_DIVISOR = 2;
 
-export interface SplitLot {
-  readonly availableOn: string;
-  readonly quantity: number;
-}
-
-export interface SplitHolding {
-  readonly available: number;
-  readonly pendingLots: readonly SplitLot[];
-}
-
 export interface SplitRatio {
   readonly ratioNumerator: number;
   readonly ratioDenominator: number;
 }
 
-export interface SplitSharesOutcome extends SplitHolding {
-  readonly wholeShares: number;
-  /** Fractional shares paid in cash, in minor units of the paying currency. */
+export interface SplitOutcome {
+  /** Signed whole-share change actually applied to the available bucket. */
+  readonly appliedDelta: number;
+  /** Reverse-split shares that could not be debited because they were no longer available. */
+  readonly shortfall: number;
+  /** Fractional share of the entitled quantity, paid in minor units of the paying currency. */
   readonly fractionalCash: number;
 }
 
-function scaleDown(quantity: number, ratio: SplitRatio): number {
-  return Math.floor(assertSafeInt(quantity * ratio.ratioNumerator, "splitScale") / ratio.ratioDenominator);
-}
-
 /**
- * Scale a holding by `numerator:denominator`. Each bucket is floored; the whole-share rounding
- * remainder lands in the available bucket so total whole shares equal floor(total * n / d).
- * The fractional share is paid in cash at `previousClose`, rounded half-up.
+ * Split outcome for the quantity held at the end of the session before the ex-date (`entitled`).
+ * The holder gets floor(entitled * n / d) - entitled whole shares; the fraction is paid in cash at
+ * `previousClose`, rounded half-up. A reverse split debits at most what is still available.
  */
-export function splitSharesOutcome(
-  input: SplitHolding & SplitRatio & { readonly previousClose: number | null },
-): SplitSharesOutcome {
-  const totalQuantity =
-    input.available + input.pendingLots.reduce((sum, lot) => sum + lot.quantity, 0);
-  const scaledTotal = assertSafeInt(totalQuantity * input.ratioNumerator, "splitScaleTotal");
-  const wholeShares = Math.floor(scaledTotal / input.ratioDenominator);
-  const fractionNumerator = scaledTotal % input.ratioDenominator;
-
-  const pendingLots = input.pendingLots.map((lot) => ({
-    availableOn: lot.availableOn,
-    quantity: scaleDown(lot.quantity, input),
-  }));
-  const scaledPending = pendingLots.reduce((sum, lot) => sum + lot.quantity, 0);
-  const available = wholeShares - scaledPending;
-
+export function splitOutcome(
+  input: SplitRatio & {
+    readonly entitled: number;
+    readonly available: number;
+    readonly previousClose: number | null;
+  },
+): SplitOutcome {
+  const scaled = assertSafeInt(input.entitled * input.ratioNumerator, "splitScale");
+  const delta = Math.floor(scaled / input.ratioDenominator) - input.entitled;
+  const appliedDelta = delta >= 0 ? delta : -Math.min(-delta, input.available);
+  const fractionNumerator = scaled % input.ratioDenominator;
   if (fractionNumerator === 0) {
-    return { available, pendingLots, wholeShares, fractionalCash: 0 };
+    return { appliedDelta, shortfall: delta - appliedDelta, fractionalCash: 0 };
   }
   if (input.previousClose === null) {
     throw new Error("A split leaves a fractional share but there is no previous close to pay it at");
   }
   const doubled = assertSafeInt(HALF_DIVISOR * fractionNumerator * input.previousClose, "splitFractionalCash");
   const fractionalCash = Math.floor((doubled + input.ratioDenominator) / (HALF_DIVISOR * input.ratioDenominator));
-  return { available, pendingLots, wholeShares, fractionalCash };
+  return { appliedDelta, shortfall: delta - appliedDelta, fractionalCash };
 }
 
-/** Per-share cost scales by d/n, so total cost basis is preserved apart from half-up rounding. */
-export function averageCostAfterSplit(input: SplitRatio & { readonly averageCost: number }): number {
-  const scaled = assertSafeInt(input.averageCost * input.ratioDenominator, "averageCostAfterSplit");
-  return Math.floor((scaled + Math.floor(input.ratioNumerator / HALF_DIVISOR)) / input.ratioNumerator);
+/** Total cost of the entitled shares is unchanged, spread over the resulting holding, half-up. */
+export function averageCostAfterSplit(input: {
+  readonly averageCost: number;
+  readonly entitled: number;
+  readonly resultingQuantity: number;
+}): number {
+  if (input.resultingQuantity <= 0) {
+    return input.averageCost;
+  }
+  const totalCost = assertSafeInt(input.averageCost * input.entitled, "averageCostAfterSplit");
+  return Math.floor((totalCost + Math.floor(input.resultingQuantity / HALF_DIVISOR)) / input.resultingQuantity);
 }
 
-/** Balanced postings that rescale a holding's buckets and pay the fractional share in cash. */
+/** Balanced postings that credit or debit the split delta in sec.available and pay the fraction in cash. */
 export function splitPostings(
-  input: SplitHolding &
-    SplitRatio & {
-      readonly accountId: string;
-      readonly symbol: string;
-      readonly previousClose: number | null;
-      readonly cashUnit: Currency;
-    },
+  input: SplitRatio & {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly entitled: number;
+    readonly available: number;
+    readonly previousClose: number | null;
+    readonly cashUnit: Currency;
+  },
 ): readonly PostingDraft[] {
-  const outcome = splitSharesOutcome(input);
-  const shareDeltas = [
-    { bucket: "sec.available" as const, availableOn: null, delta: outcome.available - input.available },
-    ...outcome.pendingLots.map((lot, index) => ({
-      bucket: "sec.pending" as const,
-      availableOn: lot.availableOn,
-      delta: lot.quantity - input.pendingLots[index]!.quantity,
-    })),
-  ];
-  const sharePostings = shareDeltas.flatMap(({ bucket, availableOn, delta }) => [
-    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.corporate" as const, unit: input.symbol, amount: -delta, availableOn: null },
-    { accountId: input.accountId, bucket, unit: input.symbol, amount: delta, availableOn },
-  ]);
+  const outcome = splitOutcome(input);
   return nonZeroPostings([
-    ...sharePostings,
+    { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.corporate", unit: input.symbol, amount: -outcome.appliedDelta, availableOn: null },
+    { accountId: input.accountId, bucket: "sec.available", unit: input.symbol, amount: outcome.appliedDelta, availableOn: null },
     ...cashDividendPostings({ accountId: input.accountId, amount: outcome.fractionalCash, cashUnit: input.cashUnit }),
   ]);
 }

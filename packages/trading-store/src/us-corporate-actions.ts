@@ -1,6 +1,6 @@
 import { MARKET_CURRENCY } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { averageCostAfterSplit, type RuleSet, splitPostings } from "@gemtrade/trading-core";
+import { averageCostAfterSplit, type RuleSet, splitOutcome, splitPostings } from "@gemtrade/trading-core";
 import { type Kysely, type Transaction } from "kysely";
 
 import { lockAccount } from "./accounts.js";
@@ -14,7 +14,6 @@ import { requireCashPerShare, requireRatio } from "./corporate-action-terms.js";
 import { closeOrder } from "./lifecycle.js";
 import { postJournal } from "./journal.js";
 import { lockOrder } from "./orders.js";
-import { listPendingLots } from "./settlement.js";
 
 const US_CASH_UNIT = MARKET_CURRENCY.us;
 const MS_PER_DAY = 86_400_000;
@@ -102,28 +101,37 @@ async function loadPreviousClose(
   return row?.close ?? null;
 }
 
-async function readSplitHolding(
+async function readCurrentPosition(
   trx: Transaction<DB>,
   input: { readonly accountId: string; readonly symbol: string },
 ) {
-  const position = await trx
+  return trx
     .selectFrom("positions")
-    .select(["qty_available", "qty_held", "avg_cost"])
+    .select(["qty_available", "qty_held", "qty_pending", "avg_cost"])
     .where("account_id", "=", input.accountId)
     .where("symbol", "=", input.symbol)
     .executeTakeFirst();
-  if (position === undefined) return null;
-  if (position.qty_held !== 0) {
-    throw new Error(
-      `Account ${input.accountId} still holds ${String(position.qty_held)} ${input.symbol} after cancelling its orders`,
-    );
-  }
-  const lots = (await listPendingLots(trx, input.accountId))
-    .filter((lot) => lot.symbol === input.symbol)
-    .map(({ availableOn, quantity }) => ({ availableOn, quantity }));
-  return { available: position.qty_available, pendingLots: lots, avgCost: position.avg_cost };
 }
 
+async function rebaseAverageCost(
+  trx: Transaction<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly entitled: number;
+    readonly resultingQuantity: number;
+    readonly averageCost: number;
+  },
+): Promise<void> {
+  await trx
+    .updateTable("positions")
+    .set({ avg_cost: averageCostAfterSplit(input) })
+    .where("account_id", "=", input.accountId)
+    .where("symbol", "=", input.symbol)
+    .execute();
+}
+
+/** The split is sized on the entitled quantity (end of the session before the ex-date), not on today's balance. */
 async function applySplitToAccount(
   db: Kysely<DB>,
   input: {
@@ -139,16 +147,14 @@ async function applySplitToAccount(
   const ratioInput = { ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator };
   return db.transaction().execute(async (trx) => {
     await lockAccount(trx, holding.accountId);
-    const current = await readSplitHolding(trx, { accountId: holding.accountId, symbol: action.symbol });
-    if (current === null) return false;
+    const current = await readCurrentPosition(trx, { accountId: holding.accountId, symbol: action.symbol });
+    const available = current?.qty_available ?? 0;
+    const splitInput = { entitled: holding.quantity, available, previousClose: input.previousClose, ...ratioInput };
     const postings = splitPostings({
       accountId: holding.accountId,
       symbol: action.symbol,
-      available: current.available,
-      pendingLots: current.pendingLots,
-      previousClose: input.previousClose,
       cashUnit: US_CASH_UNIT,
-      ...ratioInput,
+      ...splitInput,
     });
     if (postings.length === 0) return false;
     const posted = await postJournal(trx, {
@@ -161,13 +167,15 @@ async function applySplitToAccount(
       idempotencyKey: `ca:${String(action.id)}:${holding.accountId}`,
       postings,
     });
-    if (posted) {
-      await trx
-        .updateTable("positions")
-        .set({ avg_cost: averageCostAfterSplit({ averageCost: current.avgCost, ...ratioInput }) })
-        .where("account_id", "=", holding.accountId)
-        .where("symbol", "=", action.symbol)
-        .execute();
+    if (posted && current !== undefined) {
+      const { appliedDelta } = splitOutcome(splitInput);
+      await rebaseAverageCost(trx, {
+        accountId: holding.accountId,
+        symbol: action.symbol,
+        entitled: holding.quantity,
+        resultingQuantity: current.qty_available + current.qty_held + current.qty_pending + appliedDelta,
+        averageCost: current.avg_cost,
+      });
     }
     return posted;
   });

@@ -44,6 +44,10 @@ WHERE corporate_actions.applied_at IS NULL
 """
 
 
+class MissingRuleSetError(LookupError):
+    """No `CORPORATE_US` rule set is effective on the ex-date."""
+
+
 @dataclass(frozen=True, slots=True)
 class UsCorporateActionsOutcome:
     """Rows offered to the upsert and events skipped as unrepresentable."""
@@ -55,7 +59,7 @@ class UsCorporateActionsOutcome:
 def _payment_fallback_days(conn: psycopg.Connection, ex_date: date) -> int:
     row = conn.execute(_FALLBACK_DAYS_SQL, (_CORPORATE_US_SCOPE, ex_date)).fetchone()
     if row is None or row[0] is None:
-        raise LookupError(
+        raise MissingRuleSetError(
             f"no {_CORPORATE_US_SCOPE} rule set is effective on {ex_date.isoformat()}; "
             "seed market_rule_sets before ingesting US corporate actions"
         )

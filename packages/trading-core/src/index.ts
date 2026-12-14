@@ -17,8 +17,8 @@ export {
   averageCostAfterStockDividend,
   cashDividendAmount,
   cashDividendPostings,
+  splitOutcome,
   splitPostings,
-  type SplitLot,
   stockDividendPostings,
   stockDividendShares,
 } from "./corporate-actions.js";

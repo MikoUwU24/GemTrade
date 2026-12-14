@@ -43,10 +43,12 @@ const FOUR_TO_ONE: readonly [number, number] = [FOUR, ONE];
 const SPLIT_TEN_SHARES = 30;
 const SPLIT_TEN_AVG_COST = 10_000;
 const THREE_HALVES_SHARES = 4;
-const THREE_HALVES_AVG_COST = 66_667;
+const THREE_HALVES_AVG_COST = 75_000;
 const HALF_SHARE_CASH = 6_377;
 const LOT_QTY = TWO;
-const LOT_SPLIT_QTY = 8;
+const LOT_SPLIT_AVAILABLE = 6;
+const NINE_FOLD_DELTA = 27;
+const BUYER_QTY = 5;
 const HOLDER_QTY = 100;
 const FALLBACK_QTY = 10;
 const DAY_BEFORE_PAYMENT = "2030-03-17";
@@ -63,11 +65,12 @@ const SYM_LOT = `${PREFIX}X3.US`;
 const SYM_NO_CLOSE = `${PREFIX}X4.US`;
 const SYM_DIVIDEND = `${PREFIX}X5.US`;
 const SYM_FALLBACK = `${PREFIX}X6.US`;
+const SYM_EX_DATE_TRADES = `${PREFIX}X7.US`;
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -230,7 +233,7 @@ describe("US split (RF15, BR-194)", () => {
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 
-  it("scales unsettled lots against their own availableOn and keeps them settleable", async () => {
+  it("credits the delta of a still-unsettled entitled lot to available and leaves the lot settleable", async () => {
     const symbol = SYM_LOT;
     const { accountId } = await openAccount("split-lot");
     await giveShares({ accountId, symbol, qty: LOT_QTY, bucket: "sec.pending", availableOn: LOT_AVAILABLE_ON });
@@ -238,10 +241,37 @@ describe("US split (RF15, BR-194)", () => {
 
     await run(EX_DATE);
 
-    expect(await position(accountId, symbol)).toMatchObject({ qty_available: 0, qty_pending: LOT_SPLIT_QTY });
+    expect(await position(accountId, symbol)).toMatchObject({ qty_available: LOT_SPLIT_AVAILABLE, qty_pending: LOT_QTY });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 
+});
+
+describe("US split entitlement (RF15, BR-194)", () => {
+  it("pays the delta to a holder who sold on the ex-date and does not scale a buyer on the ex-date", async () => {
+    const symbol = SYM_EX_DATE_TRADES;
+    const seller = await openAccount("split-seller");
+    const buyer = await openAccount("split-buyer");
+    await giveShares({ accountId: seller.accountId, symbol, qty: THREE_SHARES, bucket: AVAILABLE });
+    await giveShares({ accountId: buyer.accountId, symbol, qty: BUYER_QTY, bucket: AVAILABLE, tradingDate: EX_DATE });
+    await post({
+      accountId: seller.accountId,
+      key: `sell-on-ex-${symbol}`,
+      tradingDate: EX_DATE,
+      postings: [
+        { accountId: seller.accountId, bucket: AVAILABLE, unit: symbol, amount: -THREE_SHARES, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: THREE_SHARES, availableOn: null },
+      ],
+    });
+    await addAction({ symbol, kind: "split", ratio: TEN_TO_ONE });
+
+    await run(EX_DATE);
+
+    expect((await position(seller.accountId, symbol)).qty_available).toBe(NINE_FOLD_DELTA);
+    expect((await position(buyer.accountId, symbol)).qty_available).toBe(BUYER_QTY);
+    expect(await reconcileAccount(db, seller.accountId)).toEqual([]);
+    expect(await reconcileAccount(db, buyer.accountId)).toEqual([]);
+  });
 });
 
 describe("US split failure (RF15)", () => {

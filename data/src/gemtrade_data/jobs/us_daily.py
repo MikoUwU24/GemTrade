@@ -35,7 +35,7 @@ from gemtrade_data.international.freshness import (
 from gemtrade_data.international.symbols import US_MARKET, to_yahoo
 from gemtrade_data.international.us_bars_repo import DelayedBarRow, SessionBarSummary, UsBarsRepo
 from gemtrade_data.international.yahoo_client import YAHOO_PACE_S, YahooChart
-from gemtrade_data.jobs.us_corporate_actions import ingest_us_corporate_actions
+from gemtrade_data.jobs.us_corporate_actions import MissingRuleSetError, ingest_us_corporate_actions
 
 logger = logging.getLogger(__name__)
 
@@ -394,7 +394,7 @@ def sync_us_daily(
             SourceUnavailable,
             SourceSymbolError,
             ValueError,
-            LookupError,
+            MissingRuleSetError,
             psycopg.Error,
         ) as exc:
             if not conn.autocommit:
