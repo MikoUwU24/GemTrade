@@ -54,7 +54,7 @@ export function useAccounts(enabled = true) {
  */
 const INTERNATIONAL_DETAIL_REFETCH_MS = 60_000;
 
-export function accountDetailRefetchInterval(query: {
+function accountDetailRefetchInterval(query: {
   readonly state: { readonly data?: AccountDetail };
 }): number | false {
   return query.state.data?.kind === "international" ? INTERNATIONAL_DETAIL_REFETCH_MS : false;
