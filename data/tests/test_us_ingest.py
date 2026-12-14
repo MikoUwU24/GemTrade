@@ -20,7 +20,14 @@ from gemtrade_data.international.us_ingest import (
     resolve_us_realtime_mode,
     run_us_ingest,
 )
-from gemtrade_data.marketdata.bus import SYS_CHANNEL, SYS_STATE_KEY, TickBus
+from gemtrade_data.marketdata.bus import (
+    SYS_CHANNEL,
+    SYS_STATE_KEY,
+    US_SYS_CHANNEL,
+    US_SYS_STATE_KEY,
+    MarketSysBus,
+    TickBus,
+)
 
 ET = ZoneInfo("America/New_York")
 
@@ -221,11 +228,16 @@ def test_us_ingest_degraded_transition_and_recovery_backfills_before_clearing(
     clock = FakeClock(datetime(2030, 1, 2, 10, 0, tzinfo=ET))
     freshness = Freshness(valkey_us, session_window=_session_2030_01_02)
     freshness.mark_success("AAPL.US", "delayed", datetime(2030, 1, 2, 10, 0, tzinfo=ET))
-    bus = TickBus(valkey_us)
+    bus = MarketSysBus(valkey_us, "us")
+    # The VN ingestor's state: a US switch must never overwrite it (R8, I2).
+    valkey_us.hset(SYS_STATE_KEY, mapping={"source": "dnse", "source_ts": 1})
 
     pubsub = valkey_us.pubsub()
-    pubsub.subscribe(SYS_CHANNEL)
+    pubsub.subscribe(US_SYS_CHANNEL)
     pubsub.get_message(timeout=2)
+    vn_pubsub = valkey_us.pubsub()
+    vn_pubsub.subscribe(SYS_CHANNEL)
+    vn_pubsub.get_message(timeout=2)
 
     backfill_status_at_call: list[str | None] = []
     outage_active = True
@@ -285,7 +297,9 @@ def test_us_ingest_degraded_transition_and_recovery_backfills_before_clearing(
     assert events[1].from_ == "degraded"
     assert events[1].to == "alpaca"
     assert valkey_us.get("market:us:status") == "open"
-    assert valkey_us.hget(SYS_STATE_KEY, "source") == "alpaca"
+    assert valkey_us.hget(US_SYS_STATE_KEY, "source") == "alpaca"
+    assert valkey_us.hgetall(SYS_STATE_KEY) == {"source": "dnse", "source_ts": "1"}
+    assert vn_pubsub.get_message(timeout=0.1) is None
 
 
 def test_us_ingest_stop_event_drains_stream_cleanly() -> None:
@@ -503,7 +517,10 @@ def test_cli_ingest_us_async_wires_real_fx_poller(monkeypatch: pytest.MonkeyPatc
         def close(self) -> None:
             return None
 
+    wired_buses: list[object] = []
+
     async def fake_run_us_ingest(**kwargs: Any) -> None:
+        wired_buses.append(kwargs["bus"])
         await kwargs["poll_fx"](datetime(2026, 12, 12, 0, 0, tzinfo=UTC))
 
     def handler(_request: Any) -> Any:
@@ -541,3 +558,5 @@ def test_cli_ingest_us_async_wires_real_fx_poller(monkeypatch: pytest.MonkeyPatc
     rc = asyncio.run(cli._run_ingest_us_async(settings, _FakeValkey(), "", "", False))  # type: ignore[arg-type]
     assert rc == cli.EXIT_SUCCESS
     assert len(upserted) == 3
+    assert len(wired_buses) == 1
+    assert isinstance(wired_buses[0], MarketSysBus)

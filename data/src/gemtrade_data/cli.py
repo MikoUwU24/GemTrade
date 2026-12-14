@@ -108,7 +108,7 @@ from gemtrade_data.jobs.us_daily import (
 from gemtrade_data.jobs.volume_profile import JOB_NAME as VOLUME_PROFILE_JOB_NAME
 from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.logging_setup import configure_logging
-from gemtrade_data.marketdata.bus import TickBus
+from gemtrade_data.marketdata.bus import MarketSysBus, TickBus
 from gemtrade_data.marketdata.clock import LiveClock, ReplayClock
 from gemtrade_data.marketdata.replay import (
     ALLOWED_SPEEDS,
@@ -940,7 +940,7 @@ async def _run_ingest_us_async(
                 poll_fx=run_fx,
                 session_lookup=us_repo.session_for,
                 freshness=freshness,
-                bus=TickBus(valkey),
+                bus=MarketSysBus(valkey, "us"),
                 valkey=valkey,
                 realtime_symbols=realtime_symbols,
                 delayed_symbols=delayed_only_symbols,
