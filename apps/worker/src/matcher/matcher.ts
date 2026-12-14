@@ -11,6 +11,7 @@ import {
   loadMarketSessionWindow,
   loadTradableInstrument,
   type LoadedInstrument,
+  type MarketSessionWindow,
 } from "@gemtrade/trading-store";
 import type { Redis } from "ioredis";
 
@@ -181,12 +182,23 @@ async function processUsBarEntry(
   const barTs = new Date(bar.startMs);
   await context.usSettlement.onMarketTime(barTs);
   const tradingDate = tradingDateOf(barTs, MARKET_TIME_ZONE.us);
+  const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate });
+  // R17 / C-F2: extended-hours bars never fill (nor trigger the last-bar expiry); the 15:30 and
+  // 15:45 delayed bars start before `closes_at`, so they still match when they arrive late (C1).
+  if (!isInUsSession(session, barTs)) {
+    context.runtime.log.debug({ symbol, barStartMs: bar.startMs, streamKind }, "US bar outside the regular session; skipping");
+    return;
+  }
   const orderIds = await listOpenOrderIds(context.runtime.db, { symbol, tradingDate });
   for (const orderId of orderIds) {
     await fillOrderOnBar(context, { orderId, bar, feed });
   }
   const barEnd = usBarEnd({ start: barTs, feed });
-  await expireUsOrdersAfterLastBar(context.runtime, { symbol, tradingDate, barEnd });
+  await expireUsOrdersAfterLastBar(context.runtime, { symbol, tradingDate, barEnd, session });
+}
+
+function isInUsSession(session: MarketSessionWindow | null, barStart: Date): session is MarketSessionWindow {
+  return session !== null && barStart >= session.opensAt && barStart < session.closesAt;
 }
 
 async function processBarEntry(

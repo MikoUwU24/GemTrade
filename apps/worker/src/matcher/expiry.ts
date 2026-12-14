@@ -169,9 +169,18 @@ export async function expireUsOrdersIfClosed(
  */
 export async function expireUsOrdersAfterLastBar(
   deps: MatcherDeps,
-  input: { readonly symbol: string; readonly tradingDate: string; readonly barEnd: Date },
+  input: {
+    readonly symbol: string;
+    readonly tradingDate: string;
+    readonly barEnd: Date;
+    /** The session of `tradingDate` when the caller already loaded it. */
+    readonly session?: MarketSessionWindow | null;
+  },
 ): Promise<number> {
-  const session = await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: input.tradingDate });
+  const session =
+    input.session === undefined
+      ? await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: input.tradingDate })
+      : input.session;
   if (session === null || input.barEnd.getTime() < session.closesAt.getTime()) return 0;
   let expired = 0;
   for (const orderId of await listOpenOrderIds(deps.db, { symbol: input.symbol, tradingDate: input.tradingDate })) {

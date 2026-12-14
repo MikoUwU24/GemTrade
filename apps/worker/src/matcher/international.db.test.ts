@@ -758,6 +758,37 @@ describe("US delayed orders in a degraded session (C1, BR-176, I3)", () => {
   });
 });
 
+const PLACED_15_10_ET = new Date("2026-11-23T20:10:00.000Z");
+const CLOSE_PLUS_60M = new Date("2026-11-23T22:00:00.000Z");
+const AFTER_HOURS_BAR_MS = CLOSE_PLUS_60M.getTime();
+
+describe("US bars outside the regular session never match (C-F2, B2, R17)", () => {
+  it("keeps an LO open through a degraded close when a 1m bar at close + 60 min touches its limit", async () => {
+    await redis.set(US_STATUS_KEY, "degraded");
+    await redis.set(US_LAST_OK_KEY, PLACED_15_10_ET.toISOString());
+    const accountId = await openTestIntlAccount("ah", PLACED_15_10_ET);
+    const placed = await placeUsOrder(db, {
+      accountId, symbol: REALTIME_SYMBOL, side: "buy", type: "LO",
+      quantity: SMALL_QTY, limitPrice: AAPL_LIMIT, placedAt: PLACED_15_10_ET,
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) return;
+
+    const matcher = await startDualStreamMatcher(() => CLOSE_PLUS_60M, EXPIRY_POLL_MS);
+    try {
+      await addStreamBar(matcher.stream1m, REALTIME_SYMBOL, [AFTER_HOURS_BAR_MS, AAPL_LIMIT, AAPL_HIGH, AAPL_TOUCH_LOW, AAPL_CLOSE, HIGH_VOLUME]);
+      await waitForStreamAck(matcher.stream1m, matcher.group1m, 1);
+    } finally {
+      await matcher.stop();
+    }
+
+    expect(await loadOrderFills(placed.order.id)).toEqual([]);
+    const order = await db.selectFrom("orders").select(["status", "filled_qty"]).where("id", "=", placed.order.id).executeTakeFirstOrThrow();
+    expect(order).toEqual({ status: "open", filled_qty: 0 });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
 describe("US periodic stale-order expiry across midnight ET / weekend", () => {
   it("expires a Friday US order when the live clock rolls into Saturday (session = null)", async () => {
     const accountId = await openTestIntlAccount("wknd", FRI_AFTERNOON_UTC);
