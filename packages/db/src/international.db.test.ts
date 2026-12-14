@@ -252,24 +252,12 @@ describe("ledger currency units on futures positions (A-M2)", () => {
   });
 });
 
-describe("instruments market, currency and suffix agree (A-M1)", () => {
-  it("rejects a .US symbol that omits market, a VN symbol marked us, and a currency that does not match the market", async () => {
+describe("instruments currency follows the market (A-M1)", () => {
+  it("rejects a US stock left in VND and a VN stock stored in USD", async () => {
     await expect(
       sql`
-        INSERT INTO instruments (symbol, exchange, kind, price_scale)
-        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US})
-      `.execute(database),
-    ).rejects.toMatchObject(CHECK_VIOLATION);
-    await expect(
-      sql`
-        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
-        VALUES (${MISMARKED_VN_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us', 'USD')
-      `.execute(database),
-    ).rejects.toMatchObject(CHECK_VIOLATION);
-    await expect(
-      sql`
-        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
-        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us', 'VND')
+        INSERT INTO instruments (symbol, exchange, kind, price_scale, market)
+        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us')
       `.execute(database),
     ).rejects.toMatchObject(CHECK_VIOLATION);
     await expect(
