@@ -98,7 +98,19 @@ def test_nav_row_converts_wallets_and_positions_at_utc_midnight_date(
     conn, user_id = intl_env
     seed_us_symbol(conn, trading_date=DAY_1)
     upsert_daily_bars(
-        conn, [DailyBar(US_TEST_SYMBOL, DAY_1, 18000, 18500, 17900, 18000, 500, "test")]
+        conn,
+        [
+            DailyBar(
+                US_TEST_SYMBOL,
+                DAY_1 - datetime.timedelta(days=1),
+                18000,
+                18500,
+                17900,
+                18000,
+                500,
+                "test",
+            )
+        ],
     )
     account = _account(conn, user_id)
     _wallet(conn, account, "USD", 100_000)
@@ -233,3 +245,37 @@ def test_vn_accounts_are_not_touched_and_date_guard_applies(
     assert _nav_rows(conn, vn) == []
     with pytest.raises(PortfolioNavDateError):
         compute_international_nav(conn, DAY_1)
+
+
+def test_snapshot_ignores_fx_ticks_and_bars_after_midnight_utc(
+    intl_env: tuple[psycopg.Connection, str],
+) -> None:
+    conn, user_id = intl_env
+    seed_us_symbol(conn, trading_date=DAY_1)
+    prior = DAY_1 - datetime.timedelta(days=1)
+    upsert_daily_bars(
+        conn,
+        [
+            DailyBar(US_TEST_SYMBOL, prior, 18000, 18000, 18000, 18000, 1, "test"),
+            DailyBar(US_TEST_SYMBOL, DAY_1, 99000, 99000, 99000, 99000, 1, "test"),
+        ],
+    )
+    account = _account(conn, user_id)
+    _wallet(conn, account, "EUR", 10_000)
+    conn.execute(
+        "INSERT INTO positions (account_id, symbol, qty_available, qty_held, qty_pending, avg_cost)"
+        " VALUES (%s, %s, 1, 0, 0, 100)",
+        (account, US_TEST_SYMBOL),
+    )
+    midnight = datetime.datetime.combine(DAY_1, datetime.time.min, tzinfo=datetime.UTC)
+    _fx(conn, "EURUSD", "1.20000000", midnight)  # exactly at 00:00 counts
+    _fx(conn, "EURUSD", "9.00000000", midnight + datetime.timedelta(minutes=30))
+    conn.commit()
+
+    compute_international_nav(conn, DAY_1)
+    first = _nav_rows(conn, account)
+    compute_international_nav(conn, DAY_1)
+
+    assert _nav_rows(conn, account) == first
+    assert first[0][2] == Decimal(12_000)
+    assert first[0][3] == Decimal(18_000)

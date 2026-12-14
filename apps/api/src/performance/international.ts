@@ -5,7 +5,7 @@ import {
   type PerformanceQuery,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { assertSafeInt, type FxRates, type NavPoint } from "@gemtrade/trading-core";
+import { assertSafeInt, type BenchmarkPoint, type FxRates, type NavPoint } from "@gemtrade/trading-core";
 import { readWallets } from "@gemtrade/trading-store";
 import type { FastifyBaseLogger } from "fastify";
 import { type Kysely, sql } from "kysely";
@@ -131,6 +131,35 @@ async function loadAllocation(
   };
 }
 
+/**
+ * BR-198: a NAV row dated D is the 00:00 UTC snapshot priced on the latest US session before D.
+ * Keeps one point per priced session (the first snapshot after it), folds the net flow of the
+ * dropped calendar-day rows into the next kept point, and pairs each kept point with the S&P 500
+ * close of that same session. Without any S&P bar the points are returned unfiltered.
+ */
+export function alignToUsSessions(
+  points: readonly NavPoint[],
+  bars: readonly BenchmarkPoint[],
+): { readonly points: NavPoint[]; readonly benchmark: BenchmarkPoint[] } {
+  if (bars.length === 0) return { points: [...points], benchmark: [] };
+  const kept: NavPoint[] = [];
+  const benchmark: BenchmarkPoint[] = [];
+  let lastSession: string | null = null;
+  let pendingFlow = 0;
+  for (const point of points) {
+    const bar = bars.findLast((candidate) => candidate.date < point.date);
+    if (bar === undefined || bar.date === lastSession) {
+      pendingFlow += point.netFlow;
+      continue;
+    }
+    lastSession = bar.date;
+    kept.push({ ...point, netFlow: point.netFlow + pendingFlow });
+    benchmark.push({ date: point.date, close: bar.close });
+    pendingFlow = 0;
+  }
+  return { points: kept, benchmark };
+}
+
 function dailyPnlUsdCents(points: readonly NavPoint[]): number | null {
   const last = points.at(-1);
   const previous = points.at(PREVIOUS_POINT_OFFSET);
@@ -144,6 +173,7 @@ export async function buildInternationalExtras(
     readonly userId: string;
     readonly accountId: string | undefined;
     readonly points: readonly NavPoint[];
+    readonly latestNavUsdCents: number | null;
     readonly log: AllocationLog;
   },
 ): Promise<PerformanceInternational> {
@@ -152,11 +182,10 @@ export async function buildInternationalExtras(
     accountId === null
       ? { byMarket: [], byCurrency: [] }
       : await loadAllocation(db, accountId, input.log);
-  const latest = input.points.at(-1);
   return {
     benchmarkSymbol: INTERNATIONAL_BENCHMARK_SYMBOL,
     benchmarkNote: INTERNATIONAL_BENCHMARK_NOTE,
-    navUsdCents: latest === undefined ? null : Math.round(latest.nav),
+    navUsdCents: input.latestNavUsdCents,
     dailyPnlUsdCents: dailyPnlUsdCents(input.points),
     allocationByMarket: allocation.byMarket,
     allocationByCurrency: allocation.byCurrency,

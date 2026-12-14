@@ -1,6 +1,8 @@
 """Nightly international account NAV in USD cents and TWR index (F-31, BR-192, BR-198).
 
-Rows are written with `currency = 'USD'` for the UTC date of the run. Money is kept in integer
+The row dated D is the snapshot at D 00:00:00 UTC: FX uses the latest rate with `ts <= D 00:00`
+and positions use the latest `ohlcv_1d` close with `date < D`, so a late rerun or backfill gives
+the identical row. Rows are written with `currency = 'USD'`. Money is kept in integer
 USD cents: wallets are converted with the latest `fx_rates` (exact Decimal math, ROUND_HALF_UP
 to cents) and positions are valued at the latest `ohlcv_1d` close (`price_scale` 2 = cents).
 FX exchanges (journals `fx_hold`/`fx_fill`/`fx_release`) only move money between wallets, so
@@ -77,7 +79,7 @@ ORDER BY p.account_id, p.symbol
 _LATEST_FX_SQL = """
 SELECT DISTINCT ON (pair) pair, rate
 FROM public.fx_rates
-WHERE ts < %s
+WHERE ts <= %s
 ORDER BY pair, ts DESC
 """
 
@@ -148,9 +150,7 @@ def _load_positions(conn: psycopg.Connection, account_ids: list[str]) -> dict[st
 
 
 def _load_latest_fx(conn: psycopg.Connection, nav_date: datetime.date) -> dict[str, Decimal]:
-    day_end = datetime.datetime.combine(
-        nav_date + datetime.timedelta(days=1), datetime.time.min, tzinfo=datetime.UTC
-    )
+    day_end = datetime.datetime.combine(nav_date, datetime.time.min, tzinfo=datetime.UTC)
     return {
         str(pair): Decimal(rate)
         for pair, rate in conn.execute(_LATEST_FX_SQL, (day_end,)).fetchall()
@@ -221,7 +221,7 @@ def compute_international_nav(conn: psycopg.Connection, nav_date: datetime.date)
     positions = _load_positions(conn, ids)
     rates = _load_latest_fx(conn, nav_date)
     symbols = {pos.symbol for items in positions.values() for pos in items}
-    closes = _load_latest_closes(conn, symbols, nav_date)
+    closes = _load_latest_closes(conn, symbols, nav_date - datetime.timedelta(days=1))
     prior_navs = _load_prior_navs(conn, ids, nav_date)
 
     rows: list[_NavRow] = []

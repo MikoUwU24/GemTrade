@@ -42,6 +42,13 @@ const INTL_CASH_VALUE = 150_000;
 const INTL_USD_ALLOCATION = 300_000;
 const INTL_EUR_ALLOCATION = 50_000;
 const INTL_BENCHMARK_DAY2 = 102;
+const WEEKEND_PORTFOLIO_SAT = 101;
+const WEEKEND_BENCHMARK_TUE = 104;
+const WK_NAV_FRI = 1_000_000;
+const WK_NAV_WEEKEND = 1_010_000;
+const WEEKEND_BENCHMARK = [BASE_NORMALIZED, INTL_BENCHMARK_DAY2, WEEKEND_BENCHMARK_TUE];
+const WEEKEND_LATEST_NAV = 1_030_000;
+const WEEKEND_TUE_PNL = 20_000;
 const INTL_PORTFOLIO_DAY2 = 110;
 const PRECISION_DIGITS = 6;
 
@@ -204,6 +211,18 @@ async function getPerformance(queryString: string, cookie?: string) {
   });
 }
 
+async function insertUsBars(
+  bars: readonly { readonly symbol: string; readonly date: string; readonly close: number }[],
+): Promise<void> {
+  for (const bar of bars) {
+    await sql`
+      INSERT INTO ohlcv_1d (symbol, date, open, high, low, close, volume, source)
+      VALUES (${bar.symbol}, ${bar.date}::date, ${bar.close}, ${bar.close}, ${bar.close}, ${bar.close}, 1, 'test')
+      ON CONFLICT (symbol, date) DO UPDATE SET close = EXCLUDED.close
+    `.execute(db);
+  }
+}
+
 async function seedUsMarketData(): Promise<void> {
   await sql`
     INSERT INTO instruments (symbol, exchange, name, kind, price_scale, status, market, currency)
@@ -216,13 +235,7 @@ async function seedUsMarketData(): Promise<void> {
     { symbol: SP500_SYMBOL, date: DATE.jun04, close: 510_000 },
     { symbol: US_TEST_SYMBOL, date: DATE.jun04, close: 20_000 },
   ];
-  for (const bar of bars) {
-    await sql`
-      INSERT INTO ohlcv_1d (symbol, date, open, high, low, close, volume, source)
-      VALUES (${bar.symbol}, ${bar.date}::date, ${bar.close}, ${bar.close}, ${bar.close}, ${bar.close}, 1, 'test')
-      ON CONFLICT (symbol, date) DO UPDATE SET close = EXCLUDED.close
-    `.execute(db);
-  }
+  await insertUsBars(bars);
   await sql`INSERT INTO fx_rates (pair, ts, rate, source) VALUES ('EURUSD', ${FX_TEST_TS}::timestamptz, 1.25, 'test')
             ON CONFLICT (pair, ts) DO UPDATE SET rate = EXCLUDED.rate`.execute(db);
 }
@@ -618,8 +631,8 @@ async function seedInternationalAccount(userId: string): Promise<string> {
   await seedUsMarketData();
   const accountId = await createAccount({ userId, kind: "international" });
   await insertNavRows([
-    { accountId, date: DATE.jun03, nav: INTL_NAV_START, netFlow: INTL_NAV_START, twrIndex: 1, currency: "USD" },
-    { accountId, date: DATE.jun04, nav: INTL_NAV_END, netFlow: 0, twrIndex: 1.1, currency: "USD" },
+    { accountId, date: DATE.jun04, nav: INTL_NAV_START, netFlow: INTL_NAV_START, twrIndex: 1, currency: "USD" },
+    { accountId, date: DATE.jun05, nav: INTL_NAV_END, netFlow: 0, twrIndex: 1.1, currency: "USD" },
   ]);
   await db
     .insertInto("wallet_balances")
@@ -652,7 +665,8 @@ describe("GET /performance international account (BR-198)", () => {
     expect(response.statusCode).toBe(HTTP.ok);
     const body = response.json<PerformanceResult>();
     expect(body.currency).toBe("USD");
-    expect(body.series.map((point) => point.date)).toEqual([DATE.jun03, DATE.jun04]);
+    // Row D is priced on the latest US session before D: Jun 4 -> Jun 3 bar, Jun 5 -> Jun 4 bar.
+    expect(body.series.map((point) => point.date)).toEqual([DATE.jun04, DATE.jun05]);
     expect(body.series[0]?.benchmark).toBe(BASE_NORMALIZED);
     expect(body.series[1]?.benchmark).toBeCloseTo(INTL_BENCHMARK_DAY2, PRECISION_DIGITS);
     expect(body.series[1]?.portfolio).toBeCloseTo(INTL_PORTFOLIO_DAY2, PRECISION_DIGITS);
@@ -678,6 +692,43 @@ describe("GET /performance international account (BR-198)", () => {
     ]);
   });
 
+});
+
+describe("GET /performance international sessions", () => {
+  it("keeps one point per US session across a weekend with no zero-return days", async () => {
+    await seedUsMarketData();
+    await insertUsBars([
+      { symbol: SP500_SYMBOL, date: "2030-06-06", close: 500_000 },
+      { symbol: SP500_SYMBOL, date: "2030-06-07", close: 510_000 },
+      { symbol: SP500_SYMBOL, date: "2030-06-10", close: 520_000 },
+    ]);
+    const user = await createUser("perf-intl-weekend", true);
+    const accountId = await createAccount({ userId: user.id, kind: "international" });
+    const nav = (date: string, value: number, netFlow = 0) => ({
+      accountId,
+      date,
+      nav: value,
+      netFlow,
+      twrIndex: 1,
+      currency: "USD",
+    });
+    await insertNavRows([
+      nav("2030-06-07", WK_NAV_FRI, WK_NAV_FRI),
+      nav("2030-06-08", WK_NAV_WEEKEND),
+      nav("2030-06-09", WK_NAV_WEEKEND),
+      nav("2030-06-10", WK_NAV_WEEKEND),
+      nav("2030-06-11", WEEKEND_LATEST_NAV),
+    ]);
+
+    const response = await getPerformance("account=international&range=all", user.cookie);
+
+    const body = response.json<PerformanceResult>();
+    expect(body.series.map((point) => point.date)).toEqual(["2030-06-07", "2030-06-08", "2030-06-11"]);
+    expect(body.series.map((point) => point.benchmark)).toEqual(WEEKEND_BENCHMARK);
+    expect(body.series[1]?.portfolio).toBeCloseTo(WEEKEND_PORTFOLIO_SAT, PRECISION_DIGITS);
+    expect(body.international?.navUsdCents).toBe(WEEKEND_LATEST_NAV);
+    expect(body.international?.dailyPnlUsdCents).toBe(WEEKEND_TUE_PNL);
+  });
 });
 
 describe("GET /performance international scope", () => {
