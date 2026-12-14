@@ -103,6 +103,7 @@ export function stockDividendPostings(input: {
 }
 
 const HALF_DIVISOR = 2;
+const HALF_DIVISOR_BIG = BigInt(HALF_DIVISOR);
 
 export interface SplitRatio {
   readonly ratioNumerator: number;
@@ -146,28 +147,31 @@ export function splitOutcome(
 }
 
 /**
- * Per-share cost divides by the ratio; the cashed-out fraction is a sale and takes its share of
- * cost basis with it: fractionCost = half-up(averageCost * remainder / numerator), where
- * remainder / denominator is the fractional share. New average = half-up(remaining cost / quantity after).
+ * Average cost after a split. Entitled shares still held (h = min(entitled, quantityBefore)) plus the
+ * applied whole-share delta are priced at the split-adjusted cost avg * d / n; every other share keeps
+ * the old average. new_avg = half-up((o * avg * n + max(0, h + delta) * avg * d) / (n * quantityAfter)),
+ * in BigInt so large positions cannot lose precision. The result is never negative.
  */
 export function averageCostAfterSplit(
   input: SplitRatio & {
     readonly averageCost: number;
     readonly quantityBefore: number;
     readonly entitled: number;
-    readonly quantityAfter: number;
+    readonly appliedDelta: number;
   },
 ): number {
-  if (input.quantityAfter <= 0) {
+  const quantityAfter = input.quantityBefore + input.appliedDelta;
+  if (quantityAfter <= 0) {
     return input.averageCost;
   }
-  const remainder = (input.entitled * input.ratioNumerator) % input.ratioDenominator;
-  const fractionCost = Math.floor(
-    (assertSafeInt(HALF_DIVISOR * input.averageCost * remainder, "splitFractionCost") + input.ratioNumerator) /
-      (HALF_DIVISOR * input.ratioNumerator),
-  );
-  const remainingCost = assertSafeInt(input.averageCost * input.quantityBefore, "averageCostAfterSplit") - fractionCost;
-  return Math.floor((remainingCost + Math.floor(input.quantityAfter / HALF_DIVISOR)) / input.quantityAfter);
+  const entitledHeld = Math.min(input.entitled, input.quantityBefore);
+  const others = BigInt(input.quantityBefore - entitledHeld);
+  const adjusted = BigInt(Math.max(0, entitledHeld + input.appliedDelta));
+  const average = BigInt(input.averageCost);
+  const numerator = others * average * BigInt(input.ratioNumerator) + adjusted * average * BigInt(input.ratioDenominator);
+  const denominator = BigInt(input.ratioNumerator) * BigInt(quantityAfter);
+  const rounded = (HALF_DIVISOR_BIG * numerator + denominator) / (HALF_DIVISOR_BIG * denominator);
+  return assertSafeInt(Number(rounded), "averageCostAfterSplit");
 }
 
 /** Balanced postings that credit or debit the split delta in sec.available and pay the fraction in cash. */

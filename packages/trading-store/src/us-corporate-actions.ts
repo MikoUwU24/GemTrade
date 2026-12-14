@@ -130,7 +130,7 @@ async function rebaseAverageCost(
     readonly averageCost: number;
     readonly quantityBefore: number;
     readonly entitled: number;
-    readonly quantityAfter: number;
+    readonly appliedDelta: number;
     readonly ratioNumerator: number;
     readonly ratioDenominator: number;
   },
@@ -184,7 +184,7 @@ async function applySplitToAccount(
         averageCost: current.avg_cost,
         quantityBefore,
         entitled: holding.quantity,
-        quantityAfter: quantityBefore + appliedDelta,
+        appliedDelta,
         ...ratioInput,
       });
     }

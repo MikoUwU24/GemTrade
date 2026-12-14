@@ -76,11 +76,12 @@ const SYM_FALLBACK = `${PREFIX}X6.US`;
 const SYM_EX_DATE_TRADES = `${PREFIX}X7.US`;
 const SYM_MIXED = `${PREFIX}X8.US`;
 const SYM_REVERSE = `${PREFIX}X9.US`;
+const SYM_SOLD_ALL_FRACTION = `${PREFIX}XA.US`;
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -277,7 +278,7 @@ describe("US split entitlement (RF15, BR-194)", () => {
 
     await run(EX_DATE);
 
-    expect((await position(seller.accountId, symbol)).qty_available).toBe(NINE_FOLD_DELTA);
+    expect(await position(seller.accountId, symbol)).toMatchObject({ qty_available: NINE_FOLD_DELTA, avg_cost: SPLIT_TEN_AVG_COST });
     expect((await position(buyer.accountId, symbol)).qty_available).toBe(BUYER_QTY);
     expect(await reconcileAccount(db, seller.accountId)).toEqual([]);
     expect(await reconcileAccount(db, buyer.accountId)).toEqual([]);
@@ -296,6 +297,34 @@ describe("US split cost basis (RF15)", () => {
     await run(EX_DATE);
 
     expect(await position(accountId, symbol)).toMatchObject({ qty_available: MIXED_SHARES, avg_cost: MIXED_AVG_COST });
+  });
+
+});
+
+describe("US split after the entitled shares were sold (RF15)", () => {
+  it("keeps a positive average cost and marks the action applied when all entitled shares were sold (3:2)", async () => {
+    const symbol = SYM_SOLD_ALL_FRACTION;
+    const { accountId } = await openAccount("split-sold-all");
+    await giveShares({ accountId, symbol, qty: THREE_SHARES, bucket: AVAILABLE });
+    await post({
+      accountId,
+      key: `sell-all-${symbol}`,
+      tradingDate: EX_DATE,
+      postings: [
+        { accountId, bucket: AVAILABLE, unit: symbol, amount: -THREE_SHARES, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: THREE_SHARES, availableOn: null },
+      ],
+    });
+    await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
+    await addAction({ symbol, kind: "split", ratio: THREE_HALVES });
+
+    const result = await run(EX_DATE);
+
+    expect(result.actionsFailed).toEqual([]);
+    expect(await position(accountId, symbol)).toMatchObject({ qty_available: ONE, avg_cost: THREE_HALVES_AVG_COST });
+    const row = await db.selectFrom("corporate_actions").select("applied_at").where("symbol", "=", symbol).executeTakeFirstOrThrow();
+    expect(row.applied_at).not.toBeNull();
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 
   it("reports the shortfall of a reverse split when the entitled shares were already sold", async () => {

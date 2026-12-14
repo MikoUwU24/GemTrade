@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import costCases from "./split-cost-cases.json" with { type: "json" };
+
 import { averageCostAfterSplit, splitOutcome, splitPostings } from "./corporate-actions.js";
 import { isBalanced } from "./ledger.js";
 
@@ -9,7 +11,6 @@ const CLOSE_CENTS = 12_753;
 const ONE = 1;
 const TWO = 2;
 const THREE = 3;
-const FOUR = 4;
 const TEN = 10;
 const NINE_SHARES_DELTA = 27;
 const HALF_SHARE_CASH = 6377;
@@ -20,17 +21,10 @@ const REVERSE_FRACTION_CASH = 1_000;
 const REVERSE_CLOSE = 2_000;
 const FIVE_LEFT = 5;
 const MISSING_DEBIT = -9;
-const ZERO = 0;
 const TWENTY = 20;
 const EIGHTEEN_DEBIT = -18;
 const FOURTEEN_DEBIT = -14;
 const AVG_COST_CENTS = 100_000;
-const TEN_TO_ONE_COST = 10_000;
-const THREE_HALVES_COST = 66_667;
-const THIRTY = 30;
-const FIVE = 5;
-const SIX = 6;
-const MIXED_COST = 77_778;
 
 describe("splitOutcome", () => {
   it("credits 27 whole shares for 3 entitled shares on 10:1 with no fraction", () => {
@@ -67,26 +61,40 @@ describe("splitOutcome", () => {
   });
 });
 
+interface CostCase {
+  readonly name: string;
+  readonly n: number;
+  readonly d: number;
+  readonly entitled: number;
+  readonly before: number;
+  readonly delta: number;
+  readonly avg: number;
+  readonly after: number;
+  readonly expected: number;
+}
+
 describe("averageCostAfterSplit", () => {
-  const base = { averageCost: AVG_COST_CENTS, quantityBefore: THREE, entitled: THREE };
-
-  it("divides the cost by the ratio when there is no fraction (10:1 gives 10,000)", () => {
-    expect(averageCostAfterSplit({ ...base, ratioNumerator: TEN, ratioDenominator: ONE, quantityAfter: THIRTY })).toBe(TEN_TO_ONE_COST);
-  });
-
-  it("takes the cashed-out fraction's cost out of the basis (3:2 on 3 gives 66,667)", () => {
-    expect(averageCostAfterSplit({ ...base, ratioNumerator: THREE, ratioDenominator: TWO, quantityAfter: FOUR })).toBe(THREE_HALVES_COST);
-  });
-
-  it("keeps the full cost of post-split shares bought before the apply, minus only the fraction cost", () => {
-    // 3 entitled + 2 bought post-split at cost 100,000 each (avg 100,000 over 5): total 500,000 - 33,333; 4 + 2 shares.
+  it.each(costCases as CostCase[])("$name gives $after shares at $expected", (row) => {
+    expect(row.before + row.delta).toBe(row.after);
     expect(
-      averageCostAfterSplit({ ...base, quantityBefore: FIVE, ratioNumerator: THREE, ratioDenominator: TWO, quantityAfter: SIX }),
-    ).toBe(MIXED_COST);
+      averageCostAfterSplit({
+        averageCost: row.avg,
+        quantityBefore: row.before,
+        entitled: row.entitled,
+        appliedDelta: row.delta,
+        ratioNumerator: row.n,
+        ratioDenominator: row.d,
+      }),
+    ).toBe(row.expected);
   });
 
   it("leaves the cost alone when nothing remains", () => {
-    expect(averageCostAfterSplit({ ...base, ratioNumerator: TEN, ratioDenominator: ONE, quantityAfter: ZERO })).toBe(AVG_COST_CENTS);
+    expect(
+      averageCostAfterSplit({
+        averageCost: AVG_COST_CENTS, quantityBefore: THREE, entitled: THREE, appliedDelta: -THREE,
+        ratioNumerator: ONE, ratioDenominator: TEN,
+      }),
+    ).toBe(AVG_COST_CENTS);
   });
 });
 
