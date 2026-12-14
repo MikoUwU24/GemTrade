@@ -44,6 +44,7 @@ from gemtrade_data.international.us_ingest import (
     resolve_us_realtime_mode,
     run_us_ingest,
 )
+from gemtrade_data.international.us_replay import load_fixture, replay_us
 from gemtrade_data.international.yahoo_client import AsyncYahooClient, YahooClient
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
@@ -345,6 +346,19 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "--us-realtime",
         action="store_true",
         help="enable Alpaca IEX WebSocket stream for the 30 US_REALTIME symbols",
+    )
+
+    replay_us_parser = commands.add_parser(
+        "replay-us",
+        help="replay a recorded US session fixture into the streams ingest-us writes (demo, E2E)",
+    )
+    replay_us_parser.add_argument(
+        "--fixture", type=Path, required=True, help="JSON file with bars_1m, bars_15m, fx_rates"
+    )
+    replay_us_parser.add_argument(
+        "--valkey-only",
+        action="store_true",
+        help="skip Postgres (ohlcv_1m, ohlcv_15m_delayed, fx_rates); write Valkey only",
     )
 
     process = commands.add_parser(
@@ -962,6 +976,43 @@ def _run_ingest_us(args: argparse.Namespace) -> int:
         return EXIT_SUCCESS
     finally:
         valkey.close()
+
+
+def _run_replay_us(args: argparse.Namespace) -> int:
+    configure_logging()
+    fixture = load_fixture(args.fixture)
+    valkey = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    freshness = Freshness(valkey)
+    try:
+        if args.valkey_only:
+            report = replay_us(fixture, valkey=valkey, freshness=freshness)
+        else:
+            settings = Settings.from_env()
+            bars_1m_store = PgRealtimeBarsStore(connect=lambda: connect(settings, autocommit=True))
+            us_repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
+            fx_repo = FxRatesRepo(connect=lambda: connect(settings, autocommit=True))
+            try:
+                report = replay_us(
+                    fixture,
+                    valkey=valkey,
+                    freshness=freshness,
+                    bars_1m_store=bars_1m_store,
+                    delayed_store=us_repo,
+                    fx_store=fx_repo,
+                )
+            finally:
+                bars_1m_store.close()
+                us_repo.close()
+                fx_repo.close()
+    finally:
+        valkey.close()
+    print(
+        f"replayed {report.bars_1m} 1m bars, {report.bars_15m} 15m bars, "
+        f"{report.fx_rates} FX rates from {args.fixture}"
+    )
+    return EXIT_SUCCESS
 
 
 def _run_process(args: argparse.Namespace) -> int:
@@ -1582,6 +1633,12 @@ def main(
             return _run_ingest_us(args)
         except Exception as exc:
             print(f"ingest-us failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "replay-us":
+        try:
+            return _run_replay_us(args)
+        except Exception as exc:
+            print(f"replay-us failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     if args.command == "archive":
         try:

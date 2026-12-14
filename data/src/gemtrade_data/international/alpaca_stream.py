@@ -183,6 +183,42 @@ def _raise_if_oom(exc: redis.ResponseError, stream: str) -> None:
         ) from exc
 
 
+def publish_1m_bars(
+    valkey: redis.Redis,
+    rows: Sequence[Bar1mRow],
+    *,
+    stream: str = BARS_STREAM,
+    maxlen: int = BARS_STREAM_MAXLEN,
+    approximate: bool = True,
+) -> None:
+    """Write closed 1m bars to the matcher stream, `bar1m:{sym}` and the `bar:{sym}:1m` channel.
+
+    Shared by the live IEX stream and the `replay-us` demo so both emit identical payloads.
+    """
+    pipe = valkey.pipeline(transaction=True)
+    for row in rows:
+        bar_1m = Bar1m(_to_ms(row.ts), row.open, row.high, row.low, row.close, row.volume)
+        payload = bar_event(row.symbol, bar_1m, closed=True).model_dump_json()
+        pipe.xadd(
+            stream,
+            {
+                "v": "1",
+                "sym": row.symbol,
+                "b": json.dumps(list(bar_1m.as_tuple())),
+                "closed": "true",
+            },
+            maxlen=maxlen,
+            approximate=approximate,
+        )
+        pipe.hset(f"bar1m:{row.symbol}", JSON_FIELD, payload)
+        pipe.publish(bar_channel(row.symbol), payload)
+    try:
+        pipe.execute()
+    except redis.ResponseError as exc:
+        _raise_if_oom(exc, stream)
+        raise
+
+
 def _default_connect(url: str) -> AbstractAsyncContextManager[Any]:
     return websockets.connect(url)
 
@@ -476,29 +512,13 @@ class AlpacaIexStream:
     def _publish_1m_bars(self, rows: Sequence[Bar1mRow], now_utc: datetime) -> None:
         if not rows:
             return
-        pipe = self._valkey.pipeline(transaction=True)
-        for row in rows:
-            start_ms = _to_ms(row.ts)
-            bar_1m = Bar1m(start_ms, row.open, row.high, row.low, row.close, row.volume)
-            payload = bar_event(row.symbol, bar_1m, closed=True).model_dump_json()
-            pipe.xadd(
-                self._options.bars_stream,
-                {
-                    "v": "1",
-                    "sym": row.symbol,
-                    "b": json.dumps(list(bar_1m.as_tuple())),
-                    "closed": "true",
-                },
-                maxlen=self._options.bars_stream_maxlen,
-                approximate=self._options.approximate_trim,
-            )
-            pipe.hset(f"bar1m:{row.symbol}", JSON_FIELD, payload)
-            pipe.publish(bar_channel(row.symbol), payload)
-        try:
-            pipe.execute()
-        except redis.ResponseError as exc:
-            _raise_if_oom(exc, self._options.bars_stream)
-            raise
+        publish_1m_bars(
+            self._valkey,
+            rows,
+            stream=self._options.bars_stream,
+            maxlen=self._options.bars_stream_maxlen,
+            approximate=self._options.approximate_trim,
+        )
         for row in rows:
             self._mark_realtime(row.symbol, row.ts + timedelta(minutes=1), now_utc)
 
