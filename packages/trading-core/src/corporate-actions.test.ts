@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import costCases from "./split-cost-cases.json" with { type: "json" };
 
-import { averageCostAfterSplit, splitOutcome, splitPostings } from "./corporate-actions.js";
+import { averageCostAfterSplit, cashDividendAmount, splitOutcome, splitPostings } from "./corporate-actions.js";
 import { isBalanced } from "./ledger.js";
 
 const ACCOUNT = "11111111-1111-4111-8111-111111111111";
@@ -120,5 +120,36 @@ describe("splitPostings", () => {
     expect(postings.filter((posting) => posting.accountId === ACCOUNT)).toEqual([
       { accountId: ACCOUNT, bucket: "sec.available", unit: SYMBOL, amount: EIGHTEEN_DEBIT, availableOn: null },
     ]);
+  });
+});
+
+const RATE_0_2675_USD_1E4 = 2675;
+const RATE_0_2625_USD_1E4 = 2625;
+const US_RATE_SCALE = 2;
+const EIGHTY_CENTS = 80;
+const THOUSAND_SHARES = 1000;
+const TWO_HUNDRED_SIXTY_TWO_FIFTY = 26_250;
+const VND_PER_SHARE = 1_500;
+const VND_TOTAL = 4_500;
+const ONE_RATE_UNIT = 1;
+const NINETY_NINE = 99;
+
+describe("cashDividendAmount with a scaled US rate (I5)", () => {
+  it("pays floor(qty x rate_1e4 / 100) cents: 0.2675 USD x 3 shares = 0.8025 -> 80 cents", () => {
+    expect(cashDividendAmount({ quantity: THREE, cashPerShare: RATE_0_2675_USD_1E4, cashPerShareScale: US_RATE_SCALE })).toBe(
+      EIGHTY_CENTS,
+    );
+  });
+
+  it("does not round the rate per share first: 0.2625 USD x 1,000 shares = 262.50 USD", () => {
+    expect(
+      cashDividendAmount({ quantity: THOUSAND_SHARES, cashPerShare: RATE_0_2625_USD_1E4, cashPerShareScale: US_RATE_SCALE }),
+    ).toBe(TWO_HUNDRED_SIXTY_TWO_FIFTY);
+  });
+
+  it("floors a sub-cent total to zero and leaves unscaled VND unchanged", () => {
+    expect(cashDividendAmount({ quantity: NINETY_NINE, cashPerShare: ONE_RATE_UNIT, cashPerShareScale: US_RATE_SCALE })).toBe(0);
+    expect(cashDividendAmount({ quantity: THREE, cashPerShare: VND_PER_SHARE })).toBe(VND_TOTAL);
+    expect(cashDividendAmount({ quantity: THREE, cashPerShare: VND_PER_SHARE, cashPerShareScale: 0 })).toBe(VND_TOTAL);
   });
 });

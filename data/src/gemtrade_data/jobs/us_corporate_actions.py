@@ -6,7 +6,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, Decimal
 
 import psycopg
 
@@ -15,7 +15,10 @@ from gemtrade_data.international.yahoo_client import YahooChart, YahooDividend, 
 logger = logging.getLogger(__name__)
 
 YAHOO_CORPORATE_SOURCE = "yahoo"
-_CENTS_PER_DOLLAR = Decimal(100)
+# I5 (owner ruling 2026-12-14): the per-share rate is stored in 1/10,000 USD, i.e. cents x 10^2,
+# and each holding is paid floor(qty x rate / 100) cents by the worker.
+_RATE_UNITS_PER_DOLLAR = Decimal(10_000)
+US_DIVIDEND_RATE_SCALE = 2
 _CORPORATE_US_SCOPE = "CORPORATE_US"
 
 _FALLBACK_DAYS_SQL = """
@@ -30,12 +33,13 @@ LIMIT 1
 _UPSERT_SQL = """
 INSERT INTO corporate_actions (
     symbol, kind, ex_date, payment_date,
-    cash_per_share, ratio_numerator, ratio_denominator, status, source
+    cash_per_share, cash_per_share_scale, ratio_numerator, ratio_denominator, status, source
 )
-VALUES (%s, %s, %s, %s, %s, %s, %s, 'single_source', 'yahoo')
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'single_source', 'yahoo')
 ON CONFLICT (symbol, kind_class, ex_date) DO UPDATE SET
     payment_date = EXCLUDED.payment_date,
     cash_per_share = EXCLUDED.cash_per_share,
+    cash_per_share_scale = EXCLUDED.cash_per_share_scale,
     ratio_numerator = EXCLUDED.ratio_numerator,
     ratio_denominator = EXCLUDED.ratio_denominator,
     reconciled_at = now()
@@ -66,9 +70,9 @@ def _payment_fallback_days(conn: psycopg.Connection, ex_date: date) -> int:
     return int(row[0])
 
 
-def dividend_cents(amount: Decimal) -> int:
-    """Yahoo dollars to integer cents, half-up (never a float)."""
-    return int((amount * _CENTS_PER_DOLLAR).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+def dividend_rate_1e4(amount: Decimal) -> int:
+    """Yahoo dollars (already `Decimal(str(x))`) to 1/10,000 USD, rounded toward zero."""
+    return int((amount * _RATE_UNITS_PER_DOLLAR).quantize(Decimal(1), rounding=ROUND_DOWN))
 
 
 def _whole_ratio(split: YahooSplit) -> tuple[int, int] | None:
@@ -84,10 +88,10 @@ def _whole_ratio(split: YahooSplit) -> tuple[int, int] | None:
 
 
 def _write_dividend(conn: psycopg.Connection, symbol: str, dividend: YahooDividend) -> bool:
-    cents = dividend_cents(dividend.amount)
-    if cents <= 0:
+    rate = dividend_rate_1e4(dividend.amount)
+    if rate <= 0:
         logger.warning(
-            "skipping Yahoo dividend for %s on %s: %s USD is below one cent",
+            "skipping Yahoo dividend for %s on %s: %s USD is below 1/10,000 USD",
             symbol,
             dividend.ex_date.isoformat(),
             dividend.amount,
@@ -96,7 +100,16 @@ def _write_dividend(conn: psycopg.Connection, symbol: str, dividend: YahooDivide
     payment_date = dividend.ex_date + timedelta(days=_payment_fallback_days(conn, dividend.ex_date))
     conn.execute(
         _UPSERT_SQL,
-        (symbol, "cash_dividend", dividend.ex_date, payment_date, cents, None, None),
+        (
+            symbol,
+            "cash_dividend",
+            dividend.ex_date,
+            payment_date,
+            rate,
+            US_DIVIDEND_RATE_SCALE,
+            None,
+            None,
+        ),
     )
     return True
 
@@ -114,7 +127,7 @@ def _write_split(conn: psycopg.Connection, symbol: str, split: YahooSplit) -> bo
         return False
     conn.execute(
         _UPSERT_SQL,
-        (symbol, "split", split.ex_date, None, None, ratio[0], ratio[1]),
+        (symbol, "split", split.ex_date, None, None, 0, ratio[0], ratio[1]),
     )
     return True
 

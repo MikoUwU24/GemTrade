@@ -91,6 +91,7 @@ export async function applyCashActionToAccount(
   const amount = cashDividendAmount({
     quantity: holding.quantity,
     cashPerShare: requireCashPerShare(action),
+    cashPerShareScale: action.cash_per_share_scale,
   });
   const postings = cashDividendPostings({ accountId: holding.accountId, amount, cashUnit });
   if (postings.length === 0) return false;

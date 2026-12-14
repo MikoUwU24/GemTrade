@@ -211,6 +211,7 @@ export interface CorporateActionObservations {
 export interface CorporateActions {
   applied_at: Timestamp | null;
   cash_per_share: number | null;
+  cash_per_share_scale: Generated<number>;
   created_at: Generated<Timestamp>;
   ex_date: string;
   id: Generated<number>;

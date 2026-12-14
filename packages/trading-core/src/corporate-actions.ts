@@ -4,15 +4,27 @@ import { nextAverageCost } from "./average-cost.js";
 import { nonZeroPostings, type PostingDraft, SYSTEM_ACCOUNT_ID, VN_CASH_UNIT } from "./ledger.js";
 import { assertSafeInt } from "./money.js";
 
-/** Gross dividend in the minor unit of the paying currency. */
+const DECIMAL_BASE = 10n;
+
+/**
+ * Gross dividend in the minor unit of the paying currency. `cashPerShare` is in that minor unit
+ * times 10^`cashPerShareScale` (0 for VND; 2 for US rates in 1/10,000 USD), and the product is
+ * floored per holding so a sub-cent remainder is never paid (never in the holder's favour).
+ */
 export function cashDividendAmount(input: {
   readonly quantity: number;
   readonly cashPerShare: number;
+  readonly cashPerShareScale?: number;
 }): number {
   if (input.quantity <= 0 || input.cashPerShare <= 0) {
     return 0;
   }
-  return assertSafeInt(input.quantity * input.cashPerShare, "cashDividendAmount");
+  const scale = input.cashPerShareScale ?? 0;
+  if (scale === 0) {
+    return assertSafeInt(input.quantity * input.cashPerShare, "cashDividendAmount");
+  }
+  const scaled = (BigInt(input.quantity) * BigInt(input.cashPerShare)) / DECIMAL_BASE ** BigInt(scale);
+  return assertSafeInt(Number(scaled), "cashDividendAmount");
 }
 
 /** Compute new shares from a stock dividend or bonus issue, floored to whole shares. */

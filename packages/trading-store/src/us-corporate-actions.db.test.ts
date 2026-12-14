@@ -29,6 +29,9 @@ const AVG_COST = 100_000;
 const PREV_CLOSE = 12_753;
 const FUTURE_CLOSE = 99_999;
 const DIVIDEND_CENTS = 27;
+const DIVIDEND_RATE_SCALE = 2;
+const DIVIDEND_RATE_1E4 = 2675; // 0.2675 USD in 1/10,000 USD
+const FLOORED_PAYOUT_CENTS = 80; // floor(3 x 2675 / 100) = floor(80.25)
 const BUY_HOLD = 20_000;
 const SELL_QTY = 1;
 const THREE_SHARES = 3;
@@ -77,11 +80,12 @@ const SYM_EX_DATE_TRADES = `${PREFIX}X7.US`;
 const SYM_MIXED = `${PREFIX}X8.US`;
 const SYM_REVERSE = `${PREFIX}X9.US`;
 const SYM_SOLD_ALL_FRACTION = `${PREFIX}XA.US`;
+const SYM_SUB_CENT_RATE = `${PREFIX}XB.US`;
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION, SYM_SUB_CENT_RATE]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -183,11 +187,13 @@ async function seedClose(symbol: string, date: string, close: number): Promise<v
 async function addAction(row: {
   readonly symbol: string; readonly kind: "split" | typeof CASH_DIVIDEND; readonly exDate?: string;
   readonly ratio?: readonly [number, number]; readonly cents?: number; readonly paymentDate?: string | null;
+  readonly scale?: number;
 }): Promise<void> {
   await db.insertInto("corporate_actions").values({
     symbol: row.symbol, kind: row.kind, ex_date: row.exDate ?? EX_DATE, status: "single_source", source: "yahoo",
     ratio_numerator: row.ratio?.[0] ?? null, ratio_denominator: row.ratio?.[1] ?? null,
     cash_per_share: row.cents ?? null, payment_date: row.paymentDate ?? null,
+    ...(row.scale === undefined ? {} : { cash_per_share_scale: row.scale }),
   }).execute();
 }
 
@@ -389,6 +395,21 @@ describe("US cash dividend (BR-195)", () => {
 
     expect(await run(PAY_DATE)).toMatchObject({ actionsApplied: 0, journalsPosted: 0 });
     expect((await usdWallet(holder.accountId)).available).toBe(INITIAL_USD + HOLDER_QTY * DIVIDEND_CENTS);
+  });
+
+  it("pays floor(qty x rate / 100) cents for a rate in 1/10,000 USD: 0.2675 x 3 shares is 80 cents, once (I5)", async () => {
+    const symbol = SYM_SUB_CENT_RATE;
+    const { accountId } = await openAccount("div-sub-cent");
+    await giveShares({ accountId, symbol, qty: THREE_SHARES, bucket: AVAILABLE });
+    await addAction({
+      symbol, kind: CASH_DIVIDEND, cents: DIVIDEND_RATE_1E4, scale: DIVIDEND_RATE_SCALE, paymentDate: PAY_DATE,
+    });
+
+    expect(await run(PAY_DATE)).toMatchObject({ actionsApplied: 1, journalsPosted: 1 });
+    expect((await usdWallet(accountId)).available).toBe(INITIAL_USD + FLOORED_PAYOUT_CENTS);
+    expect(await run(PAY_DATE)).toMatchObject({ actionsApplied: 0, journalsPosted: 0 });
+    expect((await usdWallet(accountId)).available).toBe(INITIAL_USD + FLOORED_PAYOUT_CENTS);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 
   it("falls back to ex-date plus 7 calendar days when payment_date is null", async () => {
