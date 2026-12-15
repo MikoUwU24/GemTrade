@@ -1,14 +1,15 @@
-import type { Order, OrderReplaceBody } from "@gemtrade/contracts";
+import type { Order, OrderReplaceBody, OrderSide } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { orderRequestFingerprint, tradingDateOf } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout, closeOrder, findOrderByClientId, lockAccount, lockAccountOrder,
-  placeBaseOrderInTx, reparentConditionalOrders, type OrderRow,
+  type LockedAccount, type OrderRow, placeBaseOrderInTx, type PlaceBaseOrderResult,
+  placeFuturesOrderInTx, reparentConditionalOrders,
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
 import { ProblemError } from "../problem.js";
-import { loadOrderContext } from "./place-order.js";
+import { loadOrderContext, prefetchAccountMarks } from "./place-order.js";
 import { publishOrderChanged, publishOrderPlaced } from "./publish.js";
 import type { TradingDeps } from "./trading-deps.js";
 import { toOrderDto } from "./views.js";
@@ -17,6 +18,7 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_SERVICE_UNAVAILABLE = 503;
+const UNSUPPORTED_REPLACE_MESSAGE = "Drag-to-reprice is not available on international accounts; cancel and place a new order.";
 
 interface ReplaceRequest {
   readonly accountId: string;
@@ -53,6 +55,43 @@ function assertReplaceable(old: OrderRow): void {
   }
 }
 
+async function placeReplacement(
+  trx: Transaction<DB>,
+  input: {
+    readonly deps: TradingDeps;
+    readonly account: LockedAccount;
+    readonly old: OrderRow;
+    readonly body: OrderReplaceBody;
+    readonly fingerprint: string;
+    readonly now: Date;
+    readonly tradingDate: string;
+  },
+): Promise<PlaceBaseOrderResult> {
+  const { deps, account, old, body, fingerprint, now, tradingDate } = input;
+  const accountKind = account.kind === "derivatives" ? "derivatives" : "base";
+  const context = await loadOrderContext(deps, {
+    symbol: old.symbol, tradingDate, accountKind, unresolvedAlias: false, now,
+  });
+  if (context.kind !== "vn") {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_REPLACE_UNSUPPORTED", UNSUPPORTED_REPLACE_MESSAGE);
+  }
+  const draft = {
+    clientOrderId: body.clientOrderId,
+    side: old.side as OrderSide,
+    type: "LO" as const,
+    quantity: old.qty,
+    limitPrice: body.limitPrice,
+  };
+  if (account.kind === "derivatives") {
+    // Marks are read after the account lock so the margin check sees the positions the cancel left behind.
+    const marks = await prefetchAccountMarks(deps, { accountId: account.id, accountKind: "derivatives", tradingDate });
+    return placeFuturesOrderInTx(trx, {
+      account, draft, context, fingerprint, now, tradingDate, marks, requestedSymbol: old.requested_symbol, origin: "user",
+    });
+  }
+  return placeBaseOrderInTx(trx, { account, draft, context, fingerprint, now, tradingDate, origin: "user" });
+}
+
 export async function replaceOrder(
   deps: TradingDeps, request: ReplaceRequest,
 ): Promise<{ readonly order: Order; readonly created: boolean }> {
@@ -60,8 +99,8 @@ export async function replaceOrder(
   const tradingDate = tradingDateOf(now);
   const outcome = await deps.db.transaction().execute(async (trx) => {
     const account = await lockAccountOrThrow(trx, request.accountId);
-    if (account.kind !== "base") {
-      throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_REPLACE_UNSUPPORTED", "Drag-to-reprice is available on base accounts only; cancel and place a new futures order.");
+    if (account.kind !== "base" && account.kind !== "derivatives") {
+      throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_REPLACE_UNSUPPORTED", UNSUPPORTED_REPLACE_MESSAGE);
     }
     const old = await lockAccountOrder(trx, { accountId: account.id, orderId: request.orderId });
     if (old === undefined) throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", `Order ${request.orderId} not found.`);
@@ -75,17 +114,8 @@ export async function replaceOrder(
     }
     assertReplaceable(old);
     const cancelled = await closeOrder(trx, { order: old, status: "cancelled", now });
-    const context = await loadOrderContext(deps, {
-      symbol: old.symbol, tradingDate, accountKind: "base", unresolvedAlias: false, now,
-    });
-    if (context.kind !== "vn") {
-      throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_REPLACE_UNSUPPORTED", "Drag-to-reprice is available on base accounts only.");
-    }
-    const placed = await placeBaseOrderInTx(trx, {
-      account, draft: {
-        clientOrderId: request.body.clientOrderId, side: old.side as "buy" | "sell", type: "LO",
-        quantity: old.qty, limitPrice: request.body.limitPrice,
-      }, context, fingerprint, now, tradingDate, origin: "user",
+    const placed = await placeReplacement(trx, {
+      deps, account, old, body: request.body, fingerprint, now, tradingDate,
     });
     if (!placed.ok) throw new ProblemError(placed.status, placed.code, placed.detail);
     await reparentConditionalOrders(trx, { fromOrderId: old.id, toOrderId: placed.order.id, now });

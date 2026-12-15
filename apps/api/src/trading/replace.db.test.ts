@@ -1,7 +1,15 @@
 import { randomUUID } from "node:crypto";
 
 import { closeDb, createDb } from "@gemtrade/db";
-import { createTestInstrument, createVerifiedTestUser, deleteTestInstruments, deleteTestUsers, ensurePersonalAccounts } from "@gemtrade/trading-store";
+import {
+  createTestFutureContract,
+  createTestInstrument,
+  createVerifiedTestUser,
+  deleteTestInstruments,
+  deleteTestUsers,
+  ensurePersonalAccounts,
+  seedTestFuturesPosition,
+} from "@gemtrade/trading-store";
 import type { FastifyInstance } from "fastify";
 import { Redis } from "ioredis";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -16,15 +24,28 @@ const TEST_VALKEY_DB = 15;
 const APP_ORIGIN = "http://app.test";
 const DOMAIN = "replace-s13.example";
 const SYMBOL = "REP1";
+const FUT_SYMBOL = "REPF1";
 const PREFIX = "REP";
 const DATE = "2030-03-04";
+const FUT_LAST_TRADING_DATE = "2030-03-21";
 const NOW = new Date("2030-03-04T03:05:30.000Z");
 const QTY = 100;
 const LARGE_QTY = 22_000;
+const FUT_MARGIN_QTY = 22;
 const ORIGINAL_PRICE = 45_000;
 const LOWER_PRICE = 44_900;
 const HIGH_PRICE = 48_000;
 const BAD_TICK_PRICE = 44_910;
+const FUT_REF_PRICE = 13_000;
+const FUT_CEIL_PRICE = 13_910;
+const FUT_FLOOR_PRICE = 12_090;
+const FUT_LOWER_PRICE = 12_950;
+const FUT_OVER_MARGIN_PRICE = 13_500;
+const FUT_STOP_PRICE = 13_200;
+const FUT_STOP_MOVED_PRICE = 13_300;
+const FUT_TAKE_PRICE = 12_800;
+const FUT_CROSSED_STOP_PRICE = 12_700;
+const INTL_TEST_PRICE = 10_000;
 const PARTIAL_QTY = 50;
 const ORIGINAL_TRIGGER = 44_000;
 const TWO_ORDERS = 2;
@@ -43,8 +64,21 @@ async function user(name: string) {
   return { ...accounts, userId, cookie: `gt_session=${token}` };
 }
 
-function call(path: string, cookie: string, body: object) {
-  return app.inject({ method: "POST", url: `${API_PREFIX}${path}`, headers: { cookie, origin: APP_ORIGIN }, payload: body });
+function call(path: string, cookie: string, body?: object) {
+  return app.inject({
+    method: "POST",
+    url: `${API_PREFIX}${path}`,
+    headers: { cookie, origin: APP_ORIGIN },
+    ...(body === undefined ? {} : { payload: body }),
+  });
+}
+
+async function placeFutures(accountId: string, cookie: string, input: { readonly clientOrderId: string; readonly quantity: number; readonly limitPrice: number }) {
+  const response = await call(`/accounts/${accountId}/orders`, cookie, {
+    clientOrderId: input.clientOrderId, symbol: FUT_SYMBOL, side: "buy", type: "LO", quantity: input.quantity, limitPrice: input.limitPrice,
+  });
+  expect(response.statusCode).toBe(HTTP.created);
+  return (response.json() as { id: string }).id;
 }
 
 async function place(accountId: string, cookie: string, input: { readonly clientOrderId: string; readonly quantity?: number }) {
@@ -71,7 +105,11 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
-  await db.insertInto("reference_prices").values({ symbol: SYMBOL, trading_date: DATE, ref: ORIGINAL_PRICE, ceil: 48_150, floor: 41_850, source: "test" }).execute();
+  await createTestFutureContract(db, { symbol: FUT_SYMBOL, lastTradingDate: FUT_LAST_TRADING_DATE });
+  await db.insertInto("reference_prices").values([
+    { symbol: SYMBOL, trading_date: DATE, ref: ORIGINAL_PRICE, ceil: 48_150, floor: 41_850, source: "test" },
+    { symbol: FUT_SYMBOL, trading_date: DATE, ref: FUT_REF_PRICE, ceil: FUT_CEIL_PRICE, floor: FUT_FLOOR_PRICE, source: "test" },
+  ]).execute();
   const clock = new FakeClock(NOW);
   app = buildApp({ db, redis, subscriber: inertSubscriber(), mailer: new FakeMailer(), clock: () => clock.now(), marketClock: () => clock.now(), appOrigin: APP_ORIGIN });
   await app.ready();
@@ -79,7 +117,13 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await redis.flushdb();
-  await redis.hset("sys:state", "phase:HOSE", JSON.stringify({ phase: "CONT", ts: NOW.getTime() }));
+  await redis.hset(
+    "sys:state",
+    "phase:HOSE",
+    JSON.stringify({ phase: "CONT", ts: NOW.getTime() }),
+    "phase:DERIVATIVES",
+    JSON.stringify({ phase: "CONT", ts: NOW.getTime() }),
+  );
 });
 
 afterAll(async () => {
@@ -190,13 +234,6 @@ describe("POST order replace replay and access", () => {
     expect(reused.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
   });
 
-  it("derivatives account returns ORDER_REPLACE_UNSUPPORTED", async () => {
-    const owner = await user("derivatives");
-    const response = await replace(owner.derivatives.id, randomUUID(), { cookie: owner.cookie, limitPrice: LOWER_PRICE, clientOrderId: "deriv-new" });
-    expect(response.statusCode).toBe(HTTP.unprocessable);
-    expect(response.json()).toMatchObject({ code: "ORDER_REPLACE_UNSUPPORTED" });
-  });
-
   it("another user's order is not found", async () => {
     const owner = await user("private-owner");
     const other = await user("private-other");
@@ -243,5 +280,59 @@ describe("POST conditional replace", () => {
     expect(response.json()).toMatchObject({ code: "CONDITIONAL_NOT_ACTIVE" });
     const saved = await db.selectFrom("conditional_orders").select("trigger_price").where("id", "=", row.id).executeTakeFirstOrThrow();
     expect(saved.trigger_price).toBe(ORIGINAL_TRIGGER);
+  });
+});
+
+describe("POST order replace on a derivatives account (FR4, BR-116)", () => {
+  it("cancels the open futures LO and places the new price in one step", async () => {
+    const owner = await user("fut-drag");
+    const oldId = await placeFutures(owner.derivatives.id, owner.cookie, { clientOrderId: "fd-1", quantity: 1, limitPrice: FUT_REF_PRICE });
+    const response = await replace(owner.derivatives.id, oldId, { cookie: owner.cookie, limitPrice: FUT_LOWER_PRICE, clientOrderId: "fd-2" });
+    expect(response.statusCode).toBe(HTTP.created);
+    expect((await orderState(oldId)).status).toBe("cancelled");
+    expect(response.json()).toMatchObject({ symbol: FUT_SYMBOL, limitPrice: FUT_LOWER_PRICE, status: "open" });
+  });
+
+  it("FRF5: a new price that needs more margin than is free answers 422 and keeps the old order open", async () => {
+    const owner = await user("fut-drag-margin");
+    const oldId = await placeFutures(owner.derivatives.id, owner.cookie, { clientOrderId: "fdm-1", quantity: FUT_MARGIN_QTY, limitPrice: FUT_REF_PRICE });
+    const response = await replace(owner.derivatives.id, oldId, { cookie: owner.cookie, limitPrice: FUT_OVER_MARGIN_PRICE, clientOrderId: "fdm-2" });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.json()).toMatchObject({ code: "ORDER_MARGIN_INSUFFICIENT" });
+    expect(await orderState(oldId)).toMatchObject({ status: "open", limit_price: FUT_REF_PRICE });
+  });
+
+  it("international accounts still answer ORDER_REPLACE_UNSUPPORTED", async () => {
+    const owner = await user("intl-drag");
+    const opened = await call("/trading/accounts/international", owner.cookie);
+    expect(opened.statusCode).toBe(HTTP.created);
+    const intlId = (opened.json() as { account: { id: string } }).account.id;
+    const response = await replace(intlId, randomUUID(), { cookie: owner.cookie, limitPrice: INTL_TEST_PRICE, clientOrderId: "intl-new" });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.json()).toMatchObject({ code: "ORDER_REPLACE_UNSUPPORTED" });
+  });
+});
+
+describe("POST conditional replace on a derivatives account (FR4)", () => {
+  it("moves a short's buy stop-loss trigger and validates OCO order by side", async () => {
+    const owner = await user("fut-cond-drag");
+    await seedTestFuturesPosition(db, {
+      accountId: owner.derivatives.id, symbol: FUT_SYMBOL, side: "sell", quantity: 1, price: FUT_REF_PRICE, tradingDate: DATE, occurredAt: NOW,
+    });
+    const created = await call(`/accounts/${owner.derivatives.id}/conditional-orders`, owner.cookie, {
+      clientRequestId: "fcd-1",
+      symbol: FUT_SYMBOL,
+      quantity: 1,
+      stopLoss: { triggerPrice: FUT_STOP_PRICE, orderType: "MKT" },
+      takeProfit: { triggerPrice: FUT_TAKE_PRICE, orderType: "MKT" },
+    });
+    expect(created.statusCode).toBe(HTTP.created);
+    const stop = (created.json() as { conditionalOrders: { id: string; kind: string }[] }).conditionalOrders.find((row) => row.kind === "stop_loss")!;
+    const moved = await call(`/accounts/${owner.derivatives.id}/conditional-orders/${stop.id}/replace`, owner.cookie, { triggerPrice: FUT_STOP_MOVED_PRICE });
+    expect(moved.statusCode).toBe(HTTP.ok);
+    expect(moved.json()).toMatchObject({ id: stop.id, side: "buy", triggerPrice: FUT_STOP_MOVED_PRICE });
+    const crossed = await call(`/accounts/${owner.derivatives.id}/conditional-orders/${stop.id}/replace`, owner.cookie, { triggerPrice: FUT_CROSSED_STOP_PRICE });
+    expect(crossed.statusCode).toBe(HTTP.unprocessable);
+    expect(crossed.json()).toMatchObject({ code: "CONDITIONAL_OCO_ORDER" });
   });
 });

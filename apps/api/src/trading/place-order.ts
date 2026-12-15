@@ -387,7 +387,7 @@ async function exitsExpiryFor(
   return conditionalExpiryDate(deps.db, input.tradingDate);
 }
 
-async function prefetchAccountMarks(
+export async function prefetchAccountMarks(
   deps: TradingDeps,
   input: { readonly accountId: string; readonly accountKind: AccountKind; readonly tradingDate: string },
 ): Promise<ReadonlyMap<string, number>> {

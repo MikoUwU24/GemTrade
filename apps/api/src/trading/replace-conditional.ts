@@ -1,4 +1,4 @@
-import type { ConditionalOrder, ConditionalReplaceBody } from "@gemtrade/contracts";
+import { type ConditionalOrder, type ConditionalReplaceBody, orderSideSchema } from "@gemtrade/contracts";
 import { validateConditionalDraft, tradingDateOf } from "@gemtrade/trading-core";
 import { checkAccountCanTrade, loadTradableInstrument, updateConditionalPrices } from "@gemtrade/trading-store";
 
@@ -56,7 +56,7 @@ export async function replaceConditionalOrder(
       ],
       instrument,
       rules,
-      side: "sell",
+      side: orderSideSchema.parse(row.side),
     });
     if (!issue.ok) throw new ProblemError(HTTP_UNPROCESSABLE, issue.code, issue.detail);
     const changed = await updateConditionalPrices(trx, {
