@@ -22,6 +22,7 @@ export {
   stockDividendPostings,
   stockDividendShares,
 } from "./corporate-actions.js";
+export { type SplitClawback, splitClawback, splitClawbackPostings } from "./split-clawback.js";
 export {
   derivativesPolicy,
   markToMarketPostings,

@@ -59,7 +59,12 @@ async function runUsCorporateActions(deps: MatcherDeps, tradingDate: string): Pr
     deps.log.error({ ...failure, tradingDate }, "US corporate action failed and stays unapplied");
   }
   for (const shortfall of us.shortfalls) {
-    deps.log.warn({ ...shortfall, tradingDate }, "reverse split could not debit all shares; holder keeps the shortfall");
+    deps.log.warn(
+      { ...shortfall, tradingDate },
+      shortfall.clawback === null
+        ? "reverse split could not debit all shares and has no ex-date close to claw them back; load the close and settle by hand"
+        : "reverse split could not debit all shares; clawed back their value at the ex-date close up to the USD wallet",
+    );
   }
   for (const order of us.cancelledOrders) {
     await publishOrderChanged({ redis: deps.redis, userId: order.userId, orderId: order.orderId, status: "cancelled", log: deps.log });
@@ -76,6 +81,7 @@ async function runUsCorporateActions(deps: MatcherDeps, tradingDate: string): Pr
       journalsPosted: us.journalsPosted,
       ordersCancelled: us.cancelledOrders.length,
       splitShortfalls: us.shortfalls.length,
+      splitClawbackUncovered: us.shortfalls.reduce((sum, shortfall) => sum + (shortfall.clawback?.uncovered ?? 0), 0),
     },
   };
 }

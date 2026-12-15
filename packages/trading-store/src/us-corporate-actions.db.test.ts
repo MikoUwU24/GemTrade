@@ -54,6 +54,11 @@ const REVERSE_ENTITLED = 15;
 const REVERSE_SOLD = 12;
 const REVERSE_SHORTFALL = -11;
 const REVERSE_LEFT = 0;
+const REVERSE_EX_CLOSE = 50_000;
+const REVERSE_OWED = 550_000; // 11 missing shares x the ex-date close
+const POOR_CASH_LEFT = 100_000;
+const POOR_DEBITED = 106_377; // what is left plus the fractional cash posted in the same journal
+const POOR_UNCOVERED = 443_623;
 const TEN_TO_ONE_REVERSE: readonly [number, number] = [ONE, TEN];
 const HALF_SHARE_CASH = 6_377;
 const LOT_QTY = TWO;
@@ -66,6 +71,7 @@ const DAY_BEFORE_PAYMENT = "2030-03-17";
 const DAY_BEFORE_EX = "2030-03-08";
 const LOT_AVAILABLE_ON = "2030-03-12";
 const AVAILABLE = "sec.available";
+const SYS_MARKET = "sys.market";
 const CASH_DIVIDEND = "cash_dividend";
 const USD = "USD";
 const db = createDb(TEST_DATABASE_URL);
@@ -82,12 +88,13 @@ const SYM_REVERSE = `${PREFIX}X9.US`;
 const SYM_SOLD_ALL_FRACTION = `${PREFIX}XA.US`;
 const SYM_SUB_CENT_RATE = `${PREFIX}XB.US`;
 const SYM_NO_RULES = `${PREFIX}XC.US`;
+const SYM_REVERSE_NO_CLOSE = `${PREFIX}XD.US`;
 const NO_RULES_EX_DATE = "2030-03-04";
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
-  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION, SYM_SUB_CENT_RATE, SYM_NO_RULES]) {
+  for (const symbol of [SYM_TEN, SYM_FRACTION, SYM_LOT, SYM_NO_CLOSE, SYM_DIVIDEND, SYM_FALLBACK, SYM_EX_DATE_TRADES, SYM_MIXED, SYM_REVERSE, SYM_SOLD_ALL_FRACTION, SYM_SUB_CENT_RATE, SYM_NO_RULES, SYM_REVERSE_NO_CLOSE]) {
     await db.insertInto("instruments").values({
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: USD, price_scale: 2,
     }).execute();
@@ -139,7 +146,7 @@ async function giveShares(input: {
     key: `shares-${input.symbol}-${input.bucket}-${input.availableOn ?? "now"}-${input.tradingDate ?? SEED_DATE}`,
     postings: [
       { accountId: input.accountId, bucket: input.bucket, unit: input.symbol, amount: input.qty, availableOn: input.availableOn ?? null },
-      { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: input.symbol, amount: -input.qty, availableOn: null },
+      { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: input.symbol, amount: -input.qty, availableOn: null },
     ],
     ...(input.tradingDate === undefined ? {} : { tradingDate: input.tradingDate }),
   });
@@ -178,6 +185,20 @@ async function placeOrder(input: {
       occurredAt: NOW, idempotencyKey: `hold:${order.id}`, postings: holdPostings(input),
     });
     return order.id;
+  });
+}
+
+async function sellEntitledSharesOnExDate(input: { readonly accountId: string; readonly symbol: string }): Promise<void> {
+  const { accountId, symbol } = input;
+  await giveShares({ accountId, symbol, qty: REVERSE_ENTITLED, bucket: AVAILABLE });
+  await post({
+    accountId,
+    key: `sell-reverse-${symbol}`,
+    tradingDate: EX_DATE,
+    postings: [
+      { accountId, bucket: AVAILABLE, unit: symbol, amount: -REVERSE_SOLD, availableOn: null },
+      { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: symbol, amount: REVERSE_SOLD, availableOn: null },
+    ],
   });
 }
 
@@ -279,7 +300,7 @@ describe("US split entitlement (RF15, BR-194)", () => {
       tradingDate: EX_DATE,
       postings: [
         { accountId: seller.accountId, bucket: AVAILABLE, unit: symbol, amount: -THREE_SHARES, availableOn: null },
-        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: THREE_SHARES, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: symbol, amount: THREE_SHARES, availableOn: null },
       ],
     });
     await addAction({ symbol, kind: "split", ratio: TEN_TO_ONE });
@@ -320,7 +341,7 @@ describe("US split after the entitled shares were sold (RF15)", () => {
       tradingDate: EX_DATE,
       postings: [
         { accountId, bucket: AVAILABLE, unit: symbol, amount: -THREE_SHARES, availableOn: null },
-        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: THREE_SHARES, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: symbol, amount: THREE_SHARES, availableOn: null },
       ],
     });
     await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
@@ -335,26 +356,58 @@ describe("US split after the entitled shares were sold (RF15)", () => {
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 
-  it("reports the shortfall of a reverse split when the entitled shares were already sold", async () => {
+});
+
+describe("US reverse-split shortfall clawback (BR-194)", () => {
+  it("claws the reverse-split shortfall back in USD at the ex-date close, never below zero (BR-194)", async () => {
     const symbol = SYM_REVERSE;
-    const { accountId } = await openAccount("split-reverse");
-    await giveShares({ accountId, symbol, qty: REVERSE_ENTITLED, bucket: AVAILABLE });
+    const rich = await openAccount("split-reverse");
+    const poor = await openAccount("split-reverse-poor");
+    for (const { accountId } of [rich, poor]) {
+      await sellEntitledSharesOnExDate({ accountId, symbol });
+    }
     await post({
-      accountId,
-      key: `sell-reverse-${symbol}`,
-      tradingDate: EX_DATE,
+      accountId: poor.accountId,
+      key: "drain-poor",
       postings: [
-        { accountId, bucket: AVAILABLE, unit: symbol, amount: -REVERSE_SOLD, availableOn: null },
-        { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: REVERSE_SOLD, availableOn: null },
+        { accountId: poor.accountId, bucket: "cash.available", unit: USD, amount: POOR_CASH_LEFT - INITIAL_USD, availableOn: null },
+        { accountId: SYSTEM_ACCOUNT_ID, bucket: SYS_MARKET, unit: USD, amount: INITIAL_USD - POOR_CASH_LEFT, availableOn: null },
       ],
     });
+    await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
+    await seedClose(symbol, EX_DATE, REVERSE_EX_CLOSE);
+    await addAction({ symbol, kind: "split", ratio: TEN_TO_ONE_REVERSE });
+
+    const result = await run(EX_DATE);
+
+    expect(result.shortfalls).toEqual(expect.arrayContaining([
+      {
+        actionId: expect.any(Number), symbol, accountId: rich.accountId, shortfall: REVERSE_SHORTFALL,
+        clawback: { owed: REVERSE_OWED, debited: REVERSE_OWED, uncovered: 0 },
+      },
+      {
+        actionId: expect.any(Number), symbol, accountId: poor.accountId, shortfall: REVERSE_SHORTFALL,
+        clawback: { owed: REVERSE_OWED, debited: POOR_DEBITED, uncovered: POOR_UNCOVERED },
+      },
+    ]));
+    expect((await position(rich.accountId, symbol)).qty_available).toBe(REVERSE_LEFT);
+    expect((await usdWallet(rich.accountId)).available).toBe(INITIAL_USD + HALF_SHARE_CASH - REVERSE_OWED);
+    expect((await usdWallet(poor.accountId)).available).toBe(0);
+    expect(await reconcileAccount(db, rich.accountId)).toEqual([]);
+    expect(await reconcileAccount(db, poor.accountId)).toEqual([]);
+  });
+
+  it("reports a shortfall it cannot price when the ex-date close is missing", async () => {
+    const symbol = SYM_REVERSE_NO_CLOSE;
+    const { accountId } = await openAccount("split-reverse-noclose");
+    await sellEntitledSharesOnExDate({ accountId, symbol });
     await seedClose(symbol, DAY_BEFORE_EX, PREV_CLOSE);
     await addAction({ symbol, kind: "split", ratio: TEN_TO_ONE_REVERSE });
 
     const result = await run(EX_DATE);
 
-    expect(result.shortfalls).toEqual([{ actionId: expect.any(Number), symbol, accountId, shortfall: REVERSE_SHORTFALL }]);
-    expect((await position(accountId, symbol)).qty_available).toBe(REVERSE_LEFT);
+    expect(result.shortfalls).toEqual([{ actionId: expect.any(Number), symbol, accountId, shortfall: REVERSE_SHORTFALL, clawback: null }]);
+    expect((await usdWallet(accountId)).available).toBe(INITIAL_USD + HALF_SHARE_CASH);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
