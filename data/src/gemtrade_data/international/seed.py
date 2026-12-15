@@ -23,10 +23,16 @@ US_INDEX_SYMBOL = "GSPC.US"
 US_INDEX_NAME = "S&P 500"
 US_PRICE_SCALE = 2
 US_CURRENCY = "USD"
+# Optional CSV column (BR-171): an empty cell or a missing column means listed. A delisted symbol
+# is handled like BR-50: no orders, frozen at its last close, open orders expired nightly.
+US_STATUS_COLUMN = "status"
+US_LISTED = "listed"
+US_DELISTED = "delisted"
+US_STATUSES = frozenset({US_LISTED, US_DELISTED})
 
 _UPSERT_US_INSTRUMENT_SQL = """
 INSERT INTO instruments (symbol, exchange, name, kind, price_scale, status, market, currency)
-VALUES (%s, %s, %s, %s, %s, 'listed', 'us', 'USD')
+VALUES (%s, %s, %s, %s, %s, %s, 'us', 'USD')
 ON CONFLICT (symbol) DO UPDATE SET
   exchange = EXCLUDED.exchange,
   name = EXCLUDED.name,
@@ -61,6 +67,7 @@ class UsUniverseRow:
     exchange: str
     sector: str
     realtime: bool
+    status: str
 
 
 def _require_cell(raw: dict[str, str | None], column: str, line_num: int) -> str:
@@ -71,6 +78,16 @@ def _require_cell(raw: dict[str, str | None], column: str, line_num: int) -> str
     if not stripped:
         raise ValueError(f"row {line_num}: column {column!r} must not be empty")
     return stripped
+
+
+def _parse_status(raw: dict[str, str | None], line_num: int, symbol: str) -> str:
+    status = (raw.get(US_STATUS_COLUMN) or "").strip().lower() or US_LISTED
+    if status not in US_STATUSES:
+        raise ValueError(
+            f"row {line_num} ({symbol}): invalid status {status!r}; "
+            f"expected one of {sorted(US_STATUSES)} or empty"
+        )
+    return status
 
 
 def _parse_us_row(
@@ -105,12 +122,19 @@ def _parse_us_row(
             f"row {line_num} ({symbol}): invalid realtime flag {realtime_raw!r}; "
             "expected '0' or '1'"
         )
+    status = _parse_status(raw, line_num, symbol)
+    realtime = realtime_raw == "1"
+    if realtime and status == US_DELISTED:
+        raise ValueError(
+            f"row {line_num} ({symbol}): a delisted symbol cannot be realtime; set realtime to 0"
+        )
     return UsUniverseRow(
         symbol=symbol,
         name=name,
         exchange=exchange,
         sector=sector,
-        realtime=(realtime_raw == "1"),
+        realtime=realtime,
+        status=status,
     )
 
 
@@ -143,10 +167,10 @@ def load_us_universe_csv(path: Path = DEFAULT_US_UNIVERSE_CSV) -> list[UsUnivers
 
 
 def _upsert_us_instruments(conn: psycopg.Connection, rows: Sequence[UsUniverseRow]) -> int:
-    payload: list[tuple[str, str, str, str, int]] = [
-        (row.symbol, row.exchange, row.name, "stock", US_PRICE_SCALE) for row in rows
+    payload: list[tuple[str, str, str, str, int, str]] = [
+        (row.symbol, row.exchange, row.name, "stock", US_PRICE_SCALE, row.status) for row in rows
     ]
-    payload.append((US_INDEX_SYMBOL, "INDEX", US_INDEX_NAME, "index", US_PRICE_SCALE))
+    payload.append((US_INDEX_SYMBOL, "INDEX", US_INDEX_NAME, "index", US_PRICE_SCALE, US_LISTED))
     with conn.cursor() as cur:
         cur.executemany(_UPSERT_US_INSTRUMENT_SQL, payload)
     return len(payload)
@@ -172,7 +196,7 @@ def seed_us_universe(
     """Upsert US stocks, S&P 500 index, and US_UNIVERSE / US_REALTIME groups in one transaction."""
     path = csv_path or DEFAULT_US_UNIVERSE_CSV
     rows = load_us_universe_csv(path)
-    universe_symbols = [row.symbol for row in rows]
+    universe_symbols = [row.symbol for row in rows if row.status == US_LISTED]
     realtime_symbols = [row.symbol for row in rows if row.realtime]
 
     with conn.transaction():

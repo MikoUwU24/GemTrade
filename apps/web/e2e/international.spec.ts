@@ -307,9 +307,10 @@ async function fillMarketOrderOnDelayedBar({ page, email }: DemoContext): Promis
 
 async function expectFreshnessAndAttribution(page: Page): Promise<void> {
   const delayedTicket = page.getByRole("region", { name: `Diễn biến ${DELAYED_SYMBOL}` });
-  await expect(delayedTicket.getByText("Trễ ~15 phút · giá lúc 10:30 (ET)")).toBeVisible();
+  // BR-174: the browser ages the replayed 10:30 ET price on the wall clock, past the hour cap.
+  await expect(delayedTicket.getByText("Trễ · giá lúc 10:30 (ET)")).toBeVisible();
   const portfolio = page.locator("section", { has: page.getByRole("heading", { name: "Ví ngoại tệ & Danh mục" }) });
-  await expect(portfolio.locator("tbody tr", { hasText: "MSFT" })).toContainText("Trễ ~15 phút");
+  await expect(portfolio.locator("tbody tr", { hasText: "MSFT" })).toContainText("Trễ · giá lúc");
   await expect(portfolio.locator("tbody tr", { hasText: "AAPL" })).toContainText("Realtime");
   await expect(page.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeVisible();
   await page.getByLabel("Mã CK").fill(REALTIME_SYMBOL);

@@ -248,6 +248,14 @@ function formatCalendarEvent(payload: Payload): NotificationDisplay {
   };
 }
 
+function formatMarketDegraded(): NotificationDisplay {
+  return {
+    title: "Thị trường Mỹ tạm ngừng nhận lệnh mới",
+    body: "Nguồn giá Mỹ mất kết nối từ 30 phút trở lên. Lệnh đang chờ của bạn được giữ lại và khớp theo dữ liệu bù khi nguồn trở lại; không lấy bù được thì lệnh hết hiệu lực.",
+    href: TRADE_HREF,
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -256,6 +264,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => Notifi
   conditional_triggered: formatConditionalTriggered,
   conditional_rejected: formatConditionalRejected,
   calendar_event: formatCalendarEvent,
+  market_degraded: formatMarketDegraded,
   margin_warning: formatMarginWarning,
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,

@@ -238,6 +238,14 @@ function formatCalendarEvent(payload: Readonly<Record<string, unknown>>): Notifi
   };
 }
 
+function formatMarketDegraded(): NotificationCopy {
+  return {
+    subject: "Thị trường Mỹ tạm ngừng nhận lệnh mới",
+    summary:
+      "Nguồn giá Mỹ mất kết nối từ 30 phút trở lên nên hệ thống tạm ngừng nhận lệnh mới. Lệnh đang chờ của bạn được giữ lại và khớp theo dữ liệu bù khi nguồn trở lại; nếu không lấy bù được dữ liệu, lệnh hết hiệu lực.",
+  };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -246,6 +254,7 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<st
   conditional_triggered: formatConditionalTriggered,
   conditional_rejected: formatConditionalRejected,
   calendar_event: formatCalendarEvent,
+  market_degraded: formatMarketDegraded,
   margin_warning: formatMarginWarning,
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,

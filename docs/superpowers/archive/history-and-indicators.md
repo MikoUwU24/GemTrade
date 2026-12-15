@@ -3,6 +3,9 @@
 **Status:** Shipped 2026-11-23 (PR #4, merged to `main`). Covers P1.1–P1.5 and P1.7 of `docs/sprint-plan.md` (S2). Commits `201728b`..`384b026` (`git log --oneline 6a334e6..HEAD`).
 Verify against `packages/contracts/`, `packages/indicators-ts/`, `packages/db/`, `apps/api/`, `data/src/gemtrade_data/{indicators,jobs,contracts}/`, `db/migrations/2026120700000*` before relying on this doc.
 
+**Drift since first write:**
+- **2026-12-15, `fix/s17-buffer` (BR-24):** `historyBars` (`packages/indicators-ts/src/warmup.ts`) and `history_bars` (`gemtrade_data/indicators/compute.py`) return the warm-up plus the bars a smoothed indicator's seed (EMA, Wilder RSI/ATR, MACD) takes to weigh below 1e-8; the shared fixture `packages/contracts/fixtures/history-bars/cases.json` pins both. The chart's `barsLimit` and the backtest's `required_warmup_bars` use them, so their values match `indicators_daily` to 1e-6 from the first shown or traded bar. `warmupBars` still decides which cells are hidden (BR-25).
+
 **Source files merged:** local plans `docs/superpowers/plans/2026-11-23-p1a-indicators.md`, `2026-11-23-p1b-adjustments.md`, `2026-11-23-p1c-history-api.md`; implementer reports and the whole-branch review fix wave. Builds on `data-foundation.md`.
 
 ## Scope

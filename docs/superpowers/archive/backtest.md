@@ -2,6 +2,9 @@
 
 **Status:** Shipped on `main`: `P7.1`/`P7.2` (PR #29), `P7.3` (PR #31, 2026-12-08). `P7.1` (nightly gold Parquet export & `duckdb`), `P7.2` (backtest contracts, migrations, API routes, causal Python engine, `backtest-worker` with `SKIP LOCKED` queue & retention, `backtest_done` notifications — `ADR-27`), and `P7.3` (web `/backtest` form & run list, `/backtest/$id` result page with normalized equity vs benchmark chart, 9 metrics, TanStack Table trades, Vietnamese warnings, always-visible `BACKTEST_DISCLAIMER`, and Playwright E2E — `F-17` ✅, `BR-100…107` ✅) implemented on stacked branches `feat/p7-1-gold-parquet` → `feat/p7-2-backtest-worker` → `feat/p7-3-web-backtest` (2026-12-07). Verify against the files in the Architecture / File Map below before relying on this doc.
 
+**Drift since first write:**
+- **2026-12-15, `fix/s17-buffer` (BR-24):** the backtest loaded only `warmup_bars` before its start, so EMA, RSI, ATR and MACD started from a different seed than the full-history values in `indicators_daily` (screener) and on the chart, off by far more than 1e-6. `required_warmup_bars` now uses `history_bars` (`indicators/compute.py`): the warm-up plus the bars it takes for the seed's weight to fall below `SEED_WEIGHT_LIMIT` (1e-8), e.g. ~240 extra bars for EMA26. `data/tests/test_indicator_parity.py` checks screener vs backtest columns and late-start vs full-history values for every `indicators_daily` column.
+
 **Source files merged:**
 - `docs/superpowers/plans/2026-12-07-s9-overnight.md` Part D (`P7.1`, Ruling 9) & Part E (`P7.2`, Rulings 10–13)
 - `docs/superpowers/plans/2026-12-07-s10-overnight.md` Part B (`P7.3`, Ruling 5)

@@ -29,6 +29,7 @@ const PREFIX = "S15I";
 const US_SYM = `${PREFIX}AAPL.US`;
 const US_DOTTED_SYM = `${PREFIX}BRK.B.US`;
 const US_OUT_SYM = `${PREFIX}OUT.US`;
+const US_DELISTED_SYM = `${PREFIX}DEL.US`;
 const VN_SYM = `${PREFIX}VN`;
 const OPEN_INTL_PATH = "/trading/accounts/international";
 const TEST_SOURCE = "test-s15-api";
@@ -158,6 +159,7 @@ async function seedTestInstruments(): Promise<void> {
       { symbol: US_SYM, exchange: "NASDAQ", name: "S15 Apple", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
       { symbol: US_DOTTED_SYM, exchange: "NYSE", name: "S15 Berkshire B", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
       { symbol: US_OUT_SYM, exchange: "NASDAQ", name: "S15 Removed", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "listed" },
+      { symbol: US_DELISTED_SYM, exchange: "NYSE", name: "S15 Delisted", kind: "stock", price_scale: 2, market: "us", currency: "USD", status: "delisted" },
     ])
     .execute();
   await createTestInstrument(db, { symbol: VN_SYM, exchange: "HOSE", kind: "stock" });
@@ -602,6 +604,36 @@ describe("US order RF13 guard", () => {
     });
     expect(sellOut.statusCode).toBe(HTTP.created);
     expect(sellOut.json()).toMatchObject({ status: "open", side: "sell" });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("US delisted symbol (BR-171, BR-50)", () => {
+  it("rejects a sell of a held delisted US symbol with ORDER_INSTRUMENT_NOT_TRADABLE", async () => {
+    const { cookie } = await createUserCookie("br171-delisted");
+    const accountId = await openInternationalForUser(cookie);
+    await db.transaction().execute((trx) =>
+      postJournal(trx, {
+        accountId,
+        kind: "order_fill",
+        refType: "account",
+        refId: accountId,
+        tradingDate: EARLY_CLOSE_DATE,
+        occurredAt: new Date(IN_SESSION_MS),
+        idempotencyKey: `br171-pos:${accountId}`,
+        postings: [
+          { accountId, bucket: "sec.available", unit: US_DELISTED_SYM, amount: FIVE_SHARES, availableOn: null },
+          { accountId: SYSTEM_ACCOUNT_ID, bucket: BUCKET_SYS_MARKET, unit: US_DELISTED_SYM, amount: -FIVE_SHARES, availableOn: null },
+        ],
+      }),
+    );
+
+    const sell = await call("POST", `/accounts/${accountId}/orders`, {
+      cookie,
+      body: { clientOrderId: "br171-sell", symbol: US_DELISTED_SYM, side: "sell", type: "LO", quantity: FIVE_SHARES, limitPrice: OUT_PRICE },
+    });
+    expect(sell.statusCode).toBe(HTTP.unprocessable);
+    expect(sell.json()).toMatchObject({ code: "ORDER_INSTRUMENT_NOT_TRADABLE" });
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

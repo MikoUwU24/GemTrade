@@ -45,6 +45,7 @@ import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
+import { notifyUsDegraded } from "./us-degraded-notify.js";
 import { resolveUsBarFeed } from "./us-freshness.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
@@ -468,7 +469,8 @@ function buildStreamBindings(runtime: MatcherRuntime): readonly StreamBinding[] 
 }
 
 /**
- * Every interval: expire prior-day US orders once per US date rollover, then run the close-expiry
+ * Every interval: expire prior-day US orders once per US date rollover, tell users with pending US
+ * orders when the session is degraded (BR-176, once per outage), then run the close-expiry
  * stages of today's session (realtime at the close, delayed by close + 30 min, nothing while degraded)
  * until the `all` stage has run.
  */
@@ -494,6 +496,7 @@ function startUsCloseExpiryTimer(
           await expireStaleOrders(context.runtime, usTradingDate, "us");
           lastStaleDate = usTradingDate;
         }
+        await notifyUsDegraded(context.runtime, { now });
         if (lastExpiredDate === usTradingDate) return;
 
         const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate: usTradingDate });

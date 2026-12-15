@@ -1468,7 +1468,8 @@
         "email_limit_reached",
         "screen_changed",
         "backtest_done",
-        "calendar_event"
+        "calendar_event",
+        "market_degraded"
       ],
       "title": "NotificationType"
     },

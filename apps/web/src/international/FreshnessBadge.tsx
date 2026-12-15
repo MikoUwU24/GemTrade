@@ -2,6 +2,9 @@ import { MARKET_TIME_ZONE, type Freshness, type FreshnessClass, type Market } fr
 import { cn } from "@/lib/utils";
 
 const LOCALE = "vi-VN";
+const MS_PER_MINUTE = 60_000;
+// Past an hour (closed market, weekend) a minute count stops helping; the clock time says enough.
+const MAX_DELAY_MINUTES_SHOWN = 60;
 
 const MARKET_ZONE_LABEL: Readonly<Record<Market, string>> = {
   us: "ET",
@@ -40,12 +43,21 @@ function formatMarketClock(isoTimestamp: string, market: Market): string {
   return getClockFormatter(market).format(parsed);
 }
 
-function formatFreshnessLabel(freshness: Freshness, market: Market): string {
+/** BR-174: the measured age of the price, not the nominal feed delay. */
+function formatDelay(isoTimestamp: string, now: Date): string {
+  const ageMs = now.getTime() - Date.parse(isoTimestamp);
+  if (Number.isNaN(ageMs)) return "Trễ";
+  const minutes = Math.max(1, Math.round(ageMs / MS_PER_MINUTE));
+  return minutes >= MAX_DELAY_MINUTES_SHOWN ? "Trễ" : `Trễ ~${String(minutes)} phút`;
+}
+
+function formatFreshnessLabel(freshness: Freshness, input: { readonly market: Market; readonly now: Date }): string {
+  const { market } = input;
   switch (freshness.class) {
     case "realtime":
       return "Realtime";
     case "delayed":
-      return `Trễ ~15 phút · giá lúc ${formatMarketClock(freshness.asOf, market)} (${MARKET_ZONE_LABEL[market]})`;
+      return `${formatDelay(freshness.asOf, input.now)} · giá lúc ${formatMarketClock(freshness.asOf, market)} (${MARKET_ZONE_LABEL[market]})`;
     case "lost":
       return "Mất dữ liệu";
   }
@@ -55,10 +67,12 @@ interface FreshnessBadgeProperties {
   readonly freshness: Freshness | null | undefined;
   readonly market?: Market;
   readonly className?: string;
+  /** Clock used to age a delayed price; tests pin it, the app uses the render time. */
+  readonly now?: Date;
 }
 
 /** Displays market data freshness in the exchange's local clock; renders nothing if freshness is missing. */
-export function FreshnessBadge({ freshness, market = "us", className }: FreshnessBadgeProperties) {
+export function FreshnessBadge({ freshness, market = "us", className, now }: FreshnessBadgeProperties) {
   if (freshness == null) {
     return null;
   }
@@ -70,7 +84,7 @@ export function FreshnessBadge({ freshness, market = "us", className }: Freshnes
         className,
       )}
     >
-      {formatFreshnessLabel(freshness, market)}
+      {formatFreshnessLabel(freshness, { market, now: now ?? new Date() })}
     </span>
   );
 }

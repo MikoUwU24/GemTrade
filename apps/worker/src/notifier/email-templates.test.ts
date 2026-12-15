@@ -51,6 +51,12 @@ describe("notification templates (F-26, F-27)", () => {
     expect(rendered.subject).toBe("Lịch sự kiện 05/03/2030: FPT giao dịch không hưởng quyền");
   });
 
+  it("renders the US degraded-mode notice (BR-176)", () => {
+    const rendered = renderNotification(notification("market_degraded", { market: "us", tradingDate: "2031-03-07", since: null }), LINKS);
+    expect(rendered.subject).toBe("Thị trường Mỹ tạm ngừng nhận lệnh mới");
+    expect(rendered.text).toContain("Lệnh đang chờ của bạn được giữ lại");
+  });
+
   it("has a non-empty template for every notification type", () => {
     for (const type of NOTIFICATION_TYPES) {
       expect(renderNotification(notification(type, {}), LINKS).subject.length).toBeGreaterThan(0);

@@ -86,6 +86,11 @@ function parseIsoInstant(raw: string | null, log: WorkerLogger): Date | null {
   return new Date(ms);
 }
 
+/** The last time `ingest-us` saw a healthy feed, or null when unset or malformed. */
+export async function readUsLastOk(deps: { readonly redis: Pick<Redis, "get">; readonly log: WorkerLogger }): Promise<Date | null> {
+  return parseIsoInstant(await deps.redis.get(US_LAST_OK_KEY), deps.log);
+}
+
 /**
  * BR-176 for the expiry clock: the session is degraded when `ingest-us` said so, or when
  * `market:us:last_ok` shows 30 minutes of silence in session time (a dead producer writes nothing).

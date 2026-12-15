@@ -1,6 +1,15 @@
-import { MARKET_CURRENCY } from "@gemtrade/contracts";
+import { MARKET_CURRENCY, type WalletCurrency } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { averageCostAfterSplit, type RuleSet, splitOutcome, splitPostings } from "@gemtrade/trading-core";
+import {
+  averageCostAfterSplit,
+  type PostingDraft,
+  type RuleSet,
+  type SplitClawback,
+  splitClawback,
+  splitClawbackPostings,
+  splitOutcome,
+  splitPostings,
+} from "@gemtrade/trading-core";
 import { type Kysely, type Transaction } from "kysely";
 
 import { lockAccount } from "./accounts.js";
@@ -11,11 +20,13 @@ import {
   isActionApplicable,
 } from "./corporate-actions.js";
 import { requireCashPerShare, requireRatio } from "./corporate-action-terms.js";
+import { readWalletAvailable } from "./fx-orders.js";
 import { closeOrder } from "./lifecycle.js";
 import { postJournal } from "./journal.js";
 import { lockOrder } from "./orders.js";
 
 const US_CASH_UNIT = MARKET_CURRENCY.us;
+const US_WALLET: WalletCurrency = "USD";
 const MS_PER_DAY = 86_400_000;
 const ISO_DATE_LENGTH = 10;
 const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
@@ -31,6 +42,8 @@ export interface SplitShortfall {
   readonly accountId: string;
   /** Negative: reverse-split shares that could not be debited because they were no longer available. */
   readonly shortfall: number;
+  /** BR-194 cash taken back at the ex-date close; null when that close is missing and nothing was taken. */
+  readonly clawback: SplitClawback | null;
 }
 
 export interface FailedUsAction {
@@ -110,6 +123,42 @@ async function loadPreviousClose(
   return row?.close ?? null;
 }
 
+async function loadExDateClose(
+  db: Kysely<DB>,
+  input: { readonly symbol: string; readonly exDate: string },
+): Promise<number | null> {
+  const row = await db
+    .selectFrom("ohlcv_1d")
+    .select("close")
+    .where("symbol", "=", input.symbol)
+    .where("date", "=", input.exDate)
+    .executeTakeFirst();
+  return row?.close ?? null;
+}
+
+interface SplitPrices {
+  readonly previousClose: number | null;
+  readonly exDateClose: number | null;
+}
+
+interface AccountSplitResult {
+  readonly posted: boolean;
+  readonly shortfall: number;
+  readonly clawback: SplitClawback | null;
+}
+
+const NOT_POSTED: AccountSplitResult = { posted: false, shortfall: 0, clawback: null };
+
+/** The wallet balance the clawback can use includes the fractional cash posted in the same journal. */
+async function priceShortfall(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly shortfall: number; readonly fractionalCash: number; readonly exDateClose: number | null },
+): Promise<SplitClawback | null> {
+  if (input.shortfall === 0 || input.exDateClose === null) return null;
+  const available = await readWalletAvailable(trx, { accountId: input.accountId, currency: US_WALLET });
+  return splitClawback({ shortfall: input.shortfall, exDateClose: input.exDateClose, cashAvailable: available + input.fractionalCash });
+}
+
 async function readCurrentPosition(
   trx: Transaction<DB>,
   input: { readonly accountId: string; readonly symbol: string },
@@ -144,17 +193,30 @@ async function rebaseAverageCost(
     .execute();
 }
 
+function splitJournalPostings(input: {
+  readonly accountId: string;
+  readonly symbol: string;
+  readonly splitInput: Parameters<typeof splitOutcome>[0];
+  readonly clawback: SplitClawback | null;
+}): readonly PostingDraft[] {
+  const { accountId } = input;
+  return [
+    ...splitPostings({ accountId, symbol: input.symbol, cashUnit: US_CASH_UNIT, ...input.splitInput }),
+    ...splitClawbackPostings({ accountId, amount: input.clawback?.debited ?? 0, cashUnit: US_CASH_UNIT }),
+  ];
+}
+
 /** The split is sized on the entitled quantity (end of the session before the ex-date), not on today's balance. */
 async function applySplitToAccount(
   db: Kysely<DB>,
   input: {
     readonly action: ActionRow;
     readonly holding: Holding;
-    readonly previousClose: number | null;
+    readonly prices: SplitPrices;
     readonly tradingDate: string;
     readonly now: Date;
   },
-): Promise<{ readonly posted: boolean; readonly shortfall: number }> {
+): Promise<AccountSplitResult> {
   const { action, holding } = input;
   const ratio = requireRatio(action);
   const ratioInput = { ratioNumerator: ratio.numerator, ratioDenominator: ratio.denominator };
@@ -162,9 +224,13 @@ async function applySplitToAccount(
     await lockAccount(trx, holding.accountId);
     const current = await readCurrentPosition(trx, { accountId: holding.accountId, symbol: action.symbol });
     const available = current?.qty_available ?? 0;
-    const splitInput = { entitled: holding.quantity, available, previousClose: input.previousClose, ...ratioInput };
-    const postings = splitPostings({ accountId: holding.accountId, symbol: action.symbol, cashUnit: US_CASH_UNIT, ...splitInput });
-    if (postings.length === 0) return { posted: false, shortfall: 0 };
+    const splitInput = { entitled: holding.quantity, available, previousClose: input.prices.previousClose, ...ratioInput };
+    const { appliedDelta, shortfall, fractionalCash } = splitOutcome(splitInput);
+    const clawback = await priceShortfall(trx, {
+      accountId: holding.accountId, shortfall, fractionalCash, exDateClose: input.prices.exDateClose,
+    });
+    const postings = splitJournalPostings({ accountId: holding.accountId, symbol: action.symbol, splitInput, clawback });
+    if (postings.length === 0) return NOT_POSTED;
     const posted = await postJournal(trx, {
       accountId: holding.accountId,
       kind: "corporate_action",
@@ -175,7 +241,6 @@ async function applySplitToAccount(
       idempotencyKey: `ca:${String(action.id)}:${holding.accountId}`,
       postings,
     });
-    const { appliedDelta, shortfall } = splitOutcome(splitInput);
     if (posted && current !== undefined) {
       const quantityBefore = current.qty_available + current.qty_held + current.qty_pending;
       await rebaseAverageCost(trx, {
@@ -188,7 +253,7 @@ async function applySplitToAccount(
         ...ratioInput,
       });
     }
-    return { posted, shortfall: posted ? shortfall : 0 };
+    return posted ? { posted, shortfall, clawback } : NOT_POSTED;
   });
 }
 
@@ -209,14 +274,17 @@ async function applyUsSplit(
     exDate: action.ex_date,
     accountKind: "international",
   });
-  const previousClose = await loadPreviousClose(db, { symbol: action.symbol, exDate: action.ex_date });
+  const where = { symbol: action.symbol, exDate: action.ex_date };
+  const prices = { previousClose: await loadPreviousClose(db, where), exDateClose: await loadExDateClose(db, where) };
   let journalsPosted = 0;
   const shortfalls: SplitShortfall[] = [];
   for (const holding of holdings) {
-    const result = await applySplitToAccount(db, { action, holding, previousClose, ...input });
+    const result = await applySplitToAccount(db, { action, holding, prices, ...input });
     if (result.posted) journalsPosted += 1;
     if (result.shortfall !== 0) {
-      shortfalls.push({ actionId: action.id, symbol: action.symbol, accountId: holding.accountId, shortfall: result.shortfall });
+      shortfalls.push({
+        actionId: action.id, symbol: action.symbol, accountId: holding.accountId, shortfall: result.shortfall, clawback: result.clawback,
+      });
     }
   }
   return { journalsPosted, cancelled, shortfalls };

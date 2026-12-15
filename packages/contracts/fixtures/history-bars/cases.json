@@ -1,0 +1,14 @@
+{
+  "description": "BR-24: bars of history a late-starting indicator run needs to match a full-history run (warm-up plus the decay of a smoothed indicator's seed below 1e-8). Shared by indicators-ts historyBars and gemtrade_data history_bars.",
+  "cases": [
+    { "params": { "id": "sma", "n": 20 }, "historyBars": 20 },
+    { "params": { "id": "ema", "n": 12 }, "historyBars": 147 },
+    { "params": { "id": "ema", "n": 26 }, "historyBars": 318 },
+    { "params": { "id": "rsi", "n": 14 }, "historyBars": 291 },
+    { "params": { "id": "atr", "n": 14 }, "historyBars": 291 },
+    { "params": { "id": "macd", "fast": 12, "slow": 26, "signal": 9 }, "historyBars": 410 },
+    { "params": { "id": "bollinger", "n": 20, "k": 2 }, "historyBars": 20 },
+    { "params": { "id": "stochastic", "k": 14, "smooth": 3, "d": 3 }, "historyBars": 18 },
+    { "params": { "id": "volumeMa", "n": 20 }, "historyBars": 20 }
+  ]
+}
