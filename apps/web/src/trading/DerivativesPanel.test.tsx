@@ -1,10 +1,12 @@
 import type { DerivativesAccountDetail, Quote } from "@gemtrade/contracts";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import type { FakeRoute } from "../auth/test-utils";
 import { createMarketStore } from "../realtime/market-store";
 import { RealtimeProvider } from "../realtime/RealtimeProvider";
 import type { WsClient } from "../realtime/ws-client";
 import { DerivativesPanel } from "./DerivativesPanel";
+import { renderTrading } from "./trading-test-utils";
 
 const CONTRACT_SYMBOL = "41I1GC000";
 const AT_S7_02_CASH = 60_000_000;
@@ -83,14 +85,19 @@ function makeDetail(
   };
 }
 
-function renderPanel(detail: DerivativesAccountDetail, quotes: readonly Quote[] = []) {
+function renderPanel(
+  detail: DerivativesAccountDetail,
+  quotes: readonly Quote[] = [],
+  options?: { readonly canTrade?: boolean; readonly routes?: readonly FakeRoute[] },
+) {
   const store = createMarketStore();
   store.seedQuotes(quotes);
   const ws = makeFakeWs();
-  render(
+  renderTrading(
     <RealtimeProvider client={ws.client} store={store}>
-      <DerivativesPanel account={detail} />
+      <DerivativesPanel account={detail} canTrade={options?.canTrade} />
     </RealtimeProvider>,
+    options?.routes ?? [],
   );
   return { store, ws };
 }
@@ -179,5 +186,43 @@ describe("DerivativesPanel long & empty states", () => {
     const badge = screen.getByTestId("margin-utilization-badge");
     expect(badge.textContent).toBe("0,0%");
     expect(badge.getAttribute("data-risk-level")).toBe("ok");
+  });
+});
+
+describe("DerivativesPanel conditional protection (F-26)", () => {
+  it("a short position offers 'Cắt lỗ / chốt lời' and opens the form to buy 2 to close", () => {
+    renderPanel(makeDetail(), [], { canTrade: true });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Đặt cắt lỗ / chốt lời ${CONTRACT_SYMBOL}`) }));
+    const form = screen.getByRole("form", { name: /Đặt cắt lỗ \/ chốt lời/ });
+    expect(within(form).getByText("Mua đóng vị thế")).toBeTruthy();
+    expect(within(form).getByDisplayValue("2")).toBeTruthy();
+  });
+
+  it("a long position opens the form to sell 2 to close", () => {
+    renderPanel(
+      makeDetail({
+        positions: [
+          {
+            symbol: CONTRACT_SYMBOL,
+            netQuantity: LONG_TWO,
+            avgPrice: AVG_PRICE,
+            lastSettlePrice: 13_100,
+            markPrice: LIVE_MARK_WARN,
+            unrealizedPnl: 2_000_000,
+          },
+        ],
+      }),
+      [],
+      { canTrade: true },
+    );
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`Đặt cắt lỗ / chốt lời ${CONTRACT_SYMBOL}`) }));
+    const form = screen.getByRole("form", { name: /Đặt cắt lỗ \/ chốt lời/ });
+    expect(within(form).getByText("Bán đóng vị thế")).toBeTruthy();
+    expect(within(form).getByDisplayValue("2")).toBeTruthy();
+  });
+
+  it("hides the action without canTrade", () => {
+    renderPanel(makeDetail());
+    expect(screen.queryByRole("button", { name: /Đặt cắt lỗ/ })).toBeNull();
   });
 });

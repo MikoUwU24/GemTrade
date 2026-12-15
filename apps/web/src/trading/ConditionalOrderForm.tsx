@@ -1,4 +1,4 @@
-import type { ConditionalOrderType, TradingInfo } from "@gemtrade/contracts";
+import type { ConditionalOrderType, OrderSide, TradingInfo } from "@gemtrade/contracts";
 import type { ConditionalKind } from "@gemtrade/trading-core";
 import { useCallback, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
@@ -19,6 +19,10 @@ const LEG_FIELD: Readonly<Record<ConditionalKind, keyof ExitsDraft>> = {
 };
 
 const ORDER_TYPE_LABELS: Readonly<Record<ConditionalOrderType, string>> = { MKT: "Thị trường", LO: "LO" };
+const CLOSING_LABEL: Readonly<Record<OrderSide, string>> = {
+  buy: "Mua đóng vị thế",
+  sell: "Bán đóng vị thế",
+};
 
 function LegPriceInputs({
   lower,
@@ -109,6 +113,7 @@ export function ExitsFields({ value, onChange }: { readonly value: ExitsDraft; r
 export interface ConditionalOrderFormProperties {
   readonly accountId: string;
   readonly symbol: string;
+  readonly side: OrderSide;
   readonly defaultQuantity: number;
   readonly onDone: () => void;
 }
@@ -119,7 +124,13 @@ function useConditionalSubmit(input: { readonly accountId: string; readonly onDo
   // Kept across retries of the same draft so a lost response is deduplicated by the server.
   const requestId = useRef<string>(crypto.randomUUID());
   const submit = useCallback(
-    async (draft: { readonly symbol: string; readonly quantityText: string; readonly exits: ExitsDraft; readonly info: TradingInfo }) => {
+    async (draft: {
+      readonly symbol: string;
+      readonly side: OrderSide;
+      readonly quantityText: string;
+      readonly exits: ExitsDraft;
+      readonly info: TradingInfo;
+    }) => {
       const built = buildConditionalBody({ clientRequestId: requestId.current, ...draft });
       if (!built.ok) {
         setErrors(built.errors);
@@ -142,14 +153,17 @@ function useConditionalSubmit(input: { readonly accountId: string; readonly onDo
 }
 
 function SubmitArea({
+  side,
   errors,
   isOnline,
   disabled,
 }: {
+  readonly side: OrderSide;
   readonly errors: readonly string[];
   readonly isOnline: boolean;
   readonly disabled: boolean;
 }) {
+  const buttonColor = side === "buy" ? "bg-buy" : "bg-sell";
   return (
     <>
       <div role="alert" className="flex flex-col gap-1">
@@ -163,7 +177,7 @@ function SubmitArea({
       <button
         type="submit"
         disabled={disabled}
-        className="rounded-md bg-sell py-2 text-sm font-semibold text-white disabled:opacity-50"
+        className={`rounded-md ${buttonColor} py-2 text-sm font-semibold text-white disabled:opacity-50`}
       >
         Đặt lệnh điều kiện
       </button>
@@ -171,7 +185,7 @@ function SubmitArea({
   );
 }
 
-export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDone }: ConditionalOrderFormProperties) {
+export function ConditionalOrderForm({ accountId, symbol, side, defaultQuantity, onDone }: ConditionalOrderFormProperties) {
   const info = useTradingInfo(symbol);
   const isOnline = useOnline();
   const [quantityText, setQuantityText] = useState(String(defaultQuantity));
@@ -181,9 +195,9 @@ export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDon
   const handleSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
       event.preventDefault();
-      if (info.data) void submit({ symbol, quantityText, exits, info: info.data });
+      if (info.data) void submit({ symbol, side, quantityText, exits, info: info.data });
     },
-    [exits, info.data, quantityText, submit, symbol],
+    [exits, info.data, quantityText, side, submit, symbol],
   );
   return (
     <form onSubmit={handleSubmit} aria-label={`Đặt cắt lỗ / chốt lời ${symbol}`} className="flex flex-col gap-2 rounded-md border p-3">
@@ -193,6 +207,7 @@ export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDon
           Đóng
         </button>
       </div>
+      <p className="text-xs font-medium text-muted-foreground">{CLOSING_LABEL[side]}</p>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-muted-foreground">Khối lượng</span>
         <input
@@ -204,7 +219,7 @@ export function ConditionalOrderForm({ accountId, symbol, defaultQuantity, onDon
         />
       </label>
       <ExitsFields value={exits} onChange={setExits} />
-      <SubmitArea errors={errors} isOnline={isOnline} disabled={isPending || !info.data || !isOnline} />
+      <SubmitArea side={side} errors={errors} isOnline={isOnline} disabled={isPending || !info.data || !isOnline} />
     </form>
   );
 }

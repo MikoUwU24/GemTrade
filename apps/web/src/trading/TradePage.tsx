@@ -305,7 +305,7 @@ function InternationalOverview({
 }
 
 function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; readonly detail: AccountDetail | undefined; readonly canTrade: boolean }) {
-  if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} /> : null;
+  if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} canTrade={canTrade} /> : null;
   if (kind === "international") {
     return detail?.kind === "international" ? <InternationalOverview detail={detail} canTrade={canTrade} /> : null;
   }

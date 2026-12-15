@@ -69,7 +69,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SEASON_LOCKED: "Không thể chỉnh sửa mùa giải đã bắt đầu hoặc đã kết thúc.",
   RATE_LIMITED: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
   CONDITIONAL_LIMIT_REACHED: "Đã đạt tối đa 50 lệnh điều kiện đang chờ. Hủy bớt trước khi đặt thêm.",
-  CONDITIONAL_ACCOUNT_KIND: "Lệnh điều kiện chỉ dùng cho tài khoản cơ sở và lệnh mua.",
+  CONDITIONAL_ACCOUNT_KIND: "Tài khoản hoặc chiều lệnh này không hỗ trợ lệnh điều kiện.",
   CONDITIONAL_POSITION_INSUFFICIENT: "Số cổ phiếu đang giữ (kể cả chờ về) ít hơn khối lượng lệnh điều kiện.",
   CONDITIONAL_POSITION_CLOSED: "Vị thế đã đóng hoặc đảo chiều; lệnh điều kiện không được gửi.",
   CONDITIONAL_OCO_ORDER: "Giá cắt lỗ phải thấp hơn giá chốt lời.",

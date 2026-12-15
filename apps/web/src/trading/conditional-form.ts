@@ -5,6 +5,7 @@ import type {
   ConditionalOrderType,
   Order,
   OrderExits,
+  OrderSide,
   TradingInfo,
 } from "@gemtrade/contracts";
 import { checkConditionalLegs, type ConditionalKind } from "@gemtrade/trading-core";
@@ -38,6 +39,10 @@ type BuildResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: 
 
 const NO_LEG_MESSAGE = "Nhập ít nhất một giá cắt lỗ hoặc chốt lời.";
 const QUANTITY_MESSAGE = "Khối lượng không hợp lệ.";
+const OCO_ORDER_BY_SIDE: Readonly<Record<OrderSide, string>> = {
+  buy: "Giá cắt lỗ phải cao hơn giá chốt lời.",
+  sell: messageForProblemCode("CONDITIONAL_OCO_ORDER") ?? "Giá cắt lỗ phải thấp hơn giá chốt lời.",
+};
 
 function parseLeg(kind: ConditionalKind, draft: ExitLegDraft, info: PriceInfo): BuildResult<ConditionalLeg> {
   const label = CONDITIONAL_KIND_LABELS[kind].toLowerCase();
@@ -50,7 +55,7 @@ function parseLeg(kind: ConditionalKind, draft: ExitLegDraft, info: PriceInfo): 
 }
 
 /** Parses the enabled legs and runs the shared trading-core tick/OCO rules before any request. */
-export function buildExits(draft: ExitsDraft, info: PriceInfo): BuildResult<OrderExits> {
+export function buildExits(draft: ExitsDraft, info: PriceInfo, side: OrderSide): BuildResult<OrderExits> {
   const entries = (
     [
       ["stop_loss", draft.stopLoss],
@@ -65,9 +70,12 @@ export function buildExits(draft: ExitsDraft, info: PriceInfo): BuildResult<Orde
   const check = checkConditionalLegs({
     legs: legs.map(({ kind, leg }) => ({ kind, triggerPrice: leg.triggerPrice, limitPrice: leg.limitPrice ?? null })),
     tickTable: info.tickSizes,
-    side: "sell",
+    side,
   });
-  if (!check.ok) return { ok: false, errors: [messageForProblemCode(check.code) ?? check.detail] };
+  if (!check.ok) {
+    const message = check.code === "CONDITIONAL_OCO_ORDER" ? OCO_ORDER_BY_SIDE[side] : (messageForProblemCode(check.code) ?? check.detail);
+    return { ok: false, errors: [message] };
+  }
   const exits: { stopLoss?: ConditionalLeg; takeProfit?: ConditionalLeg } = {};
   for (const { kind, leg } of legs) {
     if (kind === "stop_loss") exits.stopLoss = leg;
@@ -84,12 +92,13 @@ function quantityErrors(quantity: number | null, lotSize: number): readonly stri
 export function buildConditionalBody(input: {
   readonly clientRequestId: string;
   readonly symbol: string;
+  readonly side: OrderSide;
   readonly quantityText: string;
   readonly exits: ExitsDraft;
   readonly info: PriceInfo & Pick<TradingInfo, "lotSize">;
 }): BuildResult<ConditionalOrderCreateBody> {
   const quantity = parseQuantityInput(input.quantityText);
-  const exits = buildExits(input.exits, input.info);
+  const exits = buildExits(input.exits, input.info, input.side);
   const errors = [...quantityErrors(quantity, input.info.lotSize), ...(exits.ok ? [] : exits.errors)];
   if (quantity === null || errors.length > 0 || !exits.ok) return { ok: false, errors };
   return { ok: true, value: { clientRequestId: input.clientRequestId, symbol: input.symbol, quantity, ...exits.value } };

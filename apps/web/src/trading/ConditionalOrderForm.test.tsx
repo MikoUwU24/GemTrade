@@ -1,4 +1,4 @@
-import type { TradingInfo } from "@gemtrade/contracts";
+import type { OrderSide, TradingInfo } from "@gemtrade/contracts";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { problem, route } from "../auth/test-utils";
@@ -7,6 +7,7 @@ import { ACCOUNT_ID, renderTrading } from "./trading-test-utils";
 
 const CONDITIONAL_PATH = `/accounts/${ACCOUNT_ID}/conditional-orders`;
 const SUBMIT = "Đặt lệnh điều kiện";
+const DEFAULT_QTY = 300;
 
 const FPT_INFO: TradingInfo = {
   symbol: "FPT",
@@ -32,11 +33,21 @@ const FPT_INFO: TradingInfo = {
 
 const noop = () => undefined;
 
-function renderForm(postHandler: (options?: { body?: unknown }) => unknown) {
-  return renderTrading(<ConditionalOrderForm accountId={ACCOUNT_ID} symbol="FPT" defaultQuantity={300} onDone={noop} />, [
-    route("GET", "/instruments/FPT/trading-info", () => FPT_INFO),
-    route("POST", CONDITIONAL_PATH, postHandler),
-  ]);
+function renderForm(
+  postHandler: (options?: { body?: unknown }) => unknown,
+  options?: { readonly side?: OrderSide; readonly symbol?: string; readonly info?: TradingInfo; readonly defaultQuantity?: number },
+) {
+  const symbol = options?.symbol ?? "FPT";
+  const side = options?.side ?? "sell";
+  const info = options?.info ?? FPT_INFO;
+  const defaultQuantity = options?.defaultQuantity ?? DEFAULT_QTY;
+  return renderTrading(
+    <ConditionalOrderForm accountId={ACCOUNT_ID} symbol={symbol} side={side} defaultQuantity={defaultQuantity} onDone={noop} />,
+    [
+      route("GET", `/instruments/${symbol}/trading-info`, () => info),
+      route("POST", CONDITIONAL_PATH, postHandler),
+    ],
+  );
 }
 
 async function enableLeg(name: "Cắt lỗ" | "Chốt lời", trigger: string): Promise<void> {
@@ -88,6 +99,54 @@ describe("ConditionalOrderForm (F-26)", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("Đã đạt tối đa 50 lệnh điều kiện đang chờ"),
     );
+  });
+});
+
+describe("ConditionalOrderForm by side & futures (F-26, FRF6)", () => {
+  it("shows 'Bán đóng vị thế' and sell button styling when side='sell'", () => {
+    renderForm(() => ({ conditionalOrders: [] }), { side: "sell" });
+    expect(screen.getByText("Bán đóng vị thế")).toBeTruthy();
+    expect(screen.getByRole("button", { name: SUBMIT }).className).toContain("bg-sell");
+  });
+
+  it("shows 'Mua đóng vị thế' and accepts a buy-side OCO when side='buy'", async () => {
+    const posted: unknown[] = [];
+    const futuresInfo: TradingInfo = {
+      ...FPT_INFO,
+      symbol: "VN30F1M",
+      contractSymbol: "41I1GC000",
+      kind: "future",
+      exchange: "HNX",
+      priceScale: 1,
+      lastTradingDate: "2030-01-17",
+      lotSize: 1,
+      tickSizes: [{ minPrice: 0, tick: 1 }],
+      limits: { ref: 13_000, ceil: 13_910, floor: 12_090 },
+      fees: null,
+      futures: { vndPerPriceUnit: 10_000, initialMarginBps: 1_700, feePerContract: 20_000, taxBps: 5 },
+    };
+    renderForm(
+      (options) => {
+        posted.push(options?.body);
+        return { conditionalOrders: [] };
+      },
+      { symbol: "VN30F1M", side: "buy", info: futuresInfo, defaultQuantity: 2 },
+    );
+    expect(screen.getByText("Mua đóng vị thế")).toBeTruthy();
+    expect(screen.getByRole("button", { name: SUBMIT }).className).toContain("bg-buy");
+
+    await enableLeg("Cắt lỗ", "1.320,0");
+    await enableLeg("Chốt lời", "1.280,0");
+    await waitFor(() => expect((screen.getByRole("button", { name: SUBMIT }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      symbol: "VN30F1M",
+      quantity: 2,
+      stopLoss: { triggerPrice: 13_200, orderType: "MKT" },
+      takeProfit: { triggerPrice: 12_800, orderType: "MKT" },
+    });
   });
 });
 

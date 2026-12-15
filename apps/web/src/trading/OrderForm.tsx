@@ -256,7 +256,7 @@ function prepareSubmission(
   context: TicketContext,
   exits: ExitsDraft | null,
 ): { readonly errors: readonly string[]; readonly attached: OrderExits | null } {
-  const builtExits = exits === null ? null : buildExits(exits, context.info);
+  const builtExits = exits === null ? null : buildExits(exits, context.info, "sell");
   const errors = [...validateTicket(ticket, context), ...(builtExits?.ok === false ? builtExits.errors : [])];
   return { errors, attached: builtExits?.ok === true ? builtExits.value : null };
 }
