@@ -55,3 +55,24 @@ describe("buildOverlayDrawing", () => {
     expect(drawing.markers[0]?.text).toBe("Ngày giao dịch không hưởng quyền");
   });
 });
+
+describe("buildOverlayDrawing conditional side label (FR1)", () => {
+  it("labels buy-side conditionals with (mua) while keeping sell-side conditionals unlabelled", () => {
+    const drawing = buildOverlayDrawing({
+      overlay: {
+        ...overlay,
+        conditionalOrders: [
+          { id: STOP_ID, side: "buy", kind: "stop_loss", triggerPrice: 13_200, limitPrice: null, quantity: 2, ocoGroupId: null },
+          { id: TAKE_ID, side: "sell", kind: "take_profit", triggerPrice: 13_300, limitPrice: null, quantity: 100, ocoGroupId: null },
+        ],
+      },
+      layers,
+      candles,
+      priceScale: 1,
+    });
+    expect(drawing.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: STOP_ID, label: "Cắt lỗ (mua) · 2", price: 1_320 }),
+      expect.objectContaining({ id: TAKE_ID, label: "Chốt lời · 100", price: 1_330 }),
+    ]));
+  });
+});

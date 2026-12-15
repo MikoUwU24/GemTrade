@@ -1,17 +1,21 @@
 import type {
+  AccountSummary,
   Bar,
   BarsQuery,
   BarsResponse,
+  ChartOverlay,
   InstrumentDetail,
   InstrumentsResponse,
   QuotesResponse,
   Timeframe,
+  TradingInfo,
 } from "@gemtrade/contracts";
 import { DEFAULT_CHART_LAYOUT, MARKET_TIME_ZONE } from "@gemtrade/contracts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SAMPLE_ME } from "../../auth/test-utils";
 import { ApiError, type ApiClient } from "../../api/client";
 import { ApiProvider } from "../../api/context";
 import type { ChartSurface } from "../../chart/surface";
@@ -83,7 +87,7 @@ function createFakeClient(fetchBars: FetchBars = defaultFetchBars) {
   return { client, getBars };
 }
 
-function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
+function createFakeSurfaceFactory(recorder: SurfaceRecorder, priceToY: () => number | null = () => null) {
   return (): ChartSurface => ({
     setPalette: () => undefined,
     setPriceScale: (priceScale) => recorder.priceScales.push(priceScale),
@@ -94,7 +98,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
     setCandles: (candles) => recorder.candleCalls.push(candles),
     setIndicators: (series) => recorder.indicatorCalls.push(series),
     setOverlay: () => undefined,
-    priceToY: () => null,
+    priceToY,
     timeToX: () => null,
     yToPrice: () => null,
     onViewportChange: () => () => undefined,
@@ -104,7 +108,7 @@ function createFakeSurfaceFactory(recorder: SurfaceRecorder) {
   });
 }
 
-function renderAt(url: string, client: ApiClient) {
+function renderAt(url: string, client: ApiClient, priceToY?: () => number | null) {
   const recorder: SurfaceRecorder = { candleCalls: [], indicatorCalls: [], priceScales: [], timeZones: [] };
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -112,7 +116,7 @@ function renderAt(url: string, client: ApiClient) {
     <ApiProvider client={client}>
       <QueryClientProvider client={queryClient}>
         <RealtimeProvider store={createMarketStore()}>
-          <ChartSurfaceProvider factory={createFakeSurfaceFactory(recorder)}>
+          <ChartSurfaceProvider factory={createFakeSurfaceFactory(recorder, priceToY)}>
             <RouterProvider router={router} />
           </ChartSurfaceProvider>
         </RealtimeProvider>
@@ -498,5 +502,88 @@ describe("US symbol timeframes by priceClass (BR-197)", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(NOT_FOUND_TEXT);
+  });
+});
+
+const DERIV_ACCOUNT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const FUTURES_HANDLE_Y = 100;
+const FUTURES_DETAIL: InstrumentDetail = {
+  symbol: "VN30F1M",
+  exchange: "HNX",
+  name: "VN30 Index Futures 1M",
+  kind: "future",
+  priceScale: 1,
+  liveSymbol: "VN30F1M",
+  market: "vn",
+  currency: "VND",
+  priceClass: "realtime",
+};
+const FUTURES_TRADING_INFO: TradingInfo = {
+  symbol: "VN30F1M",
+  contractSymbol: "41I1GC000",
+  kind: "future",
+  exchange: "HNX",
+  status: "listed",
+  priceScale: 1,
+  tradingDate: "2030-01-07",
+  phase: "CONT",
+  tradable: true,
+  lastTradingDate: "2030-01-17",
+  lotSize: 1,
+  tickSizes: [{ minPrice: 0, tick: 1 }],
+  limits: { ref: 13_000, ceil: 13_910, floor: 12_090 },
+  fees: null,
+  futures: { vndPerPriceUnit: 10_000, initialMarginBps: 1_700, feePerContract: 20_000, taxBps: 5 },
+};
+const DERIV_ACCOUNT: AccountSummary = {
+  id: DERIV_ACCOUNT_ID,
+  kind: "derivatives",
+  purpose: "personal",
+  seasonId: null,
+  status: "active",
+  periodNo: 1,
+  initialCash: 500_000_000,
+  createdAt: "2030-01-01T00:00:00.000Z",
+  closedAt: null,
+  resetAvailableAt: null,
+};
+const FUTURES_OVERLAY: ChartOverlay = {
+  accountId: DERIV_ACCOUNT_ID,
+  position: { quantity: -2, avgPrice: 13_000 },
+  pendingOrders: [
+    { id: "11111111-1111-4111-8111-111111111112", side: "buy", type: "LO", limitPrice: 13_100, remainingQuantity: 1, status: "open", replaceable: true },
+    { id: "11111111-1111-4111-8111-111111111113", side: "sell", type: "LO", limitPrice: 13_050, remainingQuantity: 1, status: "partially_filled", replaceable: false },
+  ],
+  conditionalOrders: [
+    { id: "11111111-1111-4111-8111-111111111114", side: "buy", kind: "stop_loss", triggerPrice: 13_200, limitPrice: null, quantity: 2, ocoGroupId: null },
+  ],
+  fills: [],
+  events: [],
+  liquidationPrice: null,
+};
+
+function createFuturesOverlayClient(): ApiClient {
+  const getBars = vi.fn(async (query: BarsQuery) => barsResponse(query, { priceScale: 1, close: 13_000 }));
+  const searchInstruments = vi.fn(async (): Promise<InstrumentsResponse> => ({ instruments: [FUTURES_DETAIL] }));
+  const send = vi.fn(async (_method: string, path: string) => {
+    if (path === "/auth/me") return SAMPLE_ME;
+    if (path === "/accounts") return { accounts: [DERIV_ACCOUNT] };
+    if (path === "/instruments/VN30F1M") return FUTURES_DETAIL;
+    if (path === "/instruments/VN30F1M/trading-info") return FUTURES_TRADING_INFO;
+    if (path === "/chart-layouts/VN30F1M") throw new ApiError({ status: NOT_FOUND_STATUS, code: "CHART_LAYOUT_NOT_FOUND" });
+    if (path === `/accounts/${DERIV_ACCOUNT_ID}/chart-overlay?symbol=VN30F1M`) return FUTURES_OVERLAY;
+    return undefined;
+  });
+  return { send, getBars, searchInstruments };
+}
+
+describe("SymbolPage futures drag handles (F-21, BR-116, FR4)", () => {
+  it("renders drag handles for replaceable futures LOs and active conditionals, and hides drag on non-replaceable orders", async () => {
+    renderAt("/symbol/VN30F1M", createFuturesOverlayClient(), () => FUTURES_HANDLE_Y);
+
+    expect(await screen.findByRole("button", { name: "Kéo Mua LO · 1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Kéo Cắt lỗ (mua) · 2" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Kéo Bán LO · 1" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Hủy Bán LO · 1" })).toBeTruthy();
   });
 });

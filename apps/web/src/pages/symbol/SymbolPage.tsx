@@ -151,8 +151,8 @@ interface ChartPanelProperties {
   readonly comparison: readonly CompareCandles[];
 }
 
-function replaceableLineIds(overlay: ChartOverlay | undefined, kind: string | undefined): string[] {
-  if (kind === "future" || !overlay) return [];
+function replaceableLineIds(overlay: ChartOverlay | undefined): string[] {
+  if (!overlay) return [];
   return [
     ...overlay.pendingOrders.filter((order) => order.replaceable).map((order) => order.id),
     ...overlay.conditionalOrders.map((order) => order.id),
@@ -209,7 +209,7 @@ function ChartPanel({ symbol, market, timeZone, kind, priced, series, chartLayou
         conditionalOrders={overlay?.conditionalOrders ?? []}
         onCancelOrder={handleCancelOrder}
         onCancelConditional={handleCancelConditional}
-        replaceableIds={replaceableLineIds(overlay, kind)}
+        replaceableIds={replaceableLineIds(overlay)}
         tickTable={tradingInfo.data?.tickSizes}
         onReplaceOrder={handleReplaceOrder}
         onReplaceConditional={handleReplaceConditional} />

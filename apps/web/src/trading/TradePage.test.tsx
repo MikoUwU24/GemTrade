@@ -352,7 +352,8 @@ describe("TradePage conditional orders (F-26, R2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Phái sinh" }));
     expect(await screen.findByText("Danh mục phái sinh")).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Lệnh điều kiện" })).toBeNull();
-    expect(screen.queryByText("Cắt lỗ / Chốt lời kèm theo")).toBeNull();
+    // FR1 supersedes R2: attached exits are available on derivatives tickets too.
+    expect(screen.getByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" })).toBeTruthy();
   });
 
   it("refetches the conditional list on a notification event (triggered or rejected)", async () => {

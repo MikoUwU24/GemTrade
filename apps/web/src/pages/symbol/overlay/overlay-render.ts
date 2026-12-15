@@ -4,6 +4,7 @@ import type { OverlayDrawing, OverlayLine, OverlayMarker } from "../../../chart/
 import type { Candle } from "../../../chart-data";
 import { candleTimeMillis, isIntradayTime, vnDateOfCandle } from "../../../chart/chart-time";
 import { formatNumber } from "../../../lib/format-number";
+import { CONDITIONAL_KIND_LABELS } from "../../../trading/conditional-form";
 import { bucketFills, candleForFill } from "./fill-markers";
 
 const DECIMAL_BASE = 10;
@@ -23,7 +24,7 @@ function orderLines(overlay: ChartOverlay, divisor: number): OverlayLine[] {
   }]);
   const conditional: OverlayLine[] = overlay.conditionalOrders.map((order) => ({
     id: order.id, price: order.triggerPrice / divisor,
-    label: `${order.kind === "stop_loss" ? "Cắt lỗ" : "Chốt lời"} · ${formatNumber(order.quantity)}`,
+    label: `${CONDITIONAL_KIND_LABELS[order.kind]}${order.side === "buy" ? " (mua)" : ""} · ${formatNumber(order.quantity)}`,
     style: "dashed", tone: order.kind === "stop_loss" ? "stop" : "take", ocoGroupId: order.ocoGroupId,
   }));
   return [...pending, ...conditional];

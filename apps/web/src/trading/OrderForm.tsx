@@ -256,7 +256,8 @@ function prepareSubmission(
   context: TicketContext,
   exits: ExitsDraft | null,
 ): { readonly errors: readonly string[]; readonly attached: OrderExits | null } {
-  const builtExits = exits === null ? null : buildExits(exits, context.info, "sell");
+  const exitSide: OrderSide = ticket.side === "buy" ? "sell" : "buy";
+  const builtExits = exits === null ? null : buildExits(exits, context.info, exitSide);
   const errors = [...validateTicket(ticket, context), ...(builtExits?.ok === false ? builtExits.errors : [])];
   return { errors, attached: builtExits?.ok === true ? builtExits.value : null };
 }
@@ -276,7 +277,7 @@ function useOrderSubmission(input: {
   readonly symbol: string;
   readonly ticket: OrderTicket;
   readonly context: TicketContext;
-  /** Attached exits (R3) when the buy-side "kèm theo" section is open; null otherwise. */
+  /** Attached exits (R3 / FR1) when the "kèm theo" section is open; null otherwise. */
   readonly exits: ExitsDraft | null;
   readonly onPlaced?: (order: Order) => void;
 }) {
@@ -345,7 +346,7 @@ function AttachedExits({
   );
 }
 
-/** R2/R3: exits attach to base-account buys only; `exits` is null while the section is closed. */
+/** R3 (base buys) and FR1 (futures, either side): `exits` is null while the section is closed. */
 function useAttachedExits(canAttachExits: boolean) {
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState<ExitsDraft>(EMPTY_EXITS);
@@ -415,7 +416,9 @@ export function OrderForm({ accountId, accountKind, symbol, context, onSelectSym
   const ticket = useTicket(values, info.priceScale);
   const { side, type: orderType } = ticket;
   const estimate = useMemo(() => estimateTicket(ticket, context), [ticket, context]);
-  const { canAttachExits, exits, exitsPanel } = useAttachedExits(accountKind === "base" && side === "buy");
+  const { canAttachExits, exits, exitsPanel } = useAttachedExits(
+    accountKind === "derivatives" || (accountKind === "base" && side === "buy"),
+  );
   const { submit, clientErrors, serverError, isPending } = useOrderSubmission({ accountId, symbol, ticket, context, exits, onPlaced });
   const handleSide = useCallback((side: OrderSide) => form.setValue("side", side), [form]);
   const handleType = useCallback((type: OrderType) => form.setValue("type", type), [form]);
