@@ -439,3 +439,59 @@ describe("POST conditional orders on derivatives: position & instrument guards (
     expect(response.json()).toMatchObject({ code: "ORDER_INSTRUMENT_NOT_TRADABLE" });
   });
 });
+
+async function postFutOrderWithExits(
+  owner: { readonly cookie: string; readonly derivativesId: string },
+  input: { readonly clientOrderId: string; readonly side: "buy" | "sell"; readonly exits: object },
+) {
+  return call("POST", `/accounts/${owner.derivativesId}/orders`, {
+    cookie: owner.cookie,
+    body: {
+      clientOrderId: input.clientOrderId,
+      symbol: FUT_SYMBOL,
+      side: input.side,
+      type: "LO",
+      quantity: 1,
+      limitPrice: 13_000,
+      exits: input.exits,
+    },
+  });
+}
+
+describe("POST /accounts/:id/orders with exits on a futures order (FR1)", () => {
+  it("a futures SELL with exits creates buy-side children expiring on the contract's last trading date", async () => {
+    const owner = await signedInDerivatives("fut-exit-sell");
+    const response = await postFutOrderWithExits(owner, {
+      clientOrderId: "fut-exit-sell-1",
+      side: "sell",
+      exits: { stopLoss: { triggerPrice: 13_200, orderType: "MKT" }, takeProfit: { triggerPrice: 12_800, orderType: "MKT" } },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    const order = response.json() as { id: string };
+    const rows = await db.selectFrom("conditional_orders").select(["side", "kind", "expires_on", "parent_order_id"])
+      .where("client_request_id", "=", "fut-exit-sell-1").orderBy("kind").execute();
+    expect(rows.map((row) => [row.kind, row.side, row.expires_on])).toEqual([
+      ["stop_loss", "buy", LAST_TRADING],
+      ["take_profit", "buy", LAST_TRADING],
+    ]);
+    expect(rows.every((row) => row.parent_order_id === order.id)).toBe(true);
+  });
+
+  it("a futures BUY with exits creates sell-side children expiring on the contract's last trading date", async () => {
+    const owner = await signedInDerivatives("fut-exit-buy");
+    const response = await postFutOrderWithExits(owner, {
+      clientOrderId: "fut-exit-buy-1",
+      side: "buy",
+      exits: { stopLoss: { triggerPrice: 12_800, orderType: "MKT" }, takeProfit: { triggerPrice: 13_200, orderType: "MKT" } },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    const order = response.json() as { id: string };
+    const rows = await db.selectFrom("conditional_orders").select(["side", "kind", "expires_on", "parent_order_id"])
+      .where("client_request_id", "=", "fut-exit-buy-1").orderBy("kind").execute();
+    expect(rows.map((row) => [row.kind, row.side, row.expires_on])).toEqual([
+      ["stop_loss", "sell", LAST_TRADING],
+      ["take_profit", "sell", LAST_TRADING],
+    ]);
+    expect(rows.every((row) => row.parent_order_id === order.id)).toBe(true);
+  });
+});
