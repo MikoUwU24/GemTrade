@@ -19,7 +19,7 @@ import {
 
 const EXPECTED_CATEGORY_COUNT = 6;
 const EXPECTED_CHANNEL_COUNT = 3;
-const EXPECTED_TYPE_COUNT = 13;
+const EXPECTED_TYPE_COUNT = 14;
 const ZERO_UNREAD = 0;
 const POSITIVE_UNREAD = 12;
 const NEGATIVE_UNREAD = -1;
@@ -53,7 +53,7 @@ const VALID_CHANNELS = {
 };
 
 describe("notification types and CATEGORY_OF", () => {
-  it("includes order_filled, conditional_triggered, conditional_rejected, email_limit_reached, screen_changed, backtest_done, and calendar_event in NOTIFICATION_TYPES", () => {
+  it("includes order_filled, conditional_triggered, conditional_rejected, email_limit_reached, screen_changed, backtest_done, calendar_event, and market_degraded in NOTIFICATION_TYPES", () => {
     expect(NOTIFICATION_TYPES).toHaveLength(EXPECTED_TYPE_COUNT);
     expect(notificationTypeSchema.safeParse("order_filled").success).toBe(true);
     expect(notificationTypeSchema.safeParse("conditional_triggered").success).toBe(true);
@@ -62,6 +62,7 @@ describe("notification types and CATEGORY_OF", () => {
     expect(notificationTypeSchema.safeParse("screen_changed").success).toBe(true);
     expect(notificationTypeSchema.safeParse("backtest_done").success).toBe(true);
     expect(notificationTypeSchema.safeParse("calendar_event").success).toBe(true);
+    expect(notificationTypeSchema.safeParse("market_degraded").success).toBe(true);
   });
 
   it("maps every NOTIFICATION_TYPES member to a valid NotificationCategory per Ruling 1", () => {
@@ -88,6 +89,7 @@ describe("notification types and CATEGORY_OF", () => {
       screen_changed: "alerts",
       backtest_done: "system",
       calendar_event: "calendar",
+      market_degraded: "orders",
     });
   });
 

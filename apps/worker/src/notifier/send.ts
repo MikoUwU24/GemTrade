@@ -6,6 +6,7 @@ import {
   type NotificationCategory,
   type NotificationChannel,
   notificationChannelSchema,
+  type NotificationType,
   notificationTypeSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -445,32 +446,30 @@ function readPayloadSymbol(payload: Readonly<Record<string, unknown>>): string |
   return trimmed.length > 0 ? trimmed : null;
 }
 
+const NOTIFICATION_PATH: Readonly<Record<NotificationType, string>> = {
+  alert_fired: "/notifications",
+  alert_expired: "/notifications",
+  alert_disabled: "/notifications",
+  order_filled: "/trade",
+  market_degraded: "/trade",
+  conditional_triggered: "/trade",
+  conditional_rejected: "/trade",
+  margin_warning: "/trade",
+  margin_liquidation: "/trade",
+  futures_settled: "/trade",
+  email_limit_reached: "/notifications",
+  screen_changed: "/screener",
+  backtest_done: "/backtest",
+  calendar_event: "/calendar",
+};
+
+const ALERT_TYPES: ReadonlySet<NotificationType> = new Set(["alert_fired", "alert_expired", "alert_disabled"]);
+
 function resolveNotificationUrl(notification: Notification, appOrigin: string): string {
-  switch (notification.type) {
-    case "alert_fired":
-    case "alert_expired":
-    case "alert_disabled": {
-      const symbol = readPayloadSymbol(notification.payload);
-      return symbol === null
-        ? `${appOrigin}/notifications`
-        : `${appOrigin}/symbol/${encodeURIComponent(symbol)}`;
-    }
-    case "order_filled":
-    case "conditional_triggered":
-    case "conditional_rejected":
-    case "margin_warning":
-    case "margin_liquidation":
-    case "futures_settled":
-      return `${appOrigin}/trade`;
-    case "email_limit_reached":
-      return `${appOrigin}/notifications`;
-    case "screen_changed":
-      return `${appOrigin}/screener`;
-    case "backtest_done":
-      return `${appOrigin}/backtest`;
-    case "calendar_event":
-      return `${appOrigin}/calendar`;
-  }
+  const symbol = ALERT_TYPES.has(notification.type) ? readPayloadSymbol(notification.payload) : null;
+  return symbol === null
+    ? `${appOrigin}${NOTIFICATION_PATH[notification.type]}`
+    : `${appOrigin}/symbol/${encodeURIComponent(symbol)}`;
 }
 
 function buildSendMessage(

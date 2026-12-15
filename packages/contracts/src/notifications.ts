@@ -17,6 +17,7 @@ export const NOTIFICATION_TYPES = [
   "screen_changed",
   "backtest_done",
   "calendar_event",
+  "market_degraded",
 ] as const;
 
 export const NOTIFICATION_CATEGORIES = [
@@ -54,6 +55,8 @@ export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory
   screen_changed: "alerts",
   backtest_done: "system",
   calendar_event: "calendar",
+  // BR-176: tells holders of pending US orders that the market stopped taking new ones.
+  market_degraded: "orders",
 };
 
 const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;

@@ -55,6 +55,7 @@ describe("formatNotification", () => {
       conditional_triggered: { symbol: "FPT", kind: "stop_loss", quantity: 100, triggerPrice: AVG_PRICE, orderType: "MKT" },
       conditional_rejected: { symbol: "FPT", kind: "take_profit", triggerPrice: 50_000, rejectCode: "ORDER_POSITION_INSUFFICIENT" },
       calendar_event: { symbol: "FPT", kind: "ex_date", date: "2030-03-05", title: "FPT giao dịch không hưởng quyền" },
+      market_degraded: { market: "us", tradingDate: "2031-03-07", since: "2031-03-07T15:20:00.000Z" },
     };
 
     for (const type of NOTIFICATION_TYPES) {
@@ -190,5 +191,15 @@ describe("formatNotification conditional and calendar types (F-26, F-27)", () =>
     });
     expect(display.title).toBe("Lịch sự kiện 05/03/2030: FPT giao dịch không hưởng quyền");
     expect(display.href).toBe("/calendar");
+  });
+
+  it("explains the US degraded mode and links to /trade (BR-176)", () => {
+    const display = formatNotification({
+      type: "market_degraded",
+      payload: { market: "us", tradingDate: "2031-03-07", since: "2031-03-07T15:20:00.000Z" },
+    });
+    expect(display.title).toBe("Thị trường Mỹ tạm ngừng nhận lệnh mới");
+    expect(display.body).toContain("Lệnh đang chờ của bạn được giữ lại");
+    expect(display.href).toBe("/trade");
   });
 });

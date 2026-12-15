@@ -697,6 +697,7 @@ class NotificationType(StrEnum):
     screen_changed = "screen_changed"
     backtest_done = "backtest_done"
     calendar_event = "calendar_event"
+    market_degraded = "market_degraded"
 
 
 class BacktestStatus(StrEnum):
