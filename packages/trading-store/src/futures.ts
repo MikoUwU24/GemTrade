@@ -15,6 +15,7 @@ import { closeOrder } from "./lifecycle.js";
 import { lockAccountOrder } from "./orders.js";
 
 const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
+const CANCELLABLE_LIQUIDATION_ORIGINS = ["user", "conditional"] as const;
 const INSTRUMENTS_SYMBOL_COL = "instruments.symbol" as const;
 
 export async function loadFuturesContract(
@@ -241,6 +242,11 @@ export async function freezeAccount(trx: Transaction<DB>, accountId: string): Pr
     .execute();
 }
 
+/**
+ * Cancels every open non-liquidation derivatives order (`user` and `conditional`) on the account
+ * before `planLiquidation` runs (BR-54, FR2). Leaving triggered or resting `conditional` orders
+ * open could double-close/flip the position or remain open on an insolvent frozen account.
+ */
 export async function cancelOpenUserFuturesOrders(
   trx: Transaction<DB>,
   input: { readonly accountId: string; readonly now: Date },
@@ -250,7 +256,7 @@ export async function cancelOpenUserFuturesOrders(
     .select("id")
     .where("account_id", "=", input.accountId)
     .where("market", "=", "DERIVATIVES")
-    .where("origin", "=", "user")
+    .where("origin", "in", [...CANCELLABLE_LIQUIDATION_ORIGINS])
     .where("status", "in", [...OPEN_ORDER_STATUSES])
     .execute();
 

@@ -424,6 +424,56 @@ describe("worker margin risk check — pre-cancel", () => {
   });
 });
 
+describe("worker margin risk check — pre-cancel conditional", () => {
+  it("cancels open conditional futures orders before liquidating (BR-54, FR2)", async () => {
+    const { accountId } = await seedShortPosition({
+      email: `cancel-conditional@${DOMAIN}`,
+      cash: STANDARD_CASH,
+      netQty: -2,
+      avgPrice: ENTRY_PRICE,
+    });
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    const conditionalOrderId = await placeTestFuturesOrder(db, {
+      accountId,
+      symbol: SYM,
+      side: "buy",
+      type: "LO",
+      quantity: 1,
+      limitPrice: ENTRY_PRICE,
+      placedAt: PLACED_AT,
+      tradingDate: TRADE_DATE,
+      rules,
+      origin: "conditional",
+    });
+    await seedMarketBarAndQuote({ ts: BAR_1000, price: LIQ_MARK, volume: FULL_FILL_VOLUME });
+    const marks = new FuturesMarkBook();
+    marks.update(SYM, LIQ_MARK);
+
+    const outcome = await runRiskCheck(makeDeps(marks, () => BAR_1000), {
+      symbol: SYM,
+      barTs: BAR_1000,
+      phase: "CONT",
+    });
+    expect(outcome).toEqual({ checked: 1, warned: 0, liquidationOrders: 1, frozen: 0 });
+
+    const conditionalOrder = await db
+      .selectFrom("orders")
+      .select(["origin", "status"])
+      .where("id", "=", conditionalOrderId)
+      .executeTakeFirstOrThrow();
+    expect(conditionalOrder).toEqual({ origin: "conditional", status: "cancelled" });
+
+    const liqOrders = await db
+      .selectFrom("orders")
+      .select(["origin", "side", "type", "qty", "filled_qty", "status"])
+      .where("account_id", "=", accountId)
+      .where("origin", "=", "liquidation")
+      .execute();
+    expect(liqOrders).toEqual([{ origin: "liquidation", side: "buy", type: "MKT", qty: 1, filled_qty: 1, status: "filled" }]);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
 describe("worker margin risk check — insolvency", () => {
   it("insolvent account is liquidated and frozen", async () => {
     const { userId, accountId } = await seedShortPosition({

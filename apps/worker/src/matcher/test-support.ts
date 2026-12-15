@@ -80,6 +80,7 @@ async function persistTestOrder(
     readonly holdPrice: number | null;
     readonly marginPrice?: number | null;
     readonly holdCash: number;
+    readonly origin?: "user" | "conditional";
     readonly placedAt: Date;
     readonly tradingDate: string;
   },
@@ -103,6 +104,7 @@ async function persistTestOrder(
       request_fingerprint: orderRequestFingerprint({
         symbol: input.symbol, side: input.side, type: input.type, quantity: input.quantity, limitPrice: input.limitPrice,
       }),
+      ...(input.origin === undefined ? {} : { origin: input.origin }),
       placed_at: input.placedAt,
       eligible_from: new Date(eligibleFromMs({ placedAtMs: input.placedAt.getTime(), type: input.type })),
       trading_date: input.tradingDate,
@@ -127,6 +129,7 @@ export async function placeTestFuturesOrder(
     readonly tradingDate: string;
     readonly rules: RuleSet;
     readonly phase?: SessionPhase;
+    readonly origin?: "user" | "conditional";
   },
 ): Promise<string> {
   const instrument = (await loadTradableInstrument(db, input.symbol)) as TradableInstrument;
