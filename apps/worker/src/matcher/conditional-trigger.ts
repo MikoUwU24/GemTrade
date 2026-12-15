@@ -38,8 +38,6 @@ import {
   type PlaceBaseOrderResult,
   placeFuturesOrderInTx,
 } from "@gemtrade/trading-store";
-
-type TriggerContext = Omit<BaseOrderContext, "instrument"> & { readonly instrument: LoadedInstrument };
 import type { Transaction } from "kysely";
 
 import { publishOrderChanged, publishUserNotification } from "../publish.js";
@@ -48,6 +46,8 @@ import type { MatcherDeps } from "./matcher-deps.js";
 import type { OrderFailureTracker } from "./order-failures.js";
 import type { PhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
+
+type TriggerContext = Omit<BaseOrderContext, "instrument"> & { readonly instrument: LoadedInstrument };
 
 const HTTP_UNPROCESSABLE = 422;
 const EMPTY_MARKS: ReadonlyMap<string, number> = new Map();

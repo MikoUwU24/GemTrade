@@ -49,7 +49,7 @@ export async function xaddBars(
   return lastId;
 }
 
-export async function groupDrained(
+async function groupDrained(
   redis: Redis,
   input: { readonly stream: string; readonly group: string; readonly lastId: string },
 ): Promise<boolean> {
