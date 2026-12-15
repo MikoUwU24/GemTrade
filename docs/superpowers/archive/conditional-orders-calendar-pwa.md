@@ -1,6 +1,42 @@
 # Conditional Orders, Event Calendar & PWA (merged spec + plan)
 
-**Status:** Built on `feat/s11` (2026-12-10); merged to `main` via PR #37 (merge `01ac053`, 2026-12-10, all five CI jobs green). `F-26` 🟡 (base accounts only, futures deferred by R2), `F-24` ✅, `F-28` 🟡 (PWA part only; the rest of F-28 belongs to S14). `BR-128`, `BR-129`, `BR-135…139`, `BR-145` ✅. Production-like check: E2E through a local Caddy `edge` profile passed; whole-stack RAM measured (see Numbers). Verify against `packages/trading-store/src/{conditional-orders,place-base-order}.ts`, `apps/worker/src/matcher/conditional-trigger.ts`, `apps/api/src/calendar/`, `apps/web/public/sw.js` and `infra/Caddyfile` before relying on it.
+**Status:** Built on `feat/s11` (2026-12-10); merged to `main` via PR #37 (merge `01ac053`, 2026-12-10, all five CI jobs green); amended on `feat/futures-conditional` (2026-12-15, base `d27b790`, HEAD `662ddd8`) to add VN30 futures conditional orders. `F-26` ✅ (base and derivatives accounts; international stays out of scope), `F-24` ✅, `F-28` 🟡 (PWA part only; the rest of F-28 completed in S14). `BR-128`, `BR-129`, `BR-135…139`, `BR-145` ✅. Production-like check: E2E through a local Caddy `edge` profile passed; whole-stack RAM measured (see Numbers). Verify against `packages/trading-core/src/conditional.ts`, `packages/trading-store/src/{conditional-orders,place-base-order,place-futures-order}.ts`, `apps/worker/src/matcher/{matcher,conditional-trigger}.ts`, `apps/api/src/trading/{conditional-orders,place-order,replace-conditional}.ts`, `apps/api/src/calendar/`, `apps/web/public/sw.js` and `infra/Caddyfile` before relying on it.
+
+## Drift since first write
+
+### 2026-12-15 · futures conditionals (`feat/futures-conditional`)
+
+Absorbs `docs/superpowers/specs/2026-12-15-futures-conditional-design.md` and `docs/superpowers/plans/2026-12-15-futures-conditional.md` (IDs: `F-26`, `F-21`, `BR-116`, `BR-135…139`, `BR-36`, `BR-37`, `BR-38`, `BR-52`, `BR-53`). Supersedes R2 by opening conditional orders to VN30 futures (`derivatives` accounts) without adding a second table — extending `conditional_orders` so the existing exactly-once claim, OCO cancel, expiry job, orphan sweep, and replace routes all apply unchanged.
+
+#### Rulings (FR1–FR4)
+
+| # | Ruling | Status |
+|---|---|---|
+| FR1 | **Scope.** Derivatives accounts support standalone conditional orders (stop-loss, take-profit, OCO) closing an open position (long → `sell`, short → `buy`) and attached exits on futures orders of **either** side (exit `side` opposite to parent). Base accounts keep R3 (exits on buy orders only). International accounts keep `422 CONDITIONAL_ACCOUNT_KIND`. | Shipped (`c1c1627`, `51858de`, `bb790e2`, `e52cb63`, `1c9c70d`, `045715d`, `c49e88e`, `5039897`) |
+| FR2 | **Reduce-only.** At trigger, quantity sent is `min(conditional qty, |netQuantity|)` when `closingSide(netQuantity) === side` (`reduceOnlyQuantity`). Never opens or flips a position; if flat or flipped, rejects with `CONDITIONAL_POSITION_CLOSED` and emits `conditional_rejected`. | Shipped (`c1c1627`, `51858de`, `1c9c70d`) |
+| FR3 | **Expiry.** Stored on the real contract (aliases like `VN30F1M` resolved via `resolveFuturesAlias` first). `expires_on = min(30 trading sessions, contract.lastTradingDate)` (`futuresConditionalExpiryDate`). Never rolls to the next contract. | Shipped (`bb790e2`, `e52cb63`) |
+| FR4 | **Drag-to-reprice on derivatives.** Unfilled open futures LO and active futures conditional trigger lines can be dragged and repriced (see `chart-overlays-journal.md` Drift). | Shipped (`d412e0c`, `ac5f182`, `b8eb6b4`, `c49e88e`, `5039897`); E2E futures drag cut per Cut Order 1 |
+
+#### Key changes & implementation rulings
+
+- **DB & contracts (`51858de`):** migration `db/migrations/20270616000001_conditional_orders_side.sql` widens `conditional_orders_side_check` to `CHECK (side IN ('buy', 'sell'))` (default `'sell'`). `conditionalOrderSchema` gains `side: orderSideSchema` (create body still derives `side` server-side). New problem code `CONDITIONAL_POSITION_CLOSED`.
+- **Pure rules (`c1c1627`):** `packages/trading-core/src/conditional.ts` updates `isConditionalTriggered`, `checkConditionalLegs`, and `validateConditionalDraft` (reading `rules.futures.tickSizes` for `kind === "future"`) to take `side`, and adds `closingSide` and `reduceOnlyQuantity`. `@gemtrade/trading-core` Stryker mutation score at `662ddd8`: **81.66%** (`conditional.ts` **91.47%**, break threshold 73).
+- **Shared futures placement (`d412e0c`):** `placeFuturesOrderInTx` (`packages/trading-store/src/place-futures-order.ts`, `FuturesOrderContext`, `seedTestFuturesPosition`) mirrors R8's `placeBaseOrderInTx` so API placement (`apps/api/src/trading/place-futures-order.ts`), `replace-order.ts`, and worker `conditional-trigger.ts` share one order-check + insert path. `LoadedInstrument` (`packages/trading-store/src/instruments.ts`) adds `priceScale`.
+- **API (`bb790e2`, `e52cb63`, `ac5f182`, `b8eb6b4`):** `assertConditionalAccount` accepts `base` and `derivatives`; `loadFuturesTarget` locks futures position, derives `side`, checks `quantity <= |netQuantity|` (lot size 1, no board-lot check), and computes `futuresConditionalExpiryDate`. `assertExitsAllowed` / `insertAttachedExits` / `exitsExpiryFor` support exits on futures buy & sell. `conditional-routes.db.test.ts` updated the superseded R2 `CONDITIONAL_ACCOUNT_KIND` case from `derivatives` to `international` (all base assertions untouched).
+- **Matcher & notifications (`1c9c70d`, `5039897`, `662ddd8`):** `conditionalMarketOf` (`apps/worker/src/matcher/matcher.ts`) routes `future` bars to `DERIVATIVES` on `isContinuousBar` (evaluating conditionals after fills and before `context.marks.update` + `runRiskCheck`; `INDEX` stays skipped). `attemptFuturesTrigger` in `conditional-trigger.ts` runs `reduceOnlyQuantity` and calls `placeFuturesOrderInTx` with `FuturesMarkBook` marks. `conditional_triggered`/`conditional_rejected` payloads include `side` and `priceScale` (formatted in `apps/web/src/notifications/notification-text.ts` and `apps/worker/src/notifier/email-templates.ts`).
+- **Web (`045715d`, `c49e88e`, `5039897`):** `ConditionalOrderForm` takes `side` ("Mua đóng vị thế" / "Bán đóng vị thế") and `DerivativesPanel` renders `ProtectButton`; `OrderForm` enables `ExitsFields` on derivatives buy & sell; `/trade` (`conditionalTabFor`) enables the `"Lệnh điều kiện"` tab for `derivatives` (`TradePage.test.tsx` updated from R2 hidden assertion); `ConditionalOrdersPanel` adds a `Chiều` column and formats futures prices via `createScaledPriceFormatter`; `conditionalSubmitErrorMessage` provides side-aware `CONDITIONAL_OCO_ORDER` copy.
+
+#### RED proofs (FRF1–FRF7)
+
+| RF | What was broken on purpose | Failing test | Commit |
+|---|---|---|---|
+| FRF1 | `isConditionalTriggered` ignored `side` | `packages/trading-core/src/conditional.golden.test.ts` (short stop on `high`) | `c1c1627` |
+| FRF2 | `reduceOnlyQuantity` returned `quantity` when flipped | `packages/trading-core/src/conditional.property.test.ts` and `apps/worker/src/matcher/conditional-futures.db.test.ts` (flipped position rejects `CONDITIONAL_POSITION_CLOSED`) | `c1c1627`, `1c9c70d` |
+| FRF3 | Futures trigger skipped `isContinuousBar` | `apps/worker/src/matcher/conditional-futures.db.test.ts` (ATC futures bar) | `1c9c70d` |
+| FRF4 | `futuresConditionalExpiryDate` ignored `lastTradingDate` | `apps/api/src/trading/conditional-routes.db.test.ts` | `bb790e2` |
+| FRF5 | `replace-order` dropped the margin check on derivatives | `apps/api/src/trading/replace.db.test.ts` (insufficient margin keeps old order) | `ac5f182` |
+| FRF6 | OCO order check not reversed for `side = "buy"` | `packages/trading-core/src/conditional.golden.test.ts` and `apps/web/src/trading/ConditionalOrderForm.test.tsx` | `c1c1627`, `045715d` |
+| FRF7 | — (guard): existing API DB suites stay green with 0 edits after extracting `placeFuturesOrderInTx` | `apps/api/src/trading/{derivatives,futures-alias,routes,replace}.db.test.ts` | `d412e0c` |
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-10-s11-conditional-calendar-pwa-design.md` (Rulings R1–R9)
@@ -17,9 +53,9 @@
 
 | # | Ruling | Status |
 |---|---|---|
-| R1 | Trigger on touch: stop-loss when `bar.low <= trigger`, take-profit when `bar.high >= trigger` (`isConditionalTriggered`). | Shipped |
-| R2 | Base accounts only (including competition base accounts); futures deferred. API answers `422 CONDITIONAL_ACCOUNT_KIND`; the matcher skips `future` and `INDEX` instruments. | Shipped; F-26 stays 🟡 |
-| R3 | Attached exits reference the parent buy (`parent_order_id`), wait until `parent.filled_qty > 0`, trigger `min(qty, filled_qty)`; a parent that ends unfilled cancels them (`parent_unfilled`) in the matcher or the nightly job. Exits are accepted on base **buy** orders only. | Shipped |
+| R1 | Trigger on touch: stop-loss when `bar.low <= trigger`, take-profit when `bar.high >= trigger` (`isConditionalTriggered`). | Shipped (extended 2026-12-15 by FR1: mirrored for `side = 'buy'`) |
+| R2 | Base accounts only (including competition base accounts); futures deferred. API answers `422 CONDITIONAL_ACCOUNT_KIND`; the matcher skips `future` and `INDEX` instruments. | **Superseded 2026-12-15 by FR1** (`derivatives` accepted; `international` keeps `422 CONDITIONAL_ACCOUNT_KIND`; matcher evaluates `future` on `DERIVATIVES`, still skips `INDEX`; `F-26` ✅) |
+| R3 | Attached exits reference the parent buy (`parent_order_id`), wait until `parent.filled_qty > 0`, trigger `min(qty, filled_qty)`; a parent that ends unfilled cancels them (`parent_unfilled`) in the matcher or the nightly job. Exits are accepted on base **buy** orders only. | Shipped (kept for base; FR1 adds exits on futures buy & sell) |
 | R4 | One spec, one plan, one branch; cut order install button → external reminder templates → week view. | Nothing cut |
 | R5 | Compose profile `edge` with Caddy, reused by P8.4. | Shipped (`caddy:2.8.4-alpine`, `127.0.0.1:8443`) |
 | R6 | BR-139 deferral: shares covered only by T+2 pending keep the conditional `active`; a shortfall settlement cannot cover triggers and rejects (`settlementGate`). | Shipped |
@@ -108,7 +144,6 @@ E2E through the proxy (`pnpm e2e:edge`): 7/7. The run covers `edge.spec.ts` (Sec
 
 ## Deferred
 
-- Futures conditional orders (R2) — F-26 stays 🟡.
-- Rest of F-28 (non-PWA UI utilities) — S14.
-- `db/schema.sql` was not regenerated (stale since S6, as in S7–S10).
+- Conditional orders on `international` accounts (out of scope of FR1).
+- `db/schema.sql` was not regenerated (stale since S6, as in S7–S15).
 - Live Telegram / real Web Push delivery of `calendar_event` and `conditional_*` untested (same as F-13).
