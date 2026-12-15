@@ -4,7 +4,7 @@ import { checkAccountCanTrade, loadTradableInstrument, updateConditionalPrices }
 
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
-import { assertBaseAccount, lockAccountForConditional } from "./conditional-orders.js";
+import { assertConditionalAccount, lockAccountForConditional } from "./conditional-orders.js";
 import { publishOrderChanged } from "./publish.js";
 import type { TradingDeps } from "./trading-deps.js";
 import { toConditionalOrderDto } from "./views.js";
@@ -27,7 +27,7 @@ export async function replaceConditionalOrder(
   const tradingDate = tradingDateOf(now);
   const updated = await deps.db.transaction().execute(async (trx) => {
     const account = await lockAccountForConditional(trx, request.accountId);
-    assertBaseAccount(account);
+    assertConditionalAccount(account);
     // The store account check also enforces competition season status before any order edit.
     const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
     if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);

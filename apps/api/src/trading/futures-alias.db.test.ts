@@ -7,6 +7,7 @@ import {
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
+  seedTestFuturesPosition,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Redis } from "ioredis";
@@ -156,6 +157,45 @@ describe("API futures alias resolution (Ruling 12)", () => {
     });
     expect(frontOneResponse.statusCode).toBe(HTTP.created);
     expect(frontOneResponse.json()).toMatchObject({ symbol: CONTRACT_B, requestedSymbol: "VN30F1M" });
+  });
+});
+
+describe("API futures conditional alias resolution (FR1, FR3)", () => {
+  it("conditional order on VN30F1M stores real contract, retries 200 same day, and rejects 409 across roll", async () => {
+    const { userId, cookie } = await createUserCookie("al-cond");
+    const { derivatives } = await ensurePersonalAccounts(db, { userId, now: new Date(clockMs) });
+    await seedTestFuturesPosition(db, {
+      accountId: derivatives.id,
+      symbol: CONTRACT_A,
+      side: "buy",
+      quantity: 1,
+      price: 13_000,
+      tradingDate: DAY_1,
+      occurredAt: new Date(clockMs),
+    });
+    const body = {
+      clientRequestId: "cond-alias-1",
+      symbol: "VN30F1M",
+      quantity: 1,
+      stopLoss: { triggerPrice: 12_800, orderType: "MKT" },
+    };
+
+    const created = await call("POST", `/accounts/${derivatives.id}/conditional-orders`, { cookie, body });
+    expect(created.statusCode).toBe(HTTP.created);
+    expect(created.json()).toMatchObject({
+      conditionalOrders: [
+        expect.objectContaining({ symbol: CONTRACT_A, side: "sell", kind: "stop_loss", quantity: 1, expiresOn: DAY_1 }),
+      ],
+    });
+
+    const replaySameDay = await call("POST", `/accounts/${derivatives.id}/conditional-orders`, { cookie, body });
+    expect(replaySameDay.statusCode).toBe(HTTP.ok);
+    expect(replaySameDay.json()).toEqual(created.json());
+
+    clockMs = DAY_2_MS;
+    const replayAfterRoll = await call("POST", `/accounts/${derivatives.id}/conditional-orders`, { cookie, body });
+    expect(replayAfterRoll.statusCode).toBe(HTTP.conflict);
+    expect(replayAfterRoll.json()).toMatchObject({ code: "ORDER_IDEMPOTENCY_KEY_REUSED" });
   });
 });
 

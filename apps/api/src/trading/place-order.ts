@@ -37,7 +37,7 @@ import { readSymbolFreshnessClass, readUsMarketStatus } from "../market/freshnes
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
-  assertBaseAccount,
+  assertConditionalAccount,
   assertConditionalCapacity,
   assertValidDraft,
   buildConditionalRows,
@@ -339,7 +339,7 @@ async function insertAttachedExits(
   const { account, body, order, context } = input;
   const legs = legsOf(body.exits ?? {});
   if (legs.length === 0) return [];
-  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules });
+  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules, side: "sell" });
   await assertConditionalCapacity(trx, { accountId: account.id, newLegs: legs.length });
   const rows = await insertConditionalOrders(
     trx,
@@ -347,6 +347,7 @@ async function insertAttachedExits(
       accountId: account.id,
       clientRequestId: body.clientOrderId,
       symbol: order.symbol,
+      side: "sell",
       quantity: body.quantity,
       legs,
       parentOrderId: order.id,
@@ -359,7 +360,7 @@ async function insertAttachedExits(
 
 function assertExitsAllowed(account: LockedAccount, body: OrderPlaceBody): void {
   if (body.exits === undefined) return;
-  assertBaseAccount(account);
+  assertConditionalAccount(account);
   if (body.side !== "buy") {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,

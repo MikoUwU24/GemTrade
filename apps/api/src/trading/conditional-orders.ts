@@ -9,10 +9,12 @@ import {
   type ConditionalOrderCreateBody,
   type ConditionalStatus,
   type OrderExits,
+  type OrderSide,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   basePolicy,
+  closingSide,
   eligibleFromMs,
   instrumentRules,
   type RuleSet,
@@ -30,10 +32,13 @@ import {
   findConditionalOrdersByRequest,
   insertConditionalOrders,
   listConditionalOrders,
+  loadFuturesContract,
   loadTradableInstrument,
   lockAccount,
   type LockedAccount,
+  lockFuturesPosition,
   type NewConditionalOrder,
+  resolveFuturesAlias,
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
@@ -71,13 +76,15 @@ export async function lockAccountForConditional(trx: Transaction<DB>, accountId:
   }
 }
 
-/** R2: conditional orders exist on base accounts only (personal and competition). */
-export function assertBaseAccount(account: Pick<LockedAccount, "id" | "kind">): void {
-  if (account.kind !== "base") {
+const CONDITIONAL_ACCOUNT_KINDS: readonly string[] = ["base", "derivatives"];
+
+/** R2 superseded by FR1: base and derivatives accounts; international stays out. */
+export function assertConditionalAccount(account: Pick<LockedAccount, "id" | "kind">): void {
+  if (!CONDITIONAL_ACCOUNT_KINDS.includes(account.kind)) {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "CONDITIONAL_ACCOUNT_KIND",
-      `Conditional orders are available on base accounts only; account ${account.id} is a ${account.kind} account.`,
+      `Conditional orders are available on base and derivatives accounts only; account ${account.id} is a ${account.kind} account.`,
     );
   }
 }
@@ -87,12 +94,13 @@ export function assertValidDraft(input: {
   readonly legs: readonly DraftLeg[];
   readonly instrument: TradableInstrument;
   readonly rules: RuleSet;
+  readonly side: OrderSide;
 }): void {
   const result = validateConditionalDraft({
     legs: input.legs.map(({ kind, leg }) => ({ kind, triggerPrice: leg.triggerPrice, limitPrice: leg.limitPrice ?? null })),
     instrument: input.instrument,
     rules: input.rules,
-    side: "sell",
+    side: input.side,
   });
   if (!result.ok) throw new ProblemError(HTTP_UNPROCESSABLE, result.code, result.detail);
 }
@@ -132,6 +140,7 @@ export function buildConditionalRows(input: {
   readonly accountId: string;
   readonly clientRequestId: string;
   readonly symbol: string;
+  readonly side: OrderSide;
   readonly quantity: number;
   readonly legs: readonly DraftLeg[];
   readonly parentOrderId: string | null;
@@ -144,6 +153,7 @@ export function buildConditionalRows(input: {
     account_id: input.accountId,
     client_request_id: input.clientRequestId,
     symbol: input.symbol,
+    side: input.side,
     kind,
     trigger_price: leg.triggerPrice,
     order_type: leg.orderType,
@@ -163,6 +173,19 @@ export async function conditionalExpiryDate(db: Kysely<DB>, tradingDate: string)
   return addTradingSessions(db, { from: tradingDate, sessions: CONDITIONAL_ORDER_TTL_SESSIONS });
 }
 
+/** FR3: never past the contract's last trading date; conditionals do not roll with the alias. */
+export async function futuresConditionalExpiryDate(
+  db: Kysely<DB>,
+  input: { readonly tradingDate: string; readonly symbol: string },
+): Promise<string> {
+  const [sessions, contract] = await Promise.all([
+    conditionalExpiryDate(db, input.tradingDate),
+    loadFuturesContract(db, input.symbol),
+  ]);
+  if (contract === undefined) return sessions;
+  return contract.lastTradingDate < sessions ? contract.lastTradingDate : sessions;
+}
+
 async function loadBaseInstrument(db: Kysely<DB>, symbol: string): Promise<TradableInstrument> {
   const instrument = await loadTradableInstrument(db, symbol);
   if (instrument === undefined) throw new ProblemError(HTTP_UNPROCESSABLE, "UNKNOWN_SYMBOL", `Unknown symbol ${symbol}.`);
@@ -177,19 +200,65 @@ async function loadBaseInstrument(db: Kysely<DB>, symbol: string): Promise<Trada
   return instrument;
 }
 
-function sameRequest(existing: readonly ConditionalOrderRow[], body: ConditionalOrderCreateBody, legs: readonly DraftLeg[]): boolean {
-  if (existing.length !== legs.length) return false;
-  return legs.every(({ kind, leg }) => {
+interface ConditionalTarget {
+  readonly instrument: TradableInstrument;
+  readonly side: OrderSide;
+  readonly expiresOn: string;
+}
+
+async function resolveTargetSymbol(
+  db: Kysely<DB>,
+  input: { readonly accountKind: string; readonly symbol: string; readonly tradingDate: string },
+): Promise<string | null> {
+  if (input.accountKind !== "derivatives") return input.symbol;
+  const resolved = await resolveFuturesAlias(db, { symbol: input.symbol, tradingDate: input.tradingDate });
+  return resolved?.contract ?? null;
+}
+
+function sameRequest(
+  existing: readonly ConditionalOrderRow[],
+  input: { readonly symbol: string; readonly quantity: number; readonly legs: readonly DraftLeg[] },
+): boolean {
+  if (existing.length !== input.legs.length) return false;
+  return input.legs.every(({ kind, leg }) => {
     const row = existing.find((candidate) => candidate.kind === kind);
     return (
       row !== undefined &&
-      row.symbol === body.symbol &&
-      row.qty === body.quantity &&
+      row.symbol === input.symbol &&
+      row.qty === input.quantity &&
       row.trigger_price === leg.triggerPrice &&
       row.order_type === leg.orderType &&
       row.limit_price === (leg.limitPrice ?? null)
     );
   });
+}
+
+async function findIdempotentReplay(
+  trx: Transaction<DB>,
+  input: {
+    readonly accountId: string;
+    readonly clientRequestId: string;
+    readonly resolvedSymbol: string | null;
+    readonly quantity: number;
+    readonly legs: readonly DraftLeg[];
+  },
+): Promise<ConditionalOrder[] | null> {
+  const existing = await findConditionalOrdersByRequest(trx, {
+    accountId: input.accountId,
+    clientRequestId: input.clientRequestId,
+  });
+  if (existing.length === 0) return null;
+  if (
+    input.resolvedSymbol === null ||
+    !sameRequest(existing, { symbol: input.resolvedSymbol, quantity: input.quantity, legs: input.legs })
+  ) {
+    throw new ProblemError(
+      HTTP_CONFLICT,
+      "ORDER_IDEMPOTENCY_KEY_REUSED",
+      `clientRequestId ${input.clientRequestId} was already used for a different conditional order; send a new clientRequestId.`,
+    );
+  }
+  return existing.map(toConditionalOrderDto);
 }
 
 async function readSellableShares(trx: Transaction<DB>, input: { readonly accountId: string; readonly symbol: string }) {
@@ -202,6 +271,108 @@ async function readSellableShares(trx: Transaction<DB>, input: { readonly accoun
   return (row?.qty_available ?? 0) + (row?.qty_pending ?? 0);
 }
 
+async function loadBaseTarget(
+  trx: Transaction<DB>,
+  input: {
+    readonly db: Kysely<DB>;
+    readonly accountId: string;
+    readonly body: ConditionalOrderCreateBody;
+    readonly rules: RuleSet;
+    readonly tradingDate: string;
+  },
+): Promise<ConditionalTarget> {
+  const [instrument, expiresOn] = await Promise.all([
+    loadBaseInstrument(input.db, input.body.symbol),
+    conditionalExpiryDate(input.db, input.tradingDate),
+  ]);
+  assertBoardLot({ quantity: input.body.quantity, instrument, rules: input.rules });
+  // BR-135: shares owned now or settling (T+2); no hold is placed.
+  const sellable = await readSellableShares(trx, { accountId: input.accountId, symbol: instrument.symbol });
+  if (input.body.quantity > sellable) {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "CONDITIONAL_POSITION_INSUFFICIENT",
+      `You hold ${String(sellable)} ${instrument.symbol} shares (available + settling), fewer than ${String(input.body.quantity)}.`,
+    );
+  }
+  return { instrument, side: "sell", expiresOn };
+}
+
+async function loadFuturesTarget(
+  trx: Transaction<DB>,
+  input: {
+    readonly db: Kysely<DB>;
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly quantity: number;
+    readonly tradingDate: string;
+  },
+): Promise<ConditionalTarget> {
+  const instrument = await loadTradableInstrument(input.db, input.symbol);
+  if (instrument?.kind !== "future" || instrument.status !== "listed") {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "ORDER_INSTRUMENT_NOT_TRADABLE",
+      `Instrument ${input.symbol} cannot carry a conditional order on a derivatives account.`,
+    );
+  }
+  const position = await lockFuturesPosition(trx, { accountId: input.accountId, symbol: instrument.symbol });
+  const side = closingSide(position.netQuantity);
+  if (side === null || input.quantity > Math.abs(position.netQuantity)) {
+    throw new ProblemError(
+      HTTP_UNPROCESSABLE,
+      "CONDITIONAL_POSITION_INSUFFICIENT",
+      `Open position in ${instrument.symbol} is ${String(position.netQuantity)} contracts; a conditional order of ${String(input.quantity)} cannot close more than that.`,
+    );
+  }
+  const expiresOn = await futuresConditionalExpiryDate(input.db, {
+    tradingDate: input.tradingDate,
+    symbol: instrument.symbol,
+  });
+  return { instrument, side, expiresOn };
+}
+
+async function executeCreateConditionalTx(
+  trx: Transaction<DB>,
+  input: {
+    readonly deps: TradingDeps;
+    readonly accountId: string;
+    readonly body: ConditionalOrderCreateBody;
+    readonly legs: readonly DraftLeg[];
+    readonly rules: RuleSet;
+    readonly now: Date;
+    readonly tradingDate: string;
+  },
+): Promise<{ readonly conditionalOrders: ConditionalOrder[]; readonly created: boolean }> {
+  const { deps, accountId, body, legs, rules, now, tradingDate } = input;
+  const account = await lockAccountForConditional(trx, accountId);
+  assertConditionalAccount(account);
+  const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
+  if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
+  const resolvedSymbol = await resolveTargetSymbol(deps.db, { accountKind: account.kind, symbol: body.symbol, tradingDate });
+  const replayed = await findIdempotentReplay(trx, {
+    accountId, clientRequestId: body.clientRequestId, resolvedSymbol, quantity: body.quantity, legs,
+  });
+  if (replayed !== null) return { conditionalOrders: replayed, created: false };
+  if (resolvedSymbol === null) {
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_CONTRACT_UNRESOLVED", `No live futures contract for ${body.symbol} on ${tradingDate}.`);
+  }
+  const target =
+    account.kind === "derivatives"
+      ? await loadFuturesTarget(trx, { db: deps.db, accountId, symbol: resolvedSymbol, quantity: body.quantity, tradingDate })
+      : await loadBaseTarget(trx, { db: deps.db, accountId, body, rules, tradingDate });
+  assertValidDraft({ legs, instrument: target.instrument, rules, side: target.side });
+  await assertConditionalCapacity(trx, { accountId, newLegs: legs.length });
+  const rows = await insertConditionalOrders(
+    trx,
+    buildConditionalRows({
+      accountId, clientRequestId: body.clientRequestId, symbol: target.instrument.symbol, side: target.side,
+      quantity: body.quantity, legs, parentOrderId: null, now, expiresOn: target.expiresOn,
+    }),
+  );
+  return { conditionalOrders: rows.map(toConditionalOrderDto), created: true };
+}
+
 export async function createConditionalOrders(
   deps: TradingDeps,
   request: { readonly accountId: string; readonly body: ConditionalOrderCreateBody },
@@ -210,43 +381,10 @@ export async function createConditionalOrders(
   const now = deps.marketClock();
   const tradingDate = tradingDateOf(now);
   const legs = legsOf(body);
-  const instrument = await loadBaseInstrument(deps.db, body.symbol);
   const rules = await deps.rules.forDate(tradingDate);
-  const expiresOn = await conditionalExpiryDate(deps.db, tradingDate);
-  return deps.db.transaction().execute(async (trx) => {
-    const account = await lockAccountForConditional(trx, accountId);
-    assertBaseAccount(account);
-    const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
-    if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
-    const existing = await findConditionalOrdersByRequest(trx, { accountId, clientRequestId: body.clientRequestId });
-    if (existing.length > 0) {
-      if (!sameRequest(existing, body, legs)) {
-        throw new ProblemError(
-          HTTP_CONFLICT,
-          "ORDER_IDEMPOTENCY_KEY_REUSED",
-          `clientRequestId ${body.clientRequestId} was already used for a different conditional order; send a new clientRequestId.`,
-        );
-      }
-      return { conditionalOrders: existing.map(toConditionalOrderDto), created: false };
-    }
-    assertValidDraft({ legs, instrument, rules });
-    assertBoardLot({ quantity: body.quantity, instrument, rules });
-    // BR-135: shares owned now or settling (T+2); no hold is placed.
-    const sellable = await readSellableShares(trx, { accountId, symbol: instrument.symbol });
-    if (body.quantity > sellable) {
-      throw new ProblemError(
-        HTTP_UNPROCESSABLE,
-        "CONDITIONAL_POSITION_INSUFFICIENT",
-        `You hold ${String(sellable)} ${instrument.symbol} shares (available + settling), fewer than ${String(body.quantity)}.`,
-      );
-    }
-    await assertConditionalCapacity(trx, { accountId, newLegs: legs.length });
-    const rows = await insertConditionalOrders(
-      trx,
-      buildConditionalRows({ accountId, clientRequestId: body.clientRequestId, symbol: instrument.symbol, quantity: body.quantity, legs, parentOrderId: null, now, expiresOn }),
-    );
-    return { conditionalOrders: rows.map(toConditionalOrderDto), created: true };
-  });
+  return deps.db.transaction().execute((trx) =>
+    executeCreateConditionalTx(trx, { deps, accountId, body, legs, rules, now, tradingDate }),
+  );
 }
 
 export async function listAccountConditionalOrders(
