@@ -20,12 +20,17 @@ import { Redis } from "ioredis";
 import type { Insertable } from "kysely";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
+import { FuturesMarkBook } from "../risk/futures-mark-book.js";
 import { conditionalClientOrderId, triggerConditionalCandidate, triggerConditionalsOnBar } from "./conditional-trigger.js";
 import type { MatcherDeps } from "./matcher-deps.js";
-import { runMatcher } from "./matcher.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { PhaseTimeline } from "./phase-timeline.js";
-import { silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL, waitUntil } from "./test-support.js";
+import {
+  runMatcherUntilDrained as runStreamMatcher,
+  type RunMatcherUntilDrainedInput,
+  xaddBars as xaddStreamBars,
+} from "./stream-test-support.js";
+import { silentLog, TEST_DATABASE_URL, TEST_VALKEY_DB, TEST_VALKEY_URL } from "./test-support.js";
 
 const DOMAIN = "wk-cond.example";
 const PREFIX = "WKC";
@@ -47,9 +52,6 @@ const TICK = 50;
 const GAP = 1_000;
 const PARENT_QTY = 500;
 const PARENT_FILLED = 300;
-const REDIS_PAIR = 2;
-const MATCHER_ONLY = 1;
-const MATCHER_AND_LISTENER = 2;
 const SYMBOLS = Array.from({ length: 12 }, (_unused, index) => `${PREFIX}${String(index + 1)}`);
 
 const db = createDb(TEST_DATABASE_URL);
@@ -157,6 +159,7 @@ async function runBar(symbol: string, input: BarInput, options: { timeline?: Pha
     timeline: options.timeline ?? continuousTimeline(),
     market: "HOSE",
     failures: new OrderFailureTracker(silentLog),
+    marks: new FuturesMarkBook(),
   });
 }
 
@@ -307,77 +310,14 @@ describe("exactly once (RF1, BR-138)", () => {
   });
 });
 
-async function xaddBars(stream: string, symbol: string, bars: readonly BarInput[]): Promise<string> {
-  let lastId = "";
-  for (const entry of bars) {
-    lastId = (await redis.xadd(
-      stream,
-      "*",
-      "v",
-      "1",
-      "sym",
-      symbol,
-      "b",
-      JSON.stringify([entry.startMs, entry.open, entry.high, entry.low, entry.close, entry.volume]),
-      "closed",
-      "true",
-    ))!;
-  }
-  return lastId;
+function xaddBars(stream: string, symbol: string, bars: readonly BarInput[]): Promise<string> {
+  return xaddStreamBars(redis, { stream, symbol, bars });
 }
 
-async function groupDrained(stream: string, group: string, lastId: string): Promise<boolean> {
-  const groups = (await redis.xinfo("GROUPS", stream)) as unknown[][];
-  for (const fields of groups) {
-    const info = new Map<string, unknown>();
-    for (let index = 0; index < fields.length; index += REDIS_PAIR) info.set(String(fields[index]), fields[index + 1]);
-    if (info.get("name") === group) return Number(info.get("pending")) === 0 && info.get("last-delivered-id") === lastId;
-  }
-  return false;
-}
-
-/** A fresh matcher process (new timeline, new failure tracker) that runs until every entry up to `lastId` is acked. */
-async function runMatcherUntilDrained(input: {
-  stream: string;
-  lastId: string;
-  until?: () => Promise<boolean>;
-  log?: MatcherDeps["log"];
-  channel?: string;
-}): Promise<void> {
-  const group = `g-${randomUUID()}`;
-  const channel = input.channel ?? `test:to:${randomUUID()}`;
-  await redis.xgroup("CREATE", input.stream, group, "0", "MKSTREAM");
-  const controller = new AbortController();
-  const running = runMatcher(
-    {
-      db,
-      redis,
-      subscriber: sub,
-      rules: (date) => loadRuleSet(db, date),
-      now: () => NOW,
-      marketClockMode: "live",
-      log: input.log ?? silentLog,
-      stream: input.stream,
-      group,
-      consumer: "cond-test",
-      blockMs: 50,
-      graceMs: 0,
-      channels: { tradeOrders: channel, sysSession: `test:sys:${randomUUID()}` },
-    },
-    controller.signal,
-  );
-  try {
-    await waitUntil(async () => {
-      const reply = (await redis.pubsub("NUMSUB", channel)) as [string, number];
-      return Number(reply[1]) >= (input.channel === undefined ? MATCHER_ONLY : MATCHER_AND_LISTENER);
-    }, `the matcher subscription on ${channel}`);
-    await waitUntil(() => groupDrained(input.stream, group, input.lastId), "the matcher to ack every bar");
-    if (input.until !== undefined) await waitUntil(input.until, "the expected conditional state");
-  } finally {
-    controller.abort();
-    await running;
-    await sub.unsubscribe();
-  }
+function runMatcherUntilDrained(
+  input: Omit<RunMatcherUntilDrainedInput, "db" | "redis" | "sub" | "now">,
+): Promise<void> {
+  return runStreamMatcher({ db, redis, sub, now: () => NOW, ...input });
 }
 
 describe("continuous-session gate through the matcher (RF2, BR-136)", () => {
