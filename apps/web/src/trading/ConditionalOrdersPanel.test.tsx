@@ -15,6 +15,7 @@ function conditional(overrides: Partial<ConditionalOrder>): ConditionalOrder {
     id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
     accountId: ACCOUNT_ID,
     symbol: "FPT",
+    side: "sell",
     kind: "stop_loss",
     triggerPrice: 44_000,
     orderType: "LO",

@@ -178,26 +178,29 @@ describe("orderExitsSchema and orderPlaceBodySchema.exits", () => {
 });
 
 describe("conditionalOrderSchema and conditionalOrdersResponseSchema", () => {
+  const validConditionalOrder = {
+    id: SAMPLE_UUID_1,
+    accountId: SAMPLE_UUID_2,
+    symbol: "FPT",
+    side: "sell" as const,
+    kind: "stop_loss" as const,
+    triggerPrice: 44000,
+    orderType: "MKT" as const,
+    limitPrice: null,
+    quantity: 100,
+    ocoGroupId: SAMPLE_UUID_3,
+    parentOrderId: null,
+    status: "active" as const,
+    rejectCode: null,
+    rejectDetail: null,
+    cancelReason: null,
+    triggeredOrderId: null,
+    createdAt: "2030-01-07T02:30:00.000Z",
+    expiresOn: "2030-02-20",
+  };
+
   it("parses valid active and rejected conditional order DTOs", () => {
-    const active = {
-      id: SAMPLE_UUID_1,
-      accountId: SAMPLE_UUID_2,
-      symbol: "FPT",
-      kind: "stop_loss" as const,
-      triggerPrice: 44000,
-      orderType: "MKT" as const,
-      limitPrice: null,
-      quantity: 100,
-      ocoGroupId: SAMPLE_UUID_3,
-      parentOrderId: null,
-      status: "active" as const,
-      rejectCode: null,
-      rejectDetail: null,
-      cancelReason: null,
-      triggeredOrderId: null,
-      createdAt: "2030-01-07T02:30:00.000Z",
-      expiresOn: "2030-02-20",
-    };
+    const active = validConditionalOrder;
     const rejected = {
       ...active,
       kind: "take_profit" as const,
@@ -212,6 +215,15 @@ describe("conditionalOrderSchema and conditionalOrdersResponseSchema", () => {
     expect(
       conditionalOrdersResponseSchema.parse({ conditionalOrders: [active, rejected] }),
     ).toEqual({ conditionalOrders: [active, rejected] });
+  });
+
+  it("a conditional order carries its side, and CONDITIONAL_POSITION_CLOSED is a problem code", () => {
+    const parsed = conditionalOrderSchema.parse({ ...validConditionalOrder, side: "buy" });
+    expect(parsed.side).toBe("buy");
+    expect(() => conditionalOrderSchema.parse({ ...validConditionalOrder, side: "hold" })).toThrow();
+    expect(problemCodeSchema.parse("CONDITIONAL_POSITION_CLOSED")).toBe(
+      "CONDITIONAL_POSITION_CLOSED",
+    );
   });
 });
 

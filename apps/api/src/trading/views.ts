@@ -9,6 +9,7 @@ import {
   type Order,
   type OrderDetail,
   type OrderSide,
+  orderSideSchema,
   type OrderStatus,
   type OrderType,
 } from "@gemtrade/contracts";
@@ -77,6 +78,7 @@ export function toConditionalOrderDto(row: ConditionalOrderRow): ConditionalOrde
     id: row.id,
     accountId: row.account_id,
     symbol: row.symbol,
+    side: orderSideSchema.parse(row.side),
     kind: conditionalKindSchema.parse(row.kind),
     triggerPrice: row.trigger_price,
     orderType: conditionalOrderTypeSchema.parse(row.order_type),
