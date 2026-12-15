@@ -253,3 +253,73 @@ def test_cli_seed_international_us_writes_to_test_db(
     assert clean_committed_db.execute(
         "SELECT count(*) FROM instrument_groups WHERE code = %s", (US_REALTIME_GROUP,)
     ).fetchone() == (US_REALTIME_COUNT,)
+
+
+def _write_csv_with_status(path: Path, rows: list[tuple[str, str, str, str, str, str]]) -> Path:
+    lines = [
+        "symbol,name,exchange,sector,realtime,status",
+        *(",".join(row) for row in rows),
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
+def _with_status(
+    rows: list[tuple[str, str, str, str, str]], delisted: frozenset[str]
+) -> list[tuple[str, str, str, str, str, str]]:
+    return [(*row, "delisted" if row[0] in delisted else "") for row in rows]
+
+
+def test_us_universe_csv_reads_an_optional_status_column(tmp_path: Path) -> None:
+    rows = _with_status(
+        _sample_rows(extra_non_realtime=("GONE.US", "KEEP.US")), frozenset({"GONE.US"})
+    )
+    parsed = {
+        row.symbol: row.status
+        for row in load_us_universe_csv(_write_csv_with_status(tmp_path / "s.csv", rows))
+    }
+    assert parsed["GONE.US"] == "delisted"
+    assert parsed["KEEP.US"] == "listed"
+    without_column = load_us_universe_csv(_write_csv(tmp_path / "plain.csv", _sample_rows()))
+    assert {row.status for row in without_column} == {"listed"}
+
+
+def test_us_universe_csv_rejects_unknown_status_and_delisted_realtime(tmp_path: Path) -> None:
+    bad_status = [(*row, "halted") for row in _sample_rows()]
+    with pytest.raises(ValueError, match="invalid status 'halted'"):
+        load_us_universe_csv(_write_csv_with_status(tmp_path / "bad.csv", bad_status))
+    delisted_realtime = _with_status(_sample_rows(), frozenset({"RT01.US"}))
+    with pytest.raises(ValueError, match=r"RT01\.US.*delisted.*realtime"):
+        load_us_universe_csv(_write_csv_with_status(tmp_path / "rt.csv", delisted_realtime))
+
+
+@pytest.mark.db
+def test_seed_us_universe_marks_delisted_symbols_and_drops_them_from_the_basket(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    """BR-171 + BR-50: a delisted row becomes `status = 'delisted'` (no orders, frozen at the
+    last close, open orders expired by `expire-instruments`) and leaves US_UNIVERSE; relisting
+    restores it."""
+    rows = _sample_rows(extra_non_realtime=("GONE.US", "KEEP.US"))
+    seed_international(
+        db_conn,
+        market="us",
+        csv_path=_write_csv_with_status(
+            tmp_path / "d.csv", _with_status(rows, frozenset({"GONE.US"}))
+        ),
+    )
+
+    status = db_conn.execute("SELECT status FROM instruments WHERE symbol = 'GONE.US'").fetchone()
+    universe = {
+        row[0]
+        for row in db_conn.execute(
+            "SELECT symbol FROM instrument_groups WHERE code = %s", (US_UNIVERSE_GROUP,)
+        ).fetchall()
+    }
+    assert status == ("delisted",)
+    assert "GONE.US" not in universe
+    assert "KEEP.US" in universe
+
+    seed_international(db_conn, market="us", csv_path=_write_csv(tmp_path / "back.csv", rows))
+    relisted = db_conn.execute("SELECT status FROM instruments WHERE symbol = 'GONE.US'").fetchone()
+    assert relisted == ("listed",)

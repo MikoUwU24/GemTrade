@@ -8,7 +8,8 @@ import pytest
 
 from gemtrade_data.indicators.compute import history_bars
 
-FIXTURE = Path(__file__).resolve().parents[2] / "packages/contracts/fixtures/history-bars/cases.json"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = REPO_ROOT / "packages/contracts/fixtures/history-bars/cases.json"
 
 
 def _cases() -> list[dict[str, Any]]:
