@@ -147,7 +147,7 @@ describe("WalletsPanel", () => {
     await waitFor(() => expect(screen.getByText(moneyText(AAPL_LAST_PX, "USD"))).toBeTruthy());
     expect(screen.getByText("AAPL")).toBeTruthy();
     expect(screen.getByText("BRK.B")).toBeTruthy();
-    expect(screen.getByText(/Trễ ~15 phút/)).toBeTruthy();
+    expect(screen.getByText(/^Trễ.* · giá lúc /)).toBeTruthy();
     expect(screen.getByText("Mất dữ liệu")).toBeTruthy();
     expect(screen.queryByText(moneyText(BRK_LOST_PX, "USD"))).toBeNull();
   });

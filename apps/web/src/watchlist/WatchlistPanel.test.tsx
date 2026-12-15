@@ -235,7 +235,7 @@ describe("WatchlistPanel mixed VN + US (F-31)", () => {
     expect(await screen.findByRole("link", { name: "AAPL.US" })).toBeTruthy();
     expect(screen.getByText("VND")).toBeTruthy();
     expect(screen.getByText("USD")).toBeTruthy();
-    expect(screen.getByText("Trễ ~15 phút · giá lúc 15:30 (ET)")).toBeTruthy();
+    expect(screen.getByText("Trễ · giá lúc 15:30 (ET)")).toBeTruthy();
     expect(await screen.findByText("45.000")).toBeTruthy();
     expect(await screen.findByText(/338,65/)).toBeTruthy();
     expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();

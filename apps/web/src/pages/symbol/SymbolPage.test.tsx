@@ -403,7 +403,7 @@ describe("US symbol header, freshness, and chart (F-31, BR-196)", () => {
     await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
     expect(await screen.findByRole("heading", { name: /AAPL · NASDAQ/ })).toBeTruthy();
     expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();
-    expect(screen.getByText("Trễ ~15 phút · giá lúc 15:30 (ET)")).toBeTruthy();
+    expect(screen.getByText("Trễ · giá lúc 15:30 (ET)")).toBeTruthy();
     expect(screen.getByText(/341,23/)).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Tạo cảnh báo" })).toBeNull();
     expect(screen.getByLabelText("Chú giải").textContent).toContain("C 338,65");
