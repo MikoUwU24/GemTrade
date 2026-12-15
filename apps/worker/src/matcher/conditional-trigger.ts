@@ -28,6 +28,7 @@ import {
   listActiveConditionalsForBar,
   loadPriceLimits,
   loadTradableInstrument,
+  type LoadedInstrument,
   lockAccount,
   type LockedAccount,
   lockFuturesPosition,
@@ -37,6 +38,8 @@ import {
   type PlaceBaseOrderResult,
   placeFuturesOrderInTx,
 } from "@gemtrade/trading-store";
+
+type TriggerContext = Omit<BaseOrderContext, "instrument"> & { readonly instrument: LoadedInstrument };
 import type { Transaction } from "kysely";
 
 import { publishOrderChanged, publishUserNotification } from "../publish.js";
@@ -85,7 +88,7 @@ async function readSellableShares(trx: Transaction<DB>, input: { readonly accoun
 async function loadTriggerContext(
   deps: MatcherDeps,
   input: { readonly symbol: string; readonly tradingDate: string },
-): Promise<Omit<BaseOrderContext, "phase"> | null> {
+): Promise<Omit<TriggerContext, "phase"> | null> {
   const instrument = await loadTradableInstrument(deps.db, input.symbol);
   if (instrument === undefined) {
     deps.log.warn({ symbol: input.symbol }, "conditional orders skipped: instrument missing");
@@ -102,13 +105,21 @@ async function loadTriggerContext(
 
 function notificationPayload(
   row: ConditionalOrderRow,
-  outcome: { readonly quantity: number; readonly orderId?: string; readonly rejectCode?: string; readonly rejectDetail?: string },
+  outcome: {
+    readonly quantity: number;
+    readonly priceScale: number;
+    readonly orderId?: string;
+    readonly rejectCode?: string;
+    readonly rejectDetail?: string;
+  },
 ) {
   return {
     conditionalOrderId: row.id,
     symbol: row.symbol,
+    side: row.side,
     kind: row.kind,
     triggerPrice: row.trigger_price,
+    priceScale: outcome.priceScale,
     orderType: row.order_type,
     limitPrice: row.limit_price,
     quantity: outcome.quantity,
@@ -124,11 +135,12 @@ async function recordOutcome(
     readonly placed: PlaceBaseOrderResult;
     readonly userId: string | null;
     readonly quantity: number;
+    readonly priceScale: number;
     readonly barTs: Date;
     readonly now: Date;
   },
 ): Promise<TriggerCommit> {
-  const { row, placed, userId, quantity, barTs, now } = input;
+  const { row, placed, userId, quantity, priceScale, barTs, now } = input;
   if (placed.ok) {
     await markConditionalTriggered(trx, { id: row.id, orderId: placed.order.id, barTs, now });
   } else {
@@ -138,8 +150,8 @@ async function recordOutcome(
     await cancelConditionalOrders(trx, { ocoGroupId: row.oco_group_id, reason: "oco_sibling", now });
   }
   const payload = placed.ok
-    ? notificationPayload(row, { quantity, orderId: placed.order.id })
-    : notificationPayload(row, { quantity, rejectCode: placed.code, rejectDetail: placed.detail });
+    ? notificationPayload(row, { quantity, priceScale, orderId: placed.order.id })
+    : notificationPayload(row, { quantity, priceScale, rejectCode: placed.code, rejectDetail: placed.detail });
   const notification =
     userId === null
       ? null
@@ -166,7 +178,7 @@ interface AttemptInput {
   readonly account: LockedAccount;
   readonly row: ConditionalOrderRow;
   readonly quantity: number;
-  readonly context: BaseOrderContext;
+  readonly context: TriggerContext;
   readonly tradingDate: string;
   readonly now: Date;
   readonly marks: ReadonlyMap<string, number>;
@@ -255,7 +267,7 @@ async function commitTrigger(
     readonly row: ConditionalOrderRow;
     readonly quantity: number;
     readonly bar: BarInput;
-    readonly context: BaseOrderContext;
+    readonly context: TriggerContext;
     readonly tradingDate: string;
     readonly marks: ReadonlyMap<string, number>;
   },
@@ -279,6 +291,7 @@ async function commitTrigger(
       placed: attempt.placed,
       userId: account.userId,
       quantity: attempt.quantity,
+      priceScale: context.instrument.priceScale,
       barTs,
       now,
     });
@@ -314,7 +327,7 @@ export async function triggerConditionalCandidate(
   input: {
     readonly row: ConditionalOrderRow;
     readonly bar: BarInput;
-    readonly context: BaseOrderContext;
+    readonly context: TriggerContext;
     readonly tradingDate: string;
     readonly marks?: ReadonlyMap<string, number>;
   },
@@ -367,7 +380,7 @@ export async function triggerConditionalsOnBar(
   const phase = input.timeline.phaseAt(input.market, input.bar.startMs);
   const base = await loadTriggerContext(deps, { symbol: input.symbol, tradingDate });
   if (phase === null || base === null) return counts;
-  const context: BaseOrderContext = { ...base, phase };
+  const context: TriggerContext = { ...base, phase };
   const marks = input.marks.marks();
   for (const row of candidates) {
     const failureKey = `cond:${row.id}`;

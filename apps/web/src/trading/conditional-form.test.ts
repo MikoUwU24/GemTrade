@@ -1,6 +1,14 @@
-import type { TradingInfo } from "@gemtrade/contracts";
+import type { Order, TradingInfo } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
-import { buildConditionalBody, buildExits, EMPTY_EXIT_LEG, EMPTY_EXITS } from "./conditional-form";
+import { ApiError } from "../api/client";
+import {
+  buildConditionalBody,
+  buildExits,
+  conditionalStatusLabel,
+  conditionalSubmitErrorMessage,
+  EMPTY_EXIT_LEG,
+  EMPTY_EXITS,
+} from "./conditional-form";
 
 const STOCK_INFO: Pick<TradingInfo, "priceScale" | "tickSizes" | "lotSize"> = {
   priceScale: 0,
@@ -132,5 +140,24 @@ describe("buildConditionalBody omits side (FR1)", () => {
         takeProfit: { triggerPrice: 12_800, orderType: "MKT" },
       },
     });
+  });
+});
+
+describe("conditionalSubmitErrorMessage & conditionalStatusLabel", () => {
+  it("maps CONDITIONAL_OCO_ORDER by closing side and delegates other errors", () => {
+    const ocoError = new ApiError({ status: 422, code: "CONDITIONAL_OCO_ORDER" });
+    expect(conditionalSubmitErrorMessage(ocoError, "buy")).toBe("Giá cắt lỗ phải cao hơn giá chốt lời.");
+    expect(conditionalSubmitErrorMessage(ocoError, "sell")).toBe("Giá cắt lỗ phải thấp hơn giá chốt lời.");
+    expect(conditionalSubmitErrorMessage(new ApiError({ status: 422, code: "CONDITIONAL_LIMIT_REACHED" }), "buy")).toContain(
+      "Đã đạt tối đa 50 lệnh điều kiện đang chờ",
+    );
+  });
+
+  it("distinguishes buy and sell unfilled parent orders in conditionalStatusLabel", () => {
+    const conditionalOrder = { status: "active" as const, parentOrderId: "p-1", rejectCode: null };
+    const buyParent: Pick<Order, "id" | "filledQuantity" | "side"> = { id: "p-1", filledQuantity: 0, side: "buy" };
+    const sellParent: Pick<Order, "id" | "filledQuantity" | "side"> = { id: "p-1", filledQuantity: 0, side: "sell" };
+    expect(conditionalStatusLabel(conditionalOrder, [buyParent])).toBe("Chờ lệnh mua khớp");
+    expect(conditionalStatusLabel(conditionalOrder, [sellParent])).toBe("Chờ lệnh bán khớp");
   });
 });

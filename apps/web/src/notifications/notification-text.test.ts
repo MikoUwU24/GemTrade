@@ -202,4 +202,22 @@ describe("formatNotification conditional and calendar types (F-26, F-27)", () =>
     expect(display.body).toContain("Lệnh đang chờ của bạn được giữ lại");
     expect(display.href).toBe("/trade");
   });
+
+  it("formats futures buy-side triggered and rejected conditionals with priceScale=1 and hợp đồng", () => {
+    const triggered = formatNotification({
+      type: "conditional_triggered",
+      payload: { symbol: "VN30F1M", side: "buy", kind: "stop_loss", quantity: 2, triggerPrice: 13_200, priceScale: 1, orderType: "MKT" },
+    });
+    expect(triggered.title).toBe("Lệnh điều kiện đã kích hoạt: VN30F1M mua 2 @ 1.320,0");
+    expect(triggered.body).toBe("Lệnh cắt lỗ VN30F1M chạm giá 1.320,0 và đã đặt lệnh mua 2 hợp đồng (MKT).");
+
+    const rejected = formatNotification({
+      type: "conditional_rejected",
+      payload: { symbol: "VN30F1M", side: "buy", kind: "take_profit", triggerPrice: 12_800, priceScale: 1, rejectCode: "CONDITIONAL_POSITION_CLOSED" },
+    });
+    expect(rejected.title).toBe("Lệnh điều kiện bị từ chối: VN30F1M");
+    expect(rejected.body).toBe(
+      "Lệnh chốt lời VN30F1M chạm giá 1.280,0 nhưng không đặt được lệnh: Vị thế đã đóng hoặc đảo chiều; lệnh điều kiện không được gửi.",
+    );
+  });
 });

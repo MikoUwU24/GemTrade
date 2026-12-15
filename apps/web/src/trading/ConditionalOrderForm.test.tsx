@@ -150,6 +150,33 @@ describe("ConditionalOrderForm by side & futures (F-26, FRF6)", () => {
   });
 });
 
+describe("ConditionalOrderForm OCO error by side (FRF6)", () => {
+  it("maps 422 CONDITIONAL_OCO_ORDER to the buy-side message when side='buy'", async () => {
+    const futuresInfo: TradingInfo = {
+      ...FPT_INFO,
+      symbol: "VN30F1M",
+      contractSymbol: "41I1GC000",
+      kind: "future",
+      exchange: "HNX",
+      priceScale: 1,
+      lastTradingDate: "2030-01-17",
+      lotSize: 1,
+      tickSizes: [{ minPrice: 0, tick: 1 }],
+      limits: { ref: 13_000, ceil: 13_910, floor: 12_090 },
+      fees: null,
+      futures: { vndPerPriceUnit: 10_000, initialMarginBps: 1_700, feePerContract: 20_000, taxBps: 5 },
+    };
+    renderForm(() => problem("CONDITIONAL_OCO_ORDER"), { symbol: "VN30F1M", side: "buy", info: futuresInfo, defaultQuantity: 2 });
+    await enableLeg("Cắt lỗ", "1.320,0");
+    await waitFor(() => expect((screen.getByRole("button", { name: SUBMIT }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT }));
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Giá cắt lỗ phải cao hơn giá chốt lời."),
+    );
+  });
+});
+
 describe("ConditionalOrderForm offline (BR-145)", () => {
   it("cannot be submitted while the browser is offline", async () => {
     renderForm(() => ({ conditionalOrders: [] }));

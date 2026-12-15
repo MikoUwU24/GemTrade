@@ -2,10 +2,10 @@ import type { ConditionalOrderType, OrderSide, TradingInfo } from "@gemtrade/con
 import type { ConditionalKind } from "@gemtrade/trading-core";
 import { useCallback, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
-import { messageForError } from "../auth/error-messages";
 import {
   buildConditionalBody,
   CONDITIONAL_KIND_LABELS,
+  conditionalSubmitErrorMessage,
   EMPTY_EXITS,
   type ExitLegDraft,
   type ExitsDraft,
@@ -144,7 +144,7 @@ function useConditionalSubmit(input: { readonly accountId: string; readonly onDo
       } catch (error) {
         // A changed draft under a used id is refused for good; the next attempt needs a new id.
         if (error instanceof ApiError && error.code === "ORDER_IDEMPOTENCY_KEY_REUSED") requestId.current = crypto.randomUUID();
-        setErrors([messageForError(error)]);
+        setErrors([conditionalSubmitErrorMessage(error, draft.side)]);
       }
     },
     [create, input],

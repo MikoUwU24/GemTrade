@@ -63,3 +63,55 @@ describe("notification templates (F-26, F-27)", () => {
     }
   });
 });
+
+describe("futures conditional notification templates (FR1, FRF2)", () => {
+  it("renders a futures buy-side triggered conditional with priceScale=1 and hợp đồng", () => {
+    const rendered = renderNotification(
+      notification("conditional_triggered", {
+        symbol: "VN30F1M",
+        side: "buy",
+        kind: "stop_loss",
+        quantity: 2,
+        triggerPrice: 13_200,
+        priceScale: 1,
+        orderType: "MKT",
+        limitPrice: null,
+      }),
+      LINKS,
+    );
+    expect(rendered.subject).toBe("Lệnh điều kiện đã kích hoạt: VN30F1M mua 2 @ 1.320,0");
+    expect(rendered.text).toContain("Lệnh cắt lỗ VN30F1M chạm giá 1.320,0 và đã đặt lệnh mua 2 hợp đồng (MKT).");
+  });
+
+  it("renders CONDITIONAL_POSITION_CLOSED and ORDER_MARGIN_INSUFFICIENT rejection reasons with scaled triggerPrice", () => {
+    const closed = renderNotification(
+      notification("conditional_rejected", {
+        symbol: "VN30F1M",
+        side: "buy",
+        kind: "stop_loss",
+        quantity: 2,
+        triggerPrice: 13_200,
+        priceScale: 1,
+        orderType: "MKT",
+        rejectCode: "CONDITIONAL_POSITION_CLOSED",
+      }),
+      LINKS,
+    );
+    expect(closed.text).toContain("chạm giá 1.320,0 nhưng không đặt được lệnh: vị thế đã đóng hoặc đảo chiều; lệnh điều kiện không được gửi.");
+
+    const margin = renderNotification(
+      notification("conditional_rejected", {
+        symbol: "VN30F1M",
+        side: "buy",
+        kind: "take_profit",
+        quantity: 2,
+        triggerPrice: 12_800,
+        priceScale: 1,
+        orderType: "LO",
+        rejectCode: "ORDER_MARGIN_INSUFFICIENT",
+      }),
+      LINKS,
+    );
+    expect(margin.text).toContain("chạm giá 1.280,0 nhưng không đặt được lệnh: tài sản ký quỹ không đủ cho lệnh mở vị thế này.");
+  });
+});

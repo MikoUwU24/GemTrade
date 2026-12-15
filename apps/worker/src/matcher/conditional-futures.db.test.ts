@@ -178,7 +178,9 @@ describe("futures conditional trigger (FR1, FR2)", () => {
       expect.objectContaining({ side: "buy", qty: 2, origin: "conditional", client_order_id: `cond-${row.id}` }),
     ]);
     expect((await conditionalRow(row.id)).status).toBe("triggered");
-    expect((await notificationsOf(userId)).map((n) => n.type)).toEqual(["conditional_triggered"]);
+    const notifications = await notificationsOf(userId);
+    expect(notifications.map((n) => n.type)).toEqual(["conditional_triggered"]);
+    expect(notifications[0]?.payload).toMatchObject({ side: "buy", priceScale: 1, triggerPrice: 13_200, quantity: 2 });
   });
 
   it("a long's sell take-profit triggers on the bar high", async () => {

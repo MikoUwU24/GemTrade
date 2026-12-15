@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { closeDb, createDb, type DB } from "@gemtrade/db";
 import { type BarInput, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
-  type BaseOrderContext,
   createTestInstrument,
   createVerifiedTestUser,
   deleteTestInstruments,
@@ -180,11 +179,11 @@ async function notificationsOf(userId: string) {
   return db.selectFrom("notifications").select(["type", "payload"]).where("user_id", "=", userId).execute();
 }
 
-async function baseContext(symbol: string): Promise<BaseOrderContext> {
+async function baseContext(symbol: string) {
   const instrument = (await loadTradableInstrument(db, symbol))!;
   const rules = await loadRuleSet(db, TRADE_DATE);
   const limits = (await loadPriceLimits(db, { instrument, tradingDate: TRADE_DATE, rules }))!;
-  return { instrument, rules, limits, phase: "CONT" };
+  return { instrument, rules, limits, phase: "CONT" as const };
 }
 
 beforeAll(async () => {

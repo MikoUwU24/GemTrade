@@ -9,7 +9,8 @@ import type {
   TradingInfo,
 } from "@gemtrade/contracts";
 import { checkConditionalLegs, type ConditionalKind } from "@gemtrade/trading-core";
-import { messageForProblemCode } from "../auth/error-messages";
+import { ApiError } from "../api/client";
+import { messageForError, messageForProblemCode } from "../auth/error-messages";
 import { formatNumber } from "../lib/format-number";
 import { parsePriceInput, parseQuantityInput } from "./vi-number-input";
 
@@ -43,6 +44,14 @@ const OCO_ORDER_BY_SIDE: Readonly<Record<OrderSide, string>> = {
   buy: "Giá cắt lỗ phải cao hơn giá chốt lời.",
   sell: messageForProblemCode("CONDITIONAL_OCO_ORDER") ?? "Giá cắt lỗ phải thấp hơn giá chốt lời.",
 };
+
+/** Maps conditional submit/reprice API errors, using the side-specific OCO ordering rule. */
+export function conditionalSubmitErrorMessage(error: unknown, side: OrderSide): string {
+  if (error instanceof ApiError && error.code === "CONDITIONAL_OCO_ORDER") {
+    return OCO_ORDER_BY_SIDE[side];
+  }
+  return messageForError(error);
+}
 
 function parseLeg(kind: ConditionalKind, draft: ExitLegDraft, info: PriceInfo): BuildResult<ConditionalLeg> {
   const label = CONDITIONAL_KIND_LABELS[kind].toLowerCase();
@@ -112,14 +121,14 @@ const STATUS_LABELS: Readonly<Record<ConditionalOrder["status"], string>> = {
   expired: "Hết hạn",
 };
 
-/** Row status; an exit whose parent buy has filled nothing yet waits on that buy (R3). */
+/** Row status; an exit whose parent order has filled nothing yet waits on that parent (R3). */
 export function conditionalStatusLabel(
   order: Pick<ConditionalOrder, "status" | "parentOrderId" | "rejectCode">,
-  orders: readonly Pick<Order, "id" | "filledQuantity">[],
+  orders: readonly Pick<Order, "id" | "filledQuantity" | "side">[],
 ): string {
   if (order.status === "active" && order.parentOrderId !== null) {
     const parent = orders.find((candidate) => candidate.id === order.parentOrderId);
-    if (parent?.filledQuantity === 0) return "Chờ lệnh mua khớp";
+    if (parent?.filledQuantity === 0) return parent.side === "buy" ? "Chờ lệnh mua khớp" : "Chờ lệnh bán khớp";
   }
   if (order.status === "rejected" && order.rejectCode !== null) {
     const reason = messageForProblemCode(order.rejectCode);

@@ -222,7 +222,7 @@ function ProtectedPositionForm({
   return (
     <div className="mt-3">
       <ConditionalOrderForm
-        key={row.symbol}
+        key={`${row.symbol}-${side}`}
         accountId={accountId}
         symbol={row.symbol}
         side={side}
@@ -265,7 +265,8 @@ export function DerivativesPanel({
       }),
     [account, liveMarks, vn30Quote, rules, resolvedContracts],
   );
-  const protectedRow = protecting === null ? undefined : view.rows.find((row) => row.symbol === protecting);
+  const protectedRow =
+    canTrade && protecting !== null ? view.rows.find((row) => row.symbol === protecting) : undefined;
 
   return (
     <section className="panel p-4">

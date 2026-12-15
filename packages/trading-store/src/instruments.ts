@@ -3,7 +3,10 @@ import type { DB } from "@gemtrade/db";
 import type { TradableInstrument } from "@gemtrade/trading-core";
 import type { Kysely } from "kysely";
 
-export type LoadedInstrument = TradableInstrument & { readonly market: Market };
+export type LoadedInstrument = TradableInstrument & {
+  readonly market: Market;
+  readonly priceScale: number;
+};
 
 export async function loadTradableInstrument(
   db: Kysely<DB>,
@@ -11,7 +14,7 @@ export async function loadTradableInstrument(
 ): Promise<LoadedInstrument | undefined> {
   const row = await db
     .selectFrom("instruments")
-    .select(["symbol", "kind", "exchange", "status", "market"])
+    .select(["symbol", "kind", "exchange", "status", "market", "price_scale"])
     .where("symbol", "=", symbol)
     .executeTakeFirst();
   if (row === undefined) {
@@ -23,6 +26,7 @@ export async function loadTradableInstrument(
     exchange: row.exchange as TradableInstrument["exchange"],
     status: row.status as TradableInstrument["status"],
     market: row.market as Market,
+    priceScale: row.price_scale,
   };
 }
 
