@@ -53,7 +53,10 @@ export async function replaceConditionalOrder(
       legs: [
         { kind: row.kind as "stop_loss" | "take_profit", triggerPrice: request.body.triggerPrice, limitPrice },
         ...siblings.map((sibling) => ({ kind: sibling.kind as "stop_loss" | "take_profit", triggerPrice: sibling.trigger_price, limitPrice: sibling.limit_price })),
-      ], instrument, rules,
+      ],
+      instrument,
+      rules,
+      side: "sell",
     });
     if (!issue.ok) throw new ProblemError(HTTP_UNPROCESSABLE, issue.code, issue.detail);
     const changed = await updateConditionalPrices(trx, {

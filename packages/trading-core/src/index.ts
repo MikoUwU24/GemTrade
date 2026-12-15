@@ -1,10 +1,12 @@
 export { atoAuctionBarStartMs, isAtoLapsedAt } from "./auction.js";
 export { nextAverageCost } from "./average-cost.js";
 export {
+  checkConditionalLegs,
+  closingSide,
   conditionalTriggerQuantity,
   isConditionalTriggered,
+  reduceOnlyQuantity,
   settlementGate,
-  checkConditionalLegs,
   validateConditionalDraft,
   type ConditionalDraftIssue,
   type ConditionalDraftLeg,

@@ -1,7 +1,13 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { conditionalTriggerQuantity, isConditionalTriggered, settlementGate } from "./conditional.js";
+import {
+  closingSide,
+  conditionalTriggerQuantity,
+  isConditionalTriggered,
+  reduceOnlyQuantity,
+  settlementGate,
+} from "./conditional.js";
 
 const NUM_RUNS = 300;
 const MAX_PRICE = 1_000_000;
@@ -20,8 +26,8 @@ describe("conditional properties", () => {
     fc.assert(
       fc.property(barWithInnerTrigger, ({ low, high, trigger }) => {
         const bar = { low, high };
-        expect(isConditionalTriggered({ kind: "stop_loss", triggerPrice: trigger, bar })).toBe(true);
-        expect(isConditionalTriggered({ kind: "take_profit", triggerPrice: trigger, bar })).toBe(true);
+        expect(isConditionalTriggered({ kind: "stop_loss", side: "sell", triggerPrice: trigger, bar })).toBe(true);
+        expect(isConditionalTriggered({ kind: "take_profit", side: "sell", triggerPrice: trigger, bar })).toBe(true);
       }),
       { numRuns: NUM_RUNS },
     );
@@ -31,8 +37,8 @@ describe("conditional properties", () => {
     fc.assert(
       fc.property(barWithInnerTrigger, fc.integer({ min: 1, max: MAX_PRICE }), ({ low, high }, gap) => {
         const bar = { low, high };
-        expect(isConditionalTriggered({ kind: "stop_loss", triggerPrice: low - gap, bar })).toBe(false);
-        expect(isConditionalTriggered({ kind: "take_profit", triggerPrice: high + gap, bar })).toBe(false);
+        expect(isConditionalTriggered({ kind: "stop_loss", side: "sell", triggerPrice: low - gap, bar })).toBe(false);
+        expect(isConditionalTriggered({ kind: "take_profit", side: "sell", triggerPrice: high + gap, bar })).toBe(false);
       }),
       { numRuns: NUM_RUNS },
     );
@@ -65,6 +71,26 @@ describe("conditional properties", () => {
         },
       ),
       { numRuns: NUM_RUNS },
+    );
+  });
+});
+
+const MAX_REDUCE_QTY = 500;
+
+describe("reduceOnlyQuantity properties", () => {
+  it("reduceOnlyQuantity never exceeds the closable position and never opens one (FRF2)", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: MAX_REDUCE_QTY }),
+        fc.constantFrom("buy", "sell"),
+        fc.integer({ min: -MAX_REDUCE_QTY, max: MAX_REDUCE_QTY }),
+        (quantity, side, netQuantity) => {
+          const result = reduceOnlyQuantity({ quantity, side, netQuantity });
+          if (result === null) return closingSide(netQuantity) !== side;
+          const closable = side === "sell" ? netQuantity : -netQuantity;
+          return result > 0 && result <= quantity && result <= closable;
+        },
+      ),
     );
   });
 });

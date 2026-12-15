@@ -1,4 +1,4 @@
-import type { TickTable } from "@gemtrade/contracts";
+import type { OrderSide, TickTable } from "@gemtrade/contracts";
 
 import { instrumentRules, type RuleSet, type TradableInstrument } from "./rule-set.js";
 import { isOnTick, tickSizeAt } from "./tick-size.js";
@@ -17,13 +17,34 @@ export type ConditionalDraftResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly code: ConditionalDraftIssue; readonly detail: string };
 
-/** R1: touch semantics, the same as LO matching (BR-40). */
+/** R1 for a sell (closing a long); mirrored for a buy (closing a short) — FR1. */
 export function isConditionalTriggered(input: {
   readonly kind: ConditionalKind;
+  readonly side: OrderSide;
   readonly triggerPrice: number;
   readonly bar: { readonly low: number; readonly high: number };
 }): boolean {
-  return input.kind === "stop_loss" ? input.bar.low <= input.triggerPrice : input.bar.high >= input.triggerPrice;
+  const fallsTo = input.bar.low <= input.triggerPrice;
+  const risesTo = input.bar.high >= input.triggerPrice;
+  const stopFiresOnFall = input.side === "sell";
+  if (input.kind === "stop_loss") return stopFiresOnFall ? fallsTo : risesTo;
+  return stopFiresOnFall ? risesTo : fallsTo;
+}
+
+export function closingSide(netQuantity: number): OrderSide | null {
+  if (netQuantity > 0) return "sell";
+  if (netQuantity < 0) return "buy";
+  return null;
+}
+
+/** FR2: a conditional only reduces the position it was placed against; `null` when flat or flipped. */
+export function reduceOnlyQuantity(input: {
+  readonly quantity: number;
+  readonly side: OrderSide;
+  readonly netQuantity: number;
+}): number | null {
+  if (closingSide(input.netQuantity) !== input.side) return null;
+  return Math.min(input.quantity, Math.abs(input.netQuantity));
 }
 
 /**
@@ -59,18 +80,21 @@ function tickIssue(label: string, price: number, tickTable: TickTable): Conditio
   return {
     ok: false,
     code: "CONDITIONAL_TICK_SIZE",
-    detail: `${label} ${String(price)} is not on the ${String(tick)} VND tick; use ${String(down)} or ${String(down + tick)}.`,
+    detail: `${label} ${String(price)} is not on the ${String(tick)} tick; use ${String(down)} or ${String(down + tick)}.`,
   };
 }
 
-function ocoIssue(legs: readonly ConditionalDraftLeg[]): ConditionalDraftResult | null {
+function ocoIssue(legs: readonly ConditionalDraftLeg[], side: OrderSide): ConditionalDraftResult | null {
   const stop = legs.find((leg) => leg.kind === "stop_loss");
   const take = legs.find((leg) => leg.kind === "take_profit");
-  if (stop === undefined || take === undefined || stop.triggerPrice < take.triggerPrice) return null;
+  if (stop === undefined || take === undefined) return null;
+  const ordered = side === "sell" ? stop.triggerPrice < take.triggerPrice : stop.triggerPrice > take.triggerPrice;
+  if (ordered) return null;
+  const relation = side === "sell" ? "below" : "above (closing a short position)";
   return {
     ok: false,
     code: "CONDITIONAL_OCO_ORDER",
-    detail: `Stop-loss trigger ${String(stop.triggerPrice)} must be below take-profit trigger ${String(take.triggerPrice)}.`,
+    detail: `Stop-loss trigger ${String(stop.triggerPrice)} must be ${relation} take-profit trigger ${String(take.triggerPrice)}.`,
   };
 }
 
@@ -81,6 +105,7 @@ function ocoIssue(legs: readonly ConditionalDraftLeg[]): ConditionalDraftResult 
 export function checkConditionalLegs(input: {
   readonly legs: readonly ConditionalDraftLeg[];
   readonly tickTable: TickTable;
+  readonly side: OrderSide;
 }): ConditionalDraftResult {
   for (const leg of input.legs) {
     const triggerIssue = tickIssue("Trigger price", leg.triggerPrice, input.tickTable);
@@ -88,15 +113,18 @@ export function checkConditionalLegs(input: {
     const limitIssue = leg.limitPrice === null ? null : tickIssue("Limit price", leg.limitPrice, input.tickTable);
     if (limitIssue !== null) return limitIssue;
   }
-  return ocoIssue(input.legs) ?? { ok: true };
+  return ocoIssue(input.legs, input.side) ?? { ok: true };
 }
 
-/** Tick sizes come from the same table `basePolicy.checkOrder` uses (one source of truth). */
+/** Tick sizes come from the same table `basePolicy` / `derivativesPolicy` uses (one source of truth). */
 export function validateConditionalDraft(input: {
   readonly legs: readonly ConditionalDraftLeg[];
   readonly instrument: TradableInstrument;
   readonly rules: RuleSet;
+  readonly side: OrderSide;
 }): ConditionalDraftResult {
-  const { tickTable } = instrumentRules(input.instrument, input.rules);
-  return checkConditionalLegs({ legs: input.legs, tickTable });
+  // instrumentRules throws for futures (base-only helper); futures ticks live in rules.futures.
+  const tickTable =
+    input.instrument.kind === "future" ? input.rules.futures.tickSizes : instrumentRules(input.instrument, input.rules).tickTable;
+  return checkConditionalLegs({ legs: input.legs, tickTable, side: input.side });
 }

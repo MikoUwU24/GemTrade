@@ -92,6 +92,7 @@ export function assertValidDraft(input: {
     legs: input.legs.map(({ kind, leg }) => ({ kind, triggerPrice: leg.triggerPrice, limitPrice: leg.limitPrice ?? null })),
     instrument: input.instrument,
     rules: input.rules,
+    side: "sell",
   });
   if (!result.ok) throw new ProblemError(HTTP_UNPROCESSABLE, result.code, result.detail);
 }

@@ -235,7 +235,7 @@ export async function triggerConditionalCandidate(
 ): Promise<CandidateResult> {
   const { row, bar } = input;
   const kind: ConditionalKind = conditionalKindSchema.parse(row.kind);
-  if (!isConditionalTriggered({ kind, triggerPrice: row.trigger_price, bar })) return "skipped";
+  if (!isConditionalTriggered({ kind, side: "sell", triggerPrice: row.trigger_price, bar })) return "skipped";
   const parent =
     row.parent_order_id === null
       ? null

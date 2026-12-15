@@ -65,6 +65,7 @@ export function buildExits(draft: ExitsDraft, info: PriceInfo): BuildResult<Orde
   const check = checkConditionalLegs({
     legs: legs.map(({ kind, leg }) => ({ kind, triggerPrice: leg.triggerPrice, limitPrice: leg.limitPrice ?? null })),
     tickTable: info.tickSizes,
+    side: "sell",
   });
   if (!check.ok) return { ok: false, errors: [messageForProblemCode(check.code) ?? check.detail] };
   const exits: { stopLoss?: ConditionalLeg; takeProfit?: ConditionalLeg } = {};
