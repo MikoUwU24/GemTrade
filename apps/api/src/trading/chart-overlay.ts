@@ -1,6 +1,6 @@
 import {
   SYMBOL_MAX_LENGTH,
-  chartOverlaySchema, type ChartOverlay, problemSchema,
+  chartOverlaySchema, type ChartOverlay, orderSideSchema, problemSchema,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { estimateLiquidationPrice, tickSizeAt, tradingDateOf } from "@gemtrade/trading-core";
@@ -54,16 +54,16 @@ async function loadPendingOrders(db: Kysely<DB>, account: LockedAccount, symbol:
     type: row.type as ChartOverlay["pendingOrders"][number]["type"],
     limitPrice: row.limit_price, remainingQuantity: row.qty - row.filled_qty,
     status: row.status as ChartOverlay["pendingOrders"][number]["status"],
-    replaceable: row.status === "open" && row.filled_qty === 0 && account.kind === "base",
+    replaceable: row.status === "open" && row.filled_qty === 0 && row.type === "LO" && (account.kind === "base" || account.kind === "derivatives"),
   }));
 }
 
 async function loadConditionalOrders(db: Kysely<DB>, accountId: string, symbol: string): Promise<ChartOverlay["conditionalOrders"]> {
   const rows = await db.selectFrom("conditional_orders")
-    .select(["id", "kind", "trigger_price", "limit_price", "qty", "oco_group_id"])
+    .select(["id", "side", "kind", "trigger_price", "limit_price", "qty", "oco_group_id"])
     .where("account_id", "=", accountId).where("symbol", "=", symbol).where("status", "=", "active").execute();
   return rows.map((row) => ({
-    id: row.id, kind: row.kind as ChartOverlay["conditionalOrders"][number]["kind"],
+    id: row.id, side: orderSideSchema.parse(row.side), kind: row.kind as ChartOverlay["conditionalOrders"][number]["kind"],
     triggerPrice: row.trigger_price, limitPrice: row.limit_price, quantity: row.qty, ocoGroupId: row.oco_group_id,
   }));
 }

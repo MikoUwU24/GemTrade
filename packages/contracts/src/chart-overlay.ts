@@ -12,7 +12,7 @@ export const chartOverlaySchema = z.object({
     remainingQuantity: z.int().positive(), status: orderStatusSchema, replaceable: z.boolean(),
   })),
   conditionalOrders: z.array(z.object({
-    id: z.uuid(), kind: conditionalKindSchema, triggerPrice: z.int().positive(),
+    id: z.uuid(), side: orderSideSchema, kind: conditionalKindSchema, triggerPrice: z.int().positive(),
     limitPrice: z.int().positive().nullable(), quantity: z.int().positive(), ocoGroupId: z.uuid().nullable(),
   })),
   fills: z.array(z.object({

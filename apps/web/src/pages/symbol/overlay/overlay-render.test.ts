@@ -14,8 +14,8 @@ const overlay: ChartOverlay = {
   position: { quantity: 1_000, avgPrice: 13_000 },
   pendingOrders: [{ id: ORDER_ID, side: "buy", type: "LO", limitPrice: 13_100, remainingQuantity: 100, status: "open", replaceable: true }],
   conditionalOrders: [
-    { id: STOP_ID, kind: "stop_loss", triggerPrice: 12_900, limitPrice: null, quantity: 100, ocoGroupId: null },
-    { id: TAKE_ID, kind: "take_profit", triggerPrice: 13_300, limitPrice: null, quantity: 100, ocoGroupId: null },
+    { id: STOP_ID, side: "sell", kind: "stop_loss", triggerPrice: 12_900, limitPrice: null, quantity: 100, ocoGroupId: null },
+    { id: TAKE_ID, side: "sell", kind: "take_profit", triggerPrice: 13_300, limitPrice: null, quantity: 100, ocoGroupId: null },
   ],
   fills: [], events: [], liquidationPrice: 12_000,
 };
