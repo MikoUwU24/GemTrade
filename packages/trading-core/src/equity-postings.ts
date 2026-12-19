@@ -21,20 +21,21 @@ export function holdPostings(input: HoldInput, cashUnit: Currency): readonly Pos
 export function buyFillPostings(
   input: EquityFill,
   cashUnit: Currency,
-  amounts: { readonly cost: number; readonly fee: number; readonly cashReleased: number },
+  amounts: { readonly cost: number; readonly fee: number; readonly cashReleased: number; readonly tax?: number },
 ): FillOutcome {
   const { accountId, symbol, fill, availableOn } = input;
-  const { cost, fee, cashReleased } = amounts;
-  const refund = cashReleased - cost - fee;
+  const { cost, fee, cashReleased, tax = 0 } = amounts;
+  const refund = cashReleased - cost - fee - tax;
   return {
     fee,
-    tax: 0,
+    tax,
     cashReleased,
     postings: nonZeroPostings([
       { accountId, bucket: "cash.held", unit: cashUnit, amount: -cashReleased, availableOn: null },
       { accountId, bucket: "cash.available", unit: cashUnit, amount: refund, availableOn: null },
       { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: cashUnit, amount: cost, availableOn: null },
       { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.fees", unit: cashUnit, amount: fee, availableOn: null },
+      { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.tax", unit: cashUnit, amount: tax, availableOn: null },
       { accountId, bucket: "sec.pending", unit: symbol, amount: fill.quantity, availableOn },
       { accountId: SYSTEM_ACCOUNT_ID, bucket: "sys.market", unit: symbol, amount: -fill.quantity, availableOn: null },
     ]),

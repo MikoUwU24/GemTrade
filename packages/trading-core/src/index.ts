@@ -59,6 +59,14 @@ export {
   type MatchBar,
   type PendingUsOrder,
 } from "./international-matching.js";
+export {
+  type IntlMarketFillInput,
+  type IntlMarketLimits,
+  type IntlMarketOrderCheckInput,
+  type IntlMarketPolicy,
+  intlMarketPolicyFor,
+  type IntlMarketRuleSet,
+} from "./international-market-policy.js";
 export { type MinorRounding, notionalMinorUnits } from "./international-money.js";
 export { type PriceBand, priceLimitAt, tsePriceBand } from "./tse-limits.js";
 export { isInSession, sessionMsBetween, type SessionWindow } from "./international-session.js";
