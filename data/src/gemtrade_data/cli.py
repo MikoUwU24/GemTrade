@@ -102,6 +102,10 @@ from gemtrade_data.jobs.ingest_daily import (
     ingest_daily,
     vn_today,
 )
+from gemtrade_data.jobs.international_daily import (
+    international_daily_job_name,
+    sync_international_daily,
+)
 from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
@@ -243,6 +247,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="sync US daily bars, ^GSPC index, and previous-session 15m delayed backfill",
     )
     sync_us.add_argument("--symbols", type=_parse_symbols, default=None)
+
+    sync_intl = commands.add_parser(
+        "sync-international-daily",
+        help="sync XETRA, LSE, Paris or TSE daily bars, the benchmark index and Yahoo events",
+    )
+    sync_intl.add_argument("--market", choices=EU_JP_MARKETS, required=True)
+    sync_intl.add_argument("--symbols", type=_parse_symbols, default=None)
 
     ingest = commands.add_parser("ingest-daily")
     ingest.add_argument("--start", type=date.fromisoformat, required=True)
@@ -1373,6 +1384,25 @@ def _seed_international(conn: psycopg.Connection, args: argparse.Namespace) -> J
     return outcome
 
 
+def _sync_international_daily(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    now = datetime.now(UTC)
+    with httpx.Client(timeout=20.0) as http_client:
+        yahoo = YahooClient(http_client)
+        outcome = run_job(
+            conn,
+            international_daily_job_name(args.market),
+            now.date().isoformat(),
+            lambda: sync_international_daily(
+                conn, market=args.market, yahoo=yahoo, now=now, symbols=args.symbols
+            ),
+        )
+    print(
+        f"sync-international-daily ({args.market}): {outcome.status}, {outcome.rows} rows, "
+        f"{outcome.detail}"
+    )
+    return outcome
+
+
 def _sync_us_daily(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     now = datetime.now(UTC)
     alpaca = build_optional_alpaca_client()
@@ -1737,6 +1767,8 @@ def _run(
             return _seed_international(conn, args)
         if args.command == "sync-us-daily":
             return _sync_us_daily(conn, args)
+        if args.command == "sync-international-daily":
+            return _sync_international_daily(conn, args)
         source = build(settings)
         if args.command == "seed-instruments":
             return _seed_instruments(conn, source)

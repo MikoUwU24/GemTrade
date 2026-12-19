@@ -852,6 +852,25 @@ def test_us_daily_asset_schedule_and_definitions_load() -> None:
     assert asset_keys.isdisjoint(job_names)
 
 
+@pytest.mark.parametrize(
+    ("job_name", "bars_asset", "cron"),
+    [
+        ("eu_daily_sync", "eu_ohlcv_1d", "30 17 * * 1-5"),
+        ("tse_daily_sync", "tse_ohlcv_1d", "30 7 * * 1-5"),
+    ],
+)
+def test_eu_and_tse_daily_jobs_end_with_the_nav(job_name: str, bars_asset: str, cron: str) -> None:
+    """BR-194: each market's nightly bars run after its close and are followed by the NAV."""
+    schedule = defs.resolve_schedule_def(f"{job_name}_schedule")
+    assert schedule.cron_schedule == cron
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def(job_name)
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        bars_asset,
+        "international_portfolio_nav",
+    }
+
+
 def test_international_nav_job_definitions_load_without_its_own_schedule() -> None:
     """I1: the NAV runs inside `us_daily_sync`; `international_nav_sync` stays for manual reruns."""
     repo = defs.get_repository_def()
@@ -879,7 +898,12 @@ def test_us_corporate_actions_sit_between_us_daily_bars_and_international_nav() 
     graph = repo.asset_graph
     apply_key = AssetKey("trading_us_corporate_actions")
     assert graph.get(apply_key).parent_keys == {AssetKey("us_ohlcv_1d")}
-    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {apply_key}
+    # S16: the EU and TSE chains also end with the NAV, so it depends on their bars too.
+    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {
+        apply_key,
+        AssetKey("eu_ohlcv_1d"),
+        AssetKey("tse_ohlcv_1d"),
+    }
     job = defs.resolve_job_def("us_daily_sync")
     assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
         "us_ohlcv_1d",
