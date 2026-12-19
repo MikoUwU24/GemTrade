@@ -92,7 +92,7 @@ function registerBarsRoute(app: MarketApp, { db, clock }: MarketRoutesOptions): 
       validateRangeParameter(from, tf, "from");
       validateRangeParameter(to, tf, "to");
       const symbol = request.query.symbol.toUpperCase();
-      const found = await findInstrument(db, symbol);
+      const found = await findInstrument(db, symbol, clock());
       if (found === undefined) throw new InstrumentNotFound(symbol);
       const priceClass = found.market === "us" ? await resolveUsPriceClass(db, found.actualSymbol) : undefined;
       const bars = await loadBars(db, {
@@ -110,7 +110,7 @@ function registerBarsRoute(app: MarketApp, { db, clock }: MarketRoutesOptions): 
   );
 }
 
-function registerInstrumentsRoutes(app: MarketApp, { db }: MarketRoutesOptions): void {
+function registerInstrumentsRoutes(app: MarketApp, { db, clock }: MarketRoutesOptions): void {
   app.get(
     "/instruments",
     {
@@ -134,7 +134,7 @@ function registerInstrumentsRoutes(app: MarketApp, { db }: MarketRoutesOptions):
     },
     async (request, reply) => {
       const symbol = request.params.symbol.toUpperCase();
-      const detail = await findInstrumentDetail(db, symbol);
+      const detail = await findInstrumentDetail(db, symbol, clock());
       if (detail === undefined) throw new InstrumentNotFound(symbol);
       // An alias's liveSymbol moves on the monthly roll, so it must not outlive the day in caches.
       const isAlias = detail.liveSymbol !== detail.symbol;

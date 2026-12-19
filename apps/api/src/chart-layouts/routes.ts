@@ -32,7 +32,7 @@ function applyEtag(reply: FastifyReply, version: number): void {
 
 async function resolveSymbol(db: Kysely<DB>, symbol: string, now: Date): Promise<string> {
   const resolved = await resolveFuturesAlias(db, { symbol, tradingDate: tradingDateOf(now) });
-  const result = resolved && await findInstrument(db, resolved.contract);
+  const result = resolved && await findInstrument(db, resolved.contract, now);
   if (!result) throw new InstrumentNotFound(symbol);
   return result.actualSymbol;
 }
