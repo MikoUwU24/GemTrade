@@ -7,6 +7,8 @@ import {
   eligibleFromMs,
   internationalPolicy,
   type InternationalPolicy,
+  type IntlMarketLimits,
+  type IntlMarketPolicy,
   type PriceLimits,
   type RuleSet,
   type TradableInstrument,
@@ -44,12 +46,16 @@ export interface BaseOrderContext {
   readonly rules: RuleSet;
 }
 
+/** US orders use `internationalPolicyFor`; XETRA, LSE, Paris and TSE use `intlMarketPolicyFor` (S16). */
+export type AnyInternationalPolicy = InternationalPolicy | IntlMarketPolicy;
+
 export interface InternationalOrderContext {
   readonly instrument: TradableInstrument;
   readonly phase: SessionPhase;
-  readonly limits: Pick<PriceLimits, "ref">;
+  /** `ceiling` / `floor` only for markets with daily limits (TSE). */
+  readonly limits: IntlMarketLimits;
   readonly rules: RuleSet;
-  readonly policy?: InternationalPolicy;
+  readonly policy?: AnyInternationalPolicy;
 }
 
 function conflict(code: ProblemCode, detail: string): PlaceBaseOrderFailure {
@@ -113,7 +119,7 @@ async function postHoldJournal(
     readonly holdCash: number;
     readonly tradingDate: string;
     readonly now: Date;
-    readonly policy: typeof basePolicy | InternationalPolicy;
+    readonly policy: typeof basePolicy | AnyInternationalPolicy;
   },
 ): Promise<void> {
   const { order, policy } = input;

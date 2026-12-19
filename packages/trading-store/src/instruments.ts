@@ -6,6 +6,8 @@ import type { Kysely } from "kysely";
 export type LoadedInstrument = TradableInstrument & {
   readonly market: Market;
   readonly priceScale: number;
+  /** French financial transaction tax flag (BR-181); false outside Paris. */
+  readonly ftt: boolean;
 };
 
 export async function loadTradableInstrument(
@@ -14,7 +16,7 @@ export async function loadTradableInstrument(
 ): Promise<LoadedInstrument | undefined> {
   const row = await db
     .selectFrom("instruments")
-    .select(["symbol", "kind", "exchange", "status", "market", "price_scale"])
+    .select(["symbol", "kind", "exchange", "status", "market", "price_scale", "ftt"])
     .where("symbol", "=", symbol)
     .executeTakeFirst();
   if (row === undefined) {
@@ -27,6 +29,7 @@ export async function loadTradableInstrument(
     status: row.status as TradableInstrument["status"],
     market: row.market as Market,
     priceScale: row.price_scale,
+    ftt: row.ftt,
   };
 }
 

@@ -1,5 +1,8 @@
 import {
   type AccountKind,
+  INTERNATIONAL_MARKETS,
+  type InternationalMarket,
+  isInternationalMarket,
   MARKET_TIME_ZONE,
   type Order,
   type OrderPlaceBody,
@@ -8,7 +11,7 @@ import {
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
-  type InternationalPolicy,
+  type IntlMarketLimits,
   orderRequestFingerprint,
   type PriceLimits,
   type RuleSet,
@@ -16,6 +19,7 @@ import {
 } from "@gemtrade/trading-core";
 import {
   AccountLockTimeout,
+  type AnyInternationalPolicy,
   checkAccountCanTrade,
   type ConditionalOrderRow,
   findConditionalOrdersByRequest,
@@ -33,7 +37,7 @@ import {
 } from "@gemtrade/trading-store";
 import type { Kysely, Transaction } from "kysely";
 
-import { readSymbolFreshnessClass, readUsMarketStatus } from "../market/freshness.js";
+import { readMarketStatus, readSymbolFreshnessClass } from "../market/freshness.js";
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
@@ -46,6 +50,13 @@ import {
   legsOf,
 } from "./conditional-orders.js";
 import { policyForAccount } from "./international-account.js";
+import {
+  asIntlRuleMarket,
+  internationalTimeZoneOf,
+  loadIntlOrderLimits,
+  MARKET_LABEL,
+  policyForInternationalInstrument,
+} from "./international-market.js";
 import { marketPhase } from "./market-phase.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 import { insertFuturesOrder } from "./place-futures-order.js";
@@ -56,7 +67,6 @@ import { toOrderDto } from "./views.js";
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-const US_UNIVERSE_GROUP = "US_UNIVERSE";
 
 export interface PlaceOrderRequest {
   readonly accountId: string;
@@ -95,8 +105,8 @@ interface InternationalOrderPrefetch {
   readonly instrument: LoadedInstrument;
   readonly rules: RuleSet;
   readonly phase: Awaited<ReturnType<typeof marketPhase>>;
-  readonly limits: Pick<PriceLimits, "ref">;
-  readonly policy: InternationalPolicy;
+  readonly limits: IntlMarketLimits;
+  readonly policy: AnyInternationalPolicy;
 }
 
 interface VnOrderPrefetch {
@@ -109,72 +119,107 @@ interface VnOrderPrefetch {
 
 type OrderContext = VnOrderPrefetch | InternationalOrderPrefetch;
 
-async function assertUsBasketForBuy(db: Kysely<DB>, symbol: string, side: OrderSide): Promise<void> {
-  if (side !== "buy") return;
+type InternationalInstrument = LoadedInstrument & { readonly market: InternationalMarket };
+
+async function assertBasketForBuy(
+  db: Kysely<DB>,
+  input: { readonly instrument: InternationalInstrument; readonly side: OrderSide },
+): Promise<void> {
+  if (input.side !== "buy") return;
+  const { symbol, market } = input.instrument;
+  const group = INTERNATIONAL_MARKETS[market].universeGroup;
   const member = await db
     .selectFrom("instrument_groups")
     .select("symbol")
-    .where("code", "=", US_UNIVERSE_GROUP)
+    .where("code", "=", group)
     .where("symbol", "=", symbol)
     .executeTakeFirst();
   if (member === undefined) {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "ORDER_INSTRUMENT_OUT_OF_BASKET",
-      `Instrument ${symbol} is outside the ${US_UNIVERSE_GROUP} basket; only sells of held positions are allowed.`,
+      `Instrument ${symbol} is outside the ${group} basket; only sells of held positions are allowed.`,
     );
   }
 }
 
-function assertUsHealthGates(input: {
-  readonly symbol: string;
+function assertHealthGates(input: {
+  readonly instrument: InternationalInstrument;
   readonly phase: Awaited<ReturnType<typeof marketPhase>>;
-  readonly marketStatus: Awaited<ReturnType<typeof readUsMarketStatus>>;
+  readonly marketStatus: Awaited<ReturnType<typeof readMarketStatus>>;
   readonly freshnessClass: Awaited<ReturnType<typeof readSymbolFreshnessClass>>;
 }): void {
+  const { symbol, market } = input.instrument;
+  const label = MARKET_LABEL[market];
   if (input.phase !== "CONT") {
-    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_SESSION_CLOSED", `US market session is closed (${input.phase}).`);
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_SESSION_CLOSED", `${label} market session is closed (${input.phase}).`);
   }
   if (input.marketStatus === "degraded") {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "ORDER_MARKET_DEGRADED",
-      "US market data feed is degraded; new orders are temporarily rejected.",
+      `${label} market data feed is degraded; new orders are temporarily rejected.`,
     );
   }
   if (input.freshnessClass === "lost") {
-    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_PRICE_LOST", `Price feed for ${input.symbol} is lost; order rejected.`);
+    throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_PRICE_LOST", `Price feed for ${symbol} is lost; order rejected.`);
   }
+}
+
+async function orderLimitsFor(
+  deps: TradingDeps,
+  input: {
+    readonly instrument: InternationalInstrument;
+    readonly tradingDate: string;
+    readonly rules: RuleSet;
+    readonly latestClose: number | null;
+  },
+): Promise<IntlMarketLimits> {
+  const ruleMarket = asIntlRuleMarket(input.instrument.market);
+  if (ruleMarket === null) return { ref: input.latestClose ?? 0 };
+  return loadIntlOrderLimits(deps.db, {
+    symbol: input.instrument.symbol,
+    market: ruleMarket,
+    tradingDate: input.tradingDate,
+    rules: input.rules,
+    latestClose: input.latestClose,
+  });
 }
 
 async function loadInternationalOrderContext(
   deps: TradingDeps,
   input: {
-    readonly instrument: LoadedInstrument;
+    readonly instrument: InternationalInstrument;
     readonly tradingDate: string;
     readonly now: Date;
     readonly side: OrderSide;
     readonly orderType: OrderType;
-    readonly policy: InternationalPolicy;
   },
 ): Promise<InternationalOrderPrefetch> {
-  const { instrument, tradingDate, now, side, orderType, policy } = input;
+  const { instrument, tradingDate, now, side, orderType } = input;
+  const phaseDeps = { db: deps.db, redis: deps.redis, log: deps.log };
   const [rules, phase, marketStatus, freshnessClass, latestPrice] = await Promise.all([
     deps.rules.forDate(tradingDate),
-    marketPhase({ db: deps.db, redis: deps.redis, log: deps.log }, { market: "us", exchange: instrument.exchange, now }),
-    readUsMarketStatus({ db: deps.db, redis: deps.redis, log: deps.log }, now),
+    marketPhase(phaseDeps, { market: instrument.market, exchange: instrument.exchange, now }),
+    readMarketStatus(phaseDeps, { market: instrument.market, now }),
     readSymbolFreshnessClass(deps.redis, instrument.symbol, deps.log),
     deps.db.selectFrom("latest_prices").select("close").where("symbol", "=", instrument.symbol).executeTakeFirst(),
   ]);
 
-  assertUsHealthGates({ symbol: instrument.symbol, phase, marketStatus, freshnessClass });
-  await assertUsBasketForBuy(deps.db, instrument.symbol, side);
+  assertHealthGates({ instrument, phase, marketStatus, freshnessClass });
+  await assertBasketForBuy(deps.db, { instrument, side });
 
   const latestClose = latestPrice?.close ?? null;
   if (orderType === "MKT" && (latestClose === null || latestClose <= 0)) {
     throw new ProblemError(HTTP_UNPROCESSABLE, "ORDER_PRICE_LOST", `No latest price available for ${instrument.symbol}; MKT order rejected.`);
   }
-  return { kind: "international", instrument, rules, phase, limits: { ref: latestClose ?? 0 }, policy };
+  const limits = await orderLimitsFor(deps, { instrument, tradingDate, rules, latestClose });
+  const policy = policyForInternationalInstrument(instrument);
+  return { kind: "international", instrument, rules, phase, limits, policy };
+}
+
+function isInternationalInstrument(instrument: LoadedInstrument): instrument is InternationalInstrument {
+  return isInternationalMarket(instrument.market);
 }
 
 function assertAccountMarketCompatibility(accountKind: AccountKind, instrument: LoadedInstrument): void {
@@ -182,11 +227,11 @@ function assertAccountMarketCompatibility(accountKind: AccountKind, instrument: 
     assertVnInstrument(instrument);
     return;
   }
-  if (instrument.market !== "us") {
+  if (!isInternationalInstrument(instrument)) {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "INSTRUMENT_MARKET_UNSUPPORTED",
-      `Instrument ${instrument.symbol} is in market "${instrument.market}"; international accounts trade US instruments only.`,
+      `Instrument ${instrument.symbol} is in market "${instrument.market}"; international accounts trade non-VN instruments only.`,
     );
   }
 }
@@ -225,7 +270,9 @@ export async function loadOrderContext(
   }
   assertAccountMarketCompatibility(input.accountKind, instrument);
 
-  const policy = policyForAccount(input.accountKind, { currency: instrument.market === "us" ? "USD" : "VND" });
+  const policy = policyForAccount(input.accountKind, {
+    currency: isInternationalMarket(instrument.market) ? INTERNATIONAL_MARKETS[instrument.market].currency : "VND",
+  });
   const lastTradingDate = await loadLastTradingDate(deps.db, instrument.symbol);
   const pastLastTradingDate = lastTradingDate !== null && input.tradingDate > lastTradingDate;
   if (!policy.allowsInstrument(instrument.kind) || instrument.status !== "listed" || instrument.exchange === "INDEX" || pastLastTradingDate) {
@@ -233,14 +280,13 @@ export async function loadOrderContext(
   }
 
   const now = input.now ?? deps.marketClock();
-  if (input.accountKind === "international") {
+  if (input.accountKind === "international" && isInternationalInstrument(instrument)) {
     return loadInternationalOrderContext(deps, {
       instrument,
       tradingDate: input.tradingDate,
       now,
       side: input.side ?? "buy",
       orderType: input.orderType ?? "LO",
-      policy: policy as InternationalPolicy,
     });
   }
   return loadVnOrderContext(deps, { instrument, tradingDate: input.tradingDate, now });
@@ -519,7 +565,10 @@ export async function placeOrder(
 ): Promise<{ readonly order: Order; readonly created: boolean }> {
   const now = deps.marketClock();
   const { body, accountId, accountKind, userId } = request;
-  const tradingDate = tradingDateOf(now, accountKind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn);
+  const tradingDate = tradingDateOf(
+    now,
+    accountKind === "international" ? internationalTimeZoneOf(body.symbol) : MARKET_TIME_ZONE.vn,
+  );
   const resolved = await resolveFuturesAlias(deps.db, { symbol: body.symbol, tradingDate });
   const orderSymbol = resolved?.contract ?? body.symbol;
   const fingerprint = orderRequestFingerprint({

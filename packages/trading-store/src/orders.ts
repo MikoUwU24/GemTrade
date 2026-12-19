@@ -109,11 +109,20 @@ export async function listOpenUsOrders(
   db: Kysely<DB>,
   throughTradingDate: string,
 ): Promise<OpenUsOrder[]> {
+  return listOpenMarketOrders(db, { market: "us", throughTradingDate });
+}
+
+/** Open orders of one international market's instruments through `throughTradingDate` (oldest first). */
+export async function listOpenMarketOrders(
+  db: Kysely<DB>,
+  input: { readonly market: Market; readonly throughTradingDate: string },
+): Promise<OpenUsOrder[]> {
+  const { throughTradingDate } = input;
   return db
     .selectFrom("orders")
     .innerJoin("instruments", "instruments.symbol", "orders.symbol")
     .select(["orders.id", "orders.symbol"])
-    .where("instruments.market", "=", "us")
+    .where("instruments.market", "=", input.market)
     .where("orders.trading_date", "<=", throughTradingDate)
     .where("orders.status", "in", [...OPEN_STATUSES])
     .orderBy("orders.placed_at", "asc")
