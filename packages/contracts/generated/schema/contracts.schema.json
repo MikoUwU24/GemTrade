@@ -594,7 +594,9 @@
             "expire-conditional-orders",
             "calendar-reminders",
             "apply-us-corporate-actions",
-            "purge-deleted-users"
+            "purge-deleted-users",
+            "apply-eu-corporate-actions",
+            "apply-tse-corporate-actions"
           ]
         },
         "tradingDate": {

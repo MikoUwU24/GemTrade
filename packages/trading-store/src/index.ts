@@ -42,12 +42,13 @@ export {
   type CorporateActionRun,
 } from "./corporate-actions.js";
 export {
+  applyInternationalCorporateActions,
   applyUsCorporateActions,
   type CancelledOrder,
-  type FailedUsAction,
+  type FailedCorporateAction,
+  type InternationalCorporateActionRun,
   type SplitShortfall,
-  type UsCorporateActionRun,
-} from "./us-corporate-actions.js";
+} from "./international-corporate-actions.js";
 export {
   cancelOpenUserFuturesOrders,
   freezeAccount,

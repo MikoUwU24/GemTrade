@@ -11,6 +11,8 @@ export const INTERNAL_JOB_NAMES = [
   "calendar-reminders",
   "apply-us-corporate-actions",
   "purge-deleted-users",
+  "apply-eu-corporate-actions",
+  "apply-tse-corporate-actions",
 ] as const;
 
 export const internalJobNameSchema = z.enum(INTERNAL_JOB_NAMES);

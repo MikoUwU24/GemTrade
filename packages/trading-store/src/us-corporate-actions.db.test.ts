@@ -7,7 +7,7 @@ import { closeDb, createDb } from "@gemtrade/db";
 import { buildRuleSet, openingPostings, type PostingDraft, type RuleSet, SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { applyUsCorporateActions } from "./us-corporate-actions.js";
+import { applyUsCorporateActions } from "./international-corporate-actions.js";
 import { applyCorporateActions } from "./corporate-actions.js";
 import { lockAccount, postJournal, reconcileAccount, readWallets, insertOrder } from "./index.js";
 import { createVerifiedTestUser, deleteTestInstruments, deleteTestUsers, TEST_DATABASE_URL } from "./test-support.js";

@@ -257,6 +257,8 @@ class Job(StrEnum):
     calendar_reminders = "calendar-reminders"
     apply_us_corporate_actions = "apply-us-corporate-actions"
     purge_deleted_users = "purge-deleted-users"
+    apply_eu_corporate_actions = "apply-eu-corporate-actions"
+    apply_tse_corporate_actions = "apply-tse-corporate-actions"
 
 
 class Status(StrEnum):

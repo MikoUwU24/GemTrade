@@ -1,8 +1,9 @@
-import type { InternalJobName, InternalJobResult } from "@gemtrade/contracts";
+import type { InternalJobName, InternalJobResult, InternationalMarket } from "@gemtrade/contracts";
 import { publishNotification } from "@gemtrade/notification-store";
 import {
   applyCorporateActions,
-  applyUsCorporateActions,
+  applyInternationalCorporateActions,
+  type InternationalCorporateActionRun,
   markFuturesToMarket,
   reconcileAllAccounts,
   settleDueSecurities,
@@ -49,39 +50,71 @@ async function runCorporateActions(deps: MatcherDeps, tradingDate: string): Prom
   };
 }
 
-/**
- * US splits and dividends for the US session `tradingDate` (America/New_York), chained by Dagster
- * after the nightly Yahoo sync and before the international NAV (I1), independent of the VN preopen.
- */
-async function runUsCorporateActions(deps: MatcherDeps, tradingDate: string): Promise<InternalJobResult> {
-  const us = await applyUsCorporateActions(deps.db, { tradingDate, now: deps.now(), rules: deps.rules });
-  for (const failure of us.actionsFailed) {
-    deps.log.error({ ...failure, tradingDate }, "US corporate action failed and stays unapplied");
+type InternationalCorporateJob = "apply-us-corporate-actions" | "apply-eu-corporate-actions" | "apply-tse-corporate-actions";
+
+/** Markets of each international corporate-action job; each runs after its market's nightly Yahoo sync. */
+const CORPORATE_JOB_MARKETS: Readonly<Record<InternationalCorporateJob, readonly InternationalMarket[]>> = {
+  "apply-us-corporate-actions": ["us"],
+  "apply-eu-corporate-actions": ["xetra", "lse", "paris"],
+  "apply-tse-corporate-actions": ["tse"],
+};
+
+async function reportCorporateRun(
+  deps: MatcherDeps,
+  input: { readonly market: InternationalMarket; readonly tradingDate: string; readonly run: InternationalCorporateActionRun },
+): Promise<void> {
+  const { market, tradingDate, run } = input;
+  for (const failure of run.actionsFailed) {
+    deps.log.error({ ...failure, market, tradingDate }, "international corporate action failed and stays unapplied");
   }
-  for (const shortfall of us.shortfalls) {
+  for (const shortfall of run.shortfalls) {
     deps.log.warn(
-      { ...shortfall, tradingDate },
+      { ...shortfall, market, tradingDate },
       shortfall.clawback === null
         ? "reverse split could not debit all shares and has no ex-date close to claw them back; load the close and settle by hand"
-        : "reverse split could not debit all shares; clawed back their value at the ex-date close up to the USD wallet",
+        : "reverse split could not debit all shares; clawed back their value at the ex-date close up to the market's wallet",
     );
   }
-  for (const order of us.cancelledOrders) {
+  for (const order of run.cancelledOrders) {
     await publishOrderChanged({ redis: deps.redis, userId: order.userId, orderId: order.orderId, status: "cancelled", log: deps.log });
   }
+}
+
+function sumRuns(runs: readonly InternationalCorporateActionRun[], pick: (run: InternationalCorporateActionRun) => number): number {
+  return runs.reduce((sum, run) => sum + pick(run), 0);
+}
+
+/**
+ * Splits and dividends of one job's markets for the session `tradingDate`, chained by Dagster after
+ * that market's nightly Yahoo sync and before the international NAV (I1), independent of the VN preopen.
+ */
+async function runInternationalCorporateActions(
+  deps: MatcherDeps,
+  input: { readonly job: InternationalCorporateJob; readonly tradingDate: string },
+): Promise<InternalJobResult> {
+  const { job, tradingDate } = input;
+  const runs: InternationalCorporateActionRun[] = [];
+  for (const market of CORPORATE_JOB_MARKETS[job]) {
+    const run = await applyInternationalCorporateActions(deps.db, { market, tradingDate, now: deps.now(), rules: deps.rules });
+    await reportCorporateRun(deps, { market, tradingDate, run });
+    runs.push(run);
+  }
+  const shortfalls = runs.flatMap((run) => run.shortfalls);
+  const actionsFailed = sumRuns(runs, (run) => run.actionsFailed.length);
+  const journalsPosted = sumRuns(runs, (run) => run.journalsPosted);
   return {
-    job: "apply-us-corporate-actions",
+    job,
     tradingDate,
-    status: us.actionsFailed.length > 0 ? "partial" : "success",
-    rows: us.journalsPosted,
+    status: actionsFailed > 0 ? "partial" : "success",
+    rows: journalsPosted,
     detail: {
-      actionsApplied: us.actionsApplied,
-      actionsWaiting: us.actionsWaiting,
-      actionsFailed: us.actionsFailed.length,
-      journalsPosted: us.journalsPosted,
-      ordersCancelled: us.cancelledOrders.length,
-      splitShortfalls: us.shortfalls.length,
-      splitClawbackUncovered: us.shortfalls.reduce((sum, shortfall) => sum + (shortfall.clawback?.uncovered ?? 0), 0),
+      actionsApplied: sumRuns(runs, (run) => run.actionsApplied),
+      actionsWaiting: sumRuns(runs, (run) => run.actionsWaiting),
+      actionsFailed,
+      journalsPosted,
+      ordersCancelled: sumRuns(runs, (run) => run.cancelledOrders.length),
+      splitShortfalls: shortfalls.length,
+      splitClawbackUncovered: shortfalls.reduce((sum, shortfall) => sum + (shortfall.clawback?.uncovered ?? 0), 0),
     },
   };
 }
@@ -159,7 +192,12 @@ export function createEodJobs(deps: MatcherDeps): EodJobRegistry {
     ["screen-diff"]: (tradingDate) => runScreenDiff(deps, tradingDate),
     ["expire-conditional-orders"]: (tradingDate) => runExpireConditionalOrders(deps, tradingDate),
     ["calendar-reminders"]: (tradingDate) => runCalendarReminders(deps, tradingDate),
-    ["apply-us-corporate-actions"]: (tradingDate) => runUsCorporateActions(deps, tradingDate),
+    ["apply-us-corporate-actions"]: (tradingDate) =>
+      runInternationalCorporateActions(deps, { job: "apply-us-corporate-actions", tradingDate }),
+    ["apply-eu-corporate-actions"]: (tradingDate) =>
+      runInternationalCorporateActions(deps, { job: "apply-eu-corporate-actions", tradingDate }),
+    ["apply-tse-corporate-actions"]: (tradingDate) =>
+      runInternationalCorporateActions(deps, { job: "apply-tse-corporate-actions", tradingDate }),
     ["purge-deleted-users"]: (tradingDate) => runPurgeDeletedUsers(deps, tradingDate),
   };
 }

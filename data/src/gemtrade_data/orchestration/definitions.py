@@ -32,6 +32,8 @@ from gemtrade_data.orchestration.assets import (
     news_retention,
     trading_calendar_international,
     trading_calendar_us,
+    trading_eu_corporate_actions,
+    trading_tse_corporate_actions,
     trading_us_corporate_actions,
     tse_ohlcv_1d,
     us_ohlcv_1d,
@@ -171,7 +173,10 @@ us_daily_sync_schedule = ScheduleDefinition(
 )
 
 eu_daily_sync = define_asset_job(
-    "eu_daily_sync", selection=AssetSelection.assets(eu_ohlcv_1d, international_portfolio_nav)
+    "eu_daily_sync",
+    selection=AssetSelection.assets(
+        eu_ohlcv_1d, trading_eu_corporate_actions, international_portfolio_nav
+    ),
 )
 
 # 17:30 UTC Mon-Fri: after the XETRA/LSE/Paris close (16:30 UTC in winter, 15:30 in summer).
@@ -183,7 +188,10 @@ eu_daily_sync_schedule = ScheduleDefinition(
 )
 
 tse_daily_sync = define_asset_job(
-    "tse_daily_sync", selection=AssetSelection.assets(tse_ohlcv_1d, international_portfolio_nav)
+    "tse_daily_sync",
+    selection=AssetSelection.assets(
+        tse_ohlcv_1d, trading_tse_corporate_actions, international_portfolio_nav
+    ),
 )
 
 # 07:30 UTC Mon-Fri: one hour after the TSE close (15:30 JST = 06:30 UTC; Japan has no DST).

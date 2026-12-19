@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from datetime import UTC, date
 from functools import partial
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
@@ -81,6 +82,7 @@ from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.orchestration.resources import EodServices
 from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
 
+TOKYO_TZ = ZoneInfo("Asia/Tokyo")
 EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
 CORPORATE_GROUP = "corporate"
@@ -711,11 +713,33 @@ def tse_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     _sync_markets_daily(context, gemtrade, TSE_MARKETS)
 
 
-# Each nightly chain (US, EU, TSE) ends with the NAV; the dependencies order it after the chain's
-# bars in whichever job runs, so the NAV never prices a position at a stale close.
+@asset(group_name=INTERNATIONAL_GROUP, deps=[eu_ohlcv_1d])
+def trading_eu_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """XETRA, LSE and Paris splits/dividends for the session just closed (BR-194, BR-195).
+
+    The job runs at 17:30 UTC, so the UTC date is the session date in Frankfurt, London and Paris.
+    """
+    session_date = gemtrade.now().astimezone(UTC).date()
+    _run_trading_job_for(context, gemtrade, "apply-eu-corporate-actions", session_date)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[tse_ohlcv_1d])
+def trading_tse_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """TSE splits/dividends for the Tokyo session just closed (BR-194, BR-195)."""
+    session_date = gemtrade.now().astimezone(TOKYO_TZ).date()
+    _run_trading_job_for(context, gemtrade, "apply-tse-corporate-actions", session_date)
+
+
+# Each nightly chain (US, EU, TSE) applies its corporate actions and then writes the NAV; the
+# dependencies order the NAV after the chain in whichever job runs, so it never prices old
+# quantities at post-split closes (I1).
 @asset(
     group_name=INTERNATIONAL_GROUP,
-    deps=[trading_us_corporate_actions, eu_ohlcv_1d, tse_ohlcv_1d],
+    deps=[
+        trading_us_corporate_actions,
+        trading_eu_corporate_actions,
+        trading_tse_corporate_actions,
+    ],
 )
 def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     """USD NAV and TWR of international accounts for the UTC date (F-31, BR-198)."""
@@ -737,5 +761,7 @@ INTERNATIONAL_ASSETS = [
     trading_us_corporate_actions,
     eu_ohlcv_1d,
     tse_ohlcv_1d,
+    trading_eu_corporate_actions,
+    trading_tse_corporate_actions,
     international_portfolio_nav,
 ]

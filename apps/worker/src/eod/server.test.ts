@@ -41,6 +41,8 @@ function makeRegistry(overrides: Partial<EodJobRegistry> = {}): EodJobRegistry {
     ["calendar-reminders"]: ok("calendar-reminders"),
     ["purge-deleted-users"]: ok("purge-deleted-users"),
     ["apply-us-corporate-actions"]: ok("apply-us-corporate-actions"),
+    ["apply-eu-corporate-actions"]: ok("apply-eu-corporate-actions"),
+    ["apply-tse-corporate-actions"]: ok("apply-tse-corporate-actions"),
     ...overrides,
   };
 }
