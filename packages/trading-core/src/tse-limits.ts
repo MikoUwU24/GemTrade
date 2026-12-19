@@ -1,4 +1,4 @@
-import type { IntlRuleParams, PriceLimitTable } from "@gemtrade/contracts";
+import type { IntlRuleParams, PriceLimitTable, TickTable } from "@gemtrade/contracts";
 
 import { tickSizeAt } from "./tick-size.js";
 
@@ -16,9 +16,21 @@ export interface PriceBand {
   readonly floor: number;
 }
 
+function roundDownToTick(price: number, table: TickTable): number {
+  return price - (price % tickSizeAt(price, table));
+}
+
+function roundUpToTick(price: number, table: TickTable): number {
+  const tick = tickSizeAt(price, table);
+  const remainder = price % tick;
+  return remainder === 0 ? price : price + tick - remainder;
+}
+
 /**
- * TSE ceiling/floor from the previous close (D9). The floor never drops below one tick, so a
- * low-priced stock can still be bought at a positive price.
+ * TSE ceiling/floor from the previous close (D9). ref ± limit can fall between ticks (2 834 ¥ + 500 ¥
+ * = 3 334 ¥ on a 5 ¥ tick), and an order must be on a tick, so the ceiling rounds down and the floor
+ * up to the nearest tradable price; then a buy "at the ceiling" is a price a user can actually enter
+ * (BR-186). The floor never drops below one tick, so a low-priced stock keeps a positive price.
  */
 export function tsePriceBand(ref: number, rules: Pick<IntlRuleParams, "priceLimits" | "tickSizes">): PriceBand {
   if (rules.priceLimits === null) {
@@ -26,5 +38,8 @@ export function tsePriceBand(ref: number, rules: Pick<IntlRuleParams, "priceLimi
   }
   const limit = priceLimitAt(ref, rules.priceLimits);
   const minimumTick = tickSizeAt(0, rules.tickSizes);
-  return { ceiling: ref + limit, floor: Math.max(ref - limit, minimumTick) };
+  return {
+    ceiling: roundDownToTick(ref + limit, rules.tickSizes),
+    floor: roundUpToTick(Math.max(ref - limit, minimumTick), rules.tickSizes),
+  };
 }

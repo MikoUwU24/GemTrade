@@ -28,6 +28,10 @@ describe("TSE daily price limits (D9, E2)", () => {
     { ref: 25_000, ceiling: 30_000, floor: 20_000, note: "2 500 ¥ → 3 000 / 2 000 ¥" },
     { ref: 500, ceiling: 800, floor: 200, note: "50 ¥, limit 30 ¥ → 80 / 20 ¥" },
     { ref: 150, ceiling: 450, floor: 10, note: "15 ¥, limit 30 ¥: floor clamps to one 1 ¥ tick" },
+    { ref: 28_340, ceiling: 33_300, floor: 23_340, note: "2 834 ¥: 3 334 ¥ is off the 5 ¥ tick, ceiling rounds down to 3 330 ¥" },
+    { ref: 35_550, ceiling: 42_550, floor: 28_550, note: "3 555 ¥, limit 700 ¥: both bounds already on a tick" },
+    { ref: 34_980, ceiling: 41_950, floor: 27_980, note: "3 498 ¥, limit 700 ¥: 4 198 ¥ rounds down to 4 195 ¥" },
+    { ref: 60_030, ceiling: 70_000, floor: 50_100, note: "6 003 ¥, limit 1 000 ¥: floor 5 003 ¥ rounds up to 5 010 ¥" },
   ])("band for ref $ref ($note)", ({ ref, ceiling, floor }) => {
     expect(tsePriceBand(ref, TSE)).toEqual({ ceiling, floor });
   });
