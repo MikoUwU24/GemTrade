@@ -11,6 +11,8 @@ from gemtrade_data.international.freshness import (
     FRESH_TTL_S,
     Freshness,
     SessionWindow,
+    is_in_session,
+    session_time_between,
 )
 from gemtrade_data.jobs.calendar_markets import MarketCalendarRow, upsert_market_calendar
 
@@ -132,3 +134,60 @@ def test_market_status_uses_trading_calendar_early_close_and_holiday(
     # At/after 13:00 ET early close: closed, never degraded.
     assert freshness.market_status("us", datetime(2030, 11, 29, 13, 0, tzinfo=ET)) == "closed"
     assert freshness.market_status("us", datetime(2030, 11, 29, 14, 0, tzinfo=ET)) == "closed"
+
+
+JST = ZoneInfo("Asia/Tokyo")
+TSE_OPEN = datetime(2031, 3, 3, 9, 0, tzinfo=JST).astimezone(UTC)
+TSE_BREAK_START = datetime(2031, 3, 3, 11, 30, tzinfo=JST).astimezone(UTC)
+TSE_BREAK_END = datetime(2031, 3, 3, 12, 30, tzinfo=JST).astimezone(UTC)
+TSE_CLOSE = datetime(2031, 3, 3, 15, 30, tzinfo=JST).astimezone(UTC)
+TSE_SESSION = SessionWindow(TSE_OPEN, TSE_CLOSE, TSE_BREAK_START, TSE_BREAK_END)
+XETRA_SESSION = SessionWindow(
+    datetime(2031, 3, 3, 8, 0, tzinfo=UTC), datetime(2031, 3, 3, 16, 30, tzinfo=UTC)
+)
+
+
+def _eu_jp_sessions(market: str, moment: datetime) -> SessionWindow | None:
+    session = {"tse": TSE_SESSION, "xetra": XETRA_SESSION, "lse": XETRA_SESSION}.get(market)
+    if session is not None and session.opens_at <= moment < session.closes_at:
+        return session
+    return None
+
+
+def test_session_time_and_bar_filter_skip_the_tse_lunch_break() -> None:
+    at_1120 = datetime(2031, 3, 3, 11, 20, tzinfo=JST)
+    at_1245 = datetime(2031, 3, 3, 12, 45, tzinfo=JST)
+    assert session_time_between(TSE_SESSION, at_1120, at_1245) == timedelta(minutes=25)
+    assert is_in_session(TSE_SESSION, datetime(2031, 3, 3, 11, 15, tzinfo=JST))
+    assert not is_in_session(TSE_SESSION, datetime(2031, 3, 3, 11, 30, tzinfo=JST))
+    assert not is_in_session(TSE_SESSION, datetime(2031, 3, 3, 12, 15, tzinfo=JST))
+    assert is_in_session(TSE_SESSION, datetime(2031, 3, 3, 12, 30, tzinfo=JST))
+
+
+@pytest.mark.redis
+def test_rfe6_tse_lunch_break_is_closed_and_not_counted_as_silence(
+    valkey_us: redis.Redis,
+) -> None:
+    freshness = Freshness(valkey_us, session_window=_eu_jp_sessions)
+    freshness.mark_success("7203.T", "delayed", datetime(2031, 3, 3, 11, 20, tzinfo=JST))
+
+    assert freshness.market_status("tse", datetime(2031, 3, 3, 11, 55, tzinfo=JST)) == "closed"
+    # 10 minutes before the break + 19 after = 29 session minutes.
+    assert freshness.market_status("tse", datetime(2031, 3, 3, 12, 49, tzinfo=JST)) == "open"
+    # 10 + 20 = 30 session minutes, although 90 wall-clock minutes passed.
+    assert freshness.market_status("tse", datetime(2031, 3, 3, 12, 50, tzinfo=JST)) == "degraded"
+    assert valkey_us.get("market:tse:status") == "degraded"
+
+
+@pytest.mark.redis
+def test_rfe7_xetra_degrades_alone_while_lse_stays_open(valkey_us: redis.Redis) -> None:
+    freshness = Freshness(valkey_us, session_window=_eu_jp_sessions)
+    freshness.mark_success("SAP.DE", "delayed", datetime(2031, 3, 3, 9, 0, tzinfo=UTC))
+    freshness.mark_success("VOD.L", "delayed", datetime(2031, 3, 3, 9, 40, tzinfo=UTC))
+
+    at = datetime(2031, 3, 3, 9, 45, tzinfo=UTC)
+    assert freshness.market_status("xetra", at) == "degraded"
+    assert freshness.market_status("lse", at) == "open"
+    assert valkey_us.get("market:xetra:status") == "degraded"
+    assert valkey_us.get("market:lse:status") == "open"
+    assert valkey_us.get("market:xetra:last_ok") == "2031-03-03T09:00:00Z"

@@ -36,8 +36,15 @@ from gemtrade_data.international.alpaca_stream import AlpacaIexStream, PgRealtim
 from gemtrade_data.international.delayed_poller import PollOutcome, poll_delayed
 from gemtrade_data.international.freshness import Freshness
 from gemtrade_data.international.fx_poller import FxPollOutcome, FxRatesRepo, poll_fx
+from gemtrade_data.international.intl_ingest import (
+    IntlMarketDeps,
+    LoopTiming,
+    load_market_symbols,
+    run_intl_ingest,
+)
+from gemtrade_data.international.markets import EU_JP_MARKETS, market_info, market_of_symbol
 from gemtrade_data.international.seed import seed_international
-from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
+from gemtrade_data.international.symbols import US_MARKET
 from gemtrade_data.international.us_bars_repo import UsBarsRepo
 from gemtrade_data.international.us_ingest import (
     load_held_us_symbols,
@@ -47,6 +54,7 @@ from gemtrade_data.international.us_ingest import (
 )
 from gemtrade_data.international.us_replay import load_fixture, replay_us
 from gemtrade_data.international.yahoo_client import AsyncYahooClient, YahooClient
+from gemtrade_data.international.yahoo_delayed_source import YahooDelayedSource
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
     MARKET_CALENDAR_CODES,
@@ -352,6 +360,17 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="enable Alpaca IEX WebSocket stream for the 30 US_REALTIME symbols",
     )
 
+    ingest_intl = commands.add_parser(
+        "ingest-intl",
+        help="XETRA, LSE, Euronext Paris and TSE 15-minute delayed bars from Yahoo (F-31)",
+    )
+    ingest_intl.add_argument(
+        "--markets",
+        type=_parse_intl_markets,
+        default=EU_JP_MARKETS,
+        help="comma-separated subset of xetra,lse,paris,tse (default: all four)",
+    )
+
     replay_us_parser = commands.add_parser(
         "replay-us",
         help="replay a recorded US session fixture into the streams ingest-us writes (demo, E2E)",
@@ -592,6 +611,21 @@ def resolve_standby_symbols(
     return resolved
 
 
+def _parse_intl_markets(raw: str) -> tuple[str, ...]:
+    markets = tuple(part.strip().lower() for part in raw.split(",") if part.strip())
+    unknown = [market for market in markets if market not in EU_JP_MARKETS]
+    if unknown or not markets:
+        allowed = ",".join(EU_JP_MARKETS)
+        raise argparse.ArgumentTypeError(
+            f"unknown market(s) {', '.join(unknown) or raw!r}; use a subset of {allowed}"
+        )
+    return markets
+
+
+def _is_international_symbol(symbol: str) -> bool:
+    return market_of_symbol(symbol) != "vn"
+
+
 def load_vn_market(
     settings: Settings,
     requested: Sequence[str],
@@ -600,19 +634,19 @@ def load_vn_market(
     standby_requested: Sequence[str] | None = None,
 ) -> VnMarket:
     day = trading_date or vn_today()
-    excluded = [symbol for symbol in requested if is_us_symbol(symbol)]
+    excluded = [symbol for symbol in requested if _is_international_symbol(symbol)]
     if excluded:
         _LOGGER.warning("DNSE ignoring international symbols: %s", ", ".join(excluded))
-        requested = [symbol for symbol in requested if not is_us_symbol(symbol)]
+        requested = [symbol for symbol in requested if not _is_international_symbol(symbol)]
         if not requested:
             raise ValueError("DNSE requires at least one Vietnamese symbol")
     if standby_requested is not None:
-        excluded_standby = [s for s in standby_requested if is_us_symbol(s)]
+        excluded_standby = [s for s in standby_requested if _is_international_symbol(s)]
         if excluded_standby:
             _LOGGER.warning(
                 "DNSE ignoring international standby symbols: %s", ", ".join(excluded_standby)
             )
-            standby_requested = [s for s in standby_requested if not is_us_symbol(s)]
+            standby_requested = [s for s in standby_requested if not _is_international_symbol(s)]
             if not standby_requested:
                 raise ValueError("--standby-symbols requires at least one Vietnamese symbol")
     with connect(settings) as conn:
@@ -981,6 +1015,85 @@ def _run_ingest_us(args: argparse.Namespace) -> int:
     )
     try:
         return asyncio.run(_run_ingest_us_async(settings, valkey, key_id, secret, realtime_enabled))
+    except KeyboardInterrupt:
+        return EXIT_SUCCESS
+    finally:
+        valkey.close()
+
+
+def _intl_market_deps(
+    settings: Settings,
+    market: str,
+    *,
+    valkey: redis.Redis,
+    yahoo: AsyncYahooClient,
+) -> tuple[IntlMarketDeps, UsBarsRepo]:
+    repo = UsBarsRepo(connect=lambda: connect(settings, autocommit=True))
+    freshness = Freshness(valkey, session_window=repo.session_for)
+    source = YahooDelayedSource(yahoo, market_info(market))
+
+    def symbols() -> list[str]:
+        with connect(settings, autocommit=True) as conn:
+            return load_market_symbols(conn, market)
+
+    async def run_delayed(now: datetime, batch: Sequence[str]) -> PollOutcome:
+        return await poll_delayed(
+            now,
+            client=source,
+            repo=repo,
+            freshness=freshness,
+            bus=valkey,
+            symbols=batch,
+            market=market,
+            feed="sip",
+            timeframe="15m",
+        )
+
+    deps = IntlMarketDeps(
+        market=market,
+        poll_delayed=run_delayed,
+        session_lookup=repo.session_for,
+        market_status=freshness.market_status,
+        bus=MarketSysBus(valkey, market),
+        symbols=symbols,
+    )
+    return deps, repo
+
+
+async def _run_ingest_intl_async(
+    settings: Settings, valkey: redis.Redis, markets: Sequence[str]
+) -> int:
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    previous_sigterm = signal.signal(
+        signal.SIGTERM, lambda _signum, _frame: loop.call_soon_threadsafe(stop_event.set)
+    )
+    repos: list[UsBarsRepo] = []
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            yahoo = AsyncYahooClient(http)
+            market_deps: list[IntlMarketDeps] = []
+            for market in markets:
+                deps, repo = _intl_market_deps(settings, market, valkey=valkey, yahoo=yahoo)
+                market_deps.append(deps)
+                repos.append(repo)
+            timing = LoopTiming(clock=lambda: datetime.now(UTC), sleep=asyncio.sleep)
+            await run_intl_ingest(market_deps, timing=timing, stop=stop_event)
+        return EXIT_SUCCESS
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        for repo in repos:
+            repo.close()
+
+
+def _run_ingest_intl(args: argparse.Namespace) -> int:
+    configure_logging()
+    settings = Settings.from_env()
+    valkey = redis.Redis.from_url(
+        os.environ.get("VALKEY_URL", DEFAULT_VALKEY_URL), decode_responses=True
+    )
+    try:
+        return asyncio.run(_run_ingest_intl_async(settings, valkey, args.markets))
     except KeyboardInterrupt:
         return EXIT_SUCCESS
     finally:
@@ -1659,6 +1772,12 @@ def main(
             return _run_ingest_us(args)
         except Exception as exc:
             print(f"ingest-us failed: {exc}", file=sys.stderr)
+            return EXIT_FAILED
+    if args.command == "ingest-intl":
+        try:
+            return _run_ingest_intl(args)
+        except Exception as exc:
+            print(f"ingest-intl failed: {exc}", file=sys.stderr)
             return EXIT_FAILED
     if args.command == "replay-us":
         try:

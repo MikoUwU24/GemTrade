@@ -1,4 +1,4 @@
-"""Valkey freshness and market health tracking for US delayed/realtime symbols (BR-174..176)."""
+"""Valkey freshness and market health tracking for international symbols (BR-174..176)."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Literal
 import psycopg
 import redis
 
-from gemtrade_data.international.symbols import US_MARKET, is_us_symbol
+from gemtrade_data.international.markets import market_of_symbol
 
 FRESH_TTL_S = 4 * 86_400
 LOST_FAILURE_THRESHOLD = 2
@@ -20,7 +20,7 @@ FreshnessClass = Literal["realtime", "delayed", "lost"]
 MarketStatus = Literal["open", "closed", "degraded"]
 
 _LOAD_SESSION_SQL = """
-SELECT opens_at, closes_at
+SELECT opens_at, closes_at, break_starts_at, break_ends_at
 FROM trading_calendar
 WHERE market = %s
   AND is_trading_day
@@ -34,19 +34,42 @@ LIMIT 1
 
 @dataclass(frozen=True, slots=True)
 class SessionWindow:
-    """Active regular trading session bounds in UTC."""
+    """Active regular trading session bounds in UTC, with an optional intraday break (TSE lunch)."""
 
     opens_at: datetime
     closes_at: datetime
+    break_starts_at: datetime | None = None
+    break_ends_at: datetime | None = None
 
 
 SessionLookup = Callable[[str, datetime], SessionWindow | None]
 
 
+def _in_break(session: SessionWindow, moment_utc: datetime) -> bool:
+    if session.break_starts_at is None or session.break_ends_at is None:
+        return False
+    return session.break_starts_at <= moment_utc < session.break_ends_at
+
+
 def is_in_session(session: SessionWindow, bar_start: datetime) -> bool:
-    """True when a bar starting at `bar_start` belongs to the regular session (B2, B3)."""
+    """True when a bar starting at `bar_start` belongs to the regular session (B2, B3, D6)."""
     start_utc = bar_start.astimezone(UTC)
-    return session.opens_at.astimezone(UTC) <= start_utc < session.closes_at.astimezone(UTC)
+    in_window = session.opens_at.astimezone(UTC) <= start_utc < session.closes_at.astimezone(UTC)
+    return in_window and not _in_break(session, start_utc)
+
+
+def session_time_between(session: SessionWindow, start: datetime, end: datetime) -> timedelta:
+    """Session time in `[start, end)` clamped to the session, the intraday break excluded (D6)."""
+    lower = max(start.astimezone(UTC), session.opens_at.astimezone(UTC))
+    upper = min(end.astimezone(UTC), session.closes_at.astimezone(UTC))
+    if upper <= lower:
+        return timedelta(0)
+    elapsed = upper - lower
+    if session.break_starts_at is None or session.break_ends_at is None:
+        return elapsed
+    overlap_lower = max(lower, session.break_starts_at)
+    overlap_upper = min(upper, session.break_ends_at)
+    return elapsed - max(overlap_upper - overlap_lower, timedelta(0))
 
 
 def fresh_key(sym: str) -> str:
@@ -66,9 +89,10 @@ def market_status_key(market: str) -> str:
 
 
 def _market_of(sym: str) -> str:
-    if is_us_symbol(sym):
-        return US_MARKET
-    raise ValueError(f"cannot determine international market for symbol {sym!r}")
+    market = market_of_symbol(sym)
+    if market == "vn":
+        raise ValueError(f"cannot determine international market for symbol {sym!r}")
+    return market
 
 
 def _format_iso_utc(moment: datetime) -> str:
@@ -96,8 +120,13 @@ def load_market_session(
     row = conn.execute(_LOAD_SESSION_SQL, (market.lower(), utc_moment, utc_moment)).fetchone()
     if row is None:
         return None
-    opens_at, closes_at = row
-    return SessionWindow(opens_at=opens_at.astimezone(UTC), closes_at=closes_at.astimezone(UTC))
+    opens_at, closes_at, break_starts_at, break_ends_at = row
+    return SessionWindow(
+        opens_at=opens_at.astimezone(UTC),
+        closes_at=closes_at.astimezone(UTC),
+        break_starts_at=break_starts_at.astimezone(UTC) if break_starts_at else None,
+        break_ends_at=break_ends_at.astimezone(UTC) if break_ends_at else None,
+    )
 
 
 class Freshness:
@@ -199,7 +228,7 @@ class Freshness:
         market_l = market.lower()
         now_utc = now.astimezone(UTC)
         session = self._session_window(market_l, now_utc)
-        if session is None:
+        if session is None or _in_break(session, now_utc):
             status: MarketStatus = "closed"
         else:
             last_ok = _parse_iso_utc(self._valkey.get(market_last_ok_key(market_l)))
@@ -208,6 +237,7 @@ class Freshness:
                 if (last_ok is not None and last_ok >= session.opens_at)
                 else session.opens_at
             )
-            status = "degraded" if (now_utc - ref) >= self._degraded_after else "open"
+            silence = session_time_between(session, ref, now_utc)
+            status = "degraded" if silence >= self._degraded_after else "open"
         self._valkey.set(market_status_key(market_l), status)
         return status
