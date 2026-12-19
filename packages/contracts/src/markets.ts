@@ -40,6 +40,8 @@ export interface InternationalMarketInfo {
   readonly newsRegion: "us" | "eu" | "jp";
   /** Web attribution text. */
   readonly sourceLabel: string;
+  /** Vietnamese name used in notifications and banners, e.g. "Nhật (TSE)". */
+  readonly displayName: string;
 }
 
 const YAHOO_SOURCE_LABEL = "Dữ liệu: Yahoo Finance";
@@ -63,6 +65,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     priceDivisor: UNIT_DIVISOR,
     newsRegion: "us",
     sourceLabel: "Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance",
+    displayName: "Mỹ",
   },
   xetra: {
     currency: "EUR",
@@ -76,6 +79,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     priceDivisor: UNIT_DIVISOR,
     newsRegion: "eu",
     sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Đức (XETRA)",
   },
   lse: {
     currency: "GBP",
@@ -89,6 +93,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     priceDivisor: SUBUNITS_PER_PENNY_DIVISOR,
     newsRegion: "eu",
     sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Anh (LSE)",
   },
   paris: {
     currency: "EUR",
@@ -102,6 +107,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     priceDivisor: UNIT_DIVISOR,
     newsRegion: "eu",
     sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Pháp (Euronext Paris)",
   },
   tse: {
     currency: "JPY",
@@ -115,6 +121,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     priceDivisor: YEN_TENTHS_DIVISOR,
     newsRegion: "jp",
     sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Nhật (TSE)",
   },
 };
 

@@ -13,7 +13,6 @@ import type { WorkerLogger } from "../publish.js";
 import type { BarStreamKind } from "./bar-stream.js";
 
 const US_REALTIME_GROUP = "US_REALTIME";
-const US_LAST_OK_KEY = "market:us:last_ok";
 
 type FreshnessLookup = FreshnessClass | "invalid" | null;
 
@@ -90,9 +89,13 @@ function parseIsoInstant(raw: string | null, context: { readonly key: string; re
   return new Date(ms);
 }
 
-/** The last time `ingest-us` saw a healthy feed, or null when unset or malformed. */
-export async function readUsLastOk(deps: { readonly redis: Pick<Redis, "get">; readonly log: WorkerLogger }): Promise<Date | null> {
-  return parseIsoInstant(await deps.redis.get(US_LAST_OK_KEY), { key: US_LAST_OK_KEY, log: deps.log });
+/** The last time the market's ingestor saw a healthy feed, or null when unset or malformed. */
+export async function readMarketLastOk(
+  deps: { readonly redis: Pick<Redis, "get">; readonly log: WorkerLogger },
+  market: InternationalMarket,
+): Promise<Date | null> {
+  const key = `market:${market}:last_ok`;
+  return parseIsoInstant(await deps.redis.get(key), { key, log: deps.log });
 }
 
 /**

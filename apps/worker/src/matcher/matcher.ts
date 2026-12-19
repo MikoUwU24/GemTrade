@@ -55,7 +55,7 @@ import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
-import { notifyUsDegraded } from "./us-degraded-notify.js";
+import { notifyMarketDegraded } from "./us-degraded-notify.js";
 import { resolveUsBarFeed } from "./us-freshness.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
@@ -529,7 +529,7 @@ function startCloseExpiryTimer(
           await expireStaleOrders(context.runtime, tradingDate, market);
           lastStaleDate = tradingDate;
         }
-        if (market === "us") await notifyUsDegraded(context.runtime, { now });
+        await notifyMarketDegraded(context.runtime, { market, now });
         if (lastExpiredDate === tradingDate) return;
 
         const session = await loadMarketSessionWindow(context.runtime.db, { market, tradingDate });

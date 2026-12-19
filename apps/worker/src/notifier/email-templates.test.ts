@@ -57,6 +57,12 @@ describe("notification templates (F-26, F-27)", () => {
     expect(rendered.text).toContain("Lệnh đang chờ của bạn được giữ lại");
   });
 
+  it("names the TSE market in the degraded-mode notice (BR-176)", () => {
+    const rendered = renderNotification(notification("market_degraded", { market: "tse", tradingDate: "2031-03-03", since: null }), LINKS);
+    expect(rendered.subject).toBe("Thị trường Nhật (TSE) tạm ngừng nhận lệnh mới");
+    expect(rendered.text).toContain("Nguồn giá Nhật (TSE) mất kết nối");
+  });
+
   it("has a non-empty template for every notification type", () => {
     for (const type of NOTIFICATION_TYPES) {
       expect(renderNotification(notification(type, {}), LINKS).subject.length).toBeGreaterThan(0);

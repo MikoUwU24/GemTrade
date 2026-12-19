@@ -192,7 +192,9 @@ describe("formatNotification conditional and calendar types (F-26, F-27)", () =>
     expect(display.title).toBe("Lịch sự kiện 05/03/2030: FPT giao dịch không hưởng quyền");
     expect(display.href).toBe("/calendar");
   });
+});
 
+describe("formatNotification market_degraded (BR-176)", () => {
   it("explains the US degraded mode and links to /trade (BR-176)", () => {
     const display = formatNotification({
       type: "market_degraded",
@@ -201,6 +203,22 @@ describe("formatNotification conditional and calendar types (F-26, F-27)", () =>
     expect(display.title).toBe("Thị trường Mỹ tạm ngừng nhận lệnh mới");
     expect(display.body).toContain("Lệnh đang chờ của bạn được giữ lại");
     expect(display.href).toBe("/trade");
+  });
+
+  it.each([
+    { market: "tse", title: "Thị trường Nhật (TSE) tạm ngừng nhận lệnh mới" },
+    { market: "xetra", title: "Thị trường Đức (XETRA) tạm ngừng nhận lệnh mới" },
+    { market: "lse", title: "Thị trường Anh (LSE) tạm ngừng nhận lệnh mới" },
+    { market: "paris", title: "Thị trường Pháp (Euronext Paris) tạm ngừng nhận lệnh mới" },
+  ])("names the $market market in the degraded notice (BR-176)", ({ market, title }) => {
+    const display = formatNotification({ type: "market_degraded", payload: { market, tradingDate: "2031-03-03", since: null } });
+    expect(display.title).toBe(title);
+    expect(display.body).toContain("Lệnh đang chờ của bạn được giữ lại");
+    expect(display.href).toBe("/trade");
+  });
+
+  it("falls back to the US wording for a payload without a known market", () => {
+    expect(formatNotification({ type: "market_degraded", payload: { market: "vn" } }).title).toBe("Thị trường Mỹ tạm ngừng nhận lệnh mới");
   });
 });
 
