@@ -385,7 +385,7 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `CONDITIONAL_LIMIT_REACHED` | 422 | đã có 50 lệnh điều kiện đang chờ (BR-137) |
 | `CONDITIONAL_ACCOUNT_KIND` | 422 | lệnh điều kiện / chân thoát trên tài khoản quốc tế, hoặc `exits` trên lệnh bán tài khoản cơ sở |
 | `CONDITIONAL_POSITION_INSUFFICIENT` | 422 | cơ sở: `qty_available + qty_pending < quantity` (BR-139); phái sinh: không có vị thế mở hoặc `quantity > |net_qty|` |
-| `CONDITIONAL_POSITION_CLOSED` | 422 | vị thế HĐTL đã đóng hoặc đảo chiều khi kích hoạt lệnh điều kiện (reduce-only) |
+| `CONDITIONAL_POSITION_CLOSED` | 422 | vị thế HĐTL đã đóng, đảo chiều, hoặc đã có lệnh đóng đang mở phủ hết vị thế khi kích hoạt lệnh điều kiện (reduce-only) |
 | `CONDITIONAL_TICK_SIZE` | 422 | giá kích hoạt hoặc giá đặt lệch bước giá |
 | `CONDITIONAL_OCO_ORDER` | 422 | OCO sai thứ tự theo chiều (`sell`: cắt lỗ phải < chốt lời; `buy`: cắt lỗ phải > chốt lời) |
 | `CONDITIONAL_NOT_ACTIVE` | 409 | hủy lệnh điều kiện không còn `active` |
