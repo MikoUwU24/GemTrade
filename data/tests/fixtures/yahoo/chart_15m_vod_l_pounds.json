@@ -1,0 +1,40 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "symbol": "VOD.L",
+          "currency": "GBP",
+          "exchangeTimezoneName": "Europe/London",
+          "instrumentType": "EQUITY",
+          "dataGranularity": "15m"
+        },
+        "timestamp": [
+          1930291200
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [
+                0.7012
+              ],
+              "high": [
+                0.705
+              ],
+              "low": [
+                0.699
+              ],
+              "close": [
+                0.703
+              ],
+              "volume": [
+                500000
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}
