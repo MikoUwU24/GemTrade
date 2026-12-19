@@ -58,6 +58,7 @@ export {
   readFuturesAccountState,
   resolveFuturesAlias,
   saveFuturesPositionPrices,
+  sumOpenFuturesOrderQuantity,
 } from "./futures.js";
 export { settleExpiredFutures, type FuturesExpiryRun } from "./futures-expiry.js";
 export { markFuturesToMarket } from "./futures-mtm.js";

@@ -81,16 +81,21 @@ describe("reduceOnlyQuantity properties", () => {
   it("reduceOnlyQuantity never exceeds the closable position and never opens one (FRF2)", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 1, max: MAX_REDUCE_QTY }),
-        fc.constantFrom("buy", "sell"),
-        fc.integer({ min: -MAX_REDUCE_QTY, max: MAX_REDUCE_QTY }),
-        (quantity, side, netQuantity) => {
-          const result = reduceOnlyQuantity({ quantity, side, netQuantity });
-          if (result === null) return closingSide(netQuantity) !== side;
-          const closable = side === "sell" ? netQuantity : -netQuantity;
+        fc.record({
+          quantity: fc.integer({ min: 1, max: MAX_REDUCE_QTY }),
+          side: fc.constantFrom("buy" as const, "sell" as const),
+          netQuantity: fc.integer({ min: -MAX_REDUCE_QTY, max: MAX_REDUCE_QTY }),
+          pendingCloseQuantity: fc.integer({ min: 0, max: MAX_REDUCE_QTY }),
+        }),
+        (input) => {
+          const { quantity, side, netQuantity, pendingCloseQuantity } = input;
+          const result = reduceOnlyQuantity(input);
+          const closable = (side === "sell" ? netQuantity : -netQuantity) - pendingCloseQuantity;
+          if (result === null) return closingSide(netQuantity) !== side || closable <= 0;
           return result > 0 && result <= quantity && result <= closable;
         },
       ),
+      { numRuns: NUM_RUNS },
     );
   });
 });

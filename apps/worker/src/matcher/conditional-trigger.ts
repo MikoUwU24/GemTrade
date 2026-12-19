@@ -37,6 +37,7 @@ import {
   placeBaseOrderInTx,
   type PlaceBaseOrderResult,
   placeFuturesOrderInTx,
+  sumOpenFuturesOrderQuantity,
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
@@ -215,7 +216,8 @@ async function attemptFuturesTrigger(trx: Transaction<DB>, input: AttemptInput):
   const { account, row, quantity, context, tradingDate, now, marks } = input;
   const side = orderSideSchema.parse(row.side);
   const position = await lockFuturesPosition(trx, { accountId: row.account_id, symbol: row.symbol });
-  const reduced = reduceOnlyQuantity({ quantity, side, netQuantity: position.netQuantity });
+  const pendingCloseQuantity = await sumOpenFuturesOrderQuantity(trx, { accountId: row.account_id, symbol: row.symbol, side });
+  const reduced = reduceOnlyQuantity({ quantity, side, netQuantity: position.netQuantity, pendingCloseQuantity });
   if (reduced === null) {
     return {
       kind: "placed",
@@ -224,7 +226,7 @@ async function attemptFuturesTrigger(trx: Transaction<DB>, input: AttemptInput):
         ok: false,
         status: HTTP_UNPROCESSABLE,
         code: "CONDITIONAL_POSITION_CLOSED",
-        detail: `Position in ${row.symbol} is ${String(position.netQuantity)} contracts; a ${side} conditional only reduces an open position.`,
+        detail: `Position in ${row.symbol} is ${String(position.netQuantity)} contracts with ${String(pendingCloseQuantity)} already pending on the ${side} side; a ${side} conditional only reduces what is left of an open position.`,
       },
     };
   }

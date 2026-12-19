@@ -37,14 +37,21 @@ export function closingSide(netQuantity: number): OrderSide | null {
   return null;
 }
 
-/** FR2: a conditional only reduces the position it was placed against; `null` when flat or flipped. */
+/**
+ * FR2: a conditional only reduces the position it was placed against. Open orders already on the
+ * closing side (a triggered sibling, a resting manual close) are subtracted first, so two closes
+ * cannot together flip the position. `null` when flat, flipped, or nothing is left to close.
+ */
 export function reduceOnlyQuantity(input: {
   readonly quantity: number;
   readonly side: OrderSide;
   readonly netQuantity: number;
+  readonly pendingCloseQuantity: number;
 }): number | null {
   if (closingSide(input.netQuantity) !== input.side) return null;
-  return Math.min(input.quantity, Math.abs(input.netQuantity));
+  const closable = Math.abs(input.netQuantity) - input.pendingCloseQuantity;
+  if (closable <= 0) return null;
+  return Math.min(input.quantity, closable);
 }
 
 /**

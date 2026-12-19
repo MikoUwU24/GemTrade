@@ -1,4 +1,4 @@
-import { isContinuousFuturesAlias, orderSideSchema } from "@gemtrade/contracts";
+import { isContinuousFuturesAlias, type OrderSide, orderSideSchema } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   type FuturesAccountState,
@@ -145,6 +145,26 @@ export async function lockFuturesPosition(
     avgPrice: row.avg_price,
     lastSettlePrice: row.last_settle_price,
   };
+}
+
+/**
+ * Unfilled quantity of the account's open derivatives orders on one symbol and side. Read after
+ * `lockFuturesPosition` so a reduce-only close sees every close placed before it (FR2).
+ */
+export async function sumOpenFuturesOrderQuantity(
+  trx: Transaction<DB>,
+  input: { readonly accountId: string; readonly symbol: string; readonly side: OrderSide },
+): Promise<number> {
+  const rows = await trx
+    .selectFrom("orders")
+    .select(["qty", "filled_qty"])
+    .where("account_id", "=", input.accountId)
+    .where("market", "=", "DERIVATIVES")
+    .where("symbol", "=", input.symbol)
+    .where("side", "=", input.side)
+    .where("status", "in", [...OPEN_ORDER_STATUSES])
+    .execute();
+  return rows.reduce((total, row) => total + row.qty - row.filled_qty, 0);
 }
 
 export async function saveFuturesPositionPrices(

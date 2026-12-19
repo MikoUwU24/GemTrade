@@ -201,9 +201,20 @@ describe("closingSide and reduceOnlyQuantity (FR2)", () => {
   it("trims to the remaining position and refuses a flipped or flat one", () => {
     const orderQuantity = 2;
     const largerPosition = 5;
-    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: 1 })).toBe(1);
-    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: largerPosition })).toBe(orderQuantity);
-    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: -1 })).toBeNull();
-    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "buy", netQuantity: 0 })).toBeNull();
+    const none = 0;
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: 1, pendingCloseQuantity: none })).toBe(1);
+    expect(
+      reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: largerPosition, pendingCloseQuantity: none }),
+    ).toBe(orderQuantity);
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: -1, pendingCloseQuantity: none })).toBeNull();
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "buy", netQuantity: 0, pendingCloseQuantity: none })).toBeNull();
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "buy", netQuantity: -1, pendingCloseQuantity: none })).toBe(1);
+  });
+  it("subtracts open closing orders and refuses when nothing is left to close", () => {
+    const orderQuantity = 2;
+    const longPosition = 3;
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: longPosition, pendingCloseQuantity: 2 })).toBe(1);
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "sell", netQuantity: longPosition, pendingCloseQuantity: 3 })).toBeNull();
+    expect(reduceOnlyQuantity({ quantity: orderQuantity, side: "buy", netQuantity: -2, pendingCloseQuantity: 4 })).toBeNull();
   });
 });

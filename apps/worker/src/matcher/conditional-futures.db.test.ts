@@ -207,6 +207,40 @@ describe("futures conditional trigger (FR1, FR2)", () => {
   });
 });
 
+describe("reduce-only against closes already open (FR2)", () => {
+  it("FR2: two standalone stops on a long of 2 place one close of 2 and reject the other", async () => {
+    const { accountId } = await trader("double-stop", { side: "buy", quantity: 2 });
+    const first = await futuresConditional(accountId, { side: "sell", kind: "stop_loss", trigger_price: 12_900, qty: 2 });
+    const second = await futuresConditional(accountId, { side: "sell", kind: "stop_loss", trigger_price: 12_950, qty: 2 });
+    expect(await runFuturesBar(bar("10:05", { low: 12_890, high: 13_000 }))).toMatchObject({ triggered: 1, rejected: 1 });
+    const sells = (await ordersOf(accountId)).filter((order) => order.side === "sell");
+    expect(sells.reduce((total, order) => total + order.qty, 0)).toBe(DEFAULT_QTY);
+    const statuses = [(await conditionalRow(first.id)).status, (await conditionalRow(second.id)).status].sort();
+    expect(statuses).toEqual(["rejected", "triggered"]);
+  });
+
+  it("FR2: trims to what a resting manual sell leaves open", async () => {
+    const { accountId } = await trader("manual-close", { side: "buy", quantity: 2 });
+    const rules = await loadRuleSet(db, TRADE_DATE);
+    await placeTestFuturesOrder(db, {
+      accountId,
+      symbol: FUT,
+      side: "sell",
+      type: "LO",
+      quantity: 1,
+      limitPrice: CEIL,
+      placedAt: CREATED_AT,
+      tradingDate: TRADE_DATE,
+      rules,
+    });
+    await futuresConditional(accountId, { side: "sell", kind: "stop_loss", trigger_price: 12_900, qty: 2 });
+    await runFuturesBar(bar("10:05", { low: 12_890, high: 13_000 }));
+    expect((await ordersOf(accountId)).filter((order) => order.origin === "conditional")).toEqual([
+      expect.objectContaining({ side: "sell", qty: 1 }),
+    ]);
+  });
+});
+
 describe("futures conditional exactly-once and OCO (BR-138)", () => {
   it("exactly once: the same bar twice places one order (BR-138)", async () => {
     const { accountId } = await trader("once", { side: "sell", quantity: 2 });
