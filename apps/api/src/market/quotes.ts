@@ -343,7 +343,8 @@ export async function loadQuotesSnapshot(
       ? await resolveGroupSymbols(db, query.group, userId)
       : parseRequestedSymbols(query.symbols ?? "");
   // VN30F1M/VN30F2M are aliases: read the front-month contract, answer under the alias.
-  const symbolList = await Promise.all(requested.map((symbol) => resolveActualSymbol(db, symbol)));
+  const now = clock();
+  const symbolList = await Promise.all(requested.map((symbol) => resolveActualSymbol(db, symbol, now)));
   const [cached, actualScales, freshnessBySymbol] = await Promise.all([
     readValkeyQuotes(redis, symbolList, log),
     loadInstrumentScales(db, symbolList),
@@ -351,7 +352,7 @@ export async function loadQuotesSnapshot(
   ]);
   const missing = symbolList.filter((symbol) => !cached.has(symbol));
   const fallbacks = await loadFallbackQuotes(db, missing, {
-    tradingDate: vnTradingDate(clock()),
+    tradingDate: vnTradingDate(now),
     session,
   });
   const quotes: QuoteWithFreshness[] = [];

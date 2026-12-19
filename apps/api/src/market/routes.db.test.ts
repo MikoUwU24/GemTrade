@@ -560,6 +560,28 @@ describe("GET /api/v1/session", () => {
   });
 });
 
+describe("VN30F1M follows the app clock, not the database clock", () => {
+  it("rolls to the next contract the day after the front month's last trading date", async () => {
+    const afterRoll = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+    const rolledApp = buildApp({
+      db,
+      redis,
+      subscriber: inertSubscriber(),
+      mailer: new FakeMailer(),
+      clock: afterRoll.now,
+      appOrigin: APP_ORIGIN,
+    });
+    await rolledApp.ready();
+    try {
+      const response = await rolledApp.inject({ method: "GET", url: "/api/v1/instruments/VN30F1M" });
+      expect(response.statusCode).toBe(HTTP.ok);
+      expect(response.json()).toMatchObject({ symbol: "VN30F1M", liveSymbol: "41I1H1000", name: "VN30F2701" });
+    } finally {
+      await rolledApp.close();
+    }
+  });
+});
+
 describe("GET /api/v1/instruments/:symbol", () => {
   it("returns instrument detail including cw and future blocks and resolves VN30F1M", async () => {
     const cw = await getJson("/api/v1/instruments/cfpt2601");

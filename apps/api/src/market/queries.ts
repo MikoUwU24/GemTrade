@@ -1,7 +1,6 @@
 import {
   INTRADAY_TIMEFRAMES,
   currencySchema,
-  isContinuousFuturesAlias,
   marketSchema,
   type Bar,
   type Currency,
@@ -12,6 +11,8 @@ import {
   type Timeframe,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
+import { tradingDateOf } from "@gemtrade/trading-core";
+import { resolveFuturesAlias } from "@gemtrade/trading-store";
 import { type Kysely, sql } from "kysely";
 
 import { ProblemError } from "../problem.js";
@@ -56,15 +57,13 @@ export function isIntradayTimeframe(tf: Timeframe): tf is IntradayTimeframe {
   return INTRADAY_SET.has(tf);
 }
 
-/** Resolves continuous futures aliases (`VN30F1M`, `VN30F2M`) via `continuous_futures` view. */
-export async function resolveActualSymbol(db: Kysely<DB>, symbol: string): Promise<string> {
-  if (!isContinuousFuturesAlias(symbol)) return symbol;
-  const row = await db
-    .selectFrom("continuous_futures")
-    .select("symbol")
-    .where("alias", "=", symbol)
-    .executeTakeFirst();
-  return row?.symbol ?? symbol;
+/**
+ * Resolves continuous futures aliases (`VN30F1M`, `VN30F2M`) on the app clock's VN trading date,
+ * not the database's `now()`, so market routes roll on the same day as order placement.
+ */
+export async function resolveActualSymbol(db: Kysely<DB>, symbol: string, now: Date): Promise<string> {
+  const resolved = await resolveFuturesAlias(db, { symbol, tradingDate: tradingDateOf(now) });
+  return resolved?.contract ?? symbol;
 }
 
 export interface FoundInstrument {
@@ -77,8 +76,9 @@ export interface FoundInstrument {
 export async function findInstrument(
   db: Kysely<DB>,
   symbol: string,
+  now: Date,
 ): Promise<FoundInstrument | undefined> {
-  const actualSymbol = await resolveActualSymbol(db, symbol);
+  const actualSymbol = await resolveActualSymbol(db, symbol, now);
   const row = await db
     .selectFrom("instruments")
     .select(["symbol", "exchange", "name", "kind", "price_scale as priceScale", "market", "currency"])
@@ -148,8 +148,9 @@ async function attachDerivativeDetail(
 export async function findInstrumentDetail(
   db: Kysely<DB>,
   symbol: string,
+  now: Date,
 ): Promise<InstrumentDetail | undefined> {
-  const resolved = await findInstrument(db, symbol);
+  const resolved = await findInstrument(db, symbol, now);
   if (resolved === undefined) return undefined;
   const { actualSymbol, market, currency } = resolved;
   const priceClass = market === "us" ? await resolveUsPriceClass(db, actualSymbol) : undefined;
