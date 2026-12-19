@@ -1,0 +1,42 @@
+# source: Wikipedia "DAX" constituents table (table dated 2025-09-22), accessed 2026-12-19; owner should re-check against Deutsche Börse
+symbol,name,exchange,sector,status
+ADS.DE,Adidas,XETRA,Apparel,listed
+AIR.DE,Airbus,XETRA,Aerospace & Defence,listed
+ALV.DE,Allianz,XETRA,Financial Services,listed
+BAS.DE,BASF,XETRA,Chemicals,listed
+BAYN.DE,Bayer,XETRA,Pharmaceuticals,listed
+BEI.DE,Beiersdorf,XETRA,Consumer Goods,listed
+BMW.DE,BMW,XETRA,Automotive,listed
+BNR.DE,Brenntag,XETRA,Distribution,listed
+CBK.DE,Commerzbank,XETRA,Financial Services,listed
+CON.DE,Continental,XETRA,Automotive,listed
+DTG.DE,Daimler Truck,XETRA,Automotive,listed
+DBK.DE,Deutsche Bank,XETRA,Financial Services,listed
+DB1.DE,Deutsche Börse,XETRA,Financial Services,listed
+DHL.DE,Deutsche Post,XETRA,Logistics,listed
+DTE.DE,Deutsche Telekom,XETRA,Telecommunication,listed
+EOAN.DE,E.ON,XETRA,Utilities,listed
+FRE.DE,Fresenius,XETRA,Healthcare,listed
+FME.DE,Fresenius Medical Care,XETRA,Healthcare,listed
+G1A.DE,GEA Group,XETRA,Mechanical Engineering,listed
+HNR1.DE,Hannover Re,XETRA,Insurance,listed
+HEI.DE,Heidelberg Materials,XETRA,Construction Materials,listed
+HEN3.DE,Henkel,XETRA,Consumer Goods,listed
+IFX.DE,Infineon Technologies,XETRA,Technology,listed
+MBG.DE,Mercedes-Benz Group,XETRA,Automotive,listed
+MRK.DE,Merck,XETRA,Pharmaceuticals,listed
+MTX.DE,MTU Aero Engines,XETRA,Aerospace & Defence,listed
+MUV2.DE,Munich Re,XETRA,Financial Services,listed
+PAH3.DE,Porsche SE,XETRA,Automotive,listed
+QIA.DE,Qiagen,XETRA,Biotech,listed
+RHM.DE,Rheinmetall,XETRA,Aerospace & Defence,listed
+RWE.DE,RWE,XETRA,Utilities,listed
+SAP.DE,SAP,XETRA,Technology,listed
+G24.DE,Scout24,XETRA,E-Commerce,listed
+SIE.DE,Siemens,XETRA,Industrials,listed
+ENR.DE,Siemens Energy,XETRA,Energy Technology,listed
+SHL.DE,Siemens Healthineers,XETRA,Medical Equipment,listed
+SY1.DE,Symrise,XETRA,Chemicals,listed
+VOW3.DE,Volkswagen Group,XETRA,Automotive,listed
+VNA.DE,Vonovia,XETRA,Real Estate,listed
+ZAL.DE,Zalando,XETRA,E-Commerce,listed

@@ -235,7 +235,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         "seed-international",
         help="seed international universe instruments and groups from committed CSV",
     )
-    seed_intl.add_argument("--market", choices=["us"], required=True)
+    seed_intl.add_argument("--market", choices=["us", *EU_JP_MARKETS], required=True)
     seed_intl.add_argument("--csv", type=Path, default=None)
 
     sync_us = commands.add_parser(

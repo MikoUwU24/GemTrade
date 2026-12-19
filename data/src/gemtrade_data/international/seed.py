@@ -9,6 +9,8 @@ from pathlib import Path
 import psycopg
 
 from gemtrade_data.db.job_runs import JobOutcome
+from gemtrade_data.international.market_seed import seed_market_universe
+from gemtrade_data.international.markets import EU_JP_MARKETS
 from gemtrade_data.international.symbols import US_MARKET, US_SUFFIX, to_alpaca
 
 _LOGGER = logging.getLogger(__name__)
@@ -235,6 +237,11 @@ def seed_international(
     csv_path: Path | None = None,
 ) -> JobOutcome:
     """Seed an international market's instrument universe and groups."""
-    if market.lower() != US_MARKET:
-        raise ValueError(f"unsupported international market {market!r}; expected {US_MARKET!r}")
-    return seed_us_universe(conn, csv_path=csv_path)
+    market_l = market.lower()
+    if market_l == US_MARKET:
+        return seed_us_universe(conn, csv_path=csv_path)
+    if market_l in EU_JP_MARKETS:
+        return seed_market_universe(conn, market_l, csv_path)
+    raise ValueError(
+        f"unsupported international market {market!r}; expected one of us,{','.join(EU_JP_MARKETS)}"
+    )

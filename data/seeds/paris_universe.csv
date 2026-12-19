@@ -1,0 +1,43 @@
+# source: Wikipedia "CAC 40" composition table (quarterly update effective December 2025), accessed 2026-12-19; owner should re-check against Euronext
+# ⚠ ftt=false (registered office outside France, owner to confirm): AIR.PA Netherlands, MT.PA Luxembourg, ERF.PA Luxembourg, ENX.PA Netherlands, STLAP.PA Netherlands, STMPA.PA Netherlands
+symbol,name,exchange,sector,status,ftt
+AC.PA,Accor,EPA,Consumer Services,listed,true
+AI.PA,Air Liquide,EPA,Basic Materials,listed,true
+AIR.PA,Airbus,EPA,Industrials,listed,false
+MT.PA,ArcelorMittal,EPA,Basic Materials,listed,false
+CS.PA,Axa,EPA,Financial Services,listed,true
+BNP.PA,BNP Paribas,EPA,Financial Services,listed,true
+EN.PA,Bouygues,EPA,Industrials,listed,true
+BVI.PA,Bureau Veritas,EPA,Industrials,listed,true
+CAP.PA,Capgemini,EPA,Technology,listed,true
+CA.PA,Carrefour,EPA,Consumer Defensive,listed,true
+ACA.PA,Crédit Agricole,EPA,Financial Services,listed,true
+BN.PA,Danone,EPA,Consumer Defensive,listed,true
+DSY.PA,Dassault Systèmes,EPA,Technology,listed,true
+FGR.PA,Eiffage,EPA,Industrials,listed,true
+ENGI.PA,Engie,EPA,Utilities,listed,true
+EL.PA,EssilorLuxottica,EPA,Healthcare,listed,true
+ERF.PA,Eurofins Scientific,EPA,Healthcare,listed,false
+ENX.PA,Euronext,EPA,Financial Services,listed,false
+RMS.PA,Hermès,EPA,Consumer Cyclical,listed,true
+KER.PA,Kering,EPA,Consumer Cyclical,listed,true
+OR.PA,L'Oréal,EPA,Consumer Defensive,listed,true
+LR.PA,Legrand,EPA,Industrials,listed,true
+MC.PA,LVMH,EPA,Consumer Cyclical,listed,true
+ML.PA,Michelin,EPA,Industrials,listed,true
+ORA.PA,Orange,EPA,Communication Services,listed,true
+RI.PA,Pernod Ricard,EPA,Consumer Defensive,listed,true
+PUB.PA,Publicis,EPA,Communication Services,listed,true
+RNO.PA,Renault,EPA,Consumer Cyclical,listed,true
+SAF.PA,Safran,EPA,Industrials,listed,true
+SGO.PA,Saint-Gobain,EPA,Industrials,listed,true
+SAN.PA,Sanofi,EPA,Healthcare,listed,true
+SU.PA,Schneider Electric,EPA,Industrials,listed,true
+GLE.PA,Société Générale,EPA,Financial Services,listed,true
+STLAP.PA,Stellantis,EPA,Consumer Cyclical,listed,false
+STMPA.PA,STMicroelectronics,EPA,Technology,listed,false
+HO.PA,Thales,EPA,Industrials,listed,true
+TTE.PA,TotalEnergies,EPA,Energy,listed,true
+URW.PA,Unibail-Rodamco-Westfield,EPA,Real Estate,listed,true
+VIE.PA,Veolia,EPA,Industrials,listed,true
+DG.PA,Vinci,EPA,Industrials,listed,true
