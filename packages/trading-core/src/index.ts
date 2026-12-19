@@ -47,11 +47,14 @@ export {
   type RationalRate,
 } from "./fx.js";
 export {
+  BAR_DURATION_MS,
   barFillCap,
   isEligibleBar,
   isUnseenEligibleBar,
   marketFillPrice,
   matchInternationalOrder,
+  matchOrderInBand,
+  type MatchingRules,
   US_BAR_DURATION_MS,
   usBarEnd,
   type BarFeed,
