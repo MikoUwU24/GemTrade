@@ -66,6 +66,8 @@ const TSE_DEBIT = 283_684;
 const LSE_PRICE = 123_450;
 const LSE_QTY = 10;
 const LSE_DEBIT = 12_420;
+const LSE_AVG_COST_PENCE = 1_242; // (12 345 + 13 fee + 62 stamp duty) / 10 shares
+const TSE_AVG_COST_YEN = 2_837; // (283 400 + 284 fee) / 100 shares, half-up
 const EU_PRICE = 65_000;
 const HIGH_VOLUME = 1_000_000;
 const MATCHER_BLOCK_MS = 50;
@@ -215,6 +217,12 @@ async function wallet(accountId: string, currency: WalletCurrency) {
   return (await readWallets(db, accountId)).find((entry) => entry.currency === currency)!;
 }
 
+async function averageCost(accountId: string, symbol: string): Promise<number> {
+  const row = await db.selectFrom("positions").select("avg_cost")
+    .where("account_id", "=", accountId).where("symbol", "=", symbol).executeTakeFirstOrThrow();
+  return row.avg_cost;
+}
+
 const TSE_LIMITS: IntlMarketLimits = { ref: TSE_PRICE, ceiling: TSE_CEILING, floor: TSE_FLOOR };
 
 beforeAll(async () => {
@@ -272,6 +280,7 @@ describe("TSE matching and settlement (BR-182, BR-185, BR-186)", () => {
     expect(await applyBarFill(deps, { orderId, bar: touching, feed: "sip" })).toBe("filled");
 
     expect(await wallet(accountId, "JPY")).toEqual({ currency: "JPY", available: JPY_GRANT - TSE_DEBIT, held: 0 });
+    expect(await averageCost(accountId, TSE_SYM)).toBe(TSE_AVG_COST_YEN);
     expect(await listPendingLots(db, accountId)).toEqual([{ symbol: TSE_SYM, availableOn: TSE_T_PLUS_2, quantity: TSE_LOT }]);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
 
@@ -351,6 +360,7 @@ describe("EU matching and close expiry (BR-181, BR-176, BR-187)", () => {
     const touching = bar({ startMs: EU_BAR_09_15_MS, open: LSE_PRICE, high: LSE_PRICE, low: LSE_TOUCH_LOW });
     expect(await applyBarFill({ ...deps, now: () => EU_PLACED_AT }, { orderId, bar: touching, feed: "sip" })).toBe("filled");
     expect(await wallet(accountId, "GBP")).toEqual({ currency: "GBP", available: GBP_GRANT - LSE_DEBIT, held: 0 });
+    expect(await averageCost(accountId, LSE_SYM)).toBe(LSE_AVG_COST_PENCE);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 

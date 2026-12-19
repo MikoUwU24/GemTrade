@@ -171,3 +171,39 @@ describe("international account detail reports every market's status (BR-176)", 
     expect(Object.keys(body.marketStatuses).sort()).toEqual(["lse", "paris", "tse", "us", "xetra"]);
   });
 });
+
+const HOURS_TO_TOKYO_MORNING = Date.parse("2031-03-04T01:00:00Z") - Date.parse("2031-03-03T10:00:00Z");
+const ORDER_QTY = 100;
+const ORDER_PRICE = 28_340;
+
+describe("orders of an international account list each exchange's own trading date (F-31)", () => {
+  it("at 01:00 UTC lists today's TSE and XETRA orders (dated 03-04) and leaves yesterday's TSE order out", async () => {
+    const token = "mej-orders-session-token";
+    const userId = await createVerifiedTestUser(db, `orders@${EMAIL_DOMAIN}`);
+    const account = await openInternationalAccount(db, { userId, initialCash: INITIAL_USD, now: clock.now() });
+    await db
+      .insertInto("sessions")
+      .values({ user_id: userId, token_hash: hashToken(token), last_seen_at: clock.now(), created_at: clock.now(), ip: "10.0.0.1" })
+      .execute();
+    clock.advance(HOURS_TO_TOKYO_MORNING);
+    const order = (id: string, input: { readonly symbol: string; readonly market: string; readonly tradingDate: string }) => ({
+      account_id: account.id, client_order_id: id, symbol: input.symbol, market: input.market, type: "LO", side: "buy",
+      qty: ORDER_QTY, limit_price: ORDER_PRICE, hold_price: ORDER_PRICE, held_cash_remaining: 0, request_fingerprint: id,
+      placed_at: clock.now(), eligible_from: clock.now(), trading_date: input.tradingDate,
+    });
+    await db
+      .insertInto("orders")
+      .values([
+        order("mej-tse-today", { symbol: TSE_SYM, market: "TSE", tradingDate: "2031-03-04" }),
+        order("mej-tse-yesterday", { symbol: TSE_SYM, market: "TSE", tradingDate: "2031-03-03" }),
+        order("mej-xetra-today", { symbol: XETRA_SYM, market: "XETRA", tradingDate: "2031-03-04" }),
+      ])
+      .execute();
+
+    const { response, body } = await getJson(`/api/v1/accounts/${account.id}/orders`, { cookie: `gt_session=${token}` });
+
+    expect(response.statusCode).toBe(HTTP.ok);
+    const ids = (body.orders as { clientOrderId: string }[]).map((listed) => listed.clientOrderId).sort();
+    expect(ids).toEqual(["mej-tse-today", "mej-xetra-today"]);
+  });
+});

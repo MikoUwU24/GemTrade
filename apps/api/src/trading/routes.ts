@@ -1,5 +1,7 @@
 import {
   type AccountKind,
+  INTERNATIONAL_MARKET_IDS,
+  INTERNATIONAL_MARKETS,
   MARKET_TIME_ZONE,
   orderDetailSchema,
   orderPlaceBodySchema,
@@ -12,8 +14,11 @@ import {
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import {
+  type ExchangeSession,
   findOrderWithFills,
   listOrders,
+  listOrdersBySession,
+  type OrderRow,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
@@ -43,6 +48,27 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
 
 const accountParamsSchema = z.object({ accountId: z.uuid() });
 const orderParamsSchema = z.object({ accountId: z.uuid(), orderId: z.uuid() });
+
+/** Today's session of every international exchange, each on its own local date (F-31). */
+function internationalSessions(now: Date): readonly ExchangeSession[] {
+  return INTERNATIONAL_MARKET_IDS.map((market) => ({
+    exchanges: INTERNATIONAL_MARKETS[market].exchanges,
+    tradingDate: tradingDateOf(now, INTERNATIONAL_MARKETS[market].timeZone),
+  }));
+}
+
+/** An explicit date lists that date; otherwise VN accounts list today in Hà Nội and international ones each exchange's today. */
+async function listAccountOrders(
+  db: Kysely<DB>,
+  input: { readonly account: { readonly id: string; readonly kind: string }; readonly tradingDate: string | undefined; readonly now: Date },
+): Promise<OrderRow[]> {
+  const { account, tradingDate, now } = input;
+  if (tradingDate !== undefined) return listOrders(db, { accountId: account.id, tradingDate });
+  if (account.kind === "international") {
+    return listOrdersBySession(db, { accountId: account.id, sessions: internationalSessions(now) });
+  }
+  return listOrders(db, { accountId: account.id, tradingDate: tradingDateOf(now, MARKET_TIME_ZONE.vn) });
+}
 
 export interface TradingRoutesOptions {
   readonly db: Kysely<DB>;
@@ -113,9 +139,11 @@ function registerOrderRoutes(
     },
     async (request) => {
       const account = await requireOwnedAccount(options.db, request.params.accountId, request.auth!.userId);
-      const timeZone = account.kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
-      const tradingDate = request.query.tradingDate ?? tradingDateOf(options.marketClock(), timeZone);
-      const rows = await listOrders(options.db, { accountId: account.id, tradingDate });
+      const rows = await listAccountOrders(options.db, {
+        account,
+        tradingDate: request.query.tradingDate,
+        now: options.marketClock(),
+      });
       return { orders: rows.map(toOrderDto) };
     },
   );

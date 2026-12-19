@@ -1,5 +1,6 @@
 import {
   INTERNATIONAL_BENCHMARK_NOTE,
+  INTERNATIONAL_MARKETS,
   INTERNATIONAL_BENCHMARK_SYMBOL,
   type PerformanceInternational,
   type PerformanceQuery,
@@ -10,9 +11,13 @@ import { readWallets } from "@gemtrade/trading-store";
 import type { FastifyBaseLogger } from "fastify";
 import { type Kysely, sql } from "kysely";
 
-import { loadLatestFxRateMap, walletValueUsdCents } from "../trading/international-account.js";
+import {
+  loadLatestFxRateMap,
+  positionMarket,
+  positionValueUsdCents,
+  walletValueUsdCents,
+} from "../trading/international-account.js";
 
-const MARKET_US = "us";
 const MARKET_CASH = "cash";
 const CURRENCY_USD = "USD";
 const PREVIOUS_POINT_OFFSET = -2;
@@ -77,7 +82,7 @@ async function loadPositionRows(db: Kysely<DB>, accountId: string): Promise<Posi
     FROM public.positions p
     JOIN public.instruments i ON i.symbol = p.symbol
     WHERE p.account_id = ${accountId}::uuid
-      AND i.market = ${MARKET_US}
+      AND i.market <> 'vn'
       AND (p.qty_available + p.qty_held + p.qty_pending) > 0
   `.execute(db);
   return rows;
@@ -99,7 +104,9 @@ async function loadAllocation(
     readWallets(db, accountId),
     loadPositionRows(db, accountId),
   ]);
-  const hasForeign = wallets.some((w) => w.currency !== CURRENCY_USD && w.available + w.held > 0);
+  const hasForeign =
+    wallets.some((w) => w.currency !== CURRENCY_USD && w.available + w.held > 0) ||
+    positions.some((position) => positionMarket(position.symbol) !== "us");
   const rates = hasForeign ? await loadLatestFxRateMap(db) : new Map<keyof FxRates, string>();
 
   const byCurrency = new Map<string, number>();
@@ -110,23 +117,21 @@ async function loadAllocation(
     byCurrency.set(wallet.currency, (byCurrency.get(wallet.currency) ?? 0) + cents);
   }
 
-  let positionsUsdCents = 0;
+  const byMarket = new Map<string, number>();
   for (const position of positions) {
-    const price = position.close ?? position.avg_cost;
-    positionsUsdCents = assertSafeInt(
-      positionsUsdCents + assertSafeInt(position.qty * price, `posVal:${position.symbol}`),
-      "allocationPositionsUsdCents",
+    const market = positionMarket(position.symbol);
+    const value = positionValueUsdCents(
+      { symbol: position.symbol, qty: position.qty, close: position.close, avgCost: position.avg_cost },
+      { rates, accountId, log },
     );
+    byMarket.set(market, assertSafeInt((byMarket.get(market) ?? 0) + value, "allocationPositionsUsdCents"));
+    const currency = INTERNATIONAL_MARKETS[market].currency;
+    byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + value);
   }
-  byCurrency.set(CURRENCY_USD, (byCurrency.get(CURRENCY_USD) ?? 0) + positionsUsdCents);
+  byMarket.set(MARKET_CASH, cashUsdCents);
 
   return {
-    byMarket: sortedItems(
-      new Map([
-        [MARKET_US, positionsUsdCents],
-        [MARKET_CASH, cashUsdCents],
-      ]),
-    ),
+    byMarket: sortedItems(byMarket),
     byCurrency: sortedItems(byCurrency),
   };
 }

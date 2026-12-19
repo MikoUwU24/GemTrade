@@ -383,7 +383,7 @@ function TradeWorkspace({
             timeZone={orderBookTimeZone}
             extraTab={conditionalTab}
           />
-          {kind === "international" && <SourceAttribution />}
+          {kind === "international" && <SourceAttribution markets={[internationalMarketOf(symbol) ?? "us"]} />}
         </div>
       </div>
     </div>

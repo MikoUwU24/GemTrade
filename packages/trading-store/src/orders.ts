@@ -218,6 +218,35 @@ export async function listOrders(
     .execute();
 }
 
+/** One exchange group's session: its orders are listed for that exchange's own trading date. */
+export interface ExchangeSession {
+  readonly exchanges: readonly string[];
+  readonly tradingDate: string;
+}
+
+/**
+ * Orders of today's session on each exchange. An international account trades New York, Europe and
+ * Tokyo, whose dates differ at the same instant (01:00 UTC is still yesterday in New York).
+ */
+export async function listOrdersBySession(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly sessions: readonly ExchangeSession[] },
+): Promise<OrderRow[]> {
+  return db
+    .selectFrom("orders")
+    .selectAll()
+    .where("account_id", "=", input.accountId)
+    .where((eb) =>
+      eb.or(
+        input.sessions.map((session) =>
+          eb.and([eb("market", "in", [...session.exchanges]), eb("trading_date", "=", session.tradingDate)]),
+        ),
+      ),
+    )
+    .orderBy("placed_at", "desc")
+    .execute();
+}
+
 export async function findOrderWithFills(
   db: Kysely<DB>,
   input: { readonly accountId: string; readonly orderId: string },

@@ -1,9 +1,13 @@
 import {
   type AccountKind,
+  INTERNATIONAL_MARKETS,
+  type InternationalMarket,
+  isInternationalMarket,
   MARKET_TIME_ZONE,
   type OpenInternationalAccountResponse,
   type Position,
   type WalletBalance,
+  splitMarketSymbol,
   type WalletCurrency,
   walletCurrencySchema,
 } from "@gemtrade/contracts";
@@ -19,6 +23,7 @@ import {
   internationalPolicy,
   type InternationalPolicy,
   internationalPolicyFor,
+  notionalMinorUnits,
   tradingDateOf,
 } from "@gemtrade/trading-core";
 import {
@@ -104,12 +109,38 @@ export function walletValueUsdCents(
   });
 }
 
-function positionsValueUsdCents(positions: readonly Position[]): number {
+/** International market of a position symbol; suffix-less symbols are the S15 US default. */
+export function positionMarket(symbol: string): InternationalMarket {
+  const { market } = splitMarketSymbol(symbol);
+  return isInternationalMarket(market) ? market : "us";
+}
+
+/**
+ * A position's value in USD cents: the close is a quote-unit price (pence, tenths of a yen), so it
+ * goes through the market's divisor rounding down, as the nightly NAV does (D3); `avgCost` is
+ * already wallet minor units per share. Then FX to USD like a wallet of that currency.
+ */
+export function positionValueUsdCents(
+  position: { readonly symbol: string; readonly qty: number; readonly close: number | null; readonly avgCost: number },
+  input: { readonly rates: ReadonlyMap<keyof FxRates, string>; readonly accountId: string; readonly log: Pick<FastifyBaseLogger, "warn"> },
+): number {
+  const info = INTERNATIONAL_MARKETS[positionMarket(position.symbol)];
+  const valueMinor =
+    position.close === null
+      ? assertSafeInt(position.qty * position.avgCost, `posVal:${position.symbol}`)
+      : notionalMinorUnits({ quantity: position.qty, price: position.close, divisor: info.priceDivisor, rounding: "down" });
+  return walletValueUsdCents({ currency: info.currency, available: valueMinor, held: 0 }, input.rates, input);
+}
+
+function positionsValueUsdCents(
+  positions: readonly Position[],
+  input: { readonly rates: ReadonlyMap<keyof FxRates, string>; readonly accountId: string; readonly log: Pick<FastifyBaseLogger, "warn"> },
+): number {
   let total = 0;
   for (const position of positions) {
     const qty = assertSafeInt(position.available + position.held + position.pending, `posQty:${position.symbol}`);
-    const price = position.lastClose ?? position.avgCost;
-    total = assertSafeInt(total + assertSafeInt(qty * price, `posVal:${position.symbol}`), "navPositionsUsdCents");
+    const value = positionValueUsdCents({ symbol: position.symbol, qty, close: position.lastClose, avgCost: position.avgCost }, input);
+    total = assertSafeInt(total + value, "navPositionsUsdCents");
   }
   return total;
 }
@@ -123,12 +154,12 @@ export async function computeInternationalNavUsdCents(
     readonly positions: readonly Position[];
   },
 ): Promise<number> {
-  const hasNonZeroForeign = input.wallets.some(
-    (wallet) => wallet.currency !== "USD" && wallet.available + wallet.held > 0,
-  );
+  const hasNonZeroForeign =
+    input.wallets.some((wallet) => wallet.currency !== "USD" && wallet.available + wallet.held > 0) ||
+    input.positions.some((position) => positionMarket(position.symbol) !== "us");
   const rates = hasNonZeroForeign ? await loadLatestFxRateMap(deps.db) : new Map<keyof FxRates, string>();
 
-  let nav = positionsValueUsdCents(input.positions);
+  let nav = positionsValueUsdCents(input.positions, { rates, accountId: input.accountId, log: deps.log });
   for (const wallet of input.wallets) {
     nav = assertSafeInt(
       nav + walletValueUsdCents(wallet, rates, { accountId: input.accountId, log: deps.log }),
