@@ -2156,7 +2156,11 @@
       "type": "string",
       "enum": [
         "vn",
-        "us"
+        "us",
+        "xetra",
+        "lse",
+        "paris",
+        "tse"
       ],
       "title": "Market"
     },

@@ -918,6 +918,10 @@ class TimeSalesResponse(BaseModel):
 class Market(StrEnum):
     vn = "vn"
     us = "us"
+    xetra = "xetra"
+    lse = "lse"
+    paris = "paris"
+    tse = "tse"
 
 
 class Currency(StrEnum):

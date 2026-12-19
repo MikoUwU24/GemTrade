@@ -108,7 +108,7 @@ export const instrumentDetailSchema = instrumentSchema.extend({
 });
 
 export const QUOTE_GROUP_PATTERN =
-  /^(VN30|HOSE|HNX|UPCOM|CW|FUT|US_UNIVERSE|US_REALTIME|NYSE|NASDAQ|watchlist:[0-9a-fA-F-]{36})$/;
+  /^(VN30|HOSE|HNX|UPCOM|CW|FUT|US_UNIVERSE|US_REALTIME|NYSE|NASDAQ|XETRA_UNIVERSE|LSE_UNIVERSE|PARIS_UNIVERSE|TSE_UNIVERSE|XETRA|LSE|EPA|TSE|watchlist:[0-9a-fA-F-]{36})$/;
 
 export const quotesQuerySchema = z
   .object({
@@ -117,7 +117,7 @@ export const quotesQuerySchema = z
       .string()
       .regex(QUOTE_GROUP_PATTERN)
       .optional()
-      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | US_UNIVERSE | US_REALTIME | NYSE | NASDAQ | watchlist:{id}"),
+      .describe("VN30 | HOSE | HNX | UPCOM | CW | FUT | US_UNIVERSE | US_REALTIME | NYSE | NASDAQ | XETRA_UNIVERSE | LSE_UNIVERSE | PARIS_UNIVERSE | TSE_UNIVERSE | XETRA | LSE | EPA | TSE | watchlist:{id}"),
   })
   .refine((query) => (query.symbols !== undefined) !== (query.group !== undefined), {
     message: "Provide exactly one of symbols or group",
