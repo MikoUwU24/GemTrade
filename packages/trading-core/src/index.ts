@@ -60,6 +60,7 @@ export {
   type PendingUsOrder,
 } from "./international-matching.js";
 export { type MinorRounding, notionalMinorUnits } from "./international-money.js";
+export { type PriceBand, priceLimitAt, tsePriceBand } from "./tse-limits.js";
 export { isInSession, sessionMsBetween, type SessionWindow } from "./international-session.js";
 export {
   DEGRADED_AFTER_MS,
@@ -164,6 +165,10 @@ export {
   type Exchange,
   type InstrumentRules,
   type RuleSet,
+  type IntlFees,
+  type IntlMarketRules,
+  type IntlRuleMarket,
+  type IntlRules,
   type TradableInstrument,
   type UsRules,
 } from "./rule-set.js";
