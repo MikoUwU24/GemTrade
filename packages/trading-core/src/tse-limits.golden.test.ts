@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 
 import { marketRulesSeedSchema } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
@@ -6,9 +8,8 @@ import { describe, expect, it } from "vitest";
 import { buildRuleSet } from "./rule-set.js";
 import { priceLimitAt, tsePriceBand } from "./tse-limits.js";
 
-const SEED = marketRulesSeedSchema.parse(
-  JSON.parse(readFileSync(new URL("../../contracts/market-rules/seed.json", import.meta.url), "utf8")),
-);
+const CONTRACTS_DIR = resolve(dirname(createRequire(import.meta.url).resolve("@gemtrade/contracts")), "..");
+const SEED = marketRulesSeedSchema.parse(JSON.parse(readFileSync(resolve(CONTRACTS_DIR, "market-rules/seed.json"), "utf8")));
 const TSE = buildRuleSet(SEED, "2031-03-03").intl.tse.rules;
 const TABLE = TSE.priceLimits ?? [];
 

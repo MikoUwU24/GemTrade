@@ -34,10 +34,18 @@ describe("notionalMinorUnits (D3, BR-172)", () => {
     expect(notionalMinorUnits({ quantity: 10, price: 123_450, divisor: INTERNATIONAL_MARKETS.lse.priceDivisor, rounding: "up" })).toBe(LSE_TEN_SHARES_PENCE);
   });
 
-  it("rejects a zero divisor and non-integer inputs", () => {
-    expect(() => notionalMinorUnits({ quantity: 1, price: 1, divisor: 0, rounding: "up" })).toThrow(RangeError);
-    expect(() => notionalMinorUnits({ quantity: 1.5, price: 1, divisor: 1, rounding: "up" })).toThrow(RangeError);
-    expect(() => notionalMinorUnits({ quantity: 1, price: 1.5, divisor: 1, rounding: "up" })).toThrow(RangeError);
+  it("rejects zero, negative and fractional divisors and non-integer inputs, naming the bad value", () => {
+    expect(() => notionalMinorUnits({ quantity: 1, price: 1, divisor: 0, rounding: "up" })).toThrow("notional divisor must be a positive integer (got 0)");
+    expect(() => notionalMinorUnits({ quantity: 1, price: 1, divisor: -1, rounding: "up" })).toThrow("(got -1)");
+    expect(() => notionalMinorUnits({ quantity: 1, price: 1, divisor: 2.5, rounding: "up" })).toThrow("(got 2.5)");
+    expect(() => notionalMinorUnits({ quantity: 1.5, price: 1, divisor: 1, rounding: "up" })).toThrow("notionalQuantity must be a safe integer");
+    expect(() => notionalMinorUnits({ quantity: 1, price: 1.5, divisor: 1, rounding: "up" })).toThrow("notionalPrice must be a safe integer");
+  });
+
+  it("names the result when it passes 2^53 minor units", () => {
+    expect(() => notionalMinorUnits({ quantity: Number.MAX_SAFE_INTEGER, price: Number.MAX_SAFE_INTEGER, divisor: 1, rounding: "down" })).toThrow(
+      "notionalMinorUnits must be a safe integer",
+    );
   });
 
   it("stays exact past 2^53 for the intermediate product", () => {
