@@ -46,7 +46,7 @@ const YAHOO_SOURCE_LABEL = "Dữ liệu: Yahoo Finance";
 const CENT_PRICE_SCALE = 2;
 const YEN_PRICE_SCALE = 1;
 const UNIT_DIVISOR = 1;
-const PENCE_PER_PENNY_DIVISOR = 100;
+const SUBUNITS_PER_PENNY_DIVISOR = 100;
 const YEN_TENTHS_DIVISOR = 10;
 
 /** Registry of every non-VN market (BR-170, BR-172, D1, D3). */
@@ -86,7 +86,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
     universeGroup: "LSE_UNIVERSE",
     benchmarkSymbol: "FTSE.L",
     priceScale: CENT_PRICE_SCALE,
-    priceDivisor: PENCE_PER_PENNY_DIVISOR,
+    priceDivisor: SUBUNITS_PER_PENNY_DIVISOR,
     newsRegion: "eu",
     sourceLabel: YAHOO_SOURCE_LABEL,
   },
@@ -118,9 +118,7 @@ export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, Interna
   },
 };
 
-export const INTERNATIONAL_MARKET_IDS: readonly InternationalMarket[] = MARKETS.filter(
-  (market): market is InternationalMarket => market !== "vn",
-);
+export const INTERNATIONAL_MARKET_IDS: readonly InternationalMarket[] = MARKETS.filter(isInternationalMarket);
 
 export function isInternationalMarket(market: Market): market is InternationalMarket {
   return market !== "vn";
