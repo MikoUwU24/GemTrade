@@ -171,7 +171,7 @@ async function placeLiquidationPlan(
 }
 
 /**
- * Cancels open user derivatives orders on an already-locked account, re-reads state,
+ * Cancels open user and conditional derivatives orders on an already-locked account, re-reads state,
  * plans and inserts forced-liquidation MKT orders (when `phase === "CONT"`), and freezes
  * insolvent accounts.
  */

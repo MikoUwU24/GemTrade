@@ -1,12 +1,13 @@
-import type { TickTable } from "@gemtrade/contracts";
-import { useCallback, useEffect, useState } from "react";
+import type { OrderSide, TickTable } from "@gemtrade/contracts";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { messageForError } from "../../../auth/error-messages";
 import type { ChartSurface, OverlayLine } from "../../../chart/surface";
+import { conditionalSubmitErrorMessage } from "../../../trading/conditional-form";
 import { RepriceDialog } from "./RepriceDialog";
 import { useLineDrag } from "./use-line-drag";
 
-interface ConditionalReference { readonly id: string; readonly ocoGroupId: string | null }
+interface ConditionalReference { readonly id: string; readonly ocoGroupId: string | null; readonly side: OrderSide }
 const DECIMAL_BASE = 10;
 interface OrderLineHandlesProperties {
   readonly surface: ChartSurface;
@@ -61,7 +62,7 @@ export function OrderLineHandles(props: OrderLineHandlesProperties) {
   const [busy, setBusy] = useState(false);
   useEffect(() => surface.onViewportChange(() => setRevision((value) => value + 1)), [surface]);
   const pending = new Set(pendingIds);
-  const conditional = new Map(conditionalOrders.map((order) => [order.id, order]));
+  const conditional = useMemo(() => new Map(conditionalOrders.map((order) => [order.id, order])), [conditionalOrders]);
   const cancellable = lines.filter((line) => pending.has(line.id) || conditional.has(line.id));
   const confirmed = cancellable.find((line) => line.id === confirmId);
   const repriced = cancellable.find((line) => line.id === reprice?.id);
@@ -77,7 +78,8 @@ export function OrderLineHandles(props: OrderLineHandlesProperties) {
   const dismissReprice = useCallback(() => { setReprice(null); setError(null); }, []);
   const confirmReprice = useCallback(async () => {
     if (!reprice || busy) return;
-    const action = pendingIds.includes(reprice.id) ? onReplaceOrder : onReplaceConditional;
+    const isPending = pendingIds.includes(reprice.id);
+    const action = isPending ? onReplaceOrder : onReplaceConditional;
     if (!action) return;
     setBusy(true);
     try {
@@ -85,11 +87,12 @@ export function OrderLineHandles(props: OrderLineHandlesProperties) {
       setReprice(null);
       setError(null);
     } catch (cause) {
-      setError(messageForError(cause));
+      const condSide = conditional.get(reprice.id)?.side ?? "sell";
+      setError(isPending ? messageForError(cause) : conditionalSubmitErrorMessage(cause, condSide));
     } finally {
       setBusy(false);
     }
-  }, [reprice, busy, pendingIds, onReplaceOrder, onReplaceConditional]);
+  }, [reprice, busy, pendingIds, onReplaceOrder, onReplaceConditional, conditional]);
   return (
     <div className="pointer-events-none absolute inset-0 z-10" data-revision={revision}>
       {cancellable.map((line) => (

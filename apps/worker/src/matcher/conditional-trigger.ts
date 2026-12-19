@@ -4,6 +4,7 @@ import {
   conditionalKindSchema,
   conditionalOrderTypeSchema,
   type NotificationType,
+  orderSideSchema,
   type OrderStatus,
   tradeOrderEventSchema,
 } from "@gemtrade/contracts";
@@ -14,6 +15,7 @@ import {
   conditionalTriggerQuantity,
   isConditionalTriggered,
   orderRequestFingerprint,
+  reduceOnlyQuantity,
   settlementGate,
   tradingDateOf,
 } from "@gemtrade/trading-core";
@@ -26,19 +28,30 @@ import {
   listActiveConditionalsForBar,
   loadPriceLimits,
   loadTradableInstrument,
+  type LoadedInstrument,
   lockAccount,
+  type LockedAccount,
+  lockFuturesPosition,
   markConditionalRejected,
   markConditionalTriggered,
   placeBaseOrderInTx,
   type PlaceBaseOrderResult,
+  placeFuturesOrderInTx,
+  sumOpenFuturesOrderQuantity,
 } from "@gemtrade/trading-store";
 import type { Transaction } from "kysely";
 
 import { publishOrderChanged, publishUserNotification } from "../publish.js";
+import type { FuturesMarkBook } from "../risk/futures-mark-book.js";
 import type { MatcherDeps } from "./matcher-deps.js";
 import type { OrderFailureTracker } from "./order-failures.js";
 import type { PhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
+
+type TriggerContext = Omit<BaseOrderContext, "instrument"> & { readonly instrument: LoadedInstrument };
+
+const HTTP_UNPROCESSABLE = 422;
+const EMPTY_MARKS: ReadonlyMap<string, number> = new Map();
 
 export interface ConditionalBarOutcome {
   readonly triggered: number;
@@ -76,7 +89,7 @@ async function readSellableShares(trx: Transaction<DB>, input: { readonly accoun
 async function loadTriggerContext(
   deps: MatcherDeps,
   input: { readonly symbol: string; readonly tradingDate: string },
-): Promise<Omit<BaseOrderContext, "phase"> | null> {
+): Promise<Omit<TriggerContext, "phase"> | null> {
   const instrument = await loadTradableInstrument(deps.db, input.symbol);
   if (instrument === undefined) {
     deps.log.warn({ symbol: input.symbol }, "conditional orders skipped: instrument missing");
@@ -93,13 +106,21 @@ async function loadTriggerContext(
 
 function notificationPayload(
   row: ConditionalOrderRow,
-  outcome: { readonly quantity: number; readonly orderId?: string; readonly rejectCode?: string; readonly rejectDetail?: string },
+  outcome: {
+    readonly quantity: number;
+    readonly priceScale: number;
+    readonly orderId?: string;
+    readonly rejectCode?: string;
+    readonly rejectDetail?: string;
+  },
 ) {
   return {
     conditionalOrderId: row.id,
     symbol: row.symbol,
+    side: row.side,
     kind: row.kind,
     triggerPrice: row.trigger_price,
+    priceScale: outcome.priceScale,
     orderType: row.order_type,
     limitPrice: row.limit_price,
     quantity: outcome.quantity,
@@ -115,11 +136,12 @@ async function recordOutcome(
     readonly placed: PlaceBaseOrderResult;
     readonly userId: string | null;
     readonly quantity: number;
+    readonly priceScale: number;
     readonly barTs: Date;
     readonly now: Date;
   },
 ): Promise<TriggerCommit> {
-  const { row, placed, userId, quantity, barTs, now } = input;
+  const { row, placed, userId, quantity, priceScale, barTs, now } = input;
   if (placed.ok) {
     await markConditionalTriggered(trx, { id: row.id, orderId: placed.order.id, barTs, now });
   } else {
@@ -129,8 +151,8 @@ async function recordOutcome(
     await cancelConditionalOrders(trx, { ocoGroupId: row.oco_group_id, reason: "oco_sibling", now });
   }
   const payload = placed.ok
-    ? notificationPayload(row, { quantity, orderId: placed.order.id })
-    : notificationPayload(row, { quantity, rejectCode: placed.code, rejectDetail: placed.detail });
+    ? notificationPayload(row, { quantity, priceScale, orderId: placed.order.id })
+    : notificationPayload(row, { quantity, priceScale, rejectCode: placed.code, rejectDetail: placed.detail });
   const notification =
     userId === null
       ? null
@@ -149,14 +171,107 @@ async function recordOutcome(
   };
 }
 
+type TriggerAttempt =
+  | { readonly kind: "deferred" }
+  | { readonly kind: "placed"; readonly placed: PlaceBaseOrderResult; readonly quantity: number };
+
+interface AttemptInput {
+  readonly account: LockedAccount;
+  readonly row: ConditionalOrderRow;
+  readonly quantity: number;
+  readonly context: TriggerContext;
+  readonly tradingDate: string;
+  readonly now: Date;
+  readonly marks: ReadonlyMap<string, number>;
+}
+
+function draftFor(row: ConditionalOrderRow, quantity: number) {
+  return {
+    clientOrderId: conditionalClientOrderId(row.id),
+    side: orderSideSchema.parse(row.side),
+    type: conditionalOrderTypeSchema.parse(row.order_type),
+    quantity,
+    limitPrice: row.limit_price,
+  };
+}
+
+async function attemptBaseTrigger(trx: Transaction<DB>, input: AttemptInput): Promise<TriggerAttempt> {
+  const { account, row, quantity, context, tradingDate, now } = input;
+  const shares = await readSellableShares(trx, { accountId: row.account_id, symbol: row.symbol });
+  if (settlementGate({ quantity, ...shares }) === "defer") return { kind: "deferred" };
+  const draft = draftFor(row, quantity);
+  const placed = await placeBaseOrderInTx(trx, {
+    account,
+    draft,
+    context,
+    fingerprint: orderRequestFingerprint({ symbol: row.symbol, ...draft }),
+    now,
+    tradingDate,
+    origin: "conditional",
+  });
+  return { kind: "placed", placed, quantity };
+}
+
+async function attemptFuturesTrigger(trx: Transaction<DB>, input: AttemptInput): Promise<TriggerAttempt> {
+  const { account, row, quantity, context, tradingDate, now, marks } = input;
+  const side = orderSideSchema.parse(row.side);
+  const position = await lockFuturesPosition(trx, { accountId: row.account_id, symbol: row.symbol });
+  const pendingCloseQuantity = await sumOpenFuturesOrderQuantity(trx, { accountId: row.account_id, symbol: row.symbol, side });
+  const reduced = reduceOnlyQuantity({ quantity, side, netQuantity: position.netQuantity, pendingCloseQuantity });
+  if (reduced === null) {
+    return {
+      kind: "placed",
+      quantity,
+      placed: {
+        ok: false,
+        status: HTTP_UNPROCESSABLE,
+        code: "CONDITIONAL_POSITION_CLOSED",
+        detail: `Position in ${row.symbol} is ${String(position.netQuantity)} contracts with ${String(pendingCloseQuantity)} already pending on the ${side} side; a ${side} conditional only reduces what is left of an open position.`,
+      },
+    };
+  }
+  const draft = draftFor(row, reduced);
+  const placed = await placeFuturesOrderInTx(trx, {
+    account,
+    draft,
+    context,
+    fingerprint: orderRequestFingerprint({ symbol: row.symbol, ...draft }),
+    now,
+    tradingDate,
+    marks,
+    requestedSymbol: null,
+    origin: "conditional",
+  });
+  return { kind: "placed", placed, quantity: reduced };
+}
+
+function accountKindRejection(account: LockedAccount, quantity: number): TriggerAttempt {
+  return {
+    kind: "placed",
+    quantity,
+    placed: {
+      ok: false,
+      status: HTTP_UNPROCESSABLE,
+      code: "CONDITIONAL_ACCOUNT_KIND",
+      detail: `Conditional orders run on base and derivatives accounts only; account ${account.id} is ${account.kind}.`,
+    },
+  };
+}
+
+const ATTEMPT_BY_KIND: Readonly<Record<string, (trx: Transaction<DB>, input: AttemptInput) => Promise<TriggerAttempt>>> = {
+  base: attemptBaseTrigger,
+  derivatives: attemptFuturesTrigger,
+};
+
 async function commitTrigger(
   deps: MatcherDeps,
   input: {
     readonly row: ConditionalOrderRow;
     readonly quantity: number;
     readonly bar: BarInput;
-    readonly context: BaseOrderContext;
+    readonly context: TriggerContext;
     readonly tradingDate: string;
+    readonly marks: ReadonlyMap<string, number>;
   },
 ): Promise<TriggerCommit> {
   const { row, quantity, bar, context, tradingDate } = input;
@@ -167,36 +282,21 @@ async function commitTrigger(
     // Guard 1 (BR-138): only an `active` row can be consumed; a reprocessed bar finds none.
     const claimed = await claimConditionalForTrigger(trx, row.id);
     if (claimed === undefined) return SKIPPED;
-    if (account.kind !== "base") {
-      const placed = {
-        ok: false,
-        status: 422,
-        code: "CONDITIONAL_ACCOUNT_KIND",
-        detail: `Conditional orders run on base accounts only; account ${account.id} is ${account.kind}.`,
-      } as const;
-      return recordOutcome(trx, { row, placed, userId: account.userId, quantity, barTs, now });
-    }
-    const shares = await readSellableShares(trx, { accountId: row.account_id, symbol: row.symbol });
-    if (settlementGate({ quantity, ...shares }) === "defer") {
-      return { ...SKIPPED, result: "deferred" } as const;
-    }
-    const draft = {
-      clientOrderId: conditionalClientOrderId(row.id),
-      side: "sell" as const,
-      type: conditionalOrderTypeSchema.parse(row.order_type),
-      quantity,
-      limitPrice: row.limit_price,
-    };
-    const placed = await placeBaseOrderInTx(trx, {
-      account,
-      draft,
-      context,
-      fingerprint: orderRequestFingerprint({ symbol: row.symbol, ...draft }),
+    const attemptFor = ATTEMPT_BY_KIND[account.kind];
+    const attempt =
+      attemptFor === undefined
+        ? accountKindRejection(account, quantity)
+        : await attemptFor(trx, { account, row, quantity, context, tradingDate, now, marks: input.marks });
+    if (attempt.kind === "deferred") return { ...SKIPPED, result: "deferred" } as const;
+    return recordOutcome(trx, {
+      row,
+      placed: attempt.placed,
+      userId: account.userId,
+      quantity: attempt.quantity,
+      priceScale: context.instrument.priceScale,
+      barTs,
       now,
-      tradingDate,
-      origin: "conditional",
     });
-    return recordOutcome(trx, { row, placed, userId: account.userId, quantity, barTs, now });
   });
 }
 
@@ -229,13 +329,15 @@ export async function triggerConditionalCandidate(
   input: {
     readonly row: ConditionalOrderRow;
     readonly bar: BarInput;
-    readonly context: BaseOrderContext;
+    readonly context: TriggerContext;
     readonly tradingDate: string;
+    readonly marks?: ReadonlyMap<string, number>;
   },
 ): Promise<CandidateResult> {
   const { row, bar } = input;
   const kind: ConditionalKind = conditionalKindSchema.parse(row.kind);
-  if (!isConditionalTriggered({ kind, triggerPrice: row.trigger_price, bar })) return "skipped";
+  const side = orderSideSchema.parse(row.side);
+  if (!isConditionalTriggered({ kind, side, triggerPrice: row.trigger_price, bar })) return "skipped";
   const parent =
     row.parent_order_id === null
       ? null
@@ -249,7 +351,7 @@ export async function triggerConditionalCandidate(
     const parentEnded = parent !== null && isEndedOrderStatus(parent.status);
     return parentEnded && (await cancelOrphan(deps, row)) ? "cancelled" : "skipped";
   }
-  const commit = await commitTrigger(deps, { ...input, quantity });
+  const commit = await commitTrigger(deps, { ...input, quantity, marks: input.marks ?? EMPTY_MARKS });
   if (commit.result === "triggered" || commit.result === "rejected") await publishTriggerCommit(deps, commit);
   return commit.result;
 }
@@ -266,6 +368,7 @@ export async function triggerConditionalsOnBar(
     readonly timeline: PhaseTimeline;
     readonly market: string;
     readonly failures: OrderFailureTracker;
+    readonly marks: FuturesMarkBook;
   },
 ): Promise<ConditionalBarOutcome> {
   const counts = { triggered: 0, rejected: 0, deferred: 0, cancelled: 0 };
@@ -279,12 +382,13 @@ export async function triggerConditionalsOnBar(
   const phase = input.timeline.phaseAt(input.market, input.bar.startMs);
   const base = await loadTriggerContext(deps, { symbol: input.symbol, tradingDate });
   if (phase === null || base === null) return counts;
-  const context: BaseOrderContext = { ...base, phase };
+  const context: TriggerContext = { ...base, phase };
+  const marks = input.marks.marks();
   for (const row of candidates) {
     const failureKey = `cond:${row.id}`;
     if (input.failures.isQuarantined(failureKey)) continue;
     try {
-      const result = await triggerConditionalCandidate(deps, { row, bar: input.bar, context, tradingDate });
+      const result = await triggerConditionalCandidate(deps, { row, bar: input.bar, context, tradingDate, marks });
       if (result !== "skipped") counts[result] += 1;
     } catch (error) {
       if (isRetryableMatcherError(error)) throw error;

@@ -1,18 +1,43 @@
-import type { ConditionalOrder, Order } from "@gemtrade/contracts";
+import type { AccountKind, ConditionalOrder, Order } from "@gemtrade/contracts";
 import { useCallback, useState } from "react";
-import { formatNumber } from "../lib/format-number";
+import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 import { conditionalKindLabel, conditionalStatusLabel, formatIsoDateVn } from "./conditional-form";
-import { useCancelConditionalOrder, useConditionalOrders } from "./use-trading";
+import { useCancelConditionalOrder, useConditionalOrders, useTradingInfo } from "./use-trading";
 
 export interface ConditionalOrdersPanelProperties {
   readonly accountId: string;
-  /** Today's orders, to tell an exit still waiting on its parent buy. */
+  readonly accountKind?: AccountKind;
+  /** Today's orders, to tell an exit still waiting on its parent order. */
   readonly orders: readonly Order[];
   readonly canCancel: boolean;
 }
 
-function sentOrderLabel(order: ConditionalOrder): string {
-  return order.orderType === "LO" && order.limitPrice !== null ? `LO giá ${formatNumber(order.limitPrice)}` : "MP";
+function FuturesPriceCell({ symbol, price }: { readonly symbol: string; readonly price: number }) {
+  const info = useTradingInfo(symbol);
+  if (!info.data) return <>…</>;
+  return <>{createScaledPriceFormatter(info.data.priceScale)(price)}</>;
+}
+
+function ConditionalPrice({
+  accountKind,
+  symbol,
+  price,
+}: {
+  readonly accountKind: AccountKind;
+  readonly symbol: string;
+  readonly price: number;
+}) {
+  if (accountKind === "derivatives") return <FuturesPriceCell symbol={symbol} price={price} />;
+  return <>{formatNumber(price)}</>;
+}
+
+function SentOrderCell({ order, accountKind }: { readonly order: ConditionalOrder; readonly accountKind: AccountKind }) {
+  if (order.orderType !== "LO" || order.limitPrice === null) return <>MP</>;
+  return (
+    <>
+      LO giá <ConditionalPrice accountKind={accountKind} symbol={order.symbol} price={order.limitPrice} />
+    </>
+  );
 }
 
 function CancelCell({
@@ -51,8 +76,53 @@ function CancelCell({
   );
 }
 
-/** "Lệnh điều kiện" tab (F-26): every conditional of the account, newest first. */
-export function ConditionalOrdersPanel({ accountId, orders, canCancel }: ConditionalOrdersPanelProperties) {
+function ConditionalRow({
+  row,
+  accountKind,
+  orders,
+  canCancel,
+  onCancel,
+  isCancelling,
+}: {
+  readonly row: ConditionalOrder;
+  readonly accountKind: AccountKind;
+  readonly orders: readonly Order[];
+  readonly canCancel: boolean;
+  readonly onCancel: (id: string) => void;
+  readonly isCancelling: boolean;
+}) {
+  return (
+    <tr className="border-t">
+      <td className="py-1.5 pr-2 font-medium">{row.symbol}</td>
+      <td className={`py-1.5 pr-2 ${row.side === "buy" ? "text-up" : "text-down"}`}>
+        {row.side === "buy" ? "Mua" : "Bán"}
+      </td>
+      <td className="py-1.5 pr-2">{conditionalKindLabel(row)}</td>
+      <td className="py-1.5 pr-2 text-right">
+        <ConditionalPrice accountKind={accountKind} symbol={row.symbol} price={row.triggerPrice} />
+      </td>
+      <td className="py-1.5 pr-2">
+        <SentOrderCell order={row} accountKind={accountKind} />
+      </td>
+      <td className="py-1.5 pr-2 text-right">{formatNumber(row.quantity)}</td>
+      <td className="py-1.5 pr-2">{conditionalStatusLabel(row, orders)}</td>
+      <td className="py-1.5 pr-2">{formatIsoDateVn(row.expiresOn)}</td>
+      {canCancel && (
+        <td className="py-1.5 text-right">
+          {row.status === "active" && <CancelCell order={row} onConfirm={onCancel} isCancelling={isCancelling} />}
+        </td>
+      )}
+    </tr>
+  );
+}
+
+/** "Lệnh điều kiện" tab (F-26, FR1): every conditional of the account, newest first. */
+export function ConditionalOrdersPanel({
+  accountId,
+  accountKind = "base",
+  orders,
+  canCancel,
+}: ConditionalOrdersPanelProperties) {
   const query = useConditionalOrders(accountId);
   const cancel = useCancelConditionalOrder(accountId);
   const handleCancel = useCallback((id: string) => cancel.mutate(id), [cancel]);
@@ -66,6 +136,7 @@ export function ConditionalOrdersPanel({ accountId, orders, canCancel }: Conditi
         <thead className="text-muted-foreground">
           <tr>
             <th className="py-1.5 pr-2">Mã</th>
+            <th className="py-1.5 pr-2">Chiều</th>
             <th className="py-1.5 pr-2">Loại</th>
             <th className="py-1.5 pr-2 text-right">Giá kích hoạt</th>
             <th className="py-1.5 pr-2">Lệnh gửi</th>
@@ -77,20 +148,15 @@ export function ConditionalOrdersPanel({ accountId, orders, canCancel }: Conditi
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id} className="border-t">
-              <td className="py-1.5 pr-2 font-medium">{row.symbol}</td>
-              <td className="py-1.5 pr-2">{conditionalKindLabel(row)}</td>
-              <td className="py-1.5 pr-2 text-right">{formatNumber(row.triggerPrice)}</td>
-              <td className="py-1.5 pr-2">{sentOrderLabel(row)}</td>
-              <td className="py-1.5 pr-2 text-right">{formatNumber(row.quantity)}</td>
-              <td className="py-1.5 pr-2">{conditionalStatusLabel(row, orders)}</td>
-              <td className="py-1.5 pr-2">{formatIsoDateVn(row.expiresOn)}</td>
-              {canCancel && (
-                <td className="py-1.5 text-right">
-                  {row.status === "active" && <CancelCell order={row} onConfirm={handleCancel} isCancelling={cancel.isPending} />}
-                </td>
-              )}
-            </tr>
+            <ConditionalRow
+              key={row.id}
+              row={row}
+              accountKind={accountKind}
+              orders={orders}
+              canCancel={canCancel}
+              onCancel={handleCancel}
+              isCancelling={cancel.isPending}
+            />
           ))}
         </tbody>
       </table>

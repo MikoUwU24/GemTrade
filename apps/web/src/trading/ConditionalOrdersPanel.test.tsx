@@ -1,4 +1,4 @@
-import type { ConditionalOrder } from "@gemtrade/contracts";
+import type { ConditionalOrder, TradingInfo } from "@gemtrade/contracts";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { route } from "../auth/test-utils";
@@ -15,6 +15,7 @@ function conditional(overrides: Partial<ConditionalOrder>): ConditionalOrder {
     id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee1",
     accountId: ACCOUNT_ID,
     symbol: "FPT",
+    side: "sell",
     kind: "stop_loss",
     triggerPrice: 44_000,
     orderType: "LO",
@@ -73,5 +74,56 @@ describe("ConditionalOrdersPanel (F-26)", () => {
     expect(deleted).toBe(0);
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy" }));
     await waitFor(() => expect(deleted).toBe(1));
+  });
+});
+
+describe("ConditionalOrdersPanel derivatives (FR1)", () => {
+  it("renders derivatives conditionals with closing side, scaled priceScale=1 points, and sell-parent wait status", async () => {
+    const futuresInfo: TradingInfo = {
+      symbol: "VN30F1M",
+      contractSymbol: "41I1GC000",
+      kind: "future",
+      exchange: "HNX",
+      status: "listed",
+      priceScale: 1,
+      tradingDate: "2030-01-07",
+      phase: "CONT",
+      tradable: true,
+      lastTradingDate: "2030-01-17",
+      lotSize: 1,
+      tickSizes: [{ minPrice: 0, tick: 1 }],
+      limits: { ref: 13_000, ceil: 13_910, floor: 12_090 },
+      fees: null,
+      futures: { vndPerPriceUnit: 10_000, initialMarginBps: 1_700, feePerContract: 20_000, taxBps: 5 },
+    };
+    renderTrading(
+      <ConditionalOrdersPanel
+        accountId={ACCOUNT_ID}
+        accountKind="derivatives"
+        orders={[makeOrder({ id: PARENT_ID, symbol: "VN30F1M", side: "sell", filledQuantity: 0 })]}
+        canCancel
+      />,
+      [
+        route("GET", "/instruments/VN30F1M/trading-info", () => futuresInfo),
+        route("GET", CONDITIONAL_PATH, () => ({
+          conditionalOrders: [
+            conditional({
+              symbol: "VN30F1M",
+              side: "buy",
+              triggerPrice: 13_200,
+              orderType: "LO",
+              limitPrice: 13_250,
+              quantity: 2,
+              parentOrderId: PARENT_ID,
+            }),
+          ],
+        })),
+      ],
+    );
+
+    expect(await screen.findByText("Mua")).toBeTruthy();
+    expect(await screen.findByText("1.320,0")).toBeTruthy();
+    expect(await screen.findByText("LO giá 1.325,0")).toBeTruthy();
+    expect(screen.getByText("Chờ lệnh bán khớp")).toBeTruthy();
   });
 });

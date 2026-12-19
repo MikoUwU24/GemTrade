@@ -37,11 +37,12 @@ import { readSymbolFreshnessClass, readUsMarketStatus } from "../market/freshnes
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
 import {
-  assertBaseAccount,
+  assertConditionalAccount,
   assertConditionalCapacity,
   assertValidDraft,
   buildConditionalRows,
   conditionalExpiryDate,
+  futuresConditionalExpiryDate,
   legsOf,
 } from "./conditional-orders.js";
 import { policyForAccount } from "./international-account.js";
@@ -321,8 +322,12 @@ async function insertInternationalOrder(
   return toOrderDto(result.order);
 }
 
+function exitSideOf(parentSide: OrderSide): OrderSide {
+  return parentSide === "buy" ? "sell" : "buy";
+}
+
 /**
- * R3: exits attached to a buy are created in the parent's transaction with `parent_order_id`;
+ * R3 / FR1: exits attached to an order are created in the parent's transaction with `parent_order_id`;
  * no position check (the parent has not filled yet). Any failure rolls the parent back too.
  */
 async function insertAttachedExits(
@@ -339,7 +344,8 @@ async function insertAttachedExits(
   const { account, body, order, context } = input;
   const legs = legsOf(body.exits ?? {});
   if (legs.length === 0) return [];
-  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules });
+  const side = exitSideOf(body.side);
+  assertValidDraft({ legs, instrument: context.instrument, rules: context.rules, side });
   await assertConditionalCapacity(trx, { accountId: account.id, newLegs: legs.length });
   const rows = await insertConditionalOrders(
     trx,
@@ -347,6 +353,7 @@ async function insertAttachedExits(
       accountId: account.id,
       clientRequestId: body.clientOrderId,
       symbol: order.symbol,
+      side,
       quantity: body.quantity,
       legs,
       parentOrderId: order.id,
@@ -359,8 +366,9 @@ async function insertAttachedExits(
 
 function assertExitsAllowed(account: LockedAccount, body: OrderPlaceBody): void {
   if (body.exits === undefined) return;
-  assertBaseAccount(account);
-  if (body.side !== "buy") {
+  assertConditionalAccount(account);
+  // R3: base exits protect a bought stock; FR1: a futures order of either side can carry exits.
+  if (account.kind === "base" && body.side !== "buy") {
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "CONDITIONAL_ACCOUNT_KIND",
@@ -369,7 +377,17 @@ function assertExitsAllowed(account: LockedAccount, body: OrderPlaceBody): void 
   }
 }
 
-async function prefetchAccountMarks(
+async function exitsExpiryFor(
+  deps: TradingDeps,
+  input: { readonly accountKind: AccountKind; readonly tradingDate: string; readonly symbol: string },
+): Promise<string> {
+  if (input.accountKind === "derivatives") {
+    return futuresConditionalExpiryDate(deps.db, { tradingDate: input.tradingDate, symbol: input.symbol });
+  }
+  return conditionalExpiryDate(deps.db, input.tradingDate);
+}
+
+export async function prefetchAccountMarks(
   deps: TradingDeps,
   input: { readonly accountId: string; readonly accountKind: AccountKind; readonly tradingDate: string },
 ): Promise<ReadonlyMap<string, number>> {
@@ -448,7 +466,7 @@ async function dispatchInsertOrder(
   }
   if (account.kind === "derivatives") {
     return insertFuturesOrder(trx, {
-      accountId: account.id,
+      account,
       body,
       ...context,
       fingerprint,
@@ -516,7 +534,10 @@ export async function placeOrder(
     prefetchAccountMarks(deps, { accountId, accountKind, tradingDate }),
   ]);
 
-  const exitsExpireOn = body.exits === undefined ? null : await conditionalExpiryDate(deps.db, tradingDate);
+  const exitsExpireOn =
+    body.exits === undefined
+      ? null
+      : await exitsExpiryFor(deps, { accountKind, tradingDate, symbol: orderSymbol });
   const outcome = await executePlaceOrderTx(deps.db, {
     accountId, body, fingerprint, prefetched, now, tradingDate, marks,
     requestedSymbol: resolved?.alias ?? null, exitsExpireOn,

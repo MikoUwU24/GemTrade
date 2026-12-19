@@ -271,17 +271,24 @@ function TicketColumn({
   );
 }
 
-/** F-26 / R2: conditional orders exist on base accounts only. */
+/** F-26 / FR1: conditional orders run on base and derivatives accounts (not international). */
 function conditionalTabFor(input: {
   readonly kind: AccountKind;
   readonly accountId: string;
   readonly orders: readonly Order[];
   readonly canCancel: boolean;
 }) {
-  if (input.kind !== "base") return undefined;
+  if (input.kind === "international") return undefined;
   return {
     label: "Lệnh điều kiện",
-    content: <ConditionalOrdersPanel accountId={input.accountId} orders={input.orders} canCancel={input.canCancel} />,
+    content: (
+      <ConditionalOrdersPanel
+        accountId={input.accountId}
+        accountKind={input.kind}
+        orders={input.orders}
+        canCancel={input.canCancel}
+      />
+    ),
   };
 }
 
@@ -305,7 +312,7 @@ function InternationalOverview({
 }
 
 function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; readonly detail: AccountDetail | undefined; readonly canTrade: boolean }) {
-  if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} /> : null;
+  if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} canTrade={canTrade} /> : null;
   if (kind === "international") {
     return detail?.kind === "international" ? <InternationalOverview detail={detail} canTrade={canTrade} /> : null;
   }

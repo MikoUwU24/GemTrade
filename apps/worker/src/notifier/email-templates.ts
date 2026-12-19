@@ -165,6 +165,7 @@ function formatBacktestDone(payload: Readonly<Record<string, unknown>>): Notific
 }
 
 const VI_NUMBER = new Intl.NumberFormat("vi-VN");
+const DECIMAL_BASE = 10;
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
 const CONDITIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
@@ -175,6 +176,7 @@ const CONDITIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
 /** Reasons a triggered conditional can fail with (placement codes from trading-store). */
 const CONDITIONAL_REJECT_REASONS: Readonly<Record<string, string>> = {
   ORDER_POSITION_INSUFFICIENT: "không đủ cổ phiếu khả dụng để bán",
+  ORDER_MARGIN_INSUFFICIENT: "tài sản ký quỹ không đủ cho lệnh mở vị thế này",
   ORDER_PRICE_OUT_OF_BAND: "giá đặt nằm ngoài biên độ trần/sàn của phiên",
   ORDER_PRICE_TICK_INVALID: "giá đặt không đúng bước giá",
   ORDER_PRICE_LIMITS_UNAVAILABLE: "chưa có giá tham chiếu của phiên",
@@ -182,34 +184,50 @@ const CONDITIONAL_REJECT_REASONS: Readonly<Record<string, string>> = {
   ORDER_INSTRUMENT_NOT_TRADABLE: "mã không còn giao dịch",
   ACCOUNT_STATUS_INACTIVE: "tài khoản không còn hoạt động",
   SEASON_NOT_RUNNING: "mùa thi đấu không còn diễn ra",
-  CONDITIONAL_ACCOUNT_KIND: "chỉ tài khoản cơ sở được dùng lệnh điều kiện",
+  CONDITIONAL_ACCOUNT_KIND: "chỉ tài khoản cơ sở và phái sinh được dùng lệnh điều kiện",
+  CONDITIONAL_POSITION_CLOSED: "vị thế đã đóng hoặc đảo chiều; lệnh điều kiện không được gửi",
 };
 
-function readPrice(payload: Readonly<Record<string, unknown>>, key: string): string | null {
+function readPriceScale(payload: Readonly<Record<string, unknown>>): number {
+  const value = payload.priceScale;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function readPrice(payload: Readonly<Record<string, unknown>>, key: string, priceScale = 0): string | null {
   const value = payload[key];
-  return typeof value === "number" && Number.isFinite(value) ? VI_NUMBER.format(value) : null;
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  if (priceScale <= 0) return VI_NUMBER.format(value);
+  return new Intl.NumberFormat("vi-VN", {
+    minimumFractionDigits: priceScale,
+    maximumFractionDigits: priceScale,
+  }).format(value / DECIMAL_BASE ** priceScale);
 }
 
 function conditionalSubjectLine(payload: Readonly<Record<string, unknown>>): {
   readonly symbol: string;
+  readonly sideLabel: string;
   readonly kindLabel: string;
   readonly quantity: string;
   readonly trigger: string;
+  readonly unit: string;
 } {
+  const priceScale = readPriceScale(payload);
   return {
     symbol: readString(payload, "symbol") ?? "mã",
+    sideLabel: readString(payload, "side") === "buy" ? "mua" : "bán",
     kindLabel: CONDITIONAL_KIND_LABELS[readString(payload, "kind") ?? ""] ?? "điều kiện",
     quantity: readPrice(payload, "quantity") ?? "",
-    trigger: readPrice(payload, "triggerPrice") ?? "giá kích hoạt",
+    trigger: readPrice(payload, "triggerPrice", priceScale) ?? "giá kích hoạt",
+    unit: priceScale === 1 ? "hợp đồng" : "cổ phiếu",
   };
 }
 
 function formatConditionalTriggered(payload: Readonly<Record<string, unknown>>): NotificationCopy {
-  const { symbol, kindLabel, quantity, trigger } = conditionalSubjectLine(payload);
+  const { symbol, sideLabel, kindLabel, quantity, trigger, unit } = conditionalSubjectLine(payload);
   const orderType = readString(payload, "orderType") ?? "LO";
   return {
-    subject: `Lệnh điều kiện đã kích hoạt: ${symbol} bán ${quantity} @ ${trigger}`,
-    summary: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh bán ${quantity} cổ phiếu (${orderType}).`,
+    subject: `Lệnh điều kiện đã kích hoạt: ${symbol} ${sideLabel} ${quantity} @ ${trigger}`,
+    summary: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh ${sideLabel} ${quantity} ${unit} (${orderType}).`,
   };
 }
 

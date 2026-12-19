@@ -2,13 +2,16 @@ import { CONDITIONAL_ORDERS_ACTIVE_MAX } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
+  createTestFutureContract,
   createTestInstrument,
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
   ensurePersonalAccounts,
   insertConditionalOrders,
+  openInternationalAccount,
   postJournal,
+  seedTestFuturesPosition,
 } from "@gemtrade/trading-store";
 import type { FastifyInstance, InjectOptions } from "fastify";
 import { Redis } from "ioredis";
@@ -27,7 +30,9 @@ const APP_ORIGIN = "http://app.test";
 const DOMAIN = "api-cond.example";
 const PREFIX = "ACO";
 const SYMBOL = `${PREFIX}1`;
+const FUT_SYMBOL = `${PREFIX}F1`;
 const TRADE_DATE = "2030-03-04";
+const LAST_TRADING = "2030-03-21";
 const NOW_MS = Date.parse("2030-03-04T03:05:30.000Z"); // 10:05:30 VN
 const QTY = 100;
 const CONCURRENT_POSTS = 5;
@@ -78,6 +83,11 @@ async function signedInHolder(name: string, shares: number) {
   return { userId, cookie: `gt_session=${token}`, baseId: base.id, derivativesId: derivatives.id };
 }
 
+async function signedInDerivatives(name: string) {
+  const holder = await signedInHolder(name, 0);
+  return { cookie: holder.cookie, derivativesId: holder.derivativesId };
+}
+
 function stopLossBody(clientRequestId: string, overrides: object = {}) {
   return {
     clientRequestId,
@@ -103,9 +113,13 @@ beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await createTestInstrument(db, { symbol: SYMBOL, exchange: "HOSE", kind: "stock" });
+  await createTestFutureContract(db, { symbol: FUT_SYMBOL, lastTradingDate: LAST_TRADING });
   await db
     .insertInto("reference_prices")
-    .values({ symbol: SYMBOL, trading_date: TRADE_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "test" })
+    .values([
+      { symbol: SYMBOL, trading_date: TRADE_DATE, ref: 45_000, ceil: 48_150, floor: 41_850, source: "test" },
+      { symbol: FUT_SYMBOL, trading_date: TRADE_DATE, ref: 13_000, ceil: 13_910, floor: 12_090, source: "test" },
+    ])
     .execute();
   clock = new FakeClock(new Date(NOW_MS));
   app = buildApp({
@@ -123,6 +137,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await redis.flushdb();
   await redis.hset("sys:state", "phase:HOSE", JSON.stringify({ phase: "CONT", ts: NOW_MS }));
+  await redis.hset("sys:state", "phase:DERIVATIVES", JSON.stringify({ phase: "CONT", ts: NOW_MS }));
 });
 
 afterAll(async () => {
@@ -140,7 +155,7 @@ describe("POST /accounts/:id/conditional-orders", () => {
 
     expect(res.statusCode).toBe(HTTP.created);
     const [created] = (res.json() as { conditionalOrders: { id: string; symbol: string; status: string; expiresOn: string; ocoGroupId: string | null }[] }).conditionalOrders;
-    expect(created).toMatchObject({ symbol: SYMBOL, status: "active", ocoGroupId: null, expiresOn: "2030-04-15" });
+    expect(created).toMatchObject({ symbol: SYMBOL, side: "sell", status: "active", ocoGroupId: null, expiresOn: "2030-04-15" });
     const list = await call("GET", `/accounts/${user.baseId}/conditional-orders?status=active`, { cookie: user.cookie });
     expect((list.json() as { conditionalOrders: { id: string }[] }).conditionalOrders.map((row) => row.id)).toEqual([created!.id]);
   });
@@ -160,14 +175,16 @@ describe("POST /accounts/:id/conditional-orders", () => {
   });
 
   it.each([
-    { name: "derivatives account → CONDITIONAL_ACCOUNT_KIND", code: "CONDITIONAL_ACCOUNT_KIND", derivatives: true, body: {} },
-    { name: "position too small → CONDITIONAL_POSITION_INSUFFICIENT", code: "CONDITIONAL_POSITION_INSUFFICIENT", derivatives: false, body: { quantity: QTY + QTY } },
-    { name: "trigger 44.010 off the tick → CONDITIONAL_TICK_SIZE", code: "CONDITIONAL_TICK_SIZE", derivatives: false, body: { stopLoss: { triggerPrice: 44_010, orderType: "MKT" } } },
-    { name: "odd lot 1.050 → ORDER_QUANTITY_LOT_INVALID", code: "ORDER_QUANTITY_LOT_INVALID", derivatives: false, body: { quantity: 1_050 } },
-    { name: "OCO stop ≥ take-profit → CONDITIONAL_OCO_ORDER", code: "CONDITIONAL_OCO_ORDER", derivatives: false, body: { takeProfit: { triggerPrice: 43_000, orderType: "MKT" } } },
-  ])("rejects with 422 when $name", async ({ code, derivatives, body }) => {
+    { name: "international account → CONDITIONAL_ACCOUNT_KIND", code: "CONDITIONAL_ACCOUNT_KIND", international: true, body: {} },
+    { name: "position too small → CONDITIONAL_POSITION_INSUFFICIENT", code: "CONDITIONAL_POSITION_INSUFFICIENT", international: false, body: { quantity: QTY + QTY } },
+    { name: "trigger 44.010 off the tick → CONDITIONAL_TICK_SIZE", code: "CONDITIONAL_TICK_SIZE", international: false, body: { stopLoss: { triggerPrice: 44_010, orderType: "MKT" } } },
+    { name: "odd lot 1.050 → ORDER_QUANTITY_LOT_INVALID", code: "ORDER_QUANTITY_LOT_INVALID", international: false, body: { quantity: 1_050 } },
+    { name: "OCO stop ≥ take-profit → CONDITIONAL_OCO_ORDER", code: "CONDITIONAL_OCO_ORDER", international: false, body: { takeProfit: { triggerPrice: 43_000, orderType: "MKT" } } },
+  ])("rejects with 422 when $name", async ({ code, international, body }) => {
     const user = await signedInHolder(`r-${code.toLowerCase()}`, QTY);
-    const accountId = derivatives ? user.derivativesId : user.baseId;
+    const accountId = international
+      ? (await openInternationalAccount(db, { userId: user.userId, initialCash: 100_000, now: clock.now() })).id
+      : user.baseId;
     const res = await call("POST", `/accounts/${accountId}/conditional-orders`, { cookie: user.cookie, body: stopLossBody("r-1", body) });
 
     expect(res.statusCode).toBe(HTTP.unprocessable);
@@ -357,5 +374,124 @@ describe("POST /accounts/:id/orders exits replay (R3)", () => {
       await db.deleteFrom("conditional_orders").where("symbol", "=", "S15COND.US").execute();
       await db.deleteFrom("instruments").where("symbol", "=", "S15COND.US").execute();
     }
+  });
+});
+
+async function postFutConditional(
+  owner: { readonly cookie: string; readonly derivativesId: string },
+  body: object,
+) {
+  return call("POST", `/accounts/${owner.derivativesId}/conditional-orders`, { cookie: owner.cookie, body });
+}
+
+describe("POST conditional orders on a derivatives account (FR1, FR3)", () => {
+  it("a short of 2 gets a buy stop-loss expiring on the contract's last trading date (FRF4)", async () => {
+    const owner = await signedInDerivatives("fut-short");
+    await seedTestFuturesPosition(db, {
+      accountId: owner.derivativesId, symbol: FUT_SYMBOL, side: "sell", quantity: 2, price: 13_000, tradingDate: TRADE_DATE, occurredAt: new Date(NOW_MS),
+    });
+    const response = await postFutConditional(owner, {
+      clientRequestId: "fut-sl-1", symbol: FUT_SYMBOL, quantity: 2, stopLoss: { triggerPrice: 13_200, orderType: "MKT" },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    expect((response.json() as { conditionalOrders: unknown[] }).conditionalOrders).toEqual([
+      expect.objectContaining({ side: "buy", kind: "stop_loss", quantity: 2, symbol: FUT_SYMBOL, expiresOn: LAST_TRADING }),
+    ]);
+  });
+
+  it("refuses a buy-side OCO whose stop is below its take-profit (CONDITIONAL_OCO_ORDER)", async () => {
+    const owner = await signedInDerivatives("fut-oco");
+    await seedTestFuturesPosition(db, {
+      accountId: owner.derivativesId, symbol: FUT_SYMBOL, side: "sell", quantity: 1, price: 13_000, tradingDate: TRADE_DATE, occurredAt: new Date(NOW_MS),
+    });
+    const response = await postFutConditional(owner, {
+      clientRequestId: "fut-oco-1", symbol: FUT_SYMBOL, quantity: 1, stopLoss: { triggerPrice: 12_800, orderType: "MKT" }, takeProfit: { triggerPrice: 13_200, orderType: "MKT" },
+    });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.json()).toMatchObject({ code: "CONDITIONAL_OCO_ORDER" });
+  });
+});
+
+describe("POST conditional orders on derivatives: position & instrument guards (FR1)", () => {
+  it("refuses a flat account and a quantity above the position (CONDITIONAL_POSITION_INSUFFICIENT)", async () => {
+    const owner = await signedInDerivatives("fut-flat");
+    const flat = await postFutConditional(owner, {
+      clientRequestId: "fut-flat-1", symbol: FUT_SYMBOL, quantity: 1, stopLoss: { triggerPrice: 12_800, orderType: "MKT" },
+    });
+    expect(flat.statusCode).toBe(HTTP.unprocessable);
+    expect(flat.json()).toMatchObject({ code: "CONDITIONAL_POSITION_INSUFFICIENT" });
+    await seedTestFuturesPosition(db, {
+      accountId: owner.derivativesId, symbol: FUT_SYMBOL, side: "buy", quantity: 1, price: 13_000, tradingDate: TRADE_DATE, occurredAt: new Date(NOW_MS),
+    });
+    const tooMany = await postFutConditional(owner, {
+      clientRequestId: "fut-many-1", symbol: FUT_SYMBOL, quantity: 2, stopLoss: { triggerPrice: 12_800, orderType: "MKT" },
+    });
+    expect(tooMany.statusCode).toBe(HTTP.unprocessable);
+    expect(tooMany.json()).toMatchObject({ code: "CONDITIONAL_POSITION_INSUFFICIENT" });
+  });
+
+  it("refuses a stock symbol on a derivatives account (ORDER_INSTRUMENT_NOT_TRADABLE)", async () => {
+    const owner = await signedInDerivatives("fut-stock");
+    const response = await postFutConditional(owner, {
+      clientRequestId: "fut-stock-1", symbol: SYMBOL, quantity: 100, stopLoss: { triggerPrice: 44_000, orderType: "MKT" },
+    });
+    expect(response.statusCode).toBe(HTTP.unprocessable);
+    expect(response.json()).toMatchObject({ code: "ORDER_INSTRUMENT_NOT_TRADABLE" });
+  });
+});
+
+async function postFutOrderWithExits(
+  owner: { readonly cookie: string; readonly derivativesId: string },
+  input: { readonly clientOrderId: string; readonly side: "buy" | "sell"; readonly exits: object },
+) {
+  return call("POST", `/accounts/${owner.derivativesId}/orders`, {
+    cookie: owner.cookie,
+    body: {
+      clientOrderId: input.clientOrderId,
+      symbol: FUT_SYMBOL,
+      side: input.side,
+      type: "LO",
+      quantity: 1,
+      limitPrice: 13_000,
+      exits: input.exits,
+    },
+  });
+}
+
+describe("POST /accounts/:id/orders with exits on a futures order (FR1)", () => {
+  it("a futures SELL with exits creates buy-side children expiring on the contract's last trading date", async () => {
+    const owner = await signedInDerivatives("fut-exit-sell");
+    const response = await postFutOrderWithExits(owner, {
+      clientOrderId: "fut-exit-sell-1",
+      side: "sell",
+      exits: { stopLoss: { triggerPrice: 13_200, orderType: "MKT" }, takeProfit: { triggerPrice: 12_800, orderType: "MKT" } },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    const order = response.json() as { id: string };
+    const rows = await db.selectFrom("conditional_orders").select(["side", "kind", "expires_on", "parent_order_id"])
+      .where("client_request_id", "=", "fut-exit-sell-1").orderBy("kind").execute();
+    expect(rows.map((row) => [row.kind, row.side, row.expires_on])).toEqual([
+      ["stop_loss", "buy", LAST_TRADING],
+      ["take_profit", "buy", LAST_TRADING],
+    ]);
+    expect(rows.every((row) => row.parent_order_id === order.id)).toBe(true);
+  });
+
+  it("a futures BUY with exits creates sell-side children expiring on the contract's last trading date", async () => {
+    const owner = await signedInDerivatives("fut-exit-buy");
+    const response = await postFutOrderWithExits(owner, {
+      clientOrderId: "fut-exit-buy-1",
+      side: "buy",
+      exits: { stopLoss: { triggerPrice: 12_800, orderType: "MKT" }, takeProfit: { triggerPrice: 13_200, orderType: "MKT" } },
+    });
+    expect(response.statusCode).toBe(HTTP.created);
+    const order = response.json() as { id: string };
+    const rows = await db.selectFrom("conditional_orders").select(["side", "kind", "expires_on", "parent_order_id"])
+      .where("client_request_id", "=", "fut-exit-buy-1").orderBy("kind").execute();
+    expect(rows.map((row) => [row.kind, row.side, row.expires_on])).toEqual([
+      ["stop_loss", "sell", LAST_TRADING],
+      ["take_profit", "sell", LAST_TRADING],
+    ]);
+    expect(rows.every((row) => row.parent_order_id === order.id)).toBe(true);
   });
 });

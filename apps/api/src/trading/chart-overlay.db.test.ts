@@ -28,6 +28,10 @@ const DATE = "2030-03-04";
 const QTY = 1_000;
 const PENDING_COUNT = 3;
 const FUTURE_MARK = 13_000;
+const FUT_QTY = 2;
+const FUT_FILLED = 1;
+const FUT_BUY_STOP = 13_200;
+const FUT_SELL_TAKE = 12_800;
 const HTTP_OK = 200;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
@@ -43,10 +47,24 @@ async function holder(name: string) {
   return { ...accounts, userId, cookie: `gt_session=${token}` };
 }
 
-async function order(accountId: string, clientOrderId: string, input: { side: string; status?: string; filled?: number; price: number }) {
+async function order(
+  accountId: string,
+  clientOrderId: string,
+  input: {
+    readonly side: string;
+    readonly type?: string;
+    readonly symbol?: string;
+    readonly market?: string;
+    readonly qty?: number;
+    readonly status?: string;
+    readonly filled?: number;
+    readonly price: number | null;
+  },
+) {
   const row = await db.insertInto("orders").values({
-    account_id: accountId, client_order_id: clientOrderId, symbol: SYMBOL, market: "HOSE", side: input.side,
-    type: "LO", qty: QTY, limit_price: input.price, hold_price: input.side === "buy" ? input.price : null,
+    account_id: accountId, client_order_id: clientOrderId, symbol: input.symbol ?? SYMBOL, market: input.market ?? "HOSE",
+    side: input.side, type: input.type ?? "LO", qty: input.qty ?? QTY, limit_price: input.price,
+    hold_price: input.side === "buy" ? input.price : null,
     request_fingerprint: clientOrderId, placed_at: NOW, eligible_from: NOW, trading_date: DATE,
     status: input.status ?? "open", filled_qty: input.filled ?? 0,
   }).returning("id").executeTakeFirstOrThrow();
@@ -157,5 +175,43 @@ describe("chart overlay period and futures", () => {
     });
     expect(response.statusCode).toBe(HTTP_OK);
     expect(chartOverlaySchema.parse(response.json()).position).toEqual({ quantity: 1, avgPrice: FUTURE_MARK });
+  });
+});
+
+describe("chart overlay futures pending and conditional orders", () => {
+  it("marks open derivatives LO pending orders replaceable and returns conditional order sides", async () => {
+    const user = await holder("futures-orders");
+    const openLo = await order(user.derivatives.id, "fut-lo", {
+      symbol: FUTURE, market: "HNX", side: "buy", type: "LO", qty: FUT_QTY, price: FUTURE_MARK,
+    });
+    const openMkt = await order(user.derivatives.id, "fut-mkt", {
+      symbol: FUTURE, market: "HNX", side: "sell", type: "MKT", qty: FUT_QTY, price: null,
+    });
+    const partialLo = await order(user.derivatives.id, "fut-part", {
+      symbol: FUTURE, market: "HNX", side: "buy", type: "LO", qty: FUT_QTY, filled: FUT_FILLED, status: "partially_filled", price: FUTURE_MARK,
+    });
+    await db.insertInto("conditional_orders").values([
+      {
+        account_id: user.derivatives.id, client_request_id: "fut-cond-buy", symbol: FUTURE, side: "buy",
+        kind: "stop_loss", trigger_price: FUT_BUY_STOP, order_type: "MKT", qty: FUT_QTY, created_at: NOW, eligible_from: NOW, expires_on: "2030-03-15",
+      },
+      {
+        account_id: user.derivatives.id, client_request_id: "fut-cond-sell", symbol: FUTURE, side: "sell",
+        kind: "take_profit", trigger_price: FUT_SELL_TAKE, order_type: "MKT", qty: FUT_QTY, created_at: NOW, eligible_from: NOW, expires_on: "2030-03-15",
+      },
+    ]).execute();
+
+    const response = await app.inject({
+      method: "GET", url: `${API_PREFIX}/accounts/${user.derivatives.id}/chart-overlay?symbol=${FUTURE}`, headers: { cookie: user.cookie },
+    });
+    expect(response.statusCode).toBe(HTTP_OK);
+    const overlay = chartOverlaySchema.parse(response.json());
+    expect(overlay.pendingOrders.find((pending) => pending.id === openLo)).toMatchObject({ replaceable: true });
+    expect(overlay.pendingOrders.find((pending) => pending.id === openMkt)).toMatchObject({ replaceable: false });
+    expect(overlay.pendingOrders.find((pending) => pending.id === partialLo)).toMatchObject({ replaceable: false });
+    expect(overlay.conditionalOrders).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: "stop_loss", side: "buy" }),
+      expect.objectContaining({ kind: "take_profit", side: "sell" }),
+    ]));
   });
 });

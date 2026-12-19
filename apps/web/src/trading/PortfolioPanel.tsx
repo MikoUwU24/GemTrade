@@ -5,6 +5,7 @@ import { priceColor, priceColorClass } from "../pages/board/price-color";
 import { useQuote } from "../realtime/use-quote";
 import { ConditionalOrderForm } from "./ConditionalOrderForm";
 import { pendingLabel, valuePosition } from "./portfolio";
+import { ProtectButton } from "./ProtectButton";
 
 export interface PortfolioProperties {
   readonly account: BaseAccountDetail;
@@ -25,20 +26,6 @@ function formatSignedPnl(pnl: number | null, pct: number | null): string {
 function formatDayMonth(isoDate: string): string {
   const [, month, day] = isoDate.split("-");
   return `${day}/${month}`;
-}
-
-function ProtectButton({ symbol, onProtect }: { readonly symbol: string; readonly onProtect: (symbol: string) => void }) {
-  const handleProtect = useCallback(() => onProtect(symbol), [onProtect, symbol]);
-  return (
-    <button
-      type="button"
-      onClick={handleProtect}
-      aria-label={`Đặt cắt lỗ / chốt lời ${symbol}`}
-      className="self-start whitespace-nowrap rounded border px-1.5 py-0.5 text-[11px] hover:bg-muted"
-    >
-      Cắt lỗ / chốt lời
-    </button>
-  );
 }
 
 // The action sits under the symbol so "Lãi/lỗ tạm tính" stays the row's last cell.
@@ -178,6 +165,7 @@ export function Portfolio({ account, canTrade = false }: PortfolioProperties) {
             key={protecting}
             accountId={account.id}
             symbol={protecting}
+            side="sell"
             defaultQuantity={protectedQuantity(protectedPosition)}
             onDone={close}
           />

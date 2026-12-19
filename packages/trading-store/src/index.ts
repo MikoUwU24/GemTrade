@@ -58,6 +58,7 @@ export {
   readFuturesAccountState,
   resolveFuturesAlias,
   saveFuturesPositionPrices,
+  sumOpenFuturesOrderQuantity,
 } from "./futures.js";
 export { settleExpiredFutures, type FuturesExpiryRun } from "./futures-expiry.js";
 export { markFuturesToMarket } from "./futures-mtm.js";
@@ -98,6 +99,10 @@ export {
   type PlaceBaseOrderResult,
 } from "./place-base-order.js";
 export {
+  placeFuturesOrderInTx,
+  type FuturesOrderContext,
+} from "./place-futures-order.js";
+export {
   reconcileAccount,
   reconcileAllAccounts,
   type AccountMismatch,
@@ -134,6 +139,7 @@ export {
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
+  seedTestFuturesPosition,
   TEST_DATABASE_URL,
 } from "./test-support.js";
 export {

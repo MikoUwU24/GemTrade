@@ -1,5 +1,14 @@
+import { randomUUID } from "node:crypto";
+
+import type { OrderSide } from "@gemtrade/contracts";
 import { type DB } from "@gemtrade/db";
+import { derivativesPolicy } from "@gemtrade/trading-core";
 import { type Kysely, sql } from "kysely";
+
+import { lockAccount } from "./accounts.js";
+import { loadFuturesContract, lockFuturesPosition, saveFuturesPositionPrices } from "./futures.js";
+import { postJournal } from "./journal.js";
+import { loadRuleSet } from "./rules.js";
 
 export const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -128,4 +137,49 @@ export async function deleteTestInstruments(db: Kysely<DB>, symbolPrefix: string
   await db.deleteFrom("ohlcv_1d").where("symbol", "like", `${symbolPrefix}%`).execute();
   await db.deleteFrom("ohlcv_1m").where("symbol", "like", `${symbolPrefix}%`).execute();
   await db.deleteFrom("instruments").where("symbol", "like", `${symbolPrefix}%`).execute();
+}
+
+export async function seedTestFuturesPosition(
+  db: Kysely<DB>,
+  input: {
+    readonly accountId: string;
+    readonly symbol: string;
+    readonly side: OrderSide;
+    readonly quantity: number;
+    readonly price: number;
+    readonly tradingDate: string;
+    readonly occurredAt: Date;
+  },
+): Promise<void> {
+  const contract = await loadFuturesContract(db, input.symbol);
+  if (contract === undefined) {
+    throw new Error(
+      `seedTestFuturesPosition: ${input.symbol} has no future_details; call createTestFutureContract first.`,
+    );
+  }
+  const rules = await loadRuleSet(db, input.tradingDate);
+  await db.transaction().execute(async (trx) => {
+    await lockAccount(trx, input.accountId);
+    const position = await lockFuturesPosition(trx, { accountId: input.accountId, symbol: input.symbol });
+    const outcome = derivativesPolicy.fillPostings({
+      accountId: input.accountId,
+      symbol: input.symbol,
+      side: input.side,
+      fill: { quantity: input.quantity, price: input.price },
+      position,
+      contract,
+      rules: rules.futures,
+    });
+    await postJournal(trx, {
+      accountId: input.accountId,
+      kind: "order_fill",
+      refType: "account",
+      refId: input.accountId,
+      tradingDate: input.tradingDate,
+      occurredAt: input.occurredAt,
+      idempotencyKey: `seed-futures:${input.accountId}:${input.symbol}:${randomUUID()}`,
+      postings: outcome.postings,
+    });
+    await saveFuturesPositionPrices(trx, { accountId: input.accountId, symbol: input.symbol, position: outcome.next });
+  });
 }

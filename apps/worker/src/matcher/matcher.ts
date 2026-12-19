@@ -56,7 +56,14 @@ const ONE_MINUTE_MS = 60_000;
 const US_EXPIRY_CHECK_INTERVAL_MS = 15_000;
 /** The 09:15 auction bar closes one minute after the CONT event; then the processor's flush grace. */
 const AUCTION_SETTLE_MS = ONE_MINUTE_MS + EXPIRY_GRACE_MS;
-const BASE_MARKETS = ["HOSE", "HNX", "UPCOM"] as const;
+const DERIVATIVES_MARKET = "DERIVATIVES";
+const VN_MARKETS = ["HOSE", "HNX", "UPCOM", DERIVATIVES_MARKET] as const;
+
+/** R2 superseded by FR1: futures evaluate on the DERIVATIVES phase; index rows never carry orders. */
+export function conditionalMarketOf(instrument: Pick<LoadedInstrument, "kind" | "exchange">): string | null {
+  if (instrument.exchange === "INDEX") return null;
+  return instrument.kind === "future" ? DERIVATIVES_MARKET : instrument.exchange;
+}
 
 export interface MatcherRuntime extends MatcherDeps {
   readonly subscriber: Redis;
@@ -142,9 +149,9 @@ async function processVnBarEntry(
   for (const orderId of orderIds) {
     await fillOrderOnBar(context, { orderId, bar });
   }
-  const conditionalMarket = instrument.kind === "future" || instrument.exchange === "INDEX" ? null : instrument.exchange;
+  const conditionalMarket = conditionalMarketOf(instrument);
   if (conditionalMarket !== null) warnIfPhaseUnknown(context, { market: conditionalMarket, barStartMs: bar.startMs, tradingDate });
-  // R2: base instruments only; BR-136: continuous-session bars only.
+  // FR1 / BR-136: continuous-session bars only (base and futures; index rows are excluded).
   if (
     conditionalMarket !== null &&
     isContinuousBar({ timeline: context.timeline, market: conditionalMarket, barStartMs: bar.startMs, tradingDate })
@@ -155,6 +162,7 @@ async function processVnBarEntry(
       timeline: context.timeline,
       market: conditionalMarket,
       failures: context.orderFailures,
+      marks: context.marks,
     });
     if (Object.values(outcome).some((count) => count > 0)) {
       context.runtime.log.info({ symbol, barStartMs: bar.startMs, ...outcome }, "conditional orders evaluated on bar");
@@ -334,7 +342,7 @@ async function runStartup(context: LoopContext): Promise<void> {
   const usToday = tradingDateOf(now, MARKET_TIME_ZONE.us);
   await seedPhaseTimeline(runtime, {
     timeline: context.timeline,
-    markets: BASE_MARKETS,
+    markets: VN_MARKETS,
     tradingDate: runtime.marketClockMode === "live" ? vnToday : null,
   });
   if (runtime.marketClockMode === "live") {

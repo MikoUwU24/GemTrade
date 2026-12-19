@@ -1,10 +1,10 @@
-import type { ConditionalOrder, ConditionalReplaceBody } from "@gemtrade/contracts";
+import { type ConditionalOrder, type ConditionalReplaceBody, orderSideSchema } from "@gemtrade/contracts";
 import { validateConditionalDraft, tradingDateOf } from "@gemtrade/trading-core";
 import { checkAccountCanTrade, loadTradableInstrument, updateConditionalPrices } from "@gemtrade/trading-store";
 
 import { assertVnInstrument } from "../market/guards.js";
 import { ProblemError } from "../problem.js";
-import { assertBaseAccount, lockAccountForConditional } from "./conditional-orders.js";
+import { assertConditionalAccount, lockAccountForConditional } from "./conditional-orders.js";
 import { publishOrderChanged } from "./publish.js";
 import type { TradingDeps } from "./trading-deps.js";
 import { toConditionalOrderDto } from "./views.js";
@@ -27,7 +27,7 @@ export async function replaceConditionalOrder(
   const tradingDate = tradingDateOf(now);
   const updated = await deps.db.transaction().execute(async (trx) => {
     const account = await lockAccountForConditional(trx, request.accountId);
-    assertBaseAccount(account);
+    assertConditionalAccount(account);
     // The store account check also enforces competition season status before any order edit.
     const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
     if (accountIssue !== null) throw new ProblemError(accountIssue.status, accountIssue.code, accountIssue.detail);
@@ -53,7 +53,10 @@ export async function replaceConditionalOrder(
       legs: [
         { kind: row.kind as "stop_loss" | "take_profit", triggerPrice: request.body.triggerPrice, limitPrice },
         ...siblings.map((sibling) => ({ kind: sibling.kind as "stop_loss" | "take_profit", triggerPrice: sibling.trigger_price, limitPrice: sibling.limit_price })),
-      ], instrument, rules,
+      ],
+      instrument,
+      rules,
+      side: orderSideSchema.parse(row.side),
     });
     if (!issue.ok) throw new ProblemError(HTTP_UNPROCESSABLE, issue.code, issue.detail);
     const changed = await updateConditionalPrices(trx, {

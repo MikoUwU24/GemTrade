@@ -253,7 +253,42 @@ describe("OrderForm futures", () => {
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toMatchObject({ symbol: "VN30F1M", quantity: 1, limitPrice: 13_000 });
   });
+});
 
+describe("OrderForm futures attached exits (FR1)", () => {
+  it("shows attached exits on derivatives sell and sends buy-side exits (FR1)", async () => {
+    const posted: unknown[] = [];
+    renderTrading(
+      <OrderForm accountId={DERIV_ACCOUNT_ID} accountKind="derivatives" symbol="VN30F1M" context={FUTURES_CONTEXT} />,
+      [route("POST", `/accounts/${DERIV_ACCOUNT_ID}/orders`, (options) => {
+        posted.push(options?.body);
+        return makeOrder({ accountId: DERIV_ACCOUNT_ID, symbol: "41I1GC000", requestedSymbol: "VN30F1M", side: "sell", limitPrice: 13_000, quantity: 1 });
+      })],
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Bán" }));
+    expect(screen.getByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" })).toBeTruthy();
+
+    setQtyAndPrice("1", "1.300,0");
+    fireEvent.click(screen.getByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" }));
+    fireEvent.click(screen.getByLabelText("Cắt lỗ"));
+    fireEvent.change(screen.getByLabelText("Giá kích hoạt cắt lỗ"), { target: { value: "1.320,0" } });
+    fireEvent.click(screen.getByLabelText("Chốt lời"));
+    fireEvent.change(screen.getByLabelText("Giá kích hoạt chốt lời"), { target: { value: "1.280,0" } });
+    fireEvent.click(screen.getByRole("button", { name: SUBMIT_LABEL }));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({
+      symbol: "VN30F1M",
+      side: "sell",
+      quantity: 1,
+      limitPrice: 13_000,
+      exits: {
+        stopLoss: { triggerPrice: 13_200, orderType: "MKT" },
+        takeProfit: { triggerPrice: 12_800, orderType: "MKT" },
+      },
+    });
+  });
 });
 
 describe("OrderForm futures validation", () => {

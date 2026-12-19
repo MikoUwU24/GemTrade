@@ -3,7 +3,7 @@ import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
 import { useChartSurfaceFactory } from "../../chart/surface-context";
 import { toHeikinAshi, type Candle, type IndicatorSeries } from "../../chart-data";
-import { MARKET_TIME_ZONE, type ChartType, type Drawing, type TickTable } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, type ChartType, type Drawing, type OrderSide, type TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
 import { OrderLineHandles } from "./overlay/OrderLineHandles";
 import { DrawingToolbar } from "./layout/DrawingToolbar";
@@ -38,7 +38,7 @@ interface PriceChartProperties {
   readonly onCrosshair: (time: string | null) => void;
   readonly overlay: OverlayDrawing;
   readonly pendingIds: readonly string[];
-  readonly conditionalOrders: readonly { readonly id: string; readonly ocoGroupId: string | null }[];
+  readonly conditionalOrders: readonly { readonly id: string; readonly ocoGroupId: string | null; readonly side: OrderSide }[];
   readonly onCancelOrder: (id: string) => void;
   readonly onCancelConditional: (id: string) => void;
   readonly replaceableIds: readonly string[];

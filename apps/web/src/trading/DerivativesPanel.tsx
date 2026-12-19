@@ -1,10 +1,11 @@
 import type { DerivativesAccountDetail, FuturesRuleParams } from "@gemtrade/contracts";
-import type { MarginRiskLevel } from "@gemtrade/trading-core";
-import { useEffect, useMemo, useState } from "react";
+import { closingSide, type MarginRiskLevel } from "@gemtrade/trading-core";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createScaledPriceFormatter, formatNumber } from "../lib/format-number";
 import type { MarketStore } from "../realtime/market-store";
 import { useRealtime } from "../realtime/RealtimeProvider";
 import { quoteChannelFor, useQuote } from "../realtime/use-quote";
+import { ConditionalOrderForm } from "./ConditionalOrderForm";
 import {
   buildDerivativesView,
   DEFAULT_VN30F_CONTRACT,
@@ -13,6 +14,7 @@ import {
   type DerivativesRow,
   type DerivativesSummary,
 } from "./derivatives-view";
+import { ProtectButton } from "./ProtectButton";
 
 const MINUS_SIGN = "\u2212";
 const BPS_PER_PERCENT = 100;
@@ -30,6 +32,8 @@ const RISK_BADGE_CLASSES: Readonly<Record<MarginRiskLevel, string>> = {
 
 export interface DerivativesPanelProperties {
   readonly account: DerivativesAccountDetail;
+  /** Shows the "Đặt cắt lỗ / chốt lời" row action when the account can place orders. */
+  readonly canTrade?: boolean;
   readonly rules?: FuturesRuleParams;
   readonly contracts?: ReadonlyMap<string, ContractSpec>;
 }
@@ -130,7 +134,13 @@ function SummaryGrid({ summary }: { readonly summary: DerivativesSummary }) {
   );
 }
 
-function PositionRow({ row }: { readonly row: DerivativesRow }) {
+function PositionRow({
+  row,
+  onProtect,
+}: {
+  readonly row: DerivativesRow;
+  readonly onProtect: ((symbol: string) => void) | undefined;
+}) {
   const formatPrice = useMemo(() => createScaledPriceFormatter(row.priceScale), [row.priceScale]);
   const pnlClass =
     row.unrealizedPnl > 0
@@ -138,10 +148,16 @@ function PositionRow({ row }: { readonly row: DerivativesRow }) {
       : row.unrealizedPnl < 0
         ? "text-down"
         : "";
+  const canProtect = onProtect !== undefined && closingSide(row.netQuantity) !== null;
 
   return (
     <tr className="border-t">
-      <td className="py-2 pr-2 font-medium">{row.symbol}</td>
+      <td className="py-2 pr-2">
+        <div className="flex flex-col gap-0.5">
+          <span className="font-medium">{row.symbol}</span>
+          {canProtect && <ProtectButton symbol={row.symbol} onProtect={onProtect} />}
+        </div>
+      </td>
       <td className="py-2 pr-2 text-right">{formatNetQuantity(row.netQuantity)}</td>
       <td className="py-2 pr-2 text-right">{formatPrice(row.avgPrice)}</td>
       <td className="py-2 pr-2 text-right">
@@ -158,7 +174,13 @@ function PositionRow({ row }: { readonly row: DerivativesRow }) {
   );
 }
 
-function PositionsTable({ rows }: { readonly rows: readonly DerivativesRow[] }) {
+function PositionsTable({
+  rows,
+  onProtect,
+}: {
+  readonly rows: readonly DerivativesRow[];
+  readonly onProtect: ((symbol: string) => void) | undefined;
+}) {
   if (rows.length === 0) {
     return <p className="py-4 text-center text-xs text-muted-foreground">Chưa có vị thế</p>;
   }
@@ -178,7 +200,7 @@ function PositionsTable({ rows }: { readonly rows: readonly DerivativesRow[] }) 
         </thead>
         <tbody>
           {rows.map((row) => (
-            <PositionRow key={row.symbol} row={row} />
+            <PositionRow key={row.symbol} row={row} onProtect={onProtect} />
           ))}
         </tbody>
       </table>
@@ -186,11 +208,40 @@ function PositionsTable({ rows }: { readonly rows: readonly DerivativesRow[] }) 
   );
 }
 
+function ProtectedPositionForm({
+  accountId,
+  row,
+  onDone,
+}: {
+  readonly accountId: string;
+  readonly row: DerivativesRow | undefined;
+  readonly onDone: () => void;
+}) {
+  const side = row ? closingSide(row.netQuantity) : null;
+  if (!row || side === null) return null;
+  return (
+    <div className="mt-3">
+      <ConditionalOrderForm
+        key={`${row.symbol}-${side}`}
+        accountId={accountId}
+        symbol={row.symbol}
+        side={side}
+        defaultQuantity={Math.abs(row.netQuantity)}
+        onDone={onDone}
+      />
+    </div>
+  );
+}
+
 export function DerivativesPanel({
   account,
+  canTrade = false,
   rules = DEFAULT_VN30F_RULES,
   contracts,
 }: DerivativesPanelProperties) {
+  const [protecting, setProtecting] = useState<string | null>(null);
+  const close = useCallback(() => setProtecting(null), []);
+  const onProtect = canTrade ? setProtecting : undefined;
   const symbols = useMemo(
     () => account.positions.map((position) => position.symbol),
     [account.positions],
@@ -214,6 +265,8 @@ export function DerivativesPanel({
       }),
     [account, liveMarks, vn30Quote, rules, resolvedContracts],
   );
+  const protectedRow =
+    canTrade && protecting !== null ? view.rows.find((row) => row.symbol === protecting) : undefined;
 
   return (
     <section className="panel p-4">
@@ -221,7 +274,8 @@ export function DerivativesPanel({
         <h2 className="text-sm font-semibold">Danh mục phái sinh</h2>
       </div>
       <SummaryGrid summary={view.summary} />
-      <PositionsTable rows={view.rows} />
+      <PositionsTable rows={view.rows} onProtect={onProtect} />
+      <ProtectedPositionForm accountId={account.id} row={protectedRow} onDone={close} />
     </section>
   );
 }

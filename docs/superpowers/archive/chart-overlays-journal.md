@@ -1,6 +1,23 @@
 # Chart Overlays, Drawing Tools & Trade Journal (merged spec + plan)
 
-**Status:** Built on `feat/s13` (from `main` 3aa52f7), 2026-12-11; merged to `main` via PR #39 (merge `1e0f36d`, 2026-12-11, all five CI jobs green). `F-20` ✅, `F-21` 🟡 (drag-to-reprice on derivatives accounts deferred; event markers sit in the bar, not on the time axis), `F-27` ✅. Verify against `apps/api/src/{chart-layouts,journal,csv}/`, `apps/api/src/trading/{chart-overlay,replace-order,replace-conditional}.ts`, `apps/web/src/chart/`, `apps/web/src/pages/symbol/{layout,overlay}/`, `apps/web/src/pages/journal/`, `packages/trading-core/src/{liquidation,round-trips}.ts` before relying on it.
+**Status:** Built on `feat/s13` (from `main` 3aa52f7), 2026-12-11; merged to `main` via PR #39 (merge `1e0f36d`, 2026-12-11, all five CI jobs green); amended on `feat/futures-conditional` (2026-12-15, rebased onto `main` `6e342d9` and pushed for PR on 2026-12-19) to ship futures drag-to-reprice (FR4). `F-20` ✅, `F-21` 🟡 (event markers still sit in the bar rather than on the time axis; E2E futures drag in `chart-trading.spec.ts` cut per Cut Order 1 because `e2e/support/seed.ts` has no futures contract on `REPLAY_DATE`), `F-27` ✅, `BR-116` ✅. Verify against `apps/api/src/{chart-layouts,journal,csv}/`, `apps/api/src/trading/{chart-overlay,replace-order,replace-conditional}.ts`, `packages/trading-store/src/place-futures-order.ts`, `apps/web/src/chart/`, `apps/web/src/pages/symbol/{SymbolPage.tsx,layout/,overlay/}`, `apps/web/src/pages/journal/`, `packages/trading-core/src/{liquidation,round-trips}.ts` before relying on it.
+
+## Drift since first write
+
+### 2026-12-15 · futures drag (FR4, `feat/futures-conditional`)
+
+Closes the S13 futures drag deferral after moving futures placement into `@gemtrade/trading-store` (`placeFuturesOrderInTx`, commit `d412e0c`; see `conditional-orders-calendar-pwa.md` Drift for full FR1–FR4 and FRF1–FRF7).
+
+- **Replace routes per account kind (`ac5f182`, `bb790e2`):**
+  - `POST /accounts/:id/orders/:orderId/replace` (`apps/api/src/trading/replace-order.ts`):
+    - `base`: cancel + `placeBaseOrderInTx` in one transaction, re-parenting active exits via `reparentConditionalOrders`.
+    - `derivatives`: cancel + `prefetchAccountMarks` + `placeFuturesOrderInTx` (through `derivativesPolicy.checkOrder`) in one transaction, re-parenting active exits. A margin failure rolls back the transaction so the old order stays open (`422 ORDER_MARGIN_INSUFFICIENT`; FRF5 RED→GREEN in `apps/api/src/trading/replace.db.test.ts`). Partially filled orders stay `409 ORDER_NOT_REPLACEABLE`.
+    - `international`: keeps `422 ORDER_REPLACE_UNSUPPORTED`.
+  - `POST /accounts/:id/conditional-orders/:id/replace` (`apps/api/src/trading/replace-conditional.ts`): accepts `base` and `derivatives` (`assertConditionalAccount`), validating against the row's `side` and the instrument's tick table (`validateConditionalDraft`, futures ticks for `kind === "future"`). `international` keeps `422 CONDITIONAL_ACCOUNT_KIND`.
+- **Overlay & web (`b8eb6b4`, `c49e88e`, `5039897`):**
+  - `packages/contracts/src/chart-overlay.ts` and `apps/api/src/trading/chart-overlay.ts` set `replaceable: true` on unfilled open LOs for `base` and `derivatives`, and include `side` on `conditionalOrders[]`.
+  - `SymbolPage.tsx` (`replaceableLineIds`) exposes drag handles for futures pending LOs and conditionals; `overlay-render.ts` labels buy-side conditional lines with `(mua)`; `OrderLineHandles.tsx` maps `CONDITIONAL_OCO_ORDER` errors by `side` via `conditionalSubmitErrorMessage`.
+- **Cut Order 1 & `F-21` status:** the E2E futures drag case in `apps/web/e2e/chart-trading.spec.ts` was cut because `apps/web/e2e/support/seed.ts` only seeds `FPT` and `VNINDEX` on `REPLAY_DATE` (`2030-01-07`) with no futures contract or `reference_prices`. Futures drag is proven by API DB tests (`apps/api/src/trading/{replace,chart-overlay}.db.test.ts`) and web unit tests (`apps/web/src/pages/symbol/SymbolPage.test.tsx`, `apps/web/src/pages/symbol/overlay/{OrderLineHandles,overlay-render}.test.*`). `F-21` stays 🟡 because event markers still render in-bar (`inBar`) rather than on the time axis and browser E2E futures drag awaits an E2E futures seed. `BR-116` moves to ✅.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-11-s13-chart-trading-journal-design.md` (rulings R1–R7, RED proofs RF1–RF13)
@@ -20,7 +37,7 @@
 | R1 | Drawing tools from `lightweight-charts-drawing`, pinned, behind our own `DrawingLayer` port. | Shipped with 0.11.1 (MIT, no runtime deps); `docs/architecture.md` ADR-28 |
 | R2 | Drawings stored in our own schema (`drawingSchema`: UUID, ISO time, real price, limited style), converted by an adapter. | Shipped (`chart/drawing-codec.ts`) |
 | R3 | One layout document per (user, symbol) in `chart_layouts`, `If-Match`/`ETag` + 412, bell on `user:{id}` (BR-11 pattern). | Shipped; event `chart_layout_changed` carries `version` |
-| R4 | Atomic replace routes: cancel + place in one transaction; a rejected placement rolls back and the old order stays. Only open LO orders with `filled_qty = 0`. | Shipped for base accounts; derivatives answer `422 ORDER_REPLACE_UNSUPPORTED` |
+| R4 | Atomic replace routes: cancel + place in one transaction; a rejected placement rolls back and the old order stays. Only open LO orders with `filled_qty = 0`. | Shipped for base (S13) and derivatives (2026-12-15, FR4); `422 ORDER_REPLACE_UNSUPPORTED` applies to international accounts only |
 | R5 | Round trips computed on read by a pure `buildRoundTrips` (FIFO per symbol) and `summarizeTrades`; shared JSON fixture run by TS and Python. | Shipped (`packages/contracts/fixtures/trade-stats/`) |
 | R6 | Order F-21 → F-20 → F-27; cut F-27 CSV first if late. | Nothing cut |
 | R7 | Guest layouts in `localStorage`, uploaded once on the first signed-in load when the server has none. | Shipped (`layout/layout-storage.ts`) |
@@ -92,7 +109,7 @@ Implementation rulings (cost if wrong in brackets):
 
 ## Deferred
 
-- Drag-to-reprice for futures: needs futures placement (`apps/api/src/trading/place-futures-order.ts`) moved into `trading-store` first.
+- E2E futures drag in `apps/web/e2e/chart-trading.spec.ts` (Cut Order 1, 2026-12-15): needs a futures contract + `reference_prices` seeded on `REPLAY_DATE` in `apps/web/e2e/support/seed.ts`; API and web unit tests cover futures drag.
 - Event markers on the time axis: Lightweight Charts v5 series markers have no axis position; needs an HTML overlay.
 - A DB test for the futures journal price conversion.
 - Full-stack RAM replay with ≥ 100 symbols (S12 retro).

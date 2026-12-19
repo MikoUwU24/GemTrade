@@ -1,6 +1,7 @@
 import type { Notification, NotificationType } from "@gemtrade/contracts";
 
 import { messageForProblemCode } from "../auth/error-messages";
+import { createScaledPriceFormatter } from "../lib/format-number";
 
 export interface NotificationDisplay {
   readonly title: string;
@@ -203,21 +204,36 @@ function formatBacktestDone(payload: Payload): NotificationDisplay {
   };
 }
 
+function readPriceScale(payload: Payload): number {
+  const value = payload.priceScale;
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function formatConditionalTriggerPrice(payload: Payload, priceScale: number): string | null {
+  if (priceScale <= 0) return readFormattedNumber(payload, ["triggerPrice"]);
+  const raw = payload.triggerPrice;
+  const value = typeof raw === "number" ? raw : typeof raw === "string" && raw.trim().length > 0 ? Number(raw) : Number.NaN;
+  return Number.isFinite(value) ? createScaledPriceFormatter(priceScale)(value) : readFormattedNumber(payload, ["triggerPrice"]);
+}
+
 function conditionalParts(payload: Payload) {
+  const priceScale = readPriceScale(payload);
   return {
     symbol: readString(payload, "symbol") ?? "mã",
+    sideLabel: readString(payload, "side") === "buy" ? "mua" : "bán",
     kindLabel: CONDITIONAL_KIND_LABELS[readString(payload, "kind") ?? ""] ?? "điều kiện",
     quantity: readFormattedNumber(payload, ["quantity"]) ?? "",
-    trigger: readFormattedNumber(payload, ["triggerPrice"]) ?? "giá kích hoạt",
+    trigger: formatConditionalTriggerPrice(payload, priceScale) ?? "giá kích hoạt",
+    unit: priceScale === 1 ? "hợp đồng" : "cổ phiếu",
   };
 }
 
 function formatConditionalTriggered(payload: Payload): NotificationDisplay {
-  const { symbol, kindLabel, quantity, trigger } = conditionalParts(payload);
+  const { symbol, sideLabel, kindLabel, quantity, trigger, unit } = conditionalParts(payload);
   const orderType = readString(payload, "orderType") ?? "LO";
   return {
-    title: `Lệnh điều kiện đã kích hoạt: ${symbol} bán ${quantity} @ ${trigger}`,
-    body: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh bán ${quantity} cổ phiếu (${orderType}).`,
+    title: `Lệnh điều kiện đã kích hoạt: ${symbol} ${sideLabel} ${quantity} @ ${trigger}`,
+    body: `Lệnh ${kindLabel} ${symbol} chạm giá ${trigger} và đã đặt lệnh ${sideLabel} ${quantity} ${unit} (${orderType}).`,
     href: TRADE_HREF,
   };
 }

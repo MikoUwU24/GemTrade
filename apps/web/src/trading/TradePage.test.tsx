@@ -342,17 +342,22 @@ describe("TradePage derivatives (Ruling 16)", () => {
   });
 });
 
-describe("TradePage conditional orders (F-26, R2)", () => {
-  it("shows the Lệnh điều kiện tab on the base account and hides it on derivatives", async () => {
+describe("TradePage conditional orders (F-26, FR1)", () => {
+  it("shows the Lệnh điều kiện tab on both base and derivatives accounts", async () => {
     renderTradePage([BASE_SUMMARY, DERIV_SUMMARY], [
       route("GET", `/accounts/${ACCOUNT_ID}/conditional-orders`, () => ({ conditionalOrders: [] })),
+      route("GET", `/accounts/${DERIV_ID}/conditional-orders`, () => ({ conditionalOrders: [] })),
     ]);
     expect(await screen.findByRole("tab", { name: "Lệnh điều kiện" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Phái sinh" }));
     expect(await screen.findByText("Danh mục phái sinh")).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "Lệnh điều kiện" })).toBeNull();
-    expect(screen.queryByText("Cắt lỗ / Chốt lời kèm theo")).toBeNull();
+    const derivTab = screen.getByRole("tab", { name: "Lệnh điều kiện" });
+    expect(derivTab).toBeTruthy();
+    fireEvent.mouseDown(derivTab, { button: 0 });
+    expect(await screen.findByText("Chưa có lệnh điều kiện.")).toBeTruthy();
+    // FR1 supersedes R2: attached exits are available on derivatives tickets too.
+    expect(screen.getByRole("button", { name: "Cắt lỗ / Chốt lời kèm theo" })).toBeTruthy();
   });
 
   it("refetches the conditional list on a notification event (triggered or rejected)", async () => {
