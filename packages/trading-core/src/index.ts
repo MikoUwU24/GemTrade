@@ -59,7 +59,14 @@ export {
   type MatchBar,
   type PendingUsOrder,
 } from "./international-matching.js";
-export { deriveMarketStatus, isFeedStale, type SessionBounds, US_DEGRADED_AFTER_MS } from "./market-health.js";
+export { isInSession, sessionMsBetween, type SessionWindow } from "./international-session.js";
+export {
+  DEGRADED_AFTER_MS,
+  deriveMarketStatus,
+  isFeedStale,
+  type SessionBounds,
+  US_DEGRADED_AFTER_MS,
+} from "./market-health.js";
 export {
   estimateUsBuyHold,
   internationalPolicy,

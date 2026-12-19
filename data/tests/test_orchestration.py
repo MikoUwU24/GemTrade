@@ -321,6 +321,7 @@ def test_definitions_load() -> None:
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
         "us_calendar_freshness",
+        "international_calendar_freshness",
     }
     preopen = defs.resolve_schedule_def("preopen_reference_schedule")
     assert preopen.cron_schedule == "0 6 * * 1-5"
@@ -783,6 +784,16 @@ def test_us_calendar_asset_schedule_and_definitions_load() -> None:
     job_names = {job_def.name for job_def in repo.get_all_jobs()}
     assert "trading_calendar_us" in asset_keys
     assert asset_keys.isdisjoint(job_names)
+
+
+def test_international_calendar_asset_schedule() -> None:
+    schedule = defs.resolve_schedule_def("international_calendar_sync_schedule")
+    assert schedule.cron_schedule == "10 1 1 * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("international_calendar_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "trading_calendar_international"
+    }
 
 
 @pytest.mark.db

@@ -49,8 +49,11 @@ from gemtrade_data.international.us_replay import load_fixture, replay_us
 from gemtrade_data.international.yahoo_client import AsyncYahooClient, YahooClient
 from gemtrade_data.jobs.alerts_daily import build_user_notifier
 from gemtrade_data.jobs.calendar_markets import (
+    MARKET_CALENDAR_CODES,
     US_CALENDAR_JOB_NAME,
+    default_market_calendar_window,
     default_us_calendar_window,
+    sync_market_calendar,
     sync_us_calendar,
 )
 from gemtrade_data.jobs.corporate_actions import (
@@ -216,7 +219,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
 
     calendar = commands.add_parser("build-calendar")
-    calendar.add_argument("--market", choices=["vn", "us"], default="vn")
+    calendar.add_argument("--market", choices=["vn", *MARKET_CALENDAR_CODES], default="vn")
     calendar.add_argument("--start", type=date.fromisoformat, default=None)
     calendar.add_argument("--end", type=date.fromisoformat, default=None)
 
@@ -1228,6 +1231,21 @@ def _build_calendar_us(conn: psycopg.Connection, args: argparse.Namespace) -> Jo
     return outcome
 
 
+def _build_calendar_international(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    market = args.market
+    default_start, default_end = default_market_calendar_window(market)
+    start = args.start or default_start
+    end = args.end or default_end
+    outcome = run_job(
+        conn,
+        f"build_calendar_{market}",
+        f"{start}..{end}",
+        lambda: sync_market_calendar(conn, market, start=start, end=end),
+    )
+    print(f"build-calendar ({market}): {outcome.status}, {outcome.rows} rows, {outcome.detail}")
+    return outcome
+
+
 def _seed_international(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
     outcome = run_job(
         conn,
@@ -1600,6 +1618,8 @@ def _run(
             return _export_gold(conn, settings)
         if args.command == "build-calendar" and args.market == "us":
             return _build_calendar_us(conn, args)
+        if args.command == "build-calendar" and args.market != "vn":
+            return _build_calendar_international(conn, args)
         if args.command == "seed-international":
             return _seed_international(conn, args)
         if args.command == "sync-us-daily":

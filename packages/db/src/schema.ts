@@ -749,6 +749,8 @@ export interface TelegramLinks {
 }
 
 export interface TradingCalendar {
+  break_ends_at: Timestamp | null;
+  break_starts_at: Timestamp | null;
   closes_at: Timestamp | null;
   date: string;
   is_trading_day: boolean;

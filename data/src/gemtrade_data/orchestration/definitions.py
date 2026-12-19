@@ -29,6 +29,7 @@ from gemtrade_data.orchestration.assets import (
     international_portfolio_nav,
     news_items,
     news_retention,
+    trading_calendar_international,
     trading_calendar_us,
     trading_us_corporate_actions,
     us_ohlcv_1d,
@@ -137,6 +138,19 @@ us_calendar_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
+international_calendar_sync = define_asset_job(
+    "international_calendar_sync",
+    selection=AssetSelection.assets(trading_calendar_international),
+)
+
+# Day 1 at 01:10 UTC, after the US run: XETRA, LSE, Paris and TSE calendars (F-31, BR-177).
+international_calendar_sync_schedule = ScheduleDefinition(
+    name="international_calendar_sync_schedule",
+    job=international_calendar_sync,
+    cron_schedule="10 1 1 * *",
+    execution_timezone="UTC",
+)
+
 us_daily_sync = define_asset_job(
     "us_daily_sync",
     selection=AssetSelection.assets(
@@ -182,6 +196,7 @@ defs = Definitions(
         news_fetch,
         news_purge,
         us_calendar_sync,
+        international_calendar_sync,
         us_daily_sync,
         international_nav_sync,
         account_purge,
@@ -195,6 +210,7 @@ defs = Definitions(
         news_fetch_schedule,
         news_purge_schedule,
         us_calendar_sync_schedule,
+        international_calendar_sync_schedule,
         us_daily_sync_schedule,
         account_purge_schedule,
     ],

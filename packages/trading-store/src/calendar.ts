@@ -39,16 +39,18 @@ export interface MarketSessionWindow {
   readonly date: string;
   readonly opensAt: Date;
   readonly closesAt: Date;
+  readonly breakStartsAt?: Date | null;
+  readonly breakEndsAt?: Date | null;
 }
 
-/** Loads the regular trading session window for a market trading date, or null on non-trading days. */
+/** Loads the regular session window (with any intraday break) for a market trading date, or null on non-trading days. */
 export async function loadMarketSessionWindow(
   db: Kysely<DB>,
   input: { readonly market: Market; readonly tradingDate: string },
 ): Promise<MarketSessionWindow | null> {
   const row = await db
     .selectFrom("trading_calendar")
-    .select(["date", "opens_at", "closes_at"])
+    .select(["date", "opens_at", "closes_at", "break_starts_at", "break_ends_at"])
     .where("market", "=", input.market)
     .where("date", "=", input.tradingDate)
     .where("is_trading_day", "=", true)
@@ -58,5 +60,11 @@ export async function loadMarketSessionWindow(
   if (row === undefined || row.opens_at === null || row.closes_at === null) {
     return null;
   }
-  return { date: row.date, opensAt: row.opens_at, closesAt: row.closes_at };
+  return {
+    date: row.date,
+    opensAt: row.opens_at,
+    closesAt: row.closes_at,
+    breakStartsAt: row.break_starts_at,
+    breakEndsAt: row.break_ends_at,
+  };
 }

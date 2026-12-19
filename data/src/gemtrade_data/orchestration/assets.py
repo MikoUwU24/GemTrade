@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import UTC, date
+from functools import partial
 
 import httpx
 import psycopg
@@ -21,7 +22,9 @@ from gemtrade_data.international.alpaca_stream import US_TZ
 from gemtrade_data.international.yahoo_client import YahooClient
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_JOB_NAME,
+    default_market_calendar_window,
     default_us_calendar_window,
+    sync_market_calendar,
     sync_us_calendar,
 )
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
@@ -620,6 +623,27 @@ def trading_calendar_us(context: AssetExecutionContext, gemtrade: Gemtrade) -> N
     context.add_output_metadata(outcome_metadata(outcome, US_CALENDAR_METADATA_KEYS))
 
 
+EU_JP_CALENDAR_MARKETS = ("xetra", "lse", "paris", "tse")
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def trading_calendar_international(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """XETRA, LSE, Euronext Paris and TSE calendars with early closes and the TSE lunch break."""
+    today = gemtrade.now().astimezone(UTC).date()
+    written: dict[str, int] = {}
+    with gemtrade.connect() as conn:
+        for market in EU_JP_CALENDAR_MARKETS:
+            start, end = default_market_calendar_window(market, today)
+            outcome = run_recorded(
+                conn,
+                f"build_calendar_{market}",
+                f"{start}..{end}",
+                partial(sync_market_calendar, conn, market, start=start, end=end),
+            )
+            written[market] = outcome.rows
+    context.add_output_metadata({f"rows_{market}": rows for market, rows in written.items()})
+
+
 @asset(group_name=INTERNATIONAL_GROUP)
 def us_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     """Nightly US daily bars, S&P 500 index (`^GSPC`), and previous-session 15m backfill."""
@@ -663,6 +687,7 @@ def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtra
 
 INTERNATIONAL_ASSETS = [
     trading_calendar_us,
+    trading_calendar_international,
     us_ohlcv_1d,
     trading_us_corporate_actions,
     international_portfolio_nav,
