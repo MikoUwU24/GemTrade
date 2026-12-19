@@ -176,8 +176,6 @@ export const intlFeeRuleParamsSchema = z.object({
   buyTaxScope: z.enum(BUY_TAX_SCOPES),
 });
 
-export const corporateIntlRuleParamsSchema = corporateUsRuleParamsSchema;
-
 const effectiveFromSchema = z.iso.date();
 
 export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
@@ -279,7 +277,7 @@ export const ruleSetRecordSchema = z.discriminatedUnion("scope", [
   z.object({
     scope: z.literal("CORPORATE_INTL"),
     effectiveFrom: effectiveFromSchema,
-    params: corporateIntlRuleParamsSchema,
+    params: corporateUsRuleParamsSchema,
   }),
 ]);
 
@@ -302,5 +300,6 @@ export type PriceLimitTable = z.infer<typeof priceLimitTableSchema>;
 export type IntlRuleParams = z.infer<typeof intlRuleParamsSchema>;
 export type BuyTaxScope = (typeof BUY_TAX_SCOPES)[number];
 export type IntlFeeRuleParams = z.infer<typeof intlFeeRuleParamsSchema>;
-export type CorporateIntlRuleParams = z.infer<typeof corporateIntlRuleParamsSchema>;
+/** EU/JP corporate actions share the US parameter shape. */
+export type CorporateIntlRuleParams = CorporateUsRuleParams;
 export type RuleSetRecord = z.infer<typeof ruleSetRecordSchema>;

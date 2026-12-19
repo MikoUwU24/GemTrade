@@ -113,10 +113,3 @@ export async function isMarketSessionDegraded(
   const lastOk = parseIsoInstant(rawLastOk ?? null, { key: lastOkKey, log: deps.log });
   return isFeedStale({ lastOk, session: input.session, at: input.now });
 }
-
-export async function isUsSessionDegraded(
-  deps: { readonly redis: Pick<Redis, "mget">; readonly log: WorkerLogger },
-  input: { readonly session: SessionBounds; readonly now: Date },
-): Promise<boolean> {
-  return isMarketSessionDegraded(deps, { market: "us", ...input });
-}

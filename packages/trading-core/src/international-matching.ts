@@ -12,8 +12,6 @@ export type BarFeed = "iex" | "sip";
 
 /** 1-minute IEX bars (US realtime symbols) and 15-minute delayed bars (`sip`; also every EU/TSE symbol). */
 export const BAR_DURATION_MS: Readonly<Record<BarFeed, number>> = { iex: 60_000, sip: 900_000 };
-/** @deprecated Use `BAR_DURATION_MS`. Kept for existing US imports. */
-export const US_BAR_DURATION_MS = BAR_DURATION_MS;
 
 /** Rule fields matching reads; US rules add the IEX volume factor, EU/TSE bars are always `sip`. */
 export type MatchingRules = Pick<UsRules, "lotSize" | "tickSizes" | "mktSlippageBps" | "maxBarVolumeBps"> & {
@@ -51,7 +49,7 @@ export function isEligibleBar(placedAt: Date, bar: Pick<MatchBar, "start">): boo
 }
 
 export function usBarEnd(bar: Pick<MatchBar, "start" | "feed">): Date {
-  return new Date(bar.start.getTime() + US_BAR_DURATION_MS[bar.feed]);
+  return new Date(bar.start.getTime() + BAR_DURATION_MS[bar.feed]);
 }
 
 /**

@@ -5,9 +5,6 @@ import { isInSession, sessionMsBetween, type SessionWindow } from "./internation
 /** BR-176: a market's feed silent this long inside its session puts the market in degraded mode. */
 export const DEGRADED_AFTER_MS = 1_800_000;
 
-/** @deprecated Use `DEGRADED_AFTER_MS`. Kept for existing US imports. */
-export const US_DEGRADED_AFTER_MS = DEGRADED_AFTER_MS;
-
 export interface SessionBounds {
   readonly opensAt: Date;
   readonly closesAt: Date;

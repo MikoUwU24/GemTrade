@@ -139,7 +139,6 @@ export {
   usFeeRuleParamsSchema,
   usRuleParamsSchema,
   BUY_TAX_SCOPES,
-  corporateIntlRuleParamsSchema,
   intlFeeRuleParamsSchema,
   intlRuleParamsSchema,
   priceLimitTableSchema,

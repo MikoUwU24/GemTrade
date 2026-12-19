@@ -11,7 +11,7 @@ import {
   type MatchBar,
   matchInternationalOrder,
   type PendingUsOrder,
-  US_BAR_DURATION_MS,
+  BAR_DURATION_MS,
   usBarEnd,
 } from "./index.js";
 
@@ -54,7 +54,7 @@ const bar = (start: Date, feed: MatchBar["feed"]): MatchBar => ({
 
 describe("US bar watermark (I4)", () => {
   it("knows the length of each feed's bar", () => {
-    expect(US_BAR_DURATION_MS).toEqual({ iex: ONE_MINUTE_MS, sip: FIFTEEN_MINUTES_MS });
+    expect(BAR_DURATION_MS).toEqual({ iex: ONE_MINUTE_MS, sip: FIFTEEN_MINUTES_MS });
     expect(usBarEnd(bar(START_10_11_ET, "iex"))).toEqual(END_10_12_ET);
     expect(usBarEnd(bar(START_10_00_ET, "sip"))).toEqual(END_10_15_ET);
   });
