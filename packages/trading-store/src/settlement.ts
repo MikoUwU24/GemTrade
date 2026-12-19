@@ -1,4 +1,4 @@
-import type { Market } from "@gemtrade/contracts";
+import { isInternationalMarket, type Market, splitMarketSymbol } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { basePolicy, dueSettlementLots, internationalPolicy, type PendingLot } from "@gemtrade/trading-core";
 import { type Kysely, sql, type Transaction } from "kysely";
@@ -27,14 +27,23 @@ export async function listPendingLots(
   }));
 }
 
+/**
+ * International accounts hold lots of several markets whose dates run in different time zones, so a
+ * market's trigger only settles its own symbols; without `market` every lot is considered (VN, tests).
+ */
+function lotsOfMarket(lots: readonly PendingLot[], market: Market | undefined): readonly PendingLot[] {
+  if (market === undefined || !isInternationalMarket(market)) return lots;
+  return lots.filter((lot) => splitMarketSymbol(lot.symbol).market === market);
+}
+
 export async function settleAccount(
   db: Kysely<DB>,
-  input: { readonly accountId: string; readonly tradingDate: string; readonly now: Date },
+  input: { readonly accountId: string; readonly tradingDate: string; readonly now: Date; readonly market?: Market },
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     const account = await lockAccount(trx, input.accountId);
-    const pendingLots = await listPendingLots(trx, input.accountId);
-    const dueLots = dueSettlementLots(pendingLots, input.tradingDate);
+    const pendingLots = lotsOfMarket(await listPendingLots(trx, input.accountId), input.market);
+    const dueLots = dueSettlementLots([...pendingLots], input.tradingDate);
     if (dueLots.length === 0) {
       return false;
     }
@@ -72,7 +81,7 @@ async function listPendingAccountIds(db: Kysely<DB>, market?: Market): Promise<r
     .select("positions.account_id")
     .distinct()
     .where("positions.qty_pending", ">", 0)
-    .where("paper_accounts.kind", market === "us" ? "=" : "<>", "international")
+    .where("paper_accounts.kind", isInternationalMarket(market) ? "=" : "<>", "international")
     .execute();
   return rows.map((row) => row.account_id);
 }
@@ -89,6 +98,7 @@ export async function settleDueSecurities(
       accountId,
       tradingDate: input.tradingDate,
       now: input.now,
+      ...(input.market === undefined ? {} : { market: input.market }),
     });
     if (posted) {
       journalsPosted += 1;

@@ -1,13 +1,20 @@
-import type { OrderSide, OrderStatus } from "@gemtrade/contracts";
+import type { InternationalMarket, OrderSide, OrderStatus } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   type BarFeed,
   type BarInput,
+  type FillInput,
+  type FillOutcome,
   internationalPolicy,
+  intlMarketPolicyFor,
+  type IntlRuleMarket,
   isEligibleBar,
   isUnseenEligibleBar,
   type MatchBar,
   matchInternationalOrder,
+  matchOrderInBand,
+  type PendingUsOrder,
+  type PriceBand,
   type RuleSet,
   usBarEnd,
 } from "@gemtrade/trading-core";
@@ -32,6 +39,12 @@ export interface InternationalFillTxInput {
   readonly rules: RuleSet;
   readonly bar: BarInput;
   readonly feed: BarFeed;
+  /** Absent means `us` (S15 callers). */
+  readonly market?: InternationalMarket;
+  /** instruments.ftt: Paris buys pay the FTT (BR-181). */
+  readonly ftt?: boolean;
+  /** TSE daily band of the order's trading date (BR-186); null on markets without limits. */
+  readonly band?: PriceBand | null;
 }
 
 function toMatchBar(input: Pick<InternationalFillTxInput, "bar" | "feed">): MatchBar {
@@ -45,44 +58,74 @@ function toMatchBar(input: Pick<InternationalFillTxInput, "bar" | "feed">): Matc
   };
 }
 
-function matchUsOrderOnBar(order: OrderRow, input: { readonly bar: MatchBar; readonly rules: RuleSet }) {
+function pendingOrderOf(order: OrderRow): PendingUsOrder | null {
   if (order.type !== "LO" && order.type !== "MKT") return null;
-  return matchInternationalOrder(
-    {
-      side: order.side as OrderSide,
-      type: order.type,
-      quantity: order.qty,
-      filledQuantity: order.filled_qty,
-      limitPrice: order.limit_price,
-      placedAt: order.placed_at,
-      matchedThrough: order.matched_through,
-    },
-    input.bar,
-    input.rules.us,
-  );
+  return {
+    side: order.side as OrderSide,
+    type: order.type,
+    quantity: order.qty,
+    filledQuantity: order.filled_qty,
+    limitPrice: order.limit_price,
+    placedAt: order.placed_at,
+    matchedThrough: order.matched_through,
+  };
 }
 
-async function applyMatchedUsFill(
+function matchOrderForMarket(
+  order: OrderRow,
+  input: { readonly bar: MatchBar; readonly rules: RuleSet; readonly market: IntlRuleMarket | null; readonly band: PriceBand | null },
+) {
+  const pending = pendingOrderOf(order);
+  if (pending === null) return null;
+  if (input.market === null) return matchInternationalOrder(pending, input.bar, input.rules.us);
+  const context = { rules: input.rules.intl[input.market].rules };
+  return matchOrderInBand(pending, input.bar, input.band === null ? context : { ...context, band: input.band });
+}
+
+interface MarketFillRules {
+  readonly settlementDays: number;
+  readonly fillPostings: (input: Omit<FillInput<unknown>, "fees" | "lotSize">) => FillOutcome;
+}
+
+/** Fees, lot size, settlement days and wallet of the order's market (US keeps the S15 policy). */
+function marketFillRules(input: { readonly rules: RuleSet; readonly market: IntlRuleMarket | null; readonly ftt: boolean }): MarketFillRules {
+  const { rules, market } = input;
+  if (market === null) {
+    return {
+      settlementDays: rules.us.settlementDays,
+      fillPostings: (fill) => internationalPolicy.fillPostings({ ...fill, fees: rules.usFees, lotSize: rules.us.lotSize }),
+    };
+  }
+  const policy = intlMarketPolicyFor({ market, ftt: input.ftt });
+  const marketRules = rules.intl[market];
+  return {
+    settlementDays: marketRules.rules.settlementDays,
+    fillPostings: (fill) => policy.fillPostings({ ...fill, fees: marketRules.fees, lotSize: marketRules.rules.lotSize }),
+  };
+}
+
+async function applyMatchedFill(
   trx: Transaction<DB>,
   input: {
     readonly userId: string | null;
     readonly order: OrderRow;
     readonly matched: { readonly quantity: number; readonly price: number };
     readonly barStartMs: number;
-    readonly rules: RuleSet;
+    readonly market: InternationalMarket;
+    readonly fillRules: MarketFillRules;
     readonly now: Date;
   },
 ): Promise<FillTxOutcome> {
-  const { order, matched, rules, now } = input;
+  const { order, matched, fillRules, now } = input;
   const availableOn =
     order.side === "buy"
       ? await loadSettlementDate(trx, {
           tradeDate: order.trading_date,
-          days: rules.us.settlementDays,
-          market: "us",
+          days: fillRules.settlementDays,
+          market: input.market,
         })
       : order.trading_date;
-  const outcome = internationalPolicy.fillPostings({
+  const outcome = fillRules.fillPostings({
     accountId: order.account_id,
     symbol: order.symbol,
     side: order.side as OrderSide,
@@ -93,8 +136,6 @@ async function applyMatchedUsFill(
       holdPrice: order.hold_price,
       heldCashRemaining: order.held_cash_remaining,
     },
-    fees: rules.usFees,
-    lotSize: rules.us.lotSize,
     availableOn,
   });
   const draft = { barStartMs: input.barStartMs, quantity: matched.quantity, price: matched.price };
@@ -120,7 +161,7 @@ export async function commitInternationalFillTransaction(
     if (account.kind !== "international") {
       deps.log.warn(
         { accountId: input.accountId, orderId: input.orderId, kind: account.kind },
-        "unexpected non-international account on US order",
+        "unexpected non-international account on an international order",
       );
       return { result: "closed", ...EMPTY_FILL_META };
     }
@@ -135,14 +176,17 @@ export async function commitInternationalFillTransaction(
       return { result: isEligibleBar(order.placed_at, bar) ? "duplicate" : "no_match", ...EMPTY_FILL_META };
     }
     await advanceOrderMatchedThrough(trx, { orderId: order.id, matchedThrough: usBarEnd(bar) });
-    const matched = matchUsOrderOnBar(order, { bar, rules: input.rules });
+    const market = input.market ?? "us";
+    const ruleMarket = market === "us" ? null : market;
+    const matched = matchOrderForMarket(order, { bar, rules: input.rules, market: ruleMarket, band: input.band ?? null });
     if (matched === null) return { result: "no_match", ...EMPTY_FILL_META };
-    return applyMatchedUsFill(trx, {
+    return applyMatchedFill(trx, {
       userId: account.userId,
       order,
       matched,
       barStartMs: input.bar.startMs,
-      rules: input.rules,
+      market,
+      fillRules: marketFillRules({ rules: input.rules, market: ruleMarket, ftt: input.ftt ?? false }),
       now,
     });
   });
