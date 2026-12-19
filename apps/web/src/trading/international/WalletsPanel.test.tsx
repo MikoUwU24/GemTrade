@@ -20,6 +20,10 @@ const NAV_USD_CENTS = 10_200_000;
 const AAPL_AVG_COST = 20_000;
 const AAPL_LAST_PX = 21_500;
 const BRK_LOST_PX = 46_000;
+const VOD_QTY = 3;
+const VOD_AVG_COST_PENCE = 1_240;
+const VOD_PX = 123_450; // 1 234,50 GBX in hundredths of a penny
+const VOD_VALUE_PENCE = 3_703; // floor(3 x 123 450 / 100)
 
 const SAMPLE_DETAIL: InternationalAccountDetail = {
   kind: "international",
@@ -99,7 +103,7 @@ function makeQuote(symbol: string, px: number, freshness: QuoteWithFreshness["fr
 function renderPanel(detail: InternationalAccountDetail, quotes: readonly QuoteWithFreshness[], onOpenFx = vi.fn()) {
   const store = createMarketStore();
   const fake = createFakeClient([
-    route("GET", `/quotes?symbols=${encodeURIComponent("AAPL.US,BRK.B.US")}`, () => ({
+    route("GET", `/quotes?symbols=${encodeURIComponent(detail.positions.map((position) => position.symbol).join(","))}`, () => ({
       quotes,
       session: "CONT",
     })),
@@ -151,5 +155,21 @@ describe("WalletsPanel", () => {
     expect(screen.getByText(/^Trễ.* · giá lúc /)).toBeTruthy();
     expect(screen.getByText("Mất dữ liệu")).toBeTruthy();
     expect(screen.queryByText(moneyText(BRK_LOST_PX, "USD"))).toBeNull();
+  });
+
+  it("prices an LSE position in GBX and values it in pence of the GBP wallet (D3)", async () => {
+    const vodDetail: InternationalAccountDetail = {
+      ...SAMPLE_DETAIL,
+      positions: [
+        { ...SAMPLE_DETAIL.positions[0]!, symbol: "VOD.L", available: VOD_QTY, avgCost: VOD_AVG_COST_PENCE },
+      ],
+    };
+    renderPanel(vodDetail, [makeQuote("VOD.L", VOD_PX, { class: "delayed", asOf: "2030-01-07T14:30:00.000Z" })]);
+
+    await waitFor(() => expect(screen.getByText(/1\.234,50\sGBX/u)).toBeTruthy());
+    expect(screen.getByText("VOD")).toBeTruthy();
+    expect(screen.getByText(moneyText(VOD_AVG_COST_PENCE, "GBP"))).toBeTruthy();
+    expect(screen.getByText(moneyText(VOD_VALUE_PENCE, "GBP"))).toBeTruthy();
+    expect(screen.getByText(/giờ sàn/u)).toBeTruthy();
   });
 });

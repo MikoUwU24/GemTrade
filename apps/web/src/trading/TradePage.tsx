@@ -7,12 +7,12 @@ import {
   type Order,
   type OrderSide,
   type TradingInfo,
-  splitMarketSymbol,
 } from "@gemtrade/contracts";
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../api/client";
 import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
+import { internationalMarketOf } from "../international/market-display";
 import { SourceAttribution } from "../international/SourceAttribution";
 import { useMySeasons } from "../pages/seasons/use-seasons";
 import { useQuote } from "../realtime/use-quote";
@@ -415,9 +415,9 @@ function useAccountSelection(kind: AccountKind) {
   return { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod };
 }
 
-/** The account kind whose ticket trades `symbol`: US symbols go to the international account (D1). */
+/** The account kind whose ticket trades `symbol`: every international symbol goes to the international account (D1). */
 function accountKindForSymbol(symbol: string | undefined): AccountKind {
-  return symbol !== undefined && splitMarketSymbol(symbol).market === "us" ? "international" : "base";
+  return symbol !== undefined && internationalMarketOf(symbol) !== undefined ? "international" : "base";
 }
 
 /**

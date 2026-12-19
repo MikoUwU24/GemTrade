@@ -450,6 +450,49 @@ describe("US symbol header, freshness, and chart (F-31, BR-196)", () => {
   });
 });
 
+const VOD_DETAIL: InstrumentDetail = {
+  symbol: "VOD.L",
+  exchange: "LSE",
+  name: "Vodafone Group",
+  kind: "stock",
+  priceScale: 2,
+  liveSymbol: "VOD.L",
+  market: "lse",
+  currency: "GBP",
+  priceClass: "delayed",
+};
+
+const VOD_PENCE = 123_450; // 1 234,50 GBX in hundredths of a penny
+
+const VOD_QUOTE: QuotesResponse = {
+  quotes: [
+    {
+      ...AAPL_DELAYED_QUOTE.quotes[0]!,
+      sym: "VOD.L",
+      px: VOD_PENCE,
+      freshness: { class: "delayed", asOf: "2026-06-15T15:30:00Z" },
+    },
+  ],
+  session: "CLOSED",
+  priceScales: { "VOD.L": 2 },
+};
+
+describe("EU/JP symbol header, freshness and chart (F-31, BR-196)", () => {
+  it("renders VOD · LSE, the price in GBX, the exchange-time freshness and the London clock on the chart", async () => {
+    const { client } = createUsFakeClient({ detail: VOD_DETAIL, quotesResponse: VOD_QUOTE });
+    const { recorder } = renderAt("/symbol/VOD.L", client);
+
+    await waitFor(() => expect(lastCandles(recorder)).toHaveLength(DAILY_BARS));
+    expect(await screen.findByRole("heading", { name: /VOD · LSE/ })).toBeTruthy();
+    expect(screen.getByText("Dữ liệu: Yahoo Finance")).toBeTruthy();
+    expect(screen.getByText("Trễ · giá lúc 16:30 (giờ sàn)")).toBeTruthy();
+    expect(screen.getByText(/1\.234,50\sGBX/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Tạo cảnh báo" })).toBeNull();
+    expect(screen.getByLabelText("Chú giải").textContent).toContain("Giờ London (LSE)");
+    expect(recorder.timeZones.at(-1)).toBe(MARKET_TIME_ZONE.lse);
+  });
+});
+
 describe("US symbol timeframes by priceClass (BR-197)", () => {
   it("hides 1m/5m in TimeframeToggle and clamps ?tf=1m to 15m before querying useBars on delayed US symbols", async () => {
     const { client, getBars } = createUsFakeClient({ detail: AAPL_DELAYED_DETAIL, quotesResponse: AAPL_DELAYED_QUOTE });

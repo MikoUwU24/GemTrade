@@ -1,11 +1,19 @@
-import { MARKET_CURRENCY, MAX_WATCHLISTS, splitMarketSymbol, type Watchlist, type WatchlistItem } from "@gemtrade/contracts";
+import {
+  type InternationalMarket,
+  isInternationalMarket,
+  MARKET_CURRENCY,
+  MAX_WATCHLISTS,
+  splitMarketSymbol,
+  type Watchlist,
+  type WatchlistItem,
+} from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatMoney } from "../format/money";
 import { FreshnessBadge, FreshPrice } from "../international/FreshnessBadge";
+import { createInternationalPriceFormatter } from "../international/market-display";
 import { SourceAttribution } from "../international/SourceAttribution";
 import { createScaledPriceFormatter } from "../lib/format-number";
 import { useSeedQuotes } from "../market/use-seed-quotes";
@@ -26,7 +34,6 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
   const market = item.market ?? splitMarketSymbol(item.symbol).market;
   const currency = item.currency ?? MARKET_CURRENCY[market];
   const freshness = quote?.freshness ?? item.freshness;
-  const formatUsPrice = useCallback((value: number) => formatMoney(value, currency), [currency]);
   const handleRemove = useCallback(
     () =>
       saveList({
@@ -51,11 +58,11 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
         {!item.tradable && <span className="text-xs text-muted-foreground">Không còn giao dịch</span>}
       </div>
       <div className="flex items-center gap-1.5 tabular-nums">
-        {market === "us" && quote && (
+        {isInternationalMarket(market) && quote && (
           <FreshPrice
             price={quote.px > 0 ? quote.px : null}
             freshness={freshness}
-            formatPrice={formatUsPrice}
+            formatPrice={createInternationalPriceFormatter(market)}
             className="text-xs font-medium"
           />
         )}
@@ -131,10 +138,14 @@ interface WatchlistPanelProperties {
   readonly onSelect: (id: string) => void;
 }
 
+function watchedInternationalMarkets(watchlist: Watchlist | undefined): readonly InternationalMarket[] {
+  const markets = (watchlist?.items ?? []).map((item) => item.market ?? splitMarketSymbol(item.symbol).market);
+  return [...new Set(markets.filter((market) => isInternationalMarket(market)))];
+}
+
 export function WatchlistPanel({ watchlists, active, onSelect }: WatchlistPanelProperties) {
   const handleSelect = useCallback((event: ChangeEvent<HTMLSelectElement>) => onSelect(event.target.value), [onSelect]);
-  const hasInternational =
-    active?.items.some((item) => (item.market ?? splitMarketSymbol(item.symbol).market) === "us") ?? false;
+  const internationalMarkets = watchedInternationalMarkets(active);
   return (
     <section aria-label="Danh sách theo dõi" className="flex flex-col gap-3">
       {active && (
@@ -152,7 +163,7 @@ export function WatchlistPanel({ watchlists, active, onSelect }: WatchlistPanelP
             ))}
           </select>
           <WatchlistItems watchlist={active} />
-          {hasInternational && <SourceAttribution />}
+          {internationalMarkets.length > 0 && <SourceAttribution markets={internationalMarkets} />}
         </>
       )}
       <NewWatchlistForm isAtLimit={watchlists.length >= MAX_WATCHLISTS} onCreated={onSelect} />

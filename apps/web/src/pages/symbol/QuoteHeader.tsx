@@ -1,7 +1,7 @@
-import type { Currency, Market, QuoteWithFreshness } from "@gemtrade/contracts";
+import { type InternationalMarket, isInternationalMarket, type Market, type QuoteWithFreshness } from "@gemtrade/contracts";
 import { useMemo } from "react";
-import { formatMoney } from "../../format/money";
 import { canRenderFreshPrice, FreshnessBadge, FreshPrice } from "../../international/FreshnessBadge";
+import { createInternationalPriceFormatter } from "../../international/market-display";
 import { createScaledPriceFormatter, formatNumber } from "../../lib/format-number";
 import { quoteTexts } from "../../market/format-quote";
 import { LimitScale } from "../../market/LimitScale";
@@ -11,7 +11,6 @@ interface QuoteHeaderProperties {
   readonly quote: QuoteWithFreshness;
   readonly priceScale: number;
   readonly market?: Market | undefined;
-  readonly currency?: Currency | undefined;
 }
 
 function statRows(
@@ -42,17 +41,17 @@ function StatList({ rows }: { readonly rows: readonly (readonly [string, string]
   );
 }
 
-function UsQuoteHeader({
+function InternationalQuoteHeader({
   quote,
   priceScale,
-  currency,
+  market,
 }: {
   readonly quote: QuoteWithFreshness;
   readonly priceScale: number;
-  readonly currency: Currency;
+  readonly market: InternationalMarket;
 }) {
   const fresh = canRenderFreshPrice(quote.freshness);
-  const formatPrice = useMemo(() => (value: number) => formatMoney(value, currency), [currency]);
+  const formatPrice = useMemo(() => createInternationalPriceFormatter(market), [market]);
   const texts = quoteTexts(quote, priceScale);
   const colorClass = fresh && quote.px > 0 ? priceColorClass(priceColor(quote.px, quote)) : "";
   const price = quote.px > 0 ? quote.px : null;
@@ -73,16 +72,16 @@ function UsQuoteHeader({
             </span>
           )}
         </p>
-        <FreshnessBadge freshness={quote.freshness} market="us" />
+        <FreshnessBadge freshness={quote.freshness} market={market} />
       </div>
       <StatList rows={statRows(quote, priceScale, fresh)} />
     </>
   );
 }
 
-export function QuoteHeader({ quote, priceScale, market, currency }: QuoteHeaderProperties) {
-  if (market === "us") {
-    return <UsQuoteHeader quote={quote} priceScale={priceScale} currency={currency ?? "USD"} />;
+export function QuoteHeader({ quote, priceScale, market = "vn" }: QuoteHeaderProperties) {
+  if (isInternationalMarket(market)) {
+    return <InternationalQuoteHeader quote={quote} priceScale={priceScale} market={market} />;
   }
   const texts = quoteTexts(quote, priceScale);
   const colorClass = priceColorClass(priceColor(quote.px, quote));

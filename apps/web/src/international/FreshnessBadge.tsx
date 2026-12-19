@@ -1,24 +1,16 @@
 import {
-  INTERNATIONAL_MARKETS,
-  isInternationalMarket,
   MARKET_TIME_ZONE,
   type Freshness,
   type FreshnessClass,
   type Market,
 } from "@gemtrade/contracts";
 import { cn } from "@/lib/utils";
+import { marketZoneLabel } from "./market-display";
 
 const LOCALE = "vi-VN";
 const MS_PER_MINUTE = 60_000;
 // Past an hour (closed market, weekend) a minute count stops helping; the clock time says enough.
 const MAX_DELAY_MINUTES_SHOWN = 60;
-
-function marketZoneLabel(market: Market): string {
-  if (!isInternationalMarket(market)) {
-    return "VN";
-  }
-  return market === "us" ? "ET" : INTERNATIONAL_MARKETS[market].timeZone;
-}
 
 const BADGE_TONE_CLASS: Readonly<Record<FreshnessClass, string>> = {
   realtime: "bg-up/15 text-up",

@@ -9,4 +9,10 @@ describe("SourceAttribution", () => {
     render(<SourceAttribution />);
     expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();
   });
+
+  it("credits each distinct source once for the markets on screen", () => {
+    render(<SourceAttribution markets={["xetra", "lse", "tse"]} />);
+    expect(screen.getAllByText("Dữ liệu: Yahoo Finance")).toHaveLength(1);
+    expect(screen.queryByText(/Alpaca/u)).toBeNull();
+  });
 });
