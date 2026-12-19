@@ -1,5 +1,8 @@
 import {
+  INTERNATIONAL_MARKET_IDS,
+  INTERNATIONAL_MARKETS,
   MARKET_TIME_ZONE,
+  marketOfExchange,
   QUOTES_SYMBOLS_MAX,
   quoteSchema,
   sessionPhaseSchema,
@@ -106,28 +109,32 @@ async function resolveWatchlistSymbols(
   return items.map((item) => item.symbol);
 }
 
-const US_GROUP_CODES = new Set(["US_UNIVERSE", "US_REALTIME"]);
-const US_EXCHANGES = new Set(["NYSE", "NASDAQ"]);
+/** Universe groups of every international market, plus the US live basket (BR-172). */
+const INTERNATIONAL_GROUP_CODES = new Set([
+  ...INTERNATIONAL_MARKET_IDS.map((market) => INTERNATIONAL_MARKETS[market].universeGroup),
+  "US_REALTIME",
+]);
 
-async function resolveUsGroupSymbols(db: Kysely<DB>, group: string): Promise<string[] | undefined> {
-  if (US_GROUP_CODES.has(group)) {
+async function resolveInternationalGroupSymbols(db: Kysely<DB>, group: string): Promise<string[] | undefined> {
+  if (INTERNATIONAL_GROUP_CODES.has(group)) {
     const rows = await db
       .selectFrom("instrument_groups")
       .innerJoin("instruments", "instruments.symbol", "instrument_groups.symbol")
       .select("instrument_groups.symbol as symbol")
       .where("instrument_groups.code", "=", group)
-      .where("instruments.market", "=", "us")
+      .where("instruments.market", "!=", "vn")
       .where("instruments.status", "=", "listed")
       .orderBy("instrument_groups.symbol")
       .limit(QUOTES_SYMBOLS_MAX)
       .execute();
     return rows.map((row) => row.symbol);
   }
-  if (US_EXCHANGES.has(group)) {
+  const market = marketOfExchange(group);
+  if (market !== null) {
     const rows = await db
       .selectFrom("instruments")
       .select("symbol")
-      .where("market", "=", "us")
+      .where("market", "=", market)
       .where("exchange", "=", group)
       .where("kind", "in", ["stock", "etf"])
       .where("status", "=", "listed")
@@ -147,8 +154,8 @@ export async function resolveGroupSymbols(
   if (group.startsWith(WATCHLIST_PREFIX)) {
     return resolveWatchlistSymbols(db, group.slice(WATCHLIST_PREFIX.length), userId);
   }
-  const usSymbols = await resolveUsGroupSymbols(db, group);
-  if (usSymbols !== undefined) return usSymbols;
+  const internationalSymbols = await resolveInternationalGroupSymbols(db, group);
+  if (internationalSymbols !== undefined) return internationalSymbols;
   if (group === "VN30") {
     const rows = await db
       .selectFrom("instrument_groups")
@@ -238,7 +245,8 @@ interface FallbackRow {
 }
 
 function bandPctFor(row: { readonly kind: string; readonly exchange: string }): number {
-  if (row.kind === "index" || US_EXCHANGES.has(row.exchange)) return 0;
+  // International markets publish no VN-style band; the TSE limit lives in the order rules (D9).
+  if (row.kind === "index" || marketOfExchange(row.exchange) !== null) return 0;
   if (row.kind === "cw" || row.kind === "future") return HOSE_BAND_PCT;
   return EXCHANGE_BAND_PCT[row.exchange] ?? HOSE_BAND_PCT;
 }

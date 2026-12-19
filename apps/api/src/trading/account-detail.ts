@@ -2,7 +2,10 @@ import {
   type AccountDetail,
   type InstrumentKind,
   type InstrumentStatus,
+  INTERNATIONAL_MARKET_IDS,
+  type InternationalMarket,
   MARKET_TIME_ZONE,
+  type MarketStatusValue,
   type Position,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -19,7 +22,7 @@ import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
-import { readUsMarketStatus } from "../market/freshness.js";
+import { readMarketStatus } from "../market/freshness.js";
 import { computeInternationalNavUsdCents } from "./international-account.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 
@@ -131,10 +134,10 @@ async function loadInternationalDetail(
   account: LockedAccount,
 ): Promise<AccountDetail> {
   const tradingDate = tradingDateOf(deps.now, MARKET_TIME_ZONE.us);
-  const [wallets, positions, marketStatus] = await Promise.all([
+  const [wallets, positions, marketStatuses] = await Promise.all([
     readWallets(deps.db, account.id),
     loadEquityPositions({ db: deps.db, tradingDate, preferLatestPrices: true }, account.id),
-    readUsMarketStatus(deps, deps.now),
+    readAllMarketStatuses(deps),
   ]);
   const navUsdCents = await computeInternationalNavUsdCents(
     { db: deps.db, log: deps.log },
@@ -149,8 +152,16 @@ async function loadInternationalDetail(
     wallets,
     navUsdCents,
     positions,
-    marketStatus,
+    marketStatus: marketStatuses.us,
+    marketStatuses,
   };
+}
+
+async function readAllMarketStatuses(deps: Parameters<typeof readMarketStatus>[0] & { readonly now: Date }) {
+  const statuses = await Promise.all(
+    INTERNATIONAL_MARKET_IDS.map(async (market) => [market, await readMarketStatus(deps, { market, now: deps.now })] as const),
+  );
+  return Object.fromEntries(statuses) as Record<InternationalMarket, MarketStatusValue>;
 }
 
 async function loadDerivativesDetail(

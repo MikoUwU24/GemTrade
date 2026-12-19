@@ -118,7 +118,3 @@ export async function readMarketStatus(
     at: now,
   });
 }
-
-export async function readUsMarketStatus(deps: MarketStatusDeps, now: Date): Promise<MarketStatusValue> {
-  return readMarketStatus(deps, { market: "us", now });
-}

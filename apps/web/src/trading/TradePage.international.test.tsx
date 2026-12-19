@@ -79,6 +79,7 @@ const INTL_DETAIL: InternationalAccountDetail = {
   navUsdCents: INITIAL_USD_CENTS,
   positions: [],
   marketStatus: "open",
+  marketStatuses: { us: "open", xetra: "open", lse: "open", paris: "open", tse: "open" },
 };
 
 const FPT_INFO: TradingInfo = {

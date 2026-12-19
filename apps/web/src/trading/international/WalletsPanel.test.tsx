@@ -61,6 +61,7 @@ const SAMPLE_DETAIL: InternationalAccountDetail = {
     },
   ],
   marketStatus: "open",
+  marketStatuses: { us: "open", xetra: "open", lse: "open", paris: "open", tse: "open" },
 };
 
 const FAKE_WS = {

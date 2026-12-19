@@ -1,6 +1,7 @@
 import {
   INTRADAY_TIMEFRAMES,
   currencySchema,
+  isInternationalMarket,
   marketSchema,
   type Bar,
   type Currency,
@@ -99,7 +100,21 @@ export async function findInstrument(
   };
 }
 
-export async function resolveUsPriceClass(db: Kysely<DB>, symbol: string): Promise<PriceClass> {
+/**
+ * Price class of an international symbol: only US symbols of the `US_REALTIME` basket stream live;
+ * every other US symbol and every XETRA/LSE/Paris/TSE symbol is a 15-minute delayed Yahoo feed.
+ * VN symbols have no price class.
+ */
+export async function resolvePriceClass(
+  db: Kysely<DB>,
+  input: { readonly symbol: string; readonly market: Market },
+): Promise<PriceClass | undefined> {
+  if (!isInternationalMarket(input.market)) return undefined;
+  if (input.market !== "us") return "delayed";
+  return resolveUsPriceClass(db, input.symbol);
+}
+
+async function resolveUsPriceClass(db: Kysely<DB>, symbol: string): Promise<PriceClass> {
   const row = await db
     .selectFrom("instrument_groups")
     .select("symbol")
@@ -153,7 +168,7 @@ export async function findInstrumentDetail(
   const resolved = await findInstrument(db, symbol, now);
   if (resolved === undefined) return undefined;
   const { actualSymbol, market, currency } = resolved;
-  const priceClass = market === "us" ? await resolveUsPriceClass(db, actualSymbol) : undefined;
+  const priceClass = await resolvePriceClass(db, { symbol: actualSymbol, market });
   const instrument: InstrumentDetail = {
     ...resolved.instrument,
     liveSymbol: actualSymbol,
@@ -328,7 +343,7 @@ async function loadDelayedIntradayBars(
     throw new ProblemError(
       HTTP_UNPROCESSABLE,
       "INSTRUMENT_MARKET_UNSUPPORTED",
-      `Delayed US instrument ${request.symbol} does not support ${request.tf} bars; use 15m or higher.`,
+      `Delayed instrument ${request.symbol} does not support ${request.tf} bars; use 15m or higher.`,
     );
   }
   return request.tf === "15m" ? loadDelayed15mBars(db, request) : loadDelayed1hBars(db, request);
@@ -337,7 +352,7 @@ async function loadDelayedIntradayBars(
 export async function loadBars(db: Kysely<DB>, request: BarsRequest): Promise<Bar[]> {
   const { tf, market, priceClass } = request;
   if (isIntradayTimeframe(tf)) {
-    if (market === "us" && priceClass === "delayed") {
+    if (market !== undefined && isInternationalMarket(market) && priceClass === "delayed") {
       return loadDelayedIntradayBars(db, { ...request, tf });
     }
     return loadIntradayBars(db, { ...request, tf });

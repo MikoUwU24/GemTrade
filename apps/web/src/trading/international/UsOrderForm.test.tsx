@@ -44,6 +44,7 @@ const BASE_DETAIL: InternationalAccountDetail = {
   navUsdCents: 10_000_000,
   positions: [],
   marketStatus: "open",
+  marketStatuses: { us: "open", xetra: "open", lse: "open", paris: "open", tse: "open" },
 };
 
 const DELAYED_QUOTE: QuoteWithFreshness = {

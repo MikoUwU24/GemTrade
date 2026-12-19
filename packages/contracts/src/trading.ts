@@ -222,7 +222,15 @@ export const internationalAccountDetailSchema = z.object({
   wallets: z.array(walletBalanceSchema),
   navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   positions: z.array(positionSchema),
+  /** US status, kept for S15 clients; `marketStatuses` carries every market (BR-176). */
   marketStatus: marketStatusValueSchema,
+  marketStatuses: z.object({
+    us: marketStatusValueSchema,
+    xetra: marketStatusValueSchema,
+    lse: marketStatusValueSchema,
+    paris: marketStatusValueSchema,
+    tse: marketStatusValueSchema,
+  }),
 });
 
 export const accountDetailSchema = z.discriminatedUnion("kind", [
