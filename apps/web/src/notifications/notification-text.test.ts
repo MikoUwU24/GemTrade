@@ -202,7 +202,9 @@ describe("formatNotification conditional and calendar types (F-26, F-27)", () =>
     expect(display.body).toContain("Lệnh đang chờ của bạn được giữ lại");
     expect(display.href).toBe("/trade");
   });
+});
 
+describe("formatNotification futures conditionals", () => {
   it("formats futures buy-side triggered and rejected conditionals with priceScale=1 and hợp đồng", () => {
     const triggered = formatNotification({
       type: "conditional_triggered",
