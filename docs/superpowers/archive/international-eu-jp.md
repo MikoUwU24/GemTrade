@@ -1,6 +1,6 @@
 # International Markets: XETRA, LSE, Euronext Paris, TSE (merged spec + plan)
 
-**Status:** Built on `feat/s16` (from `main` `f0bae8f`), 2026-12-19; local branch, not pushed. `F-31` stays 🟡: P9.2 (Europe and Japan) is done in code and tests, P9.3 (per-market competitions, `BR-199`) is not started, and **nothing here has been checked against a live Yahoo session** (see "Chưa kiểm"). Task 1 was implemented by Antigravity, Tasks 2–21 by Claude Code inline (executing-plans). The sprint demo (exchange USD → JPY, buy 100 `7203.T`, a bar that starts before the order never fills) runs on a recorded Tokyo session replay (`apps/web/e2e/international-tse.spec.ts`). Verify names against `packages/contracts/src/markets.ts`, `packages/trading-core/src/{international-market-policy,international-money,international-session,tse-limits}.ts`, `data/src/gemtrade_data/international/` and `apps/web/src/trading/international/` before relying on this doc.
+**Status:** Built on `feat/s16` (from `main` `f0bae8f`), 2026-12-19; PR against `main` opened 2026-12-20. `F-31` stays 🟡: P9.2 (Europe and Japan) is done in code and tests, P9.3 (per-market competitions, `BR-199`) is not started, and **nothing here has been checked against a live Yahoo session** (see "Chưa kiểm"). Task 1 was implemented by Antigravity, Tasks 2–21 by Claude Code inline (executing-plans). The sprint demo (exchange USD → JPY, buy 100 `7203.T`, a bar that starts before the order never fills) runs on a recorded Tokyo session replay (`apps/web/e2e/international-tse.spec.ts`). Verify names against `packages/contracts/src/markets.ts`, `packages/trading-core/src/{international-market-policy,international-money,international-session,tse-limits}.ts`, `data/src/gemtrade_data/international/` and `apps/web/src/trading/international/` before relying on this doc.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-19-s16-international-eu-jp-design.md` (owner rulings E1–E4, design rulings D1–D16, RED proofs RFE1–RFE10, cut order)
@@ -89,7 +89,8 @@ Non-goals held: news `eu`/`jp` (E4), realtime prices for any EU/JP symbol, aucti
 | Check | State |
 |---|---|
 | Yahoo 15-minute bar delay per market (XETRA, LSE, Paris, TSE) | chưa kiểm |
-| Yahoo `GBp` payloads for LSE stocks and dividends | chưa kiểm (fixtures only) |
+| Yahoo daily bars and events, all four markets | **checked 2026-12-20** on a local run (`sync-international-daily`, real Yahoo): XETRA 41/41, Paris 40/41, LSE 98/101, TSE 226/226; bars to 2026-12-18. The unit guard rejected `CPG.L`, `IHG.L` (Yahoo quotes them in USD), `MTLN.L` (EUR) and `MT.PA` (no currency): those four have no prices until the owner drops them from the baskets or a per-symbol quote currency is supported |
+| Yahoo `GBp` payloads for LSE stocks and dividends | GBp confirmed for 98 LSE stocks (run above); LSE dividends in GBp not yet seen live |
 | TSE tick and price-limit tables vs the JPX pages (E2) | ⚠ chưa kiểm |
 | Paris FTT exempt list (E3) | ⚠ chưa kiểm |
 | Basket CSVs vs current constituents (Nikkei rows) | ⚠ chưa kiểm |

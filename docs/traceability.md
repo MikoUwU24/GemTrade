@@ -235,7 +235,7 @@ Viết tắt archive: `OP` = [operations](superpowers/archive/operations.md) · 
 
 **S16 — thị trường quốc tế, XETRA/LSE/Paris/TSE** (`IEJ`)
 - Chủ dự án đối chiếu trước merge: bảng bước giá và biên độ ngày TSE với trang JPX (E2), danh sách miễn FTT Paris (AIR, MT, ERF, ENX, STLAP, STMPA đang `ftt=false`), các dòng rổ Nikkei 225 không thấy nguyên văn.
-- Kiểm trên phiên live (chưa kiểm): độ trễ nến Yahoo 15 phút từng thị trường, payload `GBp` của LSE (nến và cổ tức).
+- Đã kiểm nến ngày Yahoo thật ngày 2026-12-20 (XETRA 41/41, Paris 40/41, LSE 98/101, TSE 226/226). Bộ chặn đơn vị loại `CPG.L`, `IHG.L` (Yahoo báo USD), `MTLN.L` (EUR), `MT.PA` (không có đồng tiền): bỏ khỏi rổ hoặc hỗ trợ đồng tiền báo giá theo mã. Chưa kiểm: độ trễ nến 15 phút trong phiên, cổ tức LSE bằng GBp.
 - Tin tức `eu`/`jp` (E4) và kịch bản suy giảm trong E2E (cut order 3) chưa làm.
 
 **S14 — khối ngoại, cơ bản, blog** (`BF`)
