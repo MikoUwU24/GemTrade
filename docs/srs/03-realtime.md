@@ -152,6 +152,7 @@ Ghi file: `{bronze}/{src}/ticks/dt={ngày VN}/{id đầu}-{id cuối}.parquet` (
 | `market:us:status` | string | `us-ingestor` (`Freshness.market_status`) | api (`ORDER_MARKET_DEGRADED`, `marketStatus` của tài khoản), worker | `open`, `closed`, `degraded` (≥ 30 phút không cập nhật trong phiên, BR-176); đổi trạng thái phát `source_switch` (`alpaca` ↔ `degraded`) lên `sys:session:us` và `sys:state:us` |
 | `sys:state:us` | hash | `us-ingestor` (`MarketSysBus(valkey, "us")`) | (chưa có) | `source` (`alpaca`/`degraded`), `source_ts`; tách khỏi `sys:state` của VN (R8) |
 | `sys:session:us` | pub/sub | `us-ingestor` (`MarketSysBus`) | (chưa có) | `SourceSwitchEvent` của thị trường Mỹ; không phát lên `sys:session` nên client WS VN không nhận |
+| `market:{m}:status`, `market:{m}:last_ok`, `sys:state:{m}`, `sys:session:{m}` (`m` = `xetra`, `lse`, `paris`, `tse`) | như các khoá `us` | `intl-ingestor` | api (`readMarketStatus`, `marketStatuses` của tài khoản, `ORDER_MARKET_DEGRADED`), worker (`notifyMarketDegraded`) | Cùng nghĩa với khoá `us`; giờ nghỉ trưa TSE tính là đóng cửa; chỉ thị trường bị ảnh hưởng chuyển `degraded` |
 | `md:bars:15m` | stream | `us-ingestor` (`DelayedBarBus`) | worker (group `matcher15`) | Nến 15 phút trễ của mã Mỹ (feed `sip`), `MAXLEN ~ 1.000.000` (`BARS_15M_STREAM_MAXLEN`); cùng dạng trường với `md:bars:1m` |
 | `bar15:{sym}` | pub/sub | `us-ingestor` | (chưa có consumer ở gateway/web) | `BarEvent` 15 phút của mã Mỹ trễ; kênh được `CHANNEL_PATTERN` cho phép |
 | `user:{userId}` | pub/sub | api (watchlist, trading), worker, processor | api `/ws` | `watchlist_changed`, `order_changed`, `fx_order_changed` (worker vòng đổi tiền, sau commit), `notification` |
@@ -185,6 +186,15 @@ File replay cần cột `v, src, sym, ts, px, vol, side` (`REQUIRED_COLUMNS`). R
   - `archiver`: **+2,83 MiB/h** (dao động 152,9–171,5 MiB theo chu kỳ xả 50.000 dòng).
   - `valkey`: phẳng quanh **234,6 MiB** dưới trần 256 MiB (`noeviction`, 0 OOM) khi `md:ticks` và `md:bars:1m` chạm `MAXLEN`.
 - Cả ba tiến trình Python đều đạt ngưỡng `< 5 MiB/h`; với VPS chạy nhiều ngày liên tục nên đặt `valkey` `maxmemory >= 512mb` để có dư địa khi cả hai stream đầy.
+
+## 8a. XETRA, LSE, Paris, TSE: `ingest-intl` (F-31, P9.2)
+
+Một tiến trình `gemtrade-data ingest-intl [--markets xetra,lse,paris,tse]` (Compose `intl-ingestor`, profile `realtime`, `international/intl_ingest.py`), mỗi thị trường một vòng lặp; `ingest-us` không đổi.
+
+- **Nguồn**: Yahoo chart API, nến 15 phút, một request mỗi mã, cách nhau 1 s (`YahooDelayedSource`, `international/yahoo_delayed_source.py`); dùng lại `poll_delayed`/`backfill_delayed_session` nên nến chỉ lưu khi đủ 15 phút tuổi và không sau `closes_at`, poll tới `closes_at + 30 phút`. Lô Yahoo thiếu nến của một phần mã ném `PartialBarsError` mang các nến đã có; mã thiếu bị tính một lượt lỗi. Mã LSE phải có `currency = GBp`.
+- **Phiên**: `trading_calendar` của thị trường; nến bắt đầu trong `[break_starts_at, break_ends_at)` (nghỉ trưa TSE 02:30–03:30 UTC) bị bỏ.
+- **Ghi**: `ohlcv_15m_delayed`, `md:bars:15m`, `bar15:{sym}`, `quote:{sym}`, `latest_prices`, `fresh:{sym}`; khoá thị trường như mục 6.
+- Mã EU/JP luôn `delayed`; `/bars` `1m`/`5m` trả `422`.
 
 ## 8. Thị trường Mỹ: `ingest-us` (F-31, `international/`)
 
