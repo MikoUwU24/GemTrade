@@ -367,6 +367,10 @@ export interface InstrumentGroups {
 export interface Instruments {
   currency: Generated<string>;
   exchange: string;
+  /**
+   * Paris: buys pay the French financial transaction tax (E3, BR-179)
+   */
+  ftt: Generated<boolean>;
   kind: string;
   market: Generated<string>;
   name: string | null;
@@ -745,6 +749,8 @@ export interface TelegramLinks {
 }
 
 export interface TradingCalendar {
+  break_ends_at: Timestamp | null;
+  break_starts_at: Timestamp | null;
   closes_at: Timestamp | null;
   date: string;
   is_trading_day: boolean;

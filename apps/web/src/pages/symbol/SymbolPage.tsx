@@ -1,5 +1,6 @@
 import {
-  MARKET_CURRENCY,
+  INTERNATIONAL_MARKETS,
+  isInternationalMarket,
   MARKET_TIME_ZONE,
   splitMarketSymbol,
   type ChartLayout,
@@ -50,7 +51,6 @@ import { useSymbolShortcuts } from "./use-symbol-shortcuts";
 
 const STALE_DATA_NOTICE = "Không cập nhật được dữ liệu mới, đang hiển thị dữ liệu cũ.";
 const EMPTY_OVERLAY: OverlayDrawing = { lines: [], markers: [] };
-const US_DEFAULT_PRICE_SCALE = 2;
 
 function errorMessage(error: Error, symbol: string): string {
   const isUnknownSymbol = error instanceof ApiError && error.code === "INSTRUMENT_NOT_FOUND";
@@ -68,7 +68,7 @@ function SymbolHeader({ symbol, exchange, name, market }: SymbolHeaderProperties
   return (
     <div>
       <h1 className="ticker text-2xl">
-        {market === "us" ? (
+        {isInternationalMarket(market) ? (
           exchange ? formatSymbolExchange(symbol, exchange) : displaySymbolRoot(symbol)
         ) : (
           <>
@@ -91,8 +91,9 @@ interface SymbolSummaryProperties {
 
 function SymbolSummary({ symbol, market, instrument, quote }: SymbolSummaryProperties) {
   const tradeSearch = useMemo(() => ({ symbol }), [symbol]);
-  const showQuoteHeader = quote !== undefined && (market === "us" || quote.px > 0);
-  const defaultScale = market === "us" ? US_DEFAULT_PRICE_SCALE : 0;
+  const international = isInternationalMarket(market);
+  const showQuoteHeader = quote !== undefined && (international || quote.px > 0);
+  const defaultScale = international ? INTERNATIONAL_MARKETS[market].priceScale : 0;
   return (
     <header className="panel flex flex-wrap items-center gap-x-8 gap-y-3 px-4 py-3">
       <SymbolHeader symbol={symbol} exchange={instrument?.exchange} name={instrument?.name} market={market} />
@@ -101,11 +102,10 @@ function SymbolSummary({ symbol, market, instrument, quote }: SymbolSummaryPrope
           quote={quote}
           priceScale={instrument?.priceScale ?? defaultScale}
           market={market}
-          currency={instrument?.currency ?? MARKET_CURRENCY[market]}
         />
       )}
       <div className="ml-auto flex items-center gap-2">
-        {market !== "us" && (
+        {!international && (
           <Button asChild variant="outline">
             <Link to="/alerts" search={tradeSearch}>
               Tạo cảnh báo
@@ -131,7 +131,7 @@ function DepthPanel({
   readonly priceScale: number;
   readonly market: Market;
 }) {
-  const visibleQuote = market === "us" && !canRenderFreshPrice(quote?.freshness) ? undefined : quote;
+  const visibleQuote = isInternationalMarket(market) && !canRenderFreshPrice(quote?.freshness) ? undefined : quote;
   return (
     <section aria-label="Sổ lệnh" className="panel">
       <h2 className="border-b px-3 py-2 text-sm font-semibold">Sổ lệnh</h2>
@@ -301,7 +301,7 @@ function SymbolPageBody(props: SymbolPageBodyProperties) {
   return (
     <main className="flex flex-col gap-3 p-3">
       <SymbolSummary symbol={symbol} market={market} instrument={instrument} quote={quote} />
-      {market === "us" && <SourceAttribution />}
+      {isInternationalMarket(market) && <SourceAttribution markets={[market]} />}
       <InstrumentInfo detail={instrument} />
       {error && <p role="status" className="text-xs text-destructive">{STALE_DATA_NOTICE}</p>}
       <SymbolChartSection {...props} />
@@ -318,7 +318,7 @@ export function SymbolPage() {
   const timeZone = MARKET_TIME_ZONE[market];
   const route = useSymbolLayoutRoute(instrument?.priceClass === "delayed");
   const liveSymbol = instrument?.liveSymbol ?? "";
-  const waitingForUsPriceClass = market === "us" && !instrumentSettled && (routeTf === "1m" || routeTf === "5m");
+  const waitingForPriceClass = isInternationalMarket(market) && !instrumentSettled && (routeTf === "1m" || routeTf === "5m");
   const { priced, series, error } = useChartData({
     symbol: route.symbol,
     liveSymbol,
@@ -326,9 +326,9 @@ export function SymbolPage() {
     indicators: route.indicators,
     timeZone,
     priceClass: instrument?.priceClass,
-    enabled: !waitingForUsPriceClass,
+    enabled: !waitingForPriceClass,
   });
-  const comparison = useCompareBars(waitingForUsPriceClass ? [] : route.chartLayout.layout.compare, route.tf, barsLimit(route.indicators));
+  const comparison = useCompareBars(waitingForPriceClass ? [] : route.chartLayout.layout.compare, route.tf, barsLimit(route.indicators));
   useSeedQuotes(liveSymbol);
   const quote = useQuote(liveSymbol);
 

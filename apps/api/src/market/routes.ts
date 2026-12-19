@@ -25,7 +25,7 @@ import {
   findInstrumentDetail,
   isIntradayTimeframe,
   loadBars,
-  resolveUsPriceClass,
+  resolvePriceClass,
   searchInstruments,
 } from "./queries.js";
 import { loadQuotesSnapshot, loadSessionStatus, readLatestQuoteTimestamp, vnTradingDate } from "./quotes.js";
@@ -94,7 +94,7 @@ function registerBarsRoute(app: MarketApp, { db, clock }: MarketRoutesOptions): 
       const symbol = request.query.symbol.toUpperCase();
       const found = await findInstrument(db, symbol, clock());
       if (found === undefined) throw new InstrumentNotFound(symbol);
-      const priceClass = found.market === "us" ? await resolveUsPriceClass(db, found.actualSymbol) : undefined;
+      const priceClass = await resolvePriceClass(db, { symbol: found.actualSymbol, market: found.market });
       const bars = await loadBars(db, {
         symbol: found.actualSymbol,
         tf,

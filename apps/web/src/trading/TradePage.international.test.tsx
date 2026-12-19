@@ -79,6 +79,7 @@ const INTL_DETAIL: InternationalAccountDetail = {
   navUsdCents: INITIAL_USD_CENTS,
   positions: [],
   marketStatus: "open",
+  marketStatuses: { us: "open", xetra: "open", lse: "open", paris: "open", tse: "open" },
 };
 
 const FPT_INFO: TradingInfo = {
@@ -404,6 +405,49 @@ describe("TradePage opened from a US symbol (D1)", () => {
 
     const sellButton = await screen.findByRole("button", { name: "Bán" });
     expect(sellButton.getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+const TOYOTA_INFO: TradingInfo = {
+  ...AAPL_INFO,
+  symbol: "7203.T",
+  contractSymbol: "7203.T",
+  exchange: "TSE",
+  priceScale: 1,
+  lotSize: 100,
+  us: null,
+  international: {
+    market: "tse",
+    currency: "JPY",
+    priceDivisor: 10,
+    buyFeeBps: 10,
+    sellFeeBps: 10,
+    buyTaxBps: 0,
+    mktHoldBps: 0,
+    refPrice: 28_340,
+    band: { ceiling: 33_300, floor: 23_340 },
+  },
+};
+
+describe("TradePage opened from a TSE symbol (D1, F-31)", () => {
+  it("opens the Quốc tế ticket with the yen price field and the TSE degraded banner", async () => {
+    renderTradePageIntl(
+      [
+        route("GET", "/accounts", () => ({ accounts: [BASE_SUMMARY, INTL_SUMMARY] })),
+        route("GET", `/accounts/${INTL_ID}`, () => ({
+          ...INTL_DETAIL,
+          marketStatuses: { ...INTL_DETAIL.marketStatuses, tse: "degraded" as const },
+        })),
+        route("GET", FX_ORDERS_ROUTE, () => ({ orders: [] as FxOrder[] })),
+        route("GET", "/instruments/7203.T/trading-info", () => TOYOTA_INFO),
+        route("GET", `/quotes?symbols=${encodeURIComponent("7203.T")}`, () => ({ quotes: [], session: "CONT" })),
+      ],
+      "7203.T",
+    );
+
+    expect(await screen.findByLabelText("Giá (¥)")).toBeTruthy();
+    expect(screen.getByText("Trần 3.330,0 · Sàn 2.334,0")).toBeTruthy();
+    expect(screen.getByText("Dữ liệu thị trường Nhật (TSE) đang gián đoạn — tạm ngừng đặt lệnh mới.")).toBeTruthy();
   });
 });
 

@@ -39,6 +39,19 @@ BARS_15M_STREAM = "md:bars:15m"
 BARS_15M_STREAM_MAXLEN = 1_000_000
 
 
+class PartialBarsError(SourceUnavailable):
+    """A batch where some symbols failed: `bars` holds the successes, `failed` the rest.
+
+    Raised by per-symbol sources (Yahoo); the poller stores the successes and marks only the
+    failed symbols, so one bad symbol does not lose a whole market's bars.
+    """
+
+    def __init__(self, bars: dict[str, list[AlpacaBar]], failed: Sequence[str]) -> None:
+        super().__init__(f"delayed bars failed for {len(failed)} symbol(s): {', '.join(failed)}")
+        self.bars = bars
+        self.failed = tuple(failed)
+
+
 class AlpacaBarClient(Protocol):
     async def bars(
         self,
@@ -308,9 +321,16 @@ async def _poll_session_bars(
     symbols_failed = 0
     requested = sum(len(batch) for _, batch in batches)
 
-    for start_ts, batch in batches:
+    for start_ts, requested_batch in batches:
+        batch = requested_batch
         try:
             fetched = await client.bars(batch, timeframe, start_ts, end, feed)
+        except PartialBarsError as exc:
+            for sym in exc.failed:
+                freshness.mark_failure(sym)
+            symbols_failed += len(exc.failed)
+            fetched = exc.bars
+            batch = [sym for sym in requested_batch if sym not in exc.failed]
         except SourceAuthError:
             for sym in batch:
                 freshness.mark_failure(sym)

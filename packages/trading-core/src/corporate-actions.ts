@@ -135,12 +135,14 @@ export interface SplitOutcome {
  * Split outcome for the quantity held at the end of the session before the ex-date (`entitled`).
  * The holder gets floor(entitled * n / d) - entitled whole shares; the fraction is paid in cash at
  * `previousClose`, rounded half-up. A reverse split debits at most what is still available.
+ * `priceDivisor` turns price units into the wallet's minor unit (LSE 100, TSE 10; D3).
  */
 export function splitOutcome(
   input: SplitRatio & {
     readonly entitled: number;
     readonly available: number;
     readonly previousClose: number | null;
+    readonly priceDivisor?: number;
   },
 ): SplitOutcome {
   const scaled = assertSafeInt(input.entitled * input.ratioNumerator, "splitScale");
@@ -153,8 +155,13 @@ export function splitOutcome(
   if (input.previousClose === null) {
     throw new Error("A split leaves a fractional share but there is no previous close to pay it at");
   }
+  const divisor = input.priceDivisor ?? 1;
+  if (!Number.isSafeInteger(divisor) || divisor <= 0) {
+    throw new RangeError(`split price divisor must be a positive integer (got ${String(divisor)})`);
+  }
   const doubled = assertSafeInt(HALF_DIVISOR * fractionNumerator * input.previousClose, "splitFractionalCash");
-  const fractionalCash = Math.floor((doubled + input.ratioDenominator) / (HALF_DIVISOR * input.ratioDenominator));
+  const denominator = assertSafeInt(HALF_DIVISOR * input.ratioDenominator * divisor, "splitFractionalCash");
+  const fractionalCash = Math.floor((doubled + denominator / HALF_DIVISOR) / denominator);
   return { appliedDelta, shortfall: delta - appliedDelta, fractionalCash };
 }
 
@@ -194,6 +201,7 @@ export function splitPostings(
     readonly entitled: number;
     readonly available: number;
     readonly previousClose: number | null;
+    readonly priceDivisor?: number;
     readonly cashUnit: Currency;
   },
 ): readonly PostingDraft[] {

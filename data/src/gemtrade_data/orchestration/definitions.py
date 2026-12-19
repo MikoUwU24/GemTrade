@@ -26,11 +26,16 @@ from gemtrade_data.orchestration.assets import (
     PREOPEN_GROUP,
     SCREENER_ASSETS,
     SCREENER_GROUP,
+    eu_ohlcv_1d,
     international_portfolio_nav,
     news_items,
     news_retention,
+    trading_calendar_international,
     trading_calendar_us,
+    trading_eu_corporate_actions,
+    trading_tse_corporate_actions,
     trading_us_corporate_actions,
+    tse_ohlcv_1d,
     us_ohlcv_1d,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
@@ -137,6 +142,19 @@ us_calendar_sync_schedule = ScheduleDefinition(
     execution_timezone="UTC",
 )
 
+international_calendar_sync = define_asset_job(
+    "international_calendar_sync",
+    selection=AssetSelection.assets(trading_calendar_international),
+)
+
+# Day 1 at 01:10 UTC, after the US run: XETRA, LSE, Paris and TSE calendars (F-31, BR-177).
+international_calendar_sync_schedule = ScheduleDefinition(
+    name="international_calendar_sync_schedule",
+    job=international_calendar_sync,
+    cron_schedule="10 1 1 * *",
+    execution_timezone="UTC",
+)
+
 us_daily_sync = define_asset_job(
     "us_daily_sync",
     selection=AssetSelection.assets(
@@ -151,6 +169,36 @@ us_daily_sync_schedule = ScheduleDefinition(
     name="us_daily_sync_schedule",
     job=us_daily_sync,
     cron_schedule="30 0 * * *",
+    execution_timezone="UTC",
+)
+
+eu_daily_sync = define_asset_job(
+    "eu_daily_sync",
+    selection=AssetSelection.assets(
+        eu_ohlcv_1d, trading_eu_corporate_actions, international_portfolio_nav
+    ),
+)
+
+# 17:30 UTC Mon-Fri: after the XETRA/LSE/Paris close (16:30 UTC in winter, 15:30 in summer).
+eu_daily_sync_schedule = ScheduleDefinition(
+    name="eu_daily_sync_schedule",
+    job=eu_daily_sync,
+    cron_schedule="30 17 * * 1-5",
+    execution_timezone="UTC",
+)
+
+tse_daily_sync = define_asset_job(
+    "tse_daily_sync",
+    selection=AssetSelection.assets(
+        tse_ohlcv_1d, trading_tse_corporate_actions, international_portfolio_nav
+    ),
+)
+
+# 07:30 UTC Mon-Fri: one hour after the TSE close (15:30 JST = 06:30 UTC; Japan has no DST).
+tse_daily_sync_schedule = ScheduleDefinition(
+    name="tse_daily_sync_schedule",
+    job=tse_daily_sync,
+    cron_schedule="30 7 * * 1-5",
     execution_timezone="UTC",
 )
 
@@ -182,7 +230,10 @@ defs = Definitions(
         news_fetch,
         news_purge,
         us_calendar_sync,
+        international_calendar_sync,
         us_daily_sync,
+        eu_daily_sync,
+        tse_daily_sync,
         international_nav_sync,
         account_purge,
     ],
@@ -195,7 +246,10 @@ defs = Definitions(
         news_fetch_schedule,
         news_purge_schedule,
         us_calendar_sync_schedule,
+        international_calendar_sync_schedule,
         us_daily_sync_schedule,
+        eu_daily_sync_schedule,
+        tse_daily_sync_schedule,
         account_purge_schedule,
     ],
     resources={

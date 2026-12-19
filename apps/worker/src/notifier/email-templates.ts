@@ -1,4 +1,11 @@
-import type { Notification, NotificationType } from "@gemtrade/contracts";
+import {
+  INTERNATIONAL_MARKETS,
+  type InternationalMarket,
+  isInternationalMarket,
+  type Market,
+  type Notification,
+  type NotificationType,
+} from "@gemtrade/contracts";
 
 export interface NotificationLinks {
   readonly appOrigin: string;
@@ -256,11 +263,19 @@ function formatCalendarEvent(payload: Readonly<Record<string, unknown>>): Notifi
   };
 }
 
-function formatMarketDegraded(): NotificationCopy {
+/** Old payloads (S15) were US-only, so a missing or unknown market keeps the US wording. */
+function degradedMarketName(payload: Readonly<Record<string, unknown>>): string {
+  const market = payload.market;
+  const known = typeof market === "string" && isInternationalMarket(market as Market);
+  return INTERNATIONAL_MARKETS[known ? (market as InternationalMarket) : "us"].displayName;
+}
+
+function formatMarketDegraded(payload: Readonly<Record<string, unknown>>): NotificationCopy {
+  const name = degradedMarketName(payload);
   return {
-    subject: "Thị trường Mỹ tạm ngừng nhận lệnh mới",
+    subject: `Thị trường ${name} tạm ngừng nhận lệnh mới`,
     summary:
-      "Nguồn giá Mỹ mất kết nối từ 30 phút trở lên nên hệ thống tạm ngừng nhận lệnh mới. Lệnh đang chờ của bạn được giữ lại và khớp theo dữ liệu bù khi nguồn trở lại; nếu không lấy bù được dữ liệu, lệnh hết hiệu lực.",
+      `Nguồn giá ${name} mất kết nối từ 30 phút trở lên nên hệ thống tạm ngừng nhận lệnh mới. Lệnh đang chờ của bạn được giữ lại và khớp theo dữ liệu bù khi nguồn trở lại; nếu không lấy bù được dữ liệu, lệnh hết hiệu lực.`,
   };
 }
 

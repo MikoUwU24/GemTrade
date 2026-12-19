@@ -1,10 +1,20 @@
 import {
+  INTERNATIONAL_MARKET_IDS,
+  type InternationalMarket,
+  isInternationalMarket,
   MARKET_TIME_ZONE,
   sysMessageSchema,
   tradeOrderEventSchema,
   type SessionEvent,
 } from "@gemtrade/contracts";
-import { type BarFeed, type BarInput, ReplayMarketClock, tradingDateOf, usBarEnd } from "@gemtrade/trading-core";
+import {
+  type BarFeed,
+  type BarInput,
+  isInSession,
+  ReplayMarketClock,
+  tradingDateOf,
+  usBarEnd,
+} from "@gemtrade/trading-core";
 import {
   listOpenOrderIds,
   listUnfilledMarketOrderIds,
@@ -45,7 +55,7 @@ import { fillMarketOrderNow } from "./market-order.js";
 import { OrderFailureTracker } from "./order-failures.js";
 import { isContinuousBar, PhaseTimeline, seedPhaseTimeline } from "./phase-timeline.js";
 import { isRetryableMatcherError } from "./retryable.js";
-import { notifyUsDegraded } from "./us-degraded-notify.js";
+import { notifyMarketDegraded } from "./us-degraded-notify.js";
 import { resolveUsBarFeed } from "./us-freshness.js";
 
 const SYS_SESSION_CHANNEL = "sys:session";
@@ -97,7 +107,8 @@ interface LoopContext {
   readonly runtime: MatcherRuntime;
   readonly marks: FuturesMarkBook;
   readonly vnSettlement: SettlementTrigger;
-  readonly usSettlement: SettlementTrigger;
+  /** One trigger per international market: lots settle on each market's own calendar date (BR-185). */
+  readonly intlSettlements: Readonly<Record<InternationalMarket, SettlementTrigger>>;
   readonly streams: readonly StreamBinding[];
   readonly orderFailures: OrderFailureTracker;
   readonly timeline: PhaseTimeline;
@@ -178,24 +189,31 @@ async function processVnBarEntry(
   }
 }
 
-async function processUsBarEntry(
+/**
+ * International bars (US 1m/15m, EU/JP 15m only): bars outside the regular session, or inside the
+ * TSE lunch break, never fill (R17, D6); once the bar ending at `closes_at` was matched, the
+ * symbol's remaining orders of that session expire (C1, BR-187).
+ */
+async function processInternationalBarEntry(
   context: LoopContext,
-  input: { readonly symbol: string; readonly bar: BarInput; readonly streamKind: BarStreamKind },
+  input: { readonly market: InternationalMarket; readonly symbol: string; readonly bar: BarInput; readonly streamKind: BarStreamKind },
 ): Promise<void> {
-  const { symbol, bar, streamKind } = input;
+  const { market, symbol, bar, streamKind } = input;
+  if (market !== "us" && streamKind !== "15m") {
+    context.runtime.log.warn({ symbol, market, streamKind }, "EU/JP bar arrived on the 1m stream; only 15-minute delayed bars are matched");
+    return;
+  }
   const feed = await resolveUsBarFeed(
     { db: context.runtime.db, redis: context.runtime.redis, log: context.runtime.log },
     { symbol, streamKind },
   );
   if (feed === null) return;
   const barTs = new Date(bar.startMs);
-  await context.usSettlement.onMarketTime(barTs);
-  const tradingDate = tradingDateOf(barTs, MARKET_TIME_ZONE.us);
-  const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate });
-  // R17 / C-F2: extended-hours bars never fill (nor trigger the last-bar expiry); the 15:30 and
-  // 15:45 delayed bars start before `closes_at`, so they still match when they arrive late (C1).
-  if (!isInUsSession(session, barTs)) {
-    context.runtime.log.debug({ symbol, barStartMs: bar.startMs, streamKind }, "US bar outside the regular session; skipping");
+  await context.intlSettlements[market].onMarketTime(barTs);
+  const tradingDate = tradingDateOf(barTs, MARKET_TIME_ZONE[market]);
+  const session = await loadMarketSessionWindow(context.runtime.db, { market, tradingDate });
+  if (!isInMarketSession(session, barTs)) {
+    context.runtime.log.debug({ symbol, market, barStartMs: bar.startMs, streamKind }, "bar outside the regular session; skipping");
     return;
   }
   const orderIds = await listOpenOrderIds(context.runtime.db, { symbol, tradingDate });
@@ -203,11 +221,12 @@ async function processUsBarEntry(
     await fillOrderOnBar(context, { orderId, bar, feed });
   }
   const barEnd = usBarEnd({ start: barTs, feed });
-  await expireUsOrdersAfterLastBar(context.runtime, { symbol, tradingDate, barEnd, session });
+  await expireUsOrdersAfterLastBar(context.runtime, { symbol, tradingDate, barEnd, session, market });
 }
 
-function isInUsSession(session: MarketSessionWindow | null, barStart: Date): session is MarketSessionWindow {
-  return session !== null && barStart >= session.opensAt && barStart < session.closesAt;
+function isInMarketSession(session: MarketSessionWindow | null, barStart: Date): session is MarketSessionWindow {
+  if (session === null) return false;
+  return isInSession({ ...session, breakStartsAt: session.breakStartsAt ?? null, breakEndsAt: session.breakEndsAt ?? null }, barStart);
 }
 
 async function processBarEntry(
@@ -219,8 +238,8 @@ async function processBarEntry(
   if (bar === null) return;
   const instrument = await loadTradableInstrument(context.runtime.db, entry.symbol);
   if (instrument === undefined) return;
-  if (instrument.market === "us") {
-    await processUsBarEntry(context, { symbol: entry.symbol, bar, streamKind });
+  if (isInternationalMarket(instrument.market)) {
+    await processInternationalBarEntry(context, { market: instrument.market, symbol: entry.symbol, bar, streamKind });
     return;
   }
   if (streamKind === "15m") {
@@ -265,6 +284,13 @@ async function drainStreams(context: LoopContext): Promise<void> {
   }
 }
 
+async function settleAllMarkets(context: LoopContext, now: Date): Promise<void> {
+  await context.vnSettlement.onMarketTime(now);
+  for (const market of INTERNATIONAL_MARKET_IDS) {
+    await context.intlSettlements[market].onMarketTime(now);
+  }
+}
+
 type Enqueue = (task: () => Promise<void>) => void;
 type EnqueueAfter = (delayMs: number, task: () => Promise<void>) => void;
 
@@ -300,7 +326,7 @@ function attachSubscriptions(
   context: LoopContext,
   input: { readonly replayClock: ReplayMarketClock | null; readonly enqueue: Enqueue; readonly enqueueAfter: EnqueueAfter },
 ): void {
-  const { runtime, vnSettlement, usSettlement } = context;
+  const { runtime } = context;
   const { replayClock, enqueue, enqueueAfter } = input;
   const sysSessionChannel = runtime.channels.sysSession ?? SYS_SESSION_CHANNEL;
 
@@ -323,9 +349,7 @@ function attachSubscriptions(
     if (replayClock !== null) {
       replayClock.advanceTo(message.ts);
       enqueue(async () => {
-        const marketNow = replayClock.now();
-        await vnSettlement.onMarketTime(marketNow);
-        await usSettlement.onMarketTime(marketNow);
+        await settleAllMarkets(context, replayClock.now());
       });
     }
     if (message.kind === "session") {
@@ -336,20 +360,20 @@ function attachSubscriptions(
 }
 
 async function runStartup(context: LoopContext): Promise<void> {
-  const { runtime, vnSettlement, usSettlement } = context;
+  const { runtime } = context;
   const now = runtime.now();
   const vnToday = tradingDateOf(now, MARKET_TIME_ZONE.vn);
-  const usToday = tradingDateOf(now, MARKET_TIME_ZONE.us);
   await seedPhaseTimeline(runtime, {
     timeline: context.timeline,
     markets: VN_MARKETS,
     tradingDate: runtime.marketClockMode === "live" ? vnToday : null,
   });
   if (runtime.marketClockMode === "live") {
-    await vnSettlement.onMarketTime(now);
-    await usSettlement.onMarketTime(now);
+    await settleAllMarkets(context, now);
     await expireStaleOrders(runtime, vnToday, "vn");
-    await expireStaleOrders(runtime, usToday, "us");
+    for (const market of INTERNATIONAL_MARKET_IDS) {
+      await expireStaleOrders(runtime, tradingDateOf(now, MARKET_TIME_ZONE[market]), market);
+    }
   }
   for (const orderId of await listUnfilledMarketOrderIds(runtime.db, vnToday)) {
     await fillMarketOrderNow(runtime, orderId);
@@ -477,15 +501,16 @@ function buildStreamBindings(runtime: MatcherRuntime): readonly StreamBinding[] 
 }
 
 /**
- * Every interval: expire prior-day US orders once per US date rollover, tell users with pending US
- * orders when the session is degraded (BR-176, once per outage), then run the close-expiry
- * stages of today's session (realtime at the close, delayed by close + 30 min, nothing while degraded)
- * until the `all` stage has run.
+ * Every interval, for one international market: expire prior-day orders once per date rollover in the
+ * market's time zone, tell US users with pending orders when the session is degraded (BR-176, once
+ * per outage), then run the close-expiry stages of today's session (realtime at the close, delayed by
+ * close + 30 min, nothing while degraded) until the `all` stage has run.
  */
-function startUsCloseExpiryTimer(
+function startCloseExpiryTimer(
   context: LoopContext,
-  input: { readonly enqueue: Enqueue; readonly intervalMs: number },
+  input: { readonly market: InternationalMarket; readonly enqueue: Enqueue; readonly intervalMs: number },
 ): ReturnType<typeof setInterval> {
+  const { market } = input;
   let checkQueued = false;
   let lastStaleDate: string | null = null;
   let lastExpiredDate: string | null = null;
@@ -498,26 +523,26 @@ function startUsCloseExpiryTimer(
     input.enqueue(async () => {
       try {
         const now = context.runtime.now();
-        const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
-        // Expire prior-day stale US orders once per US date rollover, including weekends/holidays.
-        if (lastStaleDate !== usTradingDate) {
-          await expireStaleOrders(context.runtime, usTradingDate, "us");
-          lastStaleDate = usTradingDate;
+        const tradingDate = tradingDateOf(now, MARKET_TIME_ZONE[market]);
+        // Expire prior-day stale orders once per date rollover, including weekends/holidays.
+        if (lastStaleDate !== tradingDate) {
+          await expireStaleOrders(context.runtime, tradingDate, market);
+          lastStaleDate = tradingDate;
         }
-        await notifyUsDegraded(context.runtime, { now });
-        if (lastExpiredDate === usTradingDate) return;
+        await notifyMarketDegraded(context.runtime, { market, now });
+        if (lastExpiredDate === tradingDate) return;
 
-        const session = await loadMarketSessionWindow(context.runtime.db, { market: "us", tradingDate: usTradingDate });
+        const session = await loadMarketSessionWindow(context.runtime.db, { market, tradingDate });
         if (session === null || now.getTime() < session.closesAt.getTime() + graceMs) return;
 
         await drainStreams(context);
-        const result = await expireUsOrdersIfClosed(context.runtime, { now, session, graceMs });
-        if (result.stage === "all") lastExpiredDate = usTradingDate;
-        if (result.stage === "deferred_degraded" && lastDeferredDate !== usTradingDate) {
-          lastDeferredDate = usTradingDate;
+        const result = await expireUsOrdersIfClosed(context.runtime, { market, now, session, graceMs });
+        if (result.stage === "all") lastExpiredDate = tradingDate;
+        if (result.stage === "deferred_degraded" && lastDeferredDate !== tradingDate) {
+          lastDeferredDate = tradingDate;
           context.runtime.log.warn(
-            { usTradingDate, closesAt: session.closesAt.toISOString() },
-            "US session degraded at the close; pending US orders kept until back-fill or the US date rollover (BR-176)",
+            { market, tradingDate, closesAt: session.closesAt.toISOString() },
+            "session degraded at the close; pending orders kept until back-fill or the date rollover (BR-176)",
           );
         }
       } finally {
@@ -535,19 +560,16 @@ function startLiveTimers(
   const settleTimer = startSettlementTimer({
     settlement: {
       onMarketTime: async (now) => {
-        await context.vnSettlement.onMarketTime(now);
-        await context.usSettlement.onMarketTime(now);
+        await settleAllMarkets(context, now);
       },
     },
     now: context.runtime.now,
     log: context.runtime.log,
     intervalMs: SETTLEMENT_CHECK_INTERVAL_MS,
   });
-  const usExpiryTimer = startUsCloseExpiryTimer(context, {
-    enqueue,
-    intervalMs: context.runtime.usExpiryCheckIntervalMs ?? US_EXPIRY_CHECK_INTERVAL_MS,
-  });
-  return [settleTimer, usExpiryTimer];
+  const intervalMs = context.runtime.usExpiryCheckIntervalMs ?? US_EXPIRY_CHECK_INTERVAL_MS;
+  const expiryTimers = INTERNATIONAL_MARKET_IDS.map((market) => startCloseExpiryTimer(context, { market, enqueue, intervalMs }));
+  return [settleTimer, ...expiryTimers];
 }
 
 export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): Promise<void> {
@@ -559,7 +581,9 @@ export async function runMatcher(runtime: MatcherRuntime, signal: AbortSignal): 
     runtime: effectiveDeps,
     marks: runtime.marks ?? new FuturesMarkBook(),
     vnSettlement: new SettlementTrigger({ db: runtime.db, log: runtime.log, market: "vn" }),
-    usSettlement: new SettlementTrigger({ db: runtime.db, log: runtime.log, market: "us" }),
+    intlSettlements: Object.fromEntries(
+      INTERNATIONAL_MARKET_IDS.map((market) => [market, new SettlementTrigger({ db: runtime.db, log: runtime.log, market })]),
+    ) as Record<InternationalMarket, SettlementTrigger>,
     streams,
     orderFailures: new OrderFailureTracker(runtime.log),
     timeline: new PhaseTimeline(),

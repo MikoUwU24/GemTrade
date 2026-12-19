@@ -3,14 +3,20 @@ import type { OrderSide } from "@gemtrade/contracts";
 import { assertSafeInt, BPS_DENOMINATOR } from "./money.js";
 import type { UsRules } from "./rule-set.js";
 import { tickSizeAt } from "./tick-size.js";
+import type { PriceBand } from "./tse-limits.js";
 
 const BPS_DENOMINATOR_BIGINT = BigInt(BPS_DENOMINATOR);
 const ONE_BIGINT = 1n;
 
 export type BarFeed = "iex" | "sip";
 
-/** 1-minute IEX bars (realtime symbols) and 15-minute SIP bars (delayed symbols). */
-export const US_BAR_DURATION_MS: Readonly<Record<BarFeed, number>> = { iex: 60_000, sip: 900_000 };
+/** 1-minute IEX bars (US realtime symbols) and 15-minute delayed bars (`sip`; also every EU/TSE symbol). */
+export const BAR_DURATION_MS: Readonly<Record<BarFeed, number>> = { iex: 60_000, sip: 900_000 };
+
+/** Rule fields matching reads; US rules add the IEX volume factor, EU/TSE bars are always `sip`. */
+export type MatchingRules = Pick<UsRules, "lotSize" | "tickSizes" | "mktSlippageBps" | "maxBarVolumeBps"> & {
+  readonly iexVolumeFactor?: number;
+};
 
 export interface MatchBar {
   readonly start: Date;
@@ -43,7 +49,7 @@ export function isEligibleBar(placedAt: Date, bar: Pick<MatchBar, "start">): boo
 }
 
 export function usBarEnd(bar: Pick<MatchBar, "start" | "feed">): Date {
-  return new Date(bar.start.getTime() + US_BAR_DURATION_MS[bar.feed]);
+  return new Date(bar.start.getTime() + BAR_DURATION_MS[bar.feed]);
 }
 
 /**
@@ -61,12 +67,12 @@ export function isUnseenEligibleBar(
 }
 
 /** BR-185: per-bar cap, IEX volume scaled by the configured factor. */
-export function barFillCap(bar: Pick<MatchBar, "volume" | "feed">, rules: UsRules): number {
+export function barFillCap(bar: Pick<MatchBar, "volume" | "feed">, rules: MatchingRules): number {
   assertSafeInt(bar.volume, "barVolume");
   if (bar.volume <= 0) {
     return 0;
   }
-  const factor = BigInt(bar.feed === "iex" ? rules.iexVolumeFactor : 1);
+  const factor = BigInt(bar.feed === "iex" ? (rules.iexVolumeFactor ?? 1) : 1);
   const cap = (BigInt(bar.volume) * factor * BigInt(rules.maxBarVolumeBps)) / BPS_DENOMINATOR_BIGINT;
   return assertSafeInt(Number(cap), "barFillCap");
 }
@@ -80,7 +86,7 @@ function floorToTick(value: bigint, tick: bigint): bigint {
 }
 
 /** BR-184: open moved against the user, rounded to the tick against the user. */
-export function marketFillPrice(side: OrderSide, open: number, rules: UsRules): number {
+export function marketFillPrice(side: OrderSide, open: number, rules: MatchingRules): number {
   assertSafeInt(open, "marketFillOpen");
   if (open <= 0) {
     throw new RangeError(`marketFillOpen must be positive (got ${String(open)})`);
@@ -97,18 +103,33 @@ export function marketFillPrice(side: OrderSide, open: number, rules: UsRules): 
   return assertSafeInt(Number(floorToTick(slipped, tick)), "marketFillSellPrice");
 }
 
-function capOrderQuantity(remaining: number, bar: MatchBar, rules: UsRules): number {
+function capOrderQuantity(remaining: number, bar: MatchBar, rules: MatchingRules): number {
   const rawCap = barFillCap(bar, rules);
   const cappedByLot = Math.floor(rawCap / rules.lotSize) * rules.lotSize;
   return Math.min(remaining, cappedByLot);
 }
 
-/** BR-182…187: pure US matching against a single eligible bar. */
-export function matchInternationalOrder(
+/**
+ * BR-186: a buy LO at the ceiling does not fill on a bar that reaches the ceiling (limit-up, no
+ * sellers), and a sell LO at the floor does not fill on a bar that reaches the floor.
+ */
+function isLockedAtLimit(order: PendingUsOrder, bar: MatchBar, band: PriceBand): boolean {
+  if (order.side === "buy") return order.limitPrice === band.ceiling && bar.high >= band.ceiling;
+  return order.limitPrice === band.floor && bar.low <= band.floor;
+}
+
+function clampToBand(price: number, band: PriceBand | undefined): number {
+  if (band === undefined) return price;
+  return Math.min(Math.max(price, band.floor), band.ceiling);
+}
+
+/** BR-182…187: pure matching of one order against a single eligible bar, with an optional TSE band. */
+export function matchOrderInBand(
   order: PendingUsOrder,
   bar: MatchBar,
-  rules: UsRules,
+  context: { readonly rules: MatchingRules; readonly band?: PriceBand },
 ): InternationalFillDraft | null {
+  const { rules, band } = context;
   if (!isUnseenEligibleBar(order, bar)) {
     return null;
   }
@@ -122,11 +143,20 @@ export function matchInternationalOrder(
   }
   if (order.type === "LO") {
     const limit = order.limitPrice;
-    if (limit === null) {
+    if (limit === null || (band !== undefined && isLockedAtLimit(order, bar, band))) {
       return null;
     }
     const touched = order.side === "buy" ? bar.low <= limit : bar.high >= limit;
     return touched ? { quantity, price: limit } : null;
   }
-  return { quantity, price: marketFillPrice(order.side, bar.open, rules) };
+  return { quantity, price: clampToBand(marketFillPrice(order.side, bar.open, rules), band) };
+}
+
+/** BR-182…187: pure US matching against a single eligible bar. */
+export function matchInternationalOrder(
+  order: PendingUsOrder,
+  bar: MatchBar,
+  rules: MatchingRules,
+): InternationalFillDraft | null {
+  return matchOrderInBand(order, bar, { rules });
 }

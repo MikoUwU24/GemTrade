@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const MARKETS = ["vn", "us"] as const;
+export const MARKETS = ["vn", "us", "xetra", "lse", "paris", "tse"] as const;
 export const CURRENCIES = ["VND", "USD", "EUR", "GBP", "JPY"] as const;
 export const WALLET_CURRENCIES = ["USD", "EUR", "GBP", "JPY"] as const;
 export const FRESHNESS_CLASSES = ["realtime", "delayed", "lost"] as const;
@@ -18,14 +18,133 @@ export type WalletCurrency = z.infer<typeof walletCurrencySchema>;
 export type FreshnessClass = z.infer<typeof freshnessClassSchema>;
 export type MarketStatusValue = z.infer<typeof marketStatusValueSchema>;
 
+export type InternationalMarket = Exclude<Market, "vn">;
+
+export interface InternationalMarketInfo {
+  readonly currency: WalletCurrency;
+  readonly timeZone: string;
+  /** Symbol suffix after the last dot: "US" | "DE" | "L" | "PA" | "T". */
+  readonly suffix: string;
+  /** instruments.exchange values (also orders.market). */
+  readonly exchanges: readonly string[];
+  /** exchange_calendars code. */
+  readonly calendarCode: string;
+  /** instrument_groups code. */
+  readonly universeGroup: string;
+  /** Symbol of the daily index bars. */
+  readonly benchmarkSymbol: string;
+  /** Default price_scale of the market's stocks. */
+  readonly priceScale: number;
+  /** Price units per currency minor unit (D3). */
+  readonly priceDivisor: number;
+  readonly newsRegion: "us" | "eu" | "jp";
+  /** Web attribution text. */
+  readonly sourceLabel: string;
+  /** Vietnamese name used in notifications and banners, e.g. "Nhật (TSE)". */
+  readonly displayName: string;
+}
+
+const YAHOO_SOURCE_LABEL = "Dữ liệu: Yahoo Finance";
+const CENT_PRICE_SCALE = 2;
+const YEN_PRICE_SCALE = 1;
+const UNIT_DIVISOR = 1;
+const SUBUNITS_PER_PENNY_DIVISOR = 100;
+const YEN_TENTHS_DIVISOR = 10;
+
+/** Registry of every non-VN market (BR-170, BR-172, D1, D3). */
+export const INTERNATIONAL_MARKETS: Readonly<Record<InternationalMarket, InternationalMarketInfo>> = {
+  us: {
+    currency: "USD",
+    timeZone: "America/New_York",
+    suffix: "US",
+    exchanges: ["NYSE", "NASDAQ"],
+    calendarCode: "XNYS",
+    universeGroup: "US_UNIVERSE",
+    benchmarkSymbol: "GSPC.US",
+    priceScale: CENT_PRICE_SCALE,
+    priceDivisor: UNIT_DIVISOR,
+    newsRegion: "us",
+    sourceLabel: "Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance",
+    displayName: "Mỹ",
+  },
+  xetra: {
+    currency: "EUR",
+    timeZone: "Europe/Berlin",
+    suffix: "DE",
+    exchanges: ["XETRA"],
+    calendarCode: "XETR",
+    universeGroup: "XETRA_UNIVERSE",
+    benchmarkSymbol: "GDAXI.DE",
+    priceScale: CENT_PRICE_SCALE,
+    priceDivisor: UNIT_DIVISOR,
+    newsRegion: "eu",
+    sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Đức (XETRA)",
+  },
+  lse: {
+    currency: "GBP",
+    timeZone: "Europe/London",
+    suffix: "L",
+    exchanges: ["LSE"],
+    calendarCode: "XLON",
+    universeGroup: "LSE_UNIVERSE",
+    benchmarkSymbol: "FTSE.L",
+    priceScale: CENT_PRICE_SCALE,
+    priceDivisor: SUBUNITS_PER_PENNY_DIVISOR,
+    newsRegion: "eu",
+    sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Anh (LSE)",
+  },
+  paris: {
+    currency: "EUR",
+    timeZone: "Europe/Paris",
+    suffix: "PA",
+    exchanges: ["EPA"],
+    calendarCode: "XPAR",
+    universeGroup: "PARIS_UNIVERSE",
+    benchmarkSymbol: "FCHI.PA",
+    priceScale: CENT_PRICE_SCALE,
+    priceDivisor: UNIT_DIVISOR,
+    newsRegion: "eu",
+    sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Pháp (Euronext Paris)",
+  },
+  tse: {
+    currency: "JPY",
+    timeZone: "Asia/Tokyo",
+    suffix: "T",
+    exchanges: ["TSE"],
+    calendarCode: "XTKS",
+    universeGroup: "TSE_UNIVERSE",
+    benchmarkSymbol: "N225.T",
+    priceScale: YEN_PRICE_SCALE,
+    priceDivisor: YEN_TENTHS_DIVISOR,
+    newsRegion: "jp",
+    sourceLabel: YAHOO_SOURCE_LABEL,
+    displayName: "Nhật (TSE)",
+  },
+};
+
+export const INTERNATIONAL_MARKET_IDS: readonly InternationalMarket[] = MARKETS.filter(isInternationalMarket);
+
+export function isInternationalMarket(market: Market): market is InternationalMarket {
+  return market !== "vn";
+}
+
+function fromRegistry<T>(pick: (info: InternationalMarketInfo) => T): Record<InternationalMarket, T> {
+  return Object.fromEntries(
+    INTERNATIONAL_MARKET_IDS.map((market) => [market, pick(INTERNATIONAL_MARKETS[market])]),
+  ) as Record<InternationalMarket, T>;
+}
+
 export const MARKET_CURRENCY: Readonly<Record<Market, Currency>> = {
   vn: "VND",
-  us: "USD",
+  ...fromRegistry((info) => info.currency),
 };
 
 export const MARKET_TIME_ZONE: Readonly<Record<Market, string>> = {
   vn: "Asia/Ho_Chi_Minh",
-  us: "America/New_York",
+  ...fromRegistry((info) => info.timeZone),
 };
 
 export const CURRENCY_MINOR_DIGITS: Readonly<Record<Currency, number>> = {
@@ -36,9 +155,18 @@ export const CURRENCY_MINOR_DIGITS: Readonly<Record<Currency, number>> = {
   JPY: 0,
 };
 
-export const MARKET_SUFFIX: Readonly<Record<Exclude<Market, "vn">, string>> = {
-  us: "US",
-};
+export const MARKET_SUFFIX: Readonly<Record<InternationalMarket, string>> = fromRegistry((info) => info.suffix);
+
+const EXCHANGE_TO_MARKET = new Map<string, InternationalMarket>(
+  INTERNATIONAL_MARKET_IDS.flatMap((market) =>
+    INTERNATIONAL_MARKETS[market].exchanges.map((exchange) => [exchange, market] as const),
+  ),
+);
+
+/** Maps an instruments.exchange / orders.market value to its international market, or null (VN, INDEX, …). */
+export function marketOfExchange(exchange: string): InternationalMarket | null {
+  return EXCHANGE_TO_MARKET.get(exchange) ?? null;
+}
 
 export const SYMBOL_MAX_LENGTH = 24;
 export const marketSymbolSchema = z.string().max(SYMBOL_MAX_LENGTH).regex(/^[A-Z0-9]+(?:[.-][A-Z0-9]+)*$/);

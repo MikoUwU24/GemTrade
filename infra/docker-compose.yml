@@ -144,6 +144,21 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # XETRA, LSE, Euronext Paris and TSE delayed bars from Yahoo (F-31, S16); needs no API key.
+  intl-ingestor:
+    build: *data-build
+    image: gemtrade-data:local
+    profiles: ["realtime"]
+    init: true
+    command: gemtrade-data ingest-intl
+    environment: *realtime-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      valkey:
+        condition: service_started
+    restart: unless-stopped
+
   processor:
     build: *data-build
     image: gemtrade-data:local

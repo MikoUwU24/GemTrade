@@ -1,10 +1,10 @@
-import { MARKET_TIME_ZONE } from "@gemtrade/contracts";
+import { INTERNATIONAL_MARKETS, type InternationalMarket, MARKET_TIME_ZONE } from "@gemtrade/contracts";
 import { insertNotification, publishNotification } from "@gemtrade/notification-store";
-import { tradingDateOf } from "@gemtrade/trading-core";
+import { isInSession, tradingDateOf } from "@gemtrade/trading-core";
 import { loadMarketSessionWindow, type MarketSessionWindow } from "@gemtrade/trading-store";
 
 import type { MatcherDeps } from "./matcher-deps.js";
-import { isUsSessionDegraded, readUsLastOk } from "./us-freshness.js";
+import { isMarketSessionDegraded, readMarketLastOk } from "./us-freshness.js";
 
 const OPEN_ORDER_STATUSES = ["open", "partially_filled"] as const;
 
@@ -18,18 +18,18 @@ interface SentNotification {
   readonly notificationId: string;
 }
 
-function isInSession(session: MarketSessionWindow, now: Date): boolean {
-  return now.getTime() >= session.opensAt.getTime() && now.getTime() < session.closesAt.getTime();
+function isTrading(session: MarketSessionWindow, now: Date): boolean {
+  return isInSession({ ...session, breakStartsAt: session.breakStartsAt ?? null, breakEndsAt: session.breakEndsAt ?? null }, now);
 }
 
-async function listUsersWithPendingUsOrders(deps: MatcherDeps): Promise<string[]> {
+async function listUsersWithPendingOrders(deps: MatcherDeps, market: InternationalMarket): Promise<string[]> {
   const rows = await deps.db
     .selectFrom("orders as o")
     .innerJoin("paper_accounts as a", "a.id", "o.account_id")
     .innerJoin("instruments as i", "i.symbol", "o.symbol")
     .select("a.user_id")
     .distinct()
-    .where("i.market", "=", "us")
+    .where("i.market", "=", market)
     .where("o.status", "in", [...OPEN_ORDER_STATUSES])
     .where("a.user_id", "is not", null)
     .execute();
@@ -63,31 +63,42 @@ async function publishDegradedNotifications(deps: MatcherDeps, sent: readonly Se
 }
 
 /**
- * BR-176: while the US session is degraded, tells every user with a pending US order once per
- * degraded episode. The episode is keyed by `market:us:last_ok` (unchanged until the feed is back),
- * so the `(user_id, dedupe_key)` unique index makes every later tick of the same outage a no-op.
- * Returns the number of notifications created.
+ * BR-176: while a market's session is degraded, tells every user with a pending order on that market
+ * once per degraded episode. The episode is keyed by `market:{m}:last_ok` (unchanged until the feed is
+ * back), so the `(user_id, dedupe_key)` unique index makes every later tick of the same outage a
+ * no-op. The TSE lunch break counts as closed. Returns the number of notifications created.
  */
-export async function notifyUsDegraded(deps: MatcherDeps, options: NotifyUsDegradedOptions = {}): Promise<number> {
+export async function notifyMarketDegraded(
+  deps: MatcherDeps,
+  options: NotifyUsDegradedOptions & { readonly market: InternationalMarket },
+): Promise<number> {
+  const { market } = options;
   const now = options.now ?? deps.now();
-  const tradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
+  const tradingDate = tradingDateOf(now, MARKET_TIME_ZONE[market]);
   const session =
-    options.session !== undefined ? options.session : await loadMarketSessionWindow(deps.db, { market: "us", tradingDate });
-  if (session === null || !isInSession(session, now)) return 0;
-  if (!(await isUsSessionDegraded(deps, { session, now }))) return 0;
+    options.session !== undefined ? options.session : await loadMarketSessionWindow(deps.db, { market, tradingDate });
+  if (session === null || !isTrading(session, now)) return 0;
+  if (!(await isMarketSessionDegraded(deps, { market, session, now }))) return 0;
 
-  const lastOk = await readUsLastOk(deps);
+  const lastOk = await readMarketLastOk(deps, market);
   const since = lastOk?.toISOString() ?? null;
-  const userIds = await listUsersWithPendingUsOrders(deps);
+  const userIds = await listUsersWithPendingOrders(deps, market);
   const sent = await insertDegradedNotifications(deps, {
     userIds,
-    payload: { market: "us", tradingDate, since },
-    dedupeKey: `market_degraded:us:${since ?? tradingDate}`,
+    payload: { market, tradingDate, since },
+    dedupeKey: `market_degraded:${market}:${since ?? tradingDate}`,
     now,
   });
   await publishDegradedNotifications(deps, sent);
   if (sent.length > 0) {
-    deps.log.warn({ tradingDate, since, notified: sent.length }, "US market degraded; told users with pending US orders (BR-176)");
+    deps.log.warn(
+      { market, tradingDate, since, notified: sent.length },
+      `${INTERNATIONAL_MARKETS[market].exchanges.join("/")} market degraded; told users with pending orders (BR-176)`,
+    );
   }
   return sent.length;
+}
+
+export async function notifyUsDegraded(deps: MatcherDeps, options: NotifyUsDegradedOptions = {}): Promise<number> {
+  return notifyMarketDegraded(deps, { ...options, market: "us" });
 }

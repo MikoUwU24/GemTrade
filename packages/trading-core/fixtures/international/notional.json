@@ -1,0 +1,11 @@
+[
+  { "market": "us", "quantity": 10, "price": 19345, "rounding": "up", "expected": 193450 },
+  { "market": "xetra", "quantity": 3, "price": 21055, "rounding": "up", "expected": 63165 },
+  { "market": "lse", "quantity": 10, "price": 123450, "rounding": "up", "expected": 12345 },
+  { "market": "lse", "quantity": 1, "price": 5055, "rounding": "up", "expected": 51 },
+  { "market": "lse", "quantity": 1, "price": 5055, "rounding": "down", "expected": 50 },
+  { "market": "tse", "quantity": 100, "price": 28345, "rounding": "up", "expected": 283450 },
+  { "market": "tse", "quantity": 100, "price": 28341, "rounding": "down", "expected": 283410 },
+  { "market": "tse", "quantity": 1, "price": 28345, "rounding": "up", "expected": 2835 },
+  { "market": "tse", "quantity": 1, "price": 28345, "rounding": "down", "expected": 2834 }
+]

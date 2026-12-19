@@ -1,4 +1,9 @@
-import { type FreshnessClass, freshnessClassSchema, marketStatusValueSchema } from "@gemtrade/contracts";
+import {
+  type FreshnessClass,
+  freshnessClassSchema,
+  type InternationalMarket,
+  marketStatusValueSchema,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { type BarFeed, isFeedStale, type SessionBounds } from "@gemtrade/trading-core";
 import type { Redis } from "ioredis";
@@ -8,8 +13,6 @@ import type { WorkerLogger } from "../publish.js";
 import type { BarStreamKind } from "./bar-stream.js";
 
 const US_REALTIME_GROUP = "US_REALTIME";
-const US_STATUS_KEY = "market:us:status";
-const US_LAST_OK_KEY = "market:us:last_ok";
 
 type FreshnessLookup = FreshnessClass | "invalid" | null;
 
@@ -76,32 +79,37 @@ export async function isRealtimeUsSymbol(deps: FreshnessDeps, symbol: string): P
   return isUsRealtimeMember(deps.db, symbol);
 }
 
-function parseIsoInstant(raw: string | null, log: WorkerLogger): Date | null {
+function parseIsoInstant(raw: string | null, context: { readonly key: string; readonly log: WorkerLogger }): Date | null {
   if (raw === null) return null;
   const ms = Date.parse(raw);
   if (Number.isNaN(ms)) {
-    log.warn({ key: US_LAST_OK_KEY, raw }, "malformed market:us:last_ok in Valkey; treating as missing");
+    context.log.warn({ key: context.key, raw }, "malformed market last_ok in Valkey; treating as missing");
     return null;
   }
   return new Date(ms);
 }
 
-/** The last time `ingest-us` saw a healthy feed, or null when unset or malformed. */
-export async function readUsLastOk(deps: { readonly redis: Pick<Redis, "get">; readonly log: WorkerLogger }): Promise<Date | null> {
-  return parseIsoInstant(await deps.redis.get(US_LAST_OK_KEY), deps.log);
+/** The last time the market's ingestor saw a healthy feed, or null when unset or malformed. */
+export async function readMarketLastOk(
+  deps: { readonly redis: Pick<Redis, "get">; readonly log: WorkerLogger },
+  market: InternationalMarket,
+): Promise<Date | null> {
+  const key = `market:${market}:last_ok`;
+  return parseIsoInstant(await deps.redis.get(key), { key, log: deps.log });
 }
 
 /**
- * BR-176 for the expiry clock: the session is degraded when `ingest-us` said so, or when
- * `market:us:last_ok` shows 30 minutes of silence in session time (a dead producer writes nothing).
+ * BR-176 for the expiry clock: the session is degraded when the market's ingestor said so, or when
+ * `market:{m}:last_ok` shows 30 minutes of silence in session time (a dead producer writes nothing).
  */
-export async function isUsSessionDegraded(
+export async function isMarketSessionDegraded(
   deps: { readonly redis: Pick<Redis, "mget">; readonly log: WorkerLogger },
-  input: { readonly session: SessionBounds; readonly now: Date },
+  input: { readonly market: InternationalMarket; readonly session: SessionBounds; readonly now: Date },
 ): Promise<boolean> {
-  const [rawStatus, rawLastOk] = await deps.redis.mget(US_STATUS_KEY, US_LAST_OK_KEY);
+  const lastOkKey = `market:${input.market}:last_ok`;
+  const [rawStatus, rawLastOk] = await deps.redis.mget(`market:${input.market}:status`, lastOkKey);
   const status = marketStatusValueSchema.safeParse(rawStatus);
   if (status.success && status.data === "degraded") return true;
-  const lastOk = parseIsoInstant(rawLastOk ?? null, deps.log);
+  const lastOk = parseIsoInstant(rawLastOk ?? null, { key: lastOkKey, log: deps.log });
   return isFeedStale({ lastOk, session: input.session, at: input.now });
 }

@@ -14,13 +14,28 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { MatcherDeps } from "./matcher-deps.js";
 import { silentLog, TEST_DATABASE_URL, TEST_VALKEY_URL } from "./test-support.js";
-import { notifyUsDegraded } from "./us-degraded-notify.js";
+import { notifyMarketDegraded, notifyUsDegraded } from "./us-degraded-notify.js";
 
 const DOMAIN = "wk-us-degraded.example";
 const PREFIX = "WKD_";
 const US_SYMBOL = `${PREFIX}AAPL.US`;
 const VN_SYMBOL = `${PREFIX}FPT`;
 const TRADING_DATE = "2031-03-07";
+const TSE_SYMBOL = `${PREFIX}TOY.T`;
+const TSE_SESSION = {
+  date: TRADING_DATE,
+  opensAt: new Date("2031-03-07T00:00:00.000Z"),
+  closesAt: new Date("2031-03-07T06:30:00.000Z"),
+  breakStartsAt: new Date("2031-03-07T02:30:00.000Z"),
+  breakEndsAt: new Date("2031-03-07T03:30:00.000Z"),
+};
+const TSE_IN_SESSION = new Date("2031-03-07T04:00:00.000Z");
+const TSE_IN_BREAK = new Date("2031-03-07T03:00:00.000Z");
+const TSE_LAST_OK = "2031-03-07T01:10:00.000Z";
+const TSE_STATUS_KEY = "market:tse:status";
+const TSE_LAST_OK_KEY = "market:tse:last_ok";
+const TSE_LIMIT = 28_340;
+const TSE_LOT = 100;
 const SESSION = {
   date: TRADING_DATE,
   opensAt: new Date("2031-03-07T14:30:00.000Z"),
@@ -61,6 +76,19 @@ async function placeUsOrder(name: string): Promise<string> {
   return userId;
 }
 
+async function placeTseOrder(name: string): Promise<string> {
+  const userId = await createVerifiedTestUser(db, `${name}@${DOMAIN}`);
+  const account = await openInternationalAccount(db, { userId, initialCash: INITIAL_USD, now: TSE_IN_SESSION });
+  await db.transaction().execute((trx) =>
+    insertOrder(trx, {
+      account_id: account.id, client_order_id: `${name}-tse`, symbol: TSE_SYMBOL, market: "TSE", type: "LO",
+      side: "buy", qty: TSE_LOT, limit_price: TSE_LIMIT, hold_price: TSE_LIMIT, held_cash_remaining: TSE_LIMIT * TSE_LOT,
+      request_fingerprint: `${name}-tse`, placed_at: TSE_IN_SESSION, eligible_from: TSE_IN_SESSION, trading_date: TRADING_DATE,
+    }),
+  );
+  return userId;
+}
+
 async function placeVnOrder(name: string): Promise<string> {
   const userId = await createVerifiedTestUser(db, `${name}@${DOMAIN}`);
   const account = await ensureBaseAccount(db, { userId, now: IN_SESSION });
@@ -85,15 +113,18 @@ beforeAll(async () => {
   await db.insertInto("instruments").values({
     symbol: US_SYMBOL, exchange: "NASDAQ", kind: "stock", market: "us", currency: "USD", price_scale: 2,
   }).execute();
+  await db.insertInto("instruments").values({
+    symbol: TSE_SYMBOL, exchange: "TSE", kind: "stock", market: "tse", currency: "JPY", price_scale: 1,
+  }).execute();
   await createTestInstrument(db, { symbol: VN_SYMBOL, exchange: "HOSE", kind: "stock" });
 });
 
 beforeEach(async () => {
-  await redis.del(STATUS_KEY, LAST_OK_KEY);
+  await redis.del(STATUS_KEY, LAST_OK_KEY, TSE_STATUS_KEY, TSE_LAST_OK_KEY);
 });
 
 afterAll(async () => {
-  await redis.del(STATUS_KEY, LAST_OK_KEY);
+  await redis.del(STATUS_KEY, LAST_OK_KEY, TSE_STATUS_KEY, TSE_LAST_OK_KEY);
   await deleteTestUsers(db, DOMAIN);
   await deleteTestInstruments(db, PREFIX);
   await redis.quit();
@@ -135,5 +166,28 @@ describe("notifyUsDegraded (BR-176)", () => {
     expect(await notifyUsDegraded(deps, { now: AFTER_CLOSE, session: SESSION })).toBe(0);
     expect(await notifyUsDegraded(deps, { now: IN_SESSION, session: null })).toBe(0);
     expect(await degradedNotifications(userId)).toEqual([]);
+  });
+});
+
+describe("notifyMarketDegraded for TSE (BR-176)", () => {
+  it("tells only users with a pending TSE order, names the market, and stays quiet in the lunch break", async () => {
+    const tseUser = await placeTseOrder("tse-holder");
+    const usUser = await placeUsOrder("us-bystander");
+    await redis.set(TSE_STATUS_KEY, "degraded");
+    await redis.set(TSE_LAST_OK_KEY, TSE_LAST_OK);
+    await redis.set(STATUS_KEY, "degraded");
+
+    expect(await notifyMarketDegraded(deps, { market: "tse", now: TSE_IN_BREAK, session: TSE_SESSION })).toBe(0);
+    expect(await notifyMarketDegraded(deps, { market: "tse", now: TSE_IN_SESSION, session: TSE_SESSION })).toBeGreaterThanOrEqual(1);
+    expect(await notifyMarketDegraded(deps, { market: "tse", now: TSE_IN_SESSION, session: TSE_SESSION })).toBe(0);
+
+    expect(await degradedNotifications(tseUser)).toEqual([
+      {
+        type: "market_degraded",
+        payload: { market: "tse", tradingDate: TRADING_DATE, since: TSE_LAST_OK },
+        dedupe_key: `market_degraded:tse:${TSE_LAST_OK}`,
+      },
+    ]);
+    expect(await degradedNotifications(usUser)).toEqual([]);
   });
 });

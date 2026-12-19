@@ -1,7 +1,8 @@
-import { MARKET_TIME_ZONE, type Market } from "@gemtrade/contracts";
+import { isInternationalMarket, MARKET_TIME_ZONE, type Market } from "@gemtrade/contracts";
 import { useMemo } from "react";
 import type { Candle, IndicatorSeries } from "../../chart-data";
 import { formatLegendTime } from "../../chart/chart-time";
+import { marketClockCaption } from "../../international/market-display";
 import { createPriceFormatter } from "../../lib/format-number";
 import { indicatorLabel } from "./indicator-label";
 import { candleAt, formatOptional, MISSING_VALUE, outputValuesAt } from "./legend-values";
@@ -18,7 +19,8 @@ interface LegendProperties {
 export function Legend({ candles, series, time, priceScale, market, timeZone }: LegendProperties) {
   const formatPrice = useMemo(() => createPriceFormatter(priceScale), [priceScale]);
   const resolvedTimeZone = timeZone ?? MARKET_TIME_ZONE[market ?? "vn"];
-  const isUsTimeZone = market === "us" || resolvedTimeZone === MARKET_TIME_ZONE.us;
+  const clockMarket = market ?? (resolvedTimeZone === MARKET_TIME_ZONE.us ? "us" : "vn");
+  const clockCaption = isInternationalMarket(clockMarket) ? marketClockCaption(clockMarket) : null;
   const candle = candleAt(candles, time);
   const ohlc = [
     ["O", candle?.open],
@@ -33,7 +35,7 @@ export function Legend({ candles, series, time, priceScale, market, timeZone }: 
         <span className="text-muted-foreground">
           {candle === undefined ? MISSING_VALUE : formatLegendTime(candle.time, resolvedTimeZone)}
         </span>
-        {isUsTimeZone && <span className="text-muted-foreground">Giờ New York (ET)</span>}
+        {clockCaption !== null && <span className="text-muted-foreground">{clockCaption}</span>}
         {ohlc.map(([name, value]) => (
           <span key={name}>
             {name} {formatOptional(value, formatPrice)}

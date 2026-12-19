@@ -1,0 +1,102 @@
+# source: Wikipedia "FTSE 100 Index" constituents table (after the 2026-12-18 review), accessed 2026-12-19
+symbol,name,exchange,sector,status
+III.L,3i,LSE,Investment Banking and Brokerage Services,listed
+ABDN.L,Aberdeen Group,LSE,Investment Banking and Brokerage Services,listed
+ADM.L,Admiral Group,LSE,Non-life Insurance,listed
+AAF.L,Airtel Africa,LSE,Telecommunications Service Providers,listed
+AMC.L,Airtel Mobile Commerce,LSE,Investment Banking and Brokerage Services,listed
+ALW.L,Alliance Witan,LSE,Closed End Investments,listed
+AAL.L,Anglo American plc,LSE,Industrial Metals and Mining,listed
+ANTO.L,Antofagasta plc,LSE,Industrial Metals and Mining,listed
+ABF.L,Associated British Foods,LSE,Food Producers,listed
+AZN.L,AstraZeneca,LSE,Pharmaceuticals Biotechnology and Marijuana Producers,listed
+AUTO.L,Autotrader Group,LSE,Software and Computer Services,listed
+AV.L,Aviva,LSE,Life Insurance,listed
+BAB.L,Babcock International,LSE,Aerospace and Defense,listed
+BA.L,BAE Systems,LSE,Aerospace and Defense,listed
+BBY.L,Balfour Beatty,LSE,Construction and Materials,listed
+BARC.L,Barclays,LSE,Banks,listed
+BTRW.L,Barratt Redrow,LSE,Household Goods and Home Construction,listed
+BP.L,BP,LSE,Non-Renewable Energy,listed
+BATS.L,British American Tobacco,LSE,Tobacco,listed
+BLND.L,British Land,LSE,Real Estate Investment Trusts,listed
+BT-A.L,BT Group,LSE,Telecommunications Service Providers,listed
+BNZL.L,Bunzl,LSE,General Industrials,listed
+BRBY.L,Burberry Group,LSE,Personal Goods,listed
+CNA.L,Centrica,LSE,Gas Water and Multi-utilities,listed
+CCEP.L,Coca-Cola Europacific Partners,LSE,Beverages,listed
+CCH.L,Coca-Cola HBC,LSE,Beverages,listed
+CPG.L,Compass Group,LSE,Consumer Services,listed
+CCC.L,Computacenter,LSE,Software and Computer Services,listed
+CTEC.L,Convatec,LSE,Medical Equipment and Services,listed
+CRDA.L,Croda International,LSE,Chemicals,listed
+DCC.L,DCC Energy,LSE,Industrial Support Services,listed
+DGE.L,Diageo,LSE,Beverages,listed
+DPLM.L,Diploma,LSE,Industrial Support Services,listed
+EZJ.L,EasyJet,LSE,Travel and Leisure,listed
+EDV.L,Endeavour Mining,LSE,Precious Metals and Mining,listed
+EXPN.L,Experian,LSE,Industrial Support Services,listed
+FCIT.L,F & C Investment Trust,LSE,Closed End Investments,listed
+FRES.L,Fresnillo plc,LSE,Precious Metals and Mining,listed
+GAW.L,Games Workshop,LSE,Leisure Goods,listed
+GLEN.L,Glencore,LSE,Industrial Metals and Mining,listed
+GSK.L,GSK plc,LSE,Pharmaceuticals Biotechnology and Marijuana Producers,listed
+HLN.L,Haleon,LSE,Pharmaceuticals Biotechnology and Marijuana Producers,listed
+HLMA.L,Halma plc,LSE,Electronic and Electrical Equipment,listed
+HSX.L,Hiscox,LSE,Non-life Insurance,listed
+HWDN.L,Howdens Joinery,LSE,Retailers,listed
+HSBA.L,HSBC,LSE,Banks,listed
+ICG.L,ICG,LSE,Investment Banking and Brokerage Services,listed
+IHG.L,IHG Hotels & Resorts,LSE,Travel and Leisure,listed
+IMI.L,IMI,LSE,Electronic and Electrical Equipment,listed
+IMB.L,Imperial Brands,LSE,Tobacco,listed
+INF.L,Informa,LSE,Media,listed
+IAG.L,International Airlines Group,LSE,Travel and Leisure,listed
+ITRK.L,Intertek,LSE,Industrial Support Services,listed
+INVP.L,Investec,LSE,Banks,listed
+ITH.L,Ithaca Energy,LSE,Non-Renewable Energy,listed
+JD.L,JD Sports,LSE,Retailers,listed
+BGEO.L,Lion Finance Group,LSE,Banks,listed
+KGF.L,Kingfisher plc,LSE,Retailers,listed
+LAND.L,Land Securities,LSE,Real Estate Investment Trusts,listed
+LGEN.L,Legal & General,LSE,Life Insurance,listed
+LLOY.L,Lloyds Banking Group,LSE,Banks,listed
+LMP.L,LondonMetric Property,LSE,Real Estate Investment Trusts,listed
+LSEG.L,London Stock Exchange Group,LSE,Finance and Credit Services,listed
+MNG.L,M&G,LSE,Investment Banking and Brokerage Services,listed
+MKS.L,Marks & Spencer,LSE,Personal Care Drug and Grocery Stores,listed
+MRO.L,Melrose Industries,LSE,Aerospace and Defense,listed
+MTLN.L,Metlen Energy & Metals,LSE,Gas Water and Multi-utilities,listed
+NG.L,National Grid plc,LSE,Gas Water and Multi-utilities,listed
+NWG.L,NatWest Group,LSE,Banks,listed
+NXT.L,Next plc,LSE,Retailers,listed
+PSON.L,Pearson plc,LSE,Media,listed
+PSH.L,Pershing Square Holdings,LSE,Closed End Investments,listed
+PCT.L,Polar Capital Technology Trust,LSE,Closed End Investments,listed
+PRU.L,Prudential plc,LSE,Life Insurance,listed
+RKT.L,Reckitt,LSE,Personal Care Drug and Grocery Stores,listed
+REL.L,RELX,LSE,Software and Computer Services,listed
+RTO.L,Rentokil Initial,LSE,Industrial Support Services,listed
+RIO.L,Rio Tinto,LSE,Industrial Metals and Mining,listed
+RR.L,Rolls-Royce Holdings,LSE,Aerospace and Defense,listed
+SGE.L,Sage Group,LSE,Software and Computer Services,listed
+SBRY.L,Sainsbury's,LSE,Personal Care Drug and Grocery Stores,listed
+SMT.L,Scottish Mortgage Investment Trust,LSE,Closed End Investments,listed
+SGRO.L,Segro,LSE,Real Estate Investment Trusts,listed
+SVT.L,Severn Trent,LSE,Gas Water and Multi-utilities,listed
+SHEL.L,Shell plc,LSE,Non-Renewable Energy,listed
+SMIN.L,Smiths Group,LSE,General Industrials,listed
+SN.L,Smith & Nephew,LSE,Medical Equipment and Services,listed
+SPX.L,Spirax Group,LSE,Industrial Engineering,listed
+SSE.L,SSE plc,LSE,Electricity,listed
+STAN.L,Standard Chartered,LSE,Banks,listed
+SDLF.L,Standard Life,LSE,Life Insurance,listed
+STJ.L,St. James's Place,LSE,Investment Banking and Brokerage Services,listed
+TSCO.L,Tesco,LSE,Personal Care Drug and Grocery Stores,listed
+BBOX.L,Tritax Big Box REIT,LSE,Real Estate Investment Trusts,listed
+ULVR.L,Unilever,LSE,Personal Care Drug and Grocery Stores,listed
+UU.L,United Utilities,LSE,Gas Water and Multi-utilities,listed
+VOD.L,Vodafone Group,LSE,Telecommunications Service Providers,listed
+WEIR.L,Weir,LSE,Industrial Engineering,listed
+WTB.L,Whitbread,LSE,Travel and Leisure,listed
+WPP.L,WPP,LSE,Media,listed

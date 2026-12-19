@@ -16,4 +16,9 @@ describe("DegradedBanner", () => {
     rerender(<DegradedBanner marketStatus="closed" />);
     expect(container.textContent).toBe("");
   });
+
+  it("names the market of the ticket (BR-176)", () => {
+    render(<DegradedBanner marketStatus="degraded" market="lse" />);
+    expect(screen.getByRole("alert").textContent).toBe("Dữ liệu thị trường Anh (LSE) đang gián đoạn — tạm ngừng đặt lệnh mới.");
+  });
 });

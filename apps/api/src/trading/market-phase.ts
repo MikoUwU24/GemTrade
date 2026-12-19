@@ -1,4 +1,10 @@
-import { type Market, type SessionPhase, sessionPhaseSchema } from "@gemtrade/contracts";
+import {
+  type InternationalMarket,
+  isInternationalMarket,
+  type Market,
+  type SessionPhase,
+  sessionPhaseSchema,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import type { FastifyBaseLogger } from "fastify";
 import type { Redis } from "ioredis";
@@ -33,11 +39,13 @@ export async function readMarketPhase(
   }
 }
 
-async function readUsMarketPhase(db: Kysely<DB>, now: Date): Promise<SessionPhase> {
+/** International markets: CONT inside `[opens_at, closes_at)` of `trading_calendar`, CLOSED in the intraday break (D6). */
+async function readCalendarMarketPhase(db: Kysely<DB>, input: { readonly market: InternationalMarket; readonly now: Date }): Promise<SessionPhase> {
+  const { market, now } = input;
   const row = await db
     .selectFrom("trading_calendar")
-    .select("date")
-    .where("market", "=", "us")
+    .select(["break_starts_at", "break_ends_at"])
+    .where("market", "=", market)
     .where("is_trading_day", "=", true)
     .where("opens_at", "is not", null)
     .where("closes_at", "is not", null)
@@ -45,16 +53,19 @@ async function readUsMarketPhase(db: Kysely<DB>, now: Date): Promise<SessionPhas
     .where("closes_at", ">", now)
     .limit(1)
     .executeTakeFirst();
-  return row === undefined ? "CLOSED" : "CONT";
+  if (row === undefined) return "CLOSED";
+  const inBreak =
+    row.break_starts_at !== null && row.break_ends_at !== null && row.break_starts_at <= now && now < row.break_ends_at;
+  return inBreak ? "CLOSED" : "CONT";
 }
 
-/** Market-aware session phase: VN reads Valkey sys:state; US evaluates trading_calendar [opens_at, closes_at). */
+/** Market-aware session phase: VN reads Valkey sys:state; international markets read trading_calendar. */
 export async function marketPhase(
   deps: MarketPhaseDeps,
   input: { readonly market: Market; readonly exchange: string; readonly now: Date },
 ): Promise<SessionPhase> {
-  if (input.market === "us") {
-    return readUsMarketPhase(deps.db, input.now);
+  if (isInternationalMarket(input.market)) {
+    return readCalendarMarketPhase(deps.db, { market: input.market, now: input.now });
   }
   return readMarketPhase(deps.redis, input.exchange, deps.log);
 }

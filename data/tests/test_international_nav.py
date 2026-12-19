@@ -279,3 +279,87 @@ def test_snapshot_ignores_fx_ticks_and_bars_after_midnight_utc(
     assert _nav_rows(conn, account) == first
     assert first[0][2] == Decimal(12_000)
     assert first[0][3] == Decimal(18_000)
+
+
+EU_JP_SYMBOLS = ("VOD.L", "7203.T")
+
+
+def _seed_eu_jp_position_bars(conn: psycopg.Connection) -> None:
+    for symbol, exchange, scale, market, currency in (
+        ("VOD.L", "LSE", 2, "lse", "GBP"),
+        ("7203.T", "TSE", 1, "tse", "JPY"),
+    ):
+        conn.execute(
+            "INSERT INTO instruments"
+            " (symbol, exchange, name, kind, price_scale, status, market, currency)"
+            " VALUES (%s, %s, %s, 'stock', %s, 'listed', %s, %s) ON CONFLICT (symbol) DO NOTHING",
+            (symbol, exchange, symbol, scale, market, currency),
+        )
+    previous_day = DAY_1 - datetime.timedelta(days=1)
+    upsert_daily_bars(
+        conn,
+        [
+            DailyBar("VOD.L", previous_day, 123_450, 123_450, 123_450, 123_450, 1, "test"),
+            DailyBar("7203.T", previous_day, 28_340, 28_340, 28_340, 28_340, 1, "test"),
+        ],
+    )
+
+
+def _drop_eu_jp_symbols(conn: psycopg.Connection) -> None:
+    conn.rollback()
+    conn.execute("DELETE FROM ohlcv_1d WHERE symbol = ANY(%s)", (list(EU_JP_SYMBOLS),))
+    conn.execute("DELETE FROM positions WHERE symbol = ANY(%s)", (list(EU_JP_SYMBOLS),))
+    conn.execute("DELETE FROM instruments WHERE symbol = ANY(%s)", (list(EU_JP_SYMBOLS),))
+    conn.commit()
+
+
+def test_lse_and_tse_positions_are_valued_in_usd_through_their_wallet_currency(
+    intl_env: tuple[psycopg.Connection, str],
+) -> None:
+    """BR-192: 10 VOD.L at 1 234,50 p and 100 7203.T at 2 834 yen, floored to USD cents."""
+    conn, user_id = intl_env
+    try:
+        _seed_eu_jp_position_bars(conn)
+        account = _account(conn, user_id)
+        _fx(conn, "GBPUSD", "1.25000000")
+        _fx(conn, "USDJPY", "150.00000000")
+        for symbol, qty in (("VOD.L", 10), ("7203.T", 100)):
+            conn.execute(
+                "INSERT INTO positions"
+                " (account_id, symbol, qty_available, qty_held, qty_pending, avg_cost)"
+                " VALUES (%s, %s, %s, 0, 0, 1)",
+                (account, symbol, qty),
+            )
+        conn.commit()
+
+        outcome = compute_international_nav(conn, DAY_1)
+
+        assert outcome.status == "success"
+        # 12 345 p x 1.25 = 15 431.25 cents -> 15 431; 283 400 yen / 150 = 188 933.33 -> 188 933.
+        assert _nav_rows(conn, account)[0][3] == Decimal(15_431 + 188_933)
+    finally:
+        _drop_eu_jp_symbols(conn)
+
+
+def test_eu_jp_position_without_its_fx_rate_skips_the_account(
+    intl_env: tuple[psycopg.Connection, str],
+) -> None:
+    conn, user_id = intl_env
+    try:
+        _seed_eu_jp_position_bars(conn)
+        account = _account(conn, user_id)
+        conn.execute(
+            "INSERT INTO positions"
+            " (account_id, symbol, qty_available, qty_held, qty_pending, avg_cost)"
+            " VALUES (%s, '7203.T', 100, 0, 0, 1)",
+            (account,),
+        )
+        conn.commit()
+
+        outcome = compute_international_nav(conn, DAY_1)
+
+        assert outcome.status == "partial"
+        assert "FX:JPY" in outcome.detail["missingPrices"]
+        assert _nav_rows(conn, account) == []
+    finally:
+        _drop_eu_jp_symbols(conn)

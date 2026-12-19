@@ -1,15 +1,16 @@
-import { MARKET_TIME_ZONE, type Freshness, type FreshnessClass, type Market } from "@gemtrade/contracts";
+import {
+  MARKET_TIME_ZONE,
+  type Freshness,
+  type FreshnessClass,
+  type Market,
+} from "@gemtrade/contracts";
 import { cn } from "@/lib/utils";
+import { marketZoneLabel } from "./market-display";
 
 const LOCALE = "vi-VN";
 const MS_PER_MINUTE = 60_000;
 // Past an hour (closed market, weekend) a minute count stops helping; the clock time says enough.
 const MAX_DELAY_MINUTES_SHOWN = 60;
-
-const MARKET_ZONE_LABEL: Readonly<Record<Market, string>> = {
-  us: "ET",
-  vn: "VN",
-};
 
 const BADGE_TONE_CLASS: Readonly<Record<FreshnessClass, string>> = {
   realtime: "bg-up/15 text-up",
@@ -57,7 +58,7 @@ function formatFreshnessLabel(freshness: Freshness, input: { readonly market: Ma
     case "realtime":
       return "Realtime";
     case "delayed":
-      return `${formatDelay(freshness.asOf, input.now)} · giá lúc ${formatMarketClock(freshness.asOf, market)} (${MARKET_ZONE_LABEL[market]})`;
+      return `${formatDelay(freshness.asOf, input.now)} · giá lúc ${formatMarketClock(freshness.asOf, market)} (${marketZoneLabel(market)})`;
     case "lost":
       return "Mất dữ liệu";
   }

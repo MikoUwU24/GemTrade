@@ -1,4 +1,7 @@
-"""US splits and cash dividends from Yahoo chart events into `corporate_actions` (RF15)."""
+"""Splits and cash dividends from Yahoo chart events into `corporate_actions` (RF15, BR-194).
+
+US rows use the `CORPORATE_US` rule set; XETRA, LSE, Paris and TSE rows use `CORPORATE_INTL`.
+"""
 
 from __future__ import annotations
 
@@ -10,16 +13,22 @@ from decimal import ROUND_DOWN, Decimal
 
 import psycopg
 
+from gemtrade_data.international.markets import EU_JP_MARKETS, INTERNATIONAL_MARKETS
 from gemtrade_data.international.yahoo_client import YahooChart, YahooDividend, YahooSplit
 
 logger = logging.getLogger(__name__)
 
 YAHOO_CORPORATE_SOURCE = "yahoo"
-# I5 (owner ruling 2026-12-14): the per-share rate is stored in 1/10,000 USD, i.e. cents x 10^2,
-# and each holding is paid floor(qty x rate / 100) cents by the worker.
-_RATE_UNITS_PER_DOLLAR = Decimal(10_000)
+# I5 (owner ruling 2026-12-14): the per-share rate is stored in wallet minor units x 10^2
+# (1/10,000 USD for the US) and each holding is paid floor(qty x rate / 100) minor units.
+_RATE_UNITS_PER_MINOR_UNIT = 100
 US_DIVIDEND_RATE_SCALE = 2
 _CORPORATE_US_SCOPE = "CORPORATE_US"
+_CORPORATE_INTL_SCOPE = "CORPORATE_INTL"
+_PENCE_CURRENCY = "GBp"
+# Yen has no minor unit, and a pence quote is already in minor units.
+_MINOR_UNIT_QUOTES = frozenset({"JPY", _PENCE_CURRENCY})
+_MINOR_UNITS_PER_MAJOR = 100
 
 _FALLBACK_DAYS_SQL = """
 SELECT (params->>'cashPaymentFallbackDays')::int
@@ -49,7 +58,19 @@ WHERE corporate_actions.applied_at IS NULL
 
 
 class MissingRuleSetError(LookupError):
-    """No `CORPORATE_US` rule set is effective on the ex-date."""
+    """No corporate-action rule set of the market's scope is effective on the ex-date."""
+
+
+@dataclass(frozen=True, slots=True)
+class DividendUnits:
+    """How a Yahoo dividend amount becomes a stored rate, and which rule set dates its payment."""
+
+    scope: str
+    minor_units_per_amount_unit: int
+    currency: str
+
+
+US_DIVIDEND_UNITS = DividendUnits(_CORPORATE_US_SCOPE, _MINOR_UNITS_PER_MAJOR, "USD")
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,19 +81,34 @@ class UsCorporateActionsOutcome:
     skipped: int
 
 
-def _payment_fallback_days(conn: psycopg.Connection, ex_date: date) -> int:
-    row = conn.execute(_FALLBACK_DAYS_SQL, (_CORPORATE_US_SCOPE, ex_date)).fetchone()
+def _payment_fallback_days(conn: psycopg.Connection, ex_date: date, scope: str) -> int:
+    row = conn.execute(_FALLBACK_DAYS_SQL, (scope, ex_date)).fetchone()
     if row is None or row[0] is None:
         raise MissingRuleSetError(
-            f"no {_CORPORATE_US_SCOPE} rule set is effective on {ex_date.isoformat()}; "
-            "seed market_rule_sets before ingesting US corporate actions"
+            f"no {scope} rule set is effective on {ex_date.isoformat()}; "
+            "seed market_rule_sets before ingesting corporate actions"
         )
     return int(row[0])
 
 
+def market_dividend_units(market: str, chart_currency: str | None) -> DividendUnits:
+    """Dividend units of an XETRA/LSE/Paris/TSE chart; `.L` charts may quote pence (`GBp`)."""
+    if market not in EU_JP_MARKETS:
+        raise ValueError(f"unsupported market {market!r}; expected one of {EU_JP_MARKETS}")
+    wallet_currency = INTERNATIONAL_MARKETS[market].currency
+    accepted = {wallet_currency, _PENCE_CURRENCY} if wallet_currency == "GBP" else {wallet_currency}
+    if chart_currency not in accepted:
+        raise ValueError(
+            f"Yahoo chart currency {chart_currency!r} does not match the {market} wallet "
+            f"currency {wallet_currency}; check the symbol mapping"
+        )
+    per_unit = 1 if chart_currency in _MINOR_UNIT_QUOTES else _MINOR_UNITS_PER_MAJOR
+    return DividendUnits(_CORPORATE_INTL_SCOPE, per_unit, chart_currency)
+
+
 def dividend_rate_1e4(amount: Decimal) -> int:
     """Yahoo dollars (already `Decimal(str(x))`) to 1/10,000 USD, rounded toward zero."""
-    return int((amount * _RATE_UNITS_PER_DOLLAR).quantize(Decimal(1), rounding=ROUND_DOWN))
+    return _dividend_rate(amount, US_DIVIDEND_UNITS)
 
 
 def _whole_ratio(split: YahooSplit) -> tuple[int, int] | None:
@@ -87,17 +123,26 @@ def _whole_ratio(split: YahooSplit) -> tuple[int, int] | None:
     return numerator // divisor, denominator // divisor
 
 
-def _write_dividend(conn: psycopg.Connection, symbol: str, dividend: YahooDividend) -> bool:
-    rate = dividend_rate_1e4(dividend.amount)
+def _dividend_rate(amount: Decimal, units: DividendUnits) -> int:
+    scale = units.minor_units_per_amount_unit * _RATE_UNITS_PER_MINOR_UNIT
+    return int((amount * scale).quantize(Decimal(1), rounding=ROUND_DOWN))
+
+
+def _write_dividend(
+    conn: psycopg.Connection, symbol: str, dividend: YahooDividend, units: DividendUnits
+) -> bool:
+    rate = _dividend_rate(dividend.amount, units)
     if rate <= 0:
         logger.warning(
-            "skipping Yahoo dividend for %s on %s: %s USD is below 1/10,000 USD",
+            "skipping Yahoo dividend for %s on %s: %s %s is below the stored rate unit",
             symbol,
             dividend.ex_date.isoformat(),
             dividend.amount,
+            units.currency,
         )
         return False
-    payment_date = dividend.ex_date + timedelta(days=_payment_fallback_days(conn, dividend.ex_date))
+    fallback_days = _payment_fallback_days(conn, dividend.ex_date, units.scope)
+    payment_date = dividend.ex_date + timedelta(days=fallback_days)
     conn.execute(
         _UPSERT_SQL,
         (
@@ -140,10 +185,24 @@ def ingest_us_corporate_actions(
     Yahoo has no dividend payment date, so payment is the ex-date plus the
     `CORPORATE_US.cashPaymentFallbackDays` calendar days. The caller owns the transaction.
     """
+    return _ingest_events(conn, symbol=symbol, chart=chart, units=US_DIVIDEND_UNITS)
+
+
+def ingest_market_corporate_actions(
+    conn: psycopg.Connection, *, market: str, symbol: str, chart: YahooChart
+) -> UsCorporateActionsOutcome:
+    """XETRA/LSE/Paris/TSE events; payment falls back on `CORPORATE_INTL` days (BR-194, BR-195)."""
+    units = market_dividend_units(market, chart.currency)
+    return _ingest_events(conn, symbol=symbol, chart=chart, units=units)
+
+
+def _ingest_events(
+    conn: psycopg.Connection, *, symbol: str, chart: YahooChart, units: DividendUnits
+) -> UsCorporateActionsOutcome:
     written = 0
     skipped = 0
     for dividend in chart.dividends:
-        if _write_dividend(conn, symbol, dividend):
+        if _write_dividend(conn, symbol, dividend, units):
             written += 1
         else:
             skipped += 1

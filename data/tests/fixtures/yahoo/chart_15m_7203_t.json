@@ -1,0 +1,46 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "symbol": "7203.T",
+          "currency": "JPY",
+          "exchangeTimezoneName": "Asia/Tokyo",
+          "instrumentType": "EQUITY",
+          "dataGranularity": "15m"
+        },
+        "timestamp": [
+          1930262400,
+          1930263300
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [
+                2834.5,
+                2836.0
+              ],
+              "high": [
+                2840.0,
+                2838.0
+              ],
+              "low": [
+                2830.0,
+                2833.0
+              ],
+              "close": [
+                2836.0,
+                2834.0
+              ],
+              "volume": [
+                150000,
+                120000
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

@@ -54,6 +54,7 @@ from gemtrade_data.db.repo import (
     upsert_instruments,
 )
 from gemtrade_data.domain import DailyBar, Exchange, InstrumentInfo
+from gemtrade_data.international.market_seed import seed_market_universe
 from gemtrade_data.jobs.alerts_daily import evaluate_daily_alerts, run_alert_housekeeping
 from gemtrade_data.jobs.calendar import build_calendar
 from gemtrade_data.jobs.corporate_actions import EXPECTED_HEADERS, Observation
@@ -1047,3 +1048,25 @@ def test_vn_competition_eligibility_excludes_us_fills(db_conn: psycopg.Connectio
         db_conn.execute("DELETE FROM seasons WHERE id = %s", (season_id,))
         db_conn.execute("DELETE FROM users WHERE id = %s", (user_id,))
         db_conn.commit()
+
+
+def test_vn_jobs_and_loaders_ignore_eu_jp_baskets(
+    db_conn: psycopg.Connection, tmp_path: Path
+) -> None:
+    """S16: the XETRA and TSE baskets live beside VN in `instruments`; VN readers never see them."""
+    _seed_vn_stock(db_conn)
+    seed_market_universe(db_conn, "xetra")
+    seed_market_universe(db_conn, "tse")
+    foreign = {"SAP.DE", "7203.T", "GDAXI.DE", "N225.T"}
+
+    assert [inst.symbol for inst in list_instruments(db_conn)] == ["FPT"]
+    assert foreign.isdisjoint(load_universe(db_conn, EXCHANGES))
+    assert foreign.isdisjoint(load_instruments(db_conn))
+    with (
+        patch.object(cli, "connect", return_value=nullcontext(db_conn)),
+        patch.object(cli, "seed_missing_references"),
+    ):
+        market = cli.load_vn_market(
+            _settings(tmp_path), ["FPT", "SAP.DE", "7203.T"], trading_date=VN_DATE
+        )
+    assert market.symbols == ["FPT"]

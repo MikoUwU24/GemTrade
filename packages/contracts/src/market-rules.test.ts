@@ -7,6 +7,8 @@ import { describe, expect, it } from "vitest";
 import {
   corporateRuleParamsSchema,
   futuresRuleParamsSchema,
+  intlFeeRuleParamsSchema,
+  priceLimitTableSchema,
   marketRulesSeedSchema,
   ruleSetRecordSchema,
   tickTableSchema,
@@ -20,16 +22,25 @@ describe("marketRulesSeedSchema", () => {
     const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
     expect(seed.map((record) => record.scope).sort()).toEqual([
       "CORPORATE",
+      "CORPORATE_INTL",
       "CORPORATE_US",
       "CW",
       "FEES",
       "HNX",
       "HOSE",
+      "LSE",
+      "LSE_FEES",
       "MATCHING",
+      "PARIS",
+      "PARIS_FEES",
+      "TSE",
+      "TSE_FEES",
       "UPCOM",
       "US",
       "US_FEES",
       "VN30F",
+      "XETRA",
+      "XETRA_FEES",
     ]);
     expect(new Set(seed.map((record) => record.effectiveFrom))).toEqual(new Set(["2000-01-01"]));
   });
@@ -166,5 +177,26 @@ describe("S6 ruleSetRecordSchema", () => {
         primarySource: "vnstock",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("EU and TSE rule params (D7, D8, E3)", () => {
+  it("rejects an unknown buy-tax scope", () => {
+    expect(
+      intlFeeRuleParamsSchema.safeParse({ buyFeeBps: 10, sellFeeBps: 10, buyTaxBps: 0, buyTaxScope: "some" }).success,
+    ).toBe(false);
+  });
+
+  it("requires price-limit bounds ascending with one open-ended last row", () => {
+    expect(priceLimitTableSchema.safeParse([{ belowRef: 1000, limit: 300 }, { belowRef: null, limit: 500 }]).success).toBe(true);
+    expect(priceLimitTableSchema.safeParse([{ belowRef: 1000, limit: 300 }]).success).toBe(false);
+    expect(priceLimitTableSchema.safeParse([{ belowRef: 2000, limit: 300 }, { belowRef: 1000, limit: 400 }, { belowRef: null, limit: 500 }]).success).toBe(false);
+    expect(priceLimitTableSchema.safeParse([{ belowRef: null, limit: 300 }, { belowRef: null, limit: 500 }]).success).toBe(false);
+  });
+
+  it("seeds stamp duty on every LSE buy and FTT only on flagged Paris buys", () => {
+    const seed = marketRulesSeedSchema.parse(JSON.parse(readFileSync(SEED_PATH, "utf8")));
+    expect(seed.find((record) => record.scope === "LSE_FEES")?.params).toEqual({ buyFeeBps: 10, sellFeeBps: 10, buyTaxBps: 50, buyTaxScope: "all" });
+    expect(seed.find((record) => record.scope === "PARIS_FEES")?.params).toEqual({ buyFeeBps: 10, sellFeeBps: 10, buyTaxBps: 40, buyTaxScope: "ftt_flagged" });
   });
 });

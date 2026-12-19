@@ -14,6 +14,15 @@ const VN_SYMBOL = "ZZIVN";
 const US_SYMBOL = "ZZIUS.US";
 const UNMARKED_US_SYMBOL = "ZZIUM.US";
 const MISMARKED_VN_SYMBOL = "ZZIMV";
+const XETRA_SYMBOL = "ZZIDE.DE";
+const BAD_XETRA_SYMBOL = "ZZIDB.DE";
+const LSE_SYMBOL = "ZZIL.L";
+const TSE_SYMBOL = "ZZIT.T";
+const EU_JP_SYMBOLS = [XETRA_SYMBOL, BAD_XETRA_SYMBOL, LSE_SYMBOL, TSE_SYMBOL] as const;
+const PRICE_SCALE_TSE = 1;
+const TSE_ORDER_QTY = 100;
+const TSE_LIMIT_PRICE = 25_000;
+const TSE_HELD_CASH = 250_000;
 const TEST_DATE = "2030-07-15";
 const TRADING_DATE = "2030-07-15";
 const CHECK_VIOLATION = { code: "23514" };
@@ -22,7 +31,7 @@ const BASE_INITIAL_CASH = 1_000_000_000;
 const INTL_INITIAL_CASH = 10_000_000;
 const POSTING_AMOUNT = 10_000;
 const PRICE_SCALE_VN = 0;
-const PRICE_SCALE_US = 2;
+const PRICE_SCALE_CENT = 2;
 const ORDER_QTY = 10;
 const LIMIT_PRICE_CENTS = 20_000;
 const HOLD_PRICE_CENTS = 20_000;
@@ -97,6 +106,10 @@ async function cleanupFixture(): Promise<void> {
     await sql`DELETE FROM ohlcv_15m_delayed WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL})`.execute(database);
   }
   await sql`DELETE FROM orders WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL})`.execute(database);
+  for (const symbol of EU_JP_SYMBOLS) {
+    await sql`DELETE FROM orders WHERE symbol = ${symbol}`.execute(database);
+    await sql`DELETE FROM instruments WHERE symbol = ${symbol}`.execute(database);
+  }
   await sql`DELETE FROM instruments WHERE symbol IN (${VN_SYMBOL}, ${US_SYMBOL}, ${UNMARKED_US_SYMBOL}, ${MISMARKED_VN_SYMBOL})`.execute(database);
 }
 
@@ -257,7 +270,7 @@ describe("instruments currency follows the market (A-M1)", () => {
     await expect(
       sql`
         INSERT INTO instruments (symbol, exchange, kind, price_scale, market)
-        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us')
+        VALUES (${UNMARKED_US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_CENT}, 'us')
       `.execute(database),
     ).rejects.toMatchObject(CHECK_VIOLATION);
     await expect(
@@ -283,7 +296,7 @@ describe("instruments and orders", () => {
 
     await sql`
       INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
-      VALUES (${US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_US}, 'us', 'USD')
+      VALUES (${US_SYMBOL}, 'NASDAQ', 'stock', ${PRICE_SCALE_CENT}, 'us', 'USD')
     `.execute(database);
 
     await sql`
@@ -406,5 +419,57 @@ describe("wallet_balances schema", () => {
         VALUES (${internationalAccountId}, 'USD', -1, 0)
       `.execute(database),
     ).rejects.toMatchObject(CHECK_VIOLATION);
+  });
+});
+
+describe("instruments and orders for XETRA, LSE, Euronext Paris and TSE (F-31, BR-172)", () => {
+  it("accepts ZZIDE.DE in EUR on XETRA and ZZIL.L in GBP on LSE with ftt defaulting to false", async () => {
+    await sql`
+      INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+      VALUES
+        (${XETRA_SYMBOL}, 'XETRA', 'stock', ${PRICE_SCALE_CENT}, 'xetra', 'EUR'),
+        (${LSE_SYMBOL}, 'LSE', 'stock', ${PRICE_SCALE_CENT}, 'lse', 'GBP')
+    `.execute(database);
+
+    const rows = await sql<{ symbol: string; market: string; currency: string; exchange: string; ftt: boolean }>`
+      SELECT symbol, market, currency, exchange, ftt FROM instruments
+      WHERE symbol IN (${XETRA_SYMBOL}, ${LSE_SYMBOL})
+      ORDER BY symbol
+    `.execute(database);
+    expect(rows.rows).toEqual([
+      { symbol: XETRA_SYMBOL, market: "xetra", currency: "EUR", exchange: "XETRA", ftt: false },
+      { symbol: LSE_SYMBOL, market: "lse", currency: "GBP", exchange: "LSE", ftt: false },
+    ]);
+  });
+
+  it("rejects ZZIDB.DE stored in USD with instruments_market_currency_check", async () => {
+    await expect(
+      sql`
+        INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+        VALUES (${BAD_XETRA_SYMBOL}, 'XETRA', 'stock', ${PRICE_SCALE_CENT}, 'xetra', 'USD')
+      `.execute(database),
+    ).rejects.toMatchObject({ ...CHECK_VIOLATION, constraint: "instruments_market_currency_check" });
+  });
+
+  it("accepts an order row with market TSE", async () => {
+    await sql`
+      INSERT INTO instruments (symbol, exchange, kind, price_scale, market, currency)
+      VALUES (${TSE_SYMBOL}, 'TSE', 'stock', ${PRICE_SCALE_TSE}, 'tse', 'JPY')
+    `.execute(database);
+    await sql`
+      INSERT INTO orders (
+        account_id, client_order_id, symbol, market, side, type, qty, limit_price, hold_price,
+        held_cash_remaining, request_fingerprint, placed_at, eligible_from, trading_date
+      ) VALUES (
+        ${internationalAccountId}, 'tse-ord-1', ${TSE_SYMBOL}, 'TSE', 'buy', 'LO',
+        ${TSE_ORDER_QTY}, ${TSE_LIMIT_PRICE}, ${TSE_LIMIT_PRICE}, ${TSE_HELD_CASH},
+        'fp-tse-1', '2030-07-15T01:00:00Z', '2030-07-15T01:00:00Z', ${TRADING_DATE}
+      )
+    `.execute(database);
+
+    const orderRow = await sql<{ market: string }>`
+      SELECT market FROM orders WHERE account_id = ${internationalAccountId} AND client_order_id = 'tse-ord-1'
+    `.execute(database);
+    expect(orderRow.rows).toEqual([{ market: "TSE" }]);
   });
 });

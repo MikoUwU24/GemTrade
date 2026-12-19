@@ -1,11 +1,11 @@
-import { type Market, MARKET_TIME_ZONE } from "@gemtrade/contracts";
+import { type InternationalMarket, type Market, MARKET_TIME_ZONE } from "@gemtrade/contracts";
 import { tradingDateOf } from "@gemtrade/trading-core";
 import {
   closeOrder,
   listOpenOrderIds,
   listOpenOrderIdsBefore,
+  listOpenMarketOrders,
   listOpenOrderIdsByMarket,
-  listOpenUsOrders,
   loadMarketSessionWindow,
   lockAccount,
   lockOrder,
@@ -14,7 +14,7 @@ import {
 
 import { publishOrderChanged } from "../publish.js";
 import type { MatcherDeps } from "./matcher-deps.js";
-import { isRealtimeUsSymbol, isUsSessionDegraded } from "./us-freshness.js";
+import { isMarketSessionDegraded, isRealtimeUsSymbol } from "./us-freshness.js";
 
 export const EXPIRY_GRACE_MS = 15_000;
 
@@ -93,6 +93,8 @@ const US_DELAYED_EXPIRY_AFTER_CLOSE_MS = 1_800_000;
 type UsExpiryStage = "before_close" | "deferred_degraded" | "realtime_only" | "all";
 
 export interface ExpireUsOrdersOptions {
+  /** Absent means `us`. EU/JP symbols are all delayed, so they skip `realtime_only` in effect. */
+  readonly market?: InternationalMarket;
   readonly now?: Date;
   readonly session?: MarketSessionWindow | null;
   readonly graceMs?: number;
@@ -105,20 +107,21 @@ export interface UsExpiryResult {
 
 async function usExpiryStage(
   deps: MatcherDeps,
-  input: { readonly now: Date; readonly session: MarketSessionWindow; readonly graceMs: number },
+  input: { readonly market: InternationalMarket; readonly now: Date; readonly session: MarketSessionWindow; readonly graceMs: number },
 ): Promise<UsExpiryStage> {
   const closeMs = input.session.closesAt.getTime() + input.graceMs;
   if (input.now.getTime() < closeMs) return "before_close";
-  if (await isUsSessionDegraded(deps, { session: input.session, now: input.now })) return "deferred_degraded";
+  if (await isMarketSessionDegraded(deps, { market: input.market, session: input.session, now: input.now })) return "deferred_degraded";
   return input.now.getTime() >= closeMs + US_DELAYED_EXPIRY_AFTER_CLOSE_MS ? "all" : "realtime_only";
 }
 
 async function selectExpiringUsOrders(
   deps: MatcherDeps,
-  input: { readonly stage: UsExpiryStage; readonly usTradingDate: string },
+  input: { readonly market: InternationalMarket; readonly stage: UsExpiryStage; readonly usTradingDate: string },
 ): Promise<string[]> {
-  const open = await listOpenUsOrders(deps.db, input.usTradingDate);
+  const open = await listOpenMarketOrders(deps.db, { market: input.market, throughTradingDate: input.usTradingDate });
   if (input.stage === "all") return open.map((order) => order.id);
+  if (input.market !== "us") return [];
   const realtimeBySymbol = new Map<string, boolean>();
   const expiring: string[] = [];
   for (const order of open) {
@@ -141,24 +144,25 @@ export async function expireUsOrdersIfClosed(
   deps: MatcherDeps,
   options: ExpireUsOrdersOptions = {},
 ): Promise<UsExpiryResult> {
+  const market = options.market ?? "us";
   const now = options.now ?? deps.now();
-  const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE.us);
+  const usTradingDate = tradingDateOf(now, MARKET_TIME_ZONE[market]);
   const session =
     options.session !== undefined
       ? options.session
-      : await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: usTradingDate });
+      : await loadMarketSessionWindow(deps.db, { market, tradingDate: usTradingDate });
   if (session === null) return { stage: "before_close", expired: 0 };
-  const stage = await usExpiryStage(deps, { now, session, graceMs: options.graceMs ?? 0 });
+  const stage = await usExpiryStage(deps, { market, now, session, graceMs: options.graceMs ?? 0 });
   if (stage === "before_close" || stage === "deferred_degraded") return { stage, expired: 0 };
 
-  const ids = await selectExpiringUsOrders(deps, { stage, usTradingDate });
+  const ids = await selectExpiringUsOrders(deps, { market, stage, usTradingDate });
   const pinnedDeps: MatcherDeps = { ...deps, now: () => now };
   let expired = 0;
   for (const orderId of ids) {
     if (await expireOrder(pinnedDeps, orderId)) expired += 1;
   }
   if (expired > 0) {
-    deps.log.info({ usTradingDate, closesAt: session.closesAt.toISOString(), stage, count: expired }, "expired US orders after the close");
+    deps.log.info({ market, tradingDate: usTradingDate, closesAt: session.closesAt.toISOString(), stage, count: expired }, "expired international orders after the close");
   }
   return { stage, expired };
 }
@@ -175,11 +179,13 @@ export async function expireUsOrdersAfterLastBar(
     readonly barEnd: Date;
     /** The session of `tradingDate` when the caller already loaded it. */
     readonly session?: MarketSessionWindow | null;
+    /** Absent means `us`. */
+    readonly market?: InternationalMarket;
   },
 ): Promise<number> {
   const session =
     input.session === undefined
-      ? await loadMarketSessionWindow(deps.db, { market: "us", tradingDate: input.tradingDate })
+      ? await loadMarketSessionWindow(deps.db, { market: input.market ?? "us", tradingDate: input.tradingDate })
       : input.session;
   if (session === null || input.barEnd.getTime() < session.closesAt.getTime()) return 0;
   let expired = 0;
@@ -187,7 +193,7 @@ export async function expireUsOrdersAfterLastBar(
     if (await expireOrder(deps, orderId)) expired += 1;
   }
   if (expired > 0) {
-    deps.log.info({ symbol: input.symbol, tradingDate: input.tradingDate, count: expired }, "expired US orders after the session's last bar");
+    deps.log.info({ symbol: input.symbol, tradingDate: input.tradingDate, count: expired }, "expired international orders after the session's last bar");
   }
   return expired;
 }

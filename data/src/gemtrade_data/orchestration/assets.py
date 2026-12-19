@@ -1,5 +1,7 @@
 from collections.abc import Callable
 from datetime import UTC, date
+from functools import partial
+from zoneinfo import ZoneInfo
 
 import httpx
 import psycopg
@@ -21,7 +23,9 @@ from gemtrade_data.international.alpaca_stream import US_TZ
 from gemtrade_data.international.yahoo_client import YahooClient
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_JOB_NAME,
+    default_market_calendar_window,
     default_us_calendar_window,
+    sync_market_calendar,
     sync_us_calendar,
 )
 from gemtrade_data.jobs.corporate_actions_postcheck import postcheck_corporate_actions
@@ -51,6 +55,12 @@ from gemtrade_data.jobs.foreign_flows import JOB_NAME as FOREIGN_JOB_NAME
 from gemtrade_data.jobs.foreign_flows import sync_foreign_flows
 from gemtrade_data.jobs.gold_parquet import export_gold_parquet
 from gemtrade_data.jobs.ingest_daily import VN_TIMEZONE
+from gemtrade_data.jobs.international_daily import (
+    EU_MARKETS,
+    TSE_MARKETS,
+    international_daily_job_name,
+    sync_international_daily,
+)
 from gemtrade_data.jobs.international_nav import compute_international_nav
 from gemtrade_data.jobs.news_fetch import JOB_NAME as NEWS_FETCH_JOB_NAME
 from gemtrade_data.jobs.news_fetch import fetch_news
@@ -72,6 +82,7 @@ from gemtrade_data.jobs.volume_profile import compute_volume_profiles
 from gemtrade_data.orchestration.resources import EodServices
 from gemtrade_data.orchestration.trading_jobs import TradingJobsError, job_outcome
 
+TOKYO_TZ = ZoneInfo("Asia/Tokyo")
 EOD_GROUP = "eod"
 PREOPEN_GROUP = "preopen"
 CORPORATE_GROUP = "corporate"
@@ -620,6 +631,27 @@ def trading_calendar_us(context: AssetExecutionContext, gemtrade: Gemtrade) -> N
     context.add_output_metadata(outcome_metadata(outcome, US_CALENDAR_METADATA_KEYS))
 
 
+EU_JP_CALENDAR_MARKETS = ("xetra", "lse", "paris", "tse")
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def trading_calendar_international(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """XETRA, LSE, Euronext Paris and TSE calendars with early closes and the TSE lunch break."""
+    today = gemtrade.now().astimezone(UTC).date()
+    written: dict[str, int] = {}
+    with gemtrade.connect() as conn:
+        for market in EU_JP_CALENDAR_MARKETS:
+            start, end = default_market_calendar_window(market, today)
+            outcome = run_recorded(
+                conn,
+                f"build_calendar_{market}",
+                f"{start}..{end}",
+                partial(sync_market_calendar, conn, market, start=start, end=end),
+            )
+            written[market] = outcome.rows
+    context.add_output_metadata({f"rows_{market}": rows for market, rows in written.items()})
+
+
 @asset(group_name=INTERNATIONAL_GROUP)
 def us_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     """Nightly US daily bars, S&P 500 index (`^GSPC`), and previous-session 15m backfill."""
@@ -647,7 +679,68 @@ def trading_us_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtr
     _run_trading_job_for(context, gemtrade, "apply-us-corporate-actions", session_date)
 
 
-@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_us_corporate_actions])
+INTERNATIONAL_DAILY_METADATA_KEYS = ("symbols_ok", "symbols_failed", "symbols_empty")
+
+
+def _sync_markets_daily(
+    context: AssetExecutionContext, gemtrade: Gemtrade, markets: tuple[str, ...]
+) -> None:
+    now = gemtrade.now().astimezone(UTC)
+    metadata: dict[str, object] = {}
+    with gemtrade.connect() as conn, httpx.Client(timeout=20.0) as http_client:
+        yahoo = YahooClient(http_client)
+        for market in markets:
+            outcome = run_recorded(
+                conn,
+                international_daily_job_name(market),
+                now.date().isoformat(),
+                partial(sync_international_daily, conn, market=market, yahoo=yahoo, now=now),
+            )
+            metadata[f"rows_{market}"] = outcome.rows
+            metadata[f"status_{market}"] = outcome.status
+    context.add_output_metadata(metadata)
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def eu_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """XETRA, LSE and Paris daily bars, DAX/FTSE/CAC and Yahoo events (BR-194)."""
+    _sync_markets_daily(context, gemtrade, EU_MARKETS)
+
+
+@asset(group_name=INTERNATIONAL_GROUP)
+def tse_ohlcv_1d(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """TSE daily bars, the Nikkei 225 and Yahoo events (BR-194)."""
+    _sync_markets_daily(context, gemtrade, TSE_MARKETS)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[eu_ohlcv_1d])
+def trading_eu_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """XETRA, LSE and Paris splits/dividends for the session just closed (BR-194, BR-195).
+
+    The job runs at 17:30 UTC, so the UTC date is the session date in Frankfurt, London and Paris.
+    """
+    session_date = gemtrade.now().astimezone(UTC).date()
+    _run_trading_job_for(context, gemtrade, "apply-eu-corporate-actions", session_date)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[tse_ohlcv_1d])
+def trading_tse_corporate_actions(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """TSE splits/dividends for the Tokyo session just closed (BR-194, BR-195)."""
+    session_date = gemtrade.now().astimezone(TOKYO_TZ).date()
+    _run_trading_job_for(context, gemtrade, "apply-tse-corporate-actions", session_date)
+
+
+# Each nightly chain (US, EU, TSE) applies its corporate actions and then writes the NAV; the
+# dependencies order the NAV after the chain in whichever job runs, so it never prices old
+# quantities at post-split closes (I1).
+@asset(
+    group_name=INTERNATIONAL_GROUP,
+    deps=[
+        trading_us_corporate_actions,
+        trading_eu_corporate_actions,
+        trading_tse_corporate_actions,
+    ],
+)
 def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
     """USD NAV and TWR of international accounts for the UTC date (F-31, BR-198)."""
     nav_date = gemtrade.now().astimezone(UTC).date()
@@ -663,7 +756,12 @@ def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtra
 
 INTERNATIONAL_ASSETS = [
     trading_calendar_us,
+    trading_calendar_international,
     us_ohlcv_1d,
     trading_us_corporate_actions,
+    eu_ohlcv_1d,
+    tse_ohlcv_1d,
+    trading_eu_corporate_actions,
+    trading_tse_corporate_actions,
     international_portfolio_nav,
 ]

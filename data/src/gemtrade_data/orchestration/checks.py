@@ -4,13 +4,16 @@ from dagster import AssetCheckResult, AssetCheckSeverity, ResourceParam, asset_c
 
 from gemtrade_data.jobs.calendar_markets import (
     US_CALENDAR_MIN_FUTURE_DAYS,
+    last_future_trading_day,
     last_future_us_trading_day,
 )
 from gemtrade_data.jobs.entrypoints import check_ohlcv_quality, indicator_row_gap
 from gemtrade_data.orchestration.assets import (
+    EU_JP_CALENDAR_MARKETS,
     indicators_daily,
     ohlcv_1d,
     trading_calendar,
+    trading_calendar_international,
     trading_calendar_us,
 )
 from gemtrade_data.orchestration.resources import EodServices
@@ -84,4 +87,27 @@ def us_calendar_freshness(gemtrade: Gemtrade) -> AssetCheckResult:
 
 
 EOD_CHECKS = [ohlc_valid, no_bars_on_non_trading_days, rows_match_ohlcv]
-INTERNATIONAL_CHECKS = [us_calendar_freshness]
+
+
+@asset_check(
+    asset=trading_calendar_international,
+    description="Warn when any EU/JP market has fewer than 90 future trading days.",
+)
+def international_calendar_freshness(gemtrade: Gemtrade) -> AssetCheckResult:
+    today = gemtrade.now().astimezone(UTC).date()
+    days_remaining: dict[str, int] = {}
+    with gemtrade.connect() as conn:
+        for market in EU_JP_CALENDAR_MARKETS:
+            last_day = last_future_trading_day(conn, market)
+            days_remaining[market] = -1 if last_day is None else (last_day - today).days
+    return AssetCheckResult(
+        passed=all(days >= US_CALENDAR_MIN_FUTURE_DAYS for days in days_remaining.values()),
+        severity=AssetCheckSeverity.WARN,
+        metadata={
+            **{f"days_remaining_{market}": days for market, days in days_remaining.items()},
+            "min_future_days": US_CALENDAR_MIN_FUTURE_DAYS,
+        },
+    )
+
+
+INTERNATIONAL_CHECKS = [us_calendar_freshness, international_calendar_freshness]

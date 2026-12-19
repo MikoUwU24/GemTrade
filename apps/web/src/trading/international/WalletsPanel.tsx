@@ -1,4 +1,5 @@
 import {
+  INTERNATIONAL_MARKETS,
   WALLET_CURRENCIES,
   type InternationalAccountDetail,
   type Position,
@@ -10,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { formatMoney } from "../../format/money";
 import { displaySymbolRoot } from "../../international/exchange-label";
 import { FreshnessBadge, FreshPrice } from "../../international/FreshnessBadge";
+import { createInternationalPriceFormatter, internationalMarketOf } from "../../international/market-display";
 import { formatNumber } from "../../lib/format-number";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
@@ -18,8 +20,6 @@ export interface WalletsPanelProperties {
   readonly account: InternationalAccountDetail;
   readonly onOpenFx?: () => void;
 }
-
-const formatUsd = (amountMinor: number): string => formatMoney(amountMinor, "USD");
 
 function resolveWallets(wallets: readonly WalletBalance[]): readonly WalletBalance[] {
   const byCurrency = new Map<WalletCurrency, WalletBalance>(wallets.map((wallet) => [wallet.currency, wallet]));
@@ -43,35 +43,40 @@ function WalletCard({ wallet }: { readonly wallet: WalletBalance }) {
   );
 }
 
-function UsPositionRow({ position }: { readonly position: Position }) {
+/** Average cost and value are wallet minor units (pence, yen); the price keeps the exchange's quote unit (D3). */
+function PositionRow({ position }: { readonly position: Position }) {
   const quote = useQuote(position.symbol);
+  const market = internationalMarketOf(position.symbol) ?? "us";
+  const { currency, priceDivisor } = INTERNATIONAL_MARKETS[market];
+  const formatPrice = useMemo(() => createInternationalPriceFormatter(market), [market]);
+  const formatValue = useMemo(() => (amountMinor: number) => formatMoney(amountMinor, currency), [currency]);
   const totalQuantity = position.available + position.held + position.pending;
   const marketPrice = quote && quote.px > 0 ? quote.px : null;
-  const marketValue = marketPrice !== null ? totalQuantity * marketPrice : null;
+  const marketValue = marketPrice !== null ? Math.floor((totalQuantity * marketPrice) / priceDivisor) : null;
 
   return (
     <tr className="border-t">
       <td className="py-2 pr-2">
         <div className="flex flex-col gap-0.5">
           <span className="font-medium">{displaySymbolRoot(position.symbol)}</span>
-          <FreshnessBadge freshness={quote?.freshness} market="us" />
+          <FreshnessBadge freshness={quote?.freshness} market={market} />
         </div>
       </td>
       <td className="py-2 pr-2 text-right">{formatNumber(position.available)}</td>
       <td className="py-2 pr-2 text-right">{formatNumber(position.held)}</td>
       <td className="py-2 pr-2 text-right">{formatNumber(position.pending)}</td>
-      <td className="py-2 pr-2 text-right">{formatMoney(position.avgCost, "USD")}</td>
+      <td className="py-2 pr-2 text-right">{formatValue(position.avgCost)}</td>
       <td className="py-2 pr-2 text-right">
-        <FreshPrice price={marketPrice} freshness={quote?.freshness} formatPrice={formatUsd} />
+        <FreshPrice price={marketPrice} freshness={quote?.freshness} formatPrice={formatPrice} />
       </td>
       <td className="py-2 text-right">
-        <FreshPrice price={marketValue} freshness={quote?.freshness} formatPrice={formatUsd} />
+        <FreshPrice price={marketValue} freshness={quote?.freshness} formatPrice={formatValue} />
       </td>
     </tr>
   );
 }
 
-function UsPositionsTable({ positions }: { readonly positions: readonly Position[] }) {
+function PositionsTable({ positions }: { readonly positions: readonly Position[] }) {
   if (positions.length === 0) {
     return <p className="py-4 text-center text-xs text-muted-foreground">Chưa có vị thế.</p>;
   }
@@ -91,7 +96,7 @@ function UsPositionsTable({ positions }: { readonly positions: readonly Position
         </thead>
         <tbody>
           {positions.map((position) => (
-            <UsPositionRow key={position.symbol} position={position} />
+            <PositionRow key={position.symbol} position={position} />
           ))}
         </tbody>
       </table>
@@ -129,7 +134,7 @@ export function WalletsPanel({ account, onOpenFx }: WalletsPanelProperties) {
         ))}
       </div>
 
-      <UsPositionsTable positions={account.positions} />
+      <PositionsTable positions={account.positions} />
     </section>
   );
 }

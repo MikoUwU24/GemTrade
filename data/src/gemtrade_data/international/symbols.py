@@ -1,5 +1,11 @@
 """Internal stock symbols carry a market suffix after the final dot (BR-170)."""
 
+from gemtrade_data.international.markets import (
+    EU_JP_MARKETS,
+    INTERNATIONAL_MARKETS,
+    market_of_symbol,
+)
+
 US_SUFFIX = ".US"
 US_MARKET = "us"
 
@@ -68,3 +74,32 @@ def from_yahoo(symbol: str, market: str = US_MARKET) -> str:
         raise ValueError(f"unexpected exchange suffix in US Yahoo symbol {symbol!r}")
     root = _validate_root(clean.replace("-", "."), symbol)
     return f"{root}{US_SUFFIX}"
+
+
+def _eu_jp_index_maps() -> tuple[dict[str, str], dict[str, str]]:
+    to_vendor = {
+        INTERNATIONAL_MARKETS[m].benchmark_symbol: INTERNATIONAL_MARKETS[m].benchmark_yahoo
+        for m in EU_JP_MARKETS
+    }
+    return to_vendor, {vendor: internal for internal, vendor in to_vendor.items()}
+
+
+def to_yahoo_eu_jp(symbol: str) -> str:
+    """Internal EU/TSE symbol to Yahoo: stocks are identical (`SAP.DE`), indexes map (`^GDAXI`)."""
+    clean = symbol.strip().upper()
+    if market_of_symbol(clean) not in EU_JP_MARKETS:
+        raise ValueError(f"expected an XETRA, LSE, Paris or TSE symbol, got {symbol!r}")
+    to_vendor, _ = _eu_jp_index_maps()
+    return to_vendor.get(clean, clean)
+
+
+def from_yahoo_eu_jp(symbol: str, market: str) -> str:
+    """Yahoo EU/TSE symbol to internal; the suffix must name `market` (`^N225` -> `N225.T`)."""
+    if market not in EU_JP_MARKETS:
+        raise ValueError(f"unsupported market {market!r}; expected one of {EU_JP_MARKETS}")
+    clean = symbol.strip().upper()
+    _, from_vendor = _eu_jp_index_maps()
+    internal = from_vendor.get(clean, clean)
+    if market_of_symbol(internal) != market:
+        raise ValueError(f"Yahoo symbol {symbol!r} does not belong to market {market!r}")
+    return internal

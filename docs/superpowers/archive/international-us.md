@@ -2,6 +2,9 @@
 
 **Status:** Built on `feat/s15` (from `main` 7be518b), 2026-12-12 to 2026-12-14; merged to `main` via PR #41 (merge `31d2008`, 2026-12-14, all five CI jobs green, including the international E2E). `F-31` 🟡 (P9.0 and P9.1a–d done for the US; P9.2 Europe/Japan and P9.3 per-market competitions not started). The sprint demo (exchange USD → EUR and back, buy `AAPL.US`, a bar that starts before the order never fills, NAV in USD against the S&P 500) runs on a recorded US session replay. **Nothing here has been checked against a live Alpaca or Yahoo session** except the four Yahoo live tests the Task 21 implementer ran by accident; every row of the live-checks table stays "chưa kiểm" (see Known limitations). Verify names against `data/src/gemtrade_data/international/`, `packages/trading-core/src/international-*.ts`, `apps/api/src/trading/{international-account,fx-orders,fx-routes,place-order}.ts` and `apps/worker/src/{fx,matcher}/` before relying on this doc.
 
+**Drift since first write:**
+- 2026-12-19 (S16, `feat/s16`): the US-only paths described here are generalised to XETRA, LSE, Paris and TSE through the `INTERNATIONAL_MARKETS` registry; see `international-eu-jp.md`. US behaviour is unchanged, except: corporate actions now run through `applyInternationalCorporateActions` (US keeps `apply-us-corporate-actions`), the account detail adds `marketStatuses`, and `GET /accounts/:id/orders` without `tradingDate` lists each exchange's own date.
+
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-12-s15-international-us-design.md` (rulings R1–R22, goals, error handling, tests)
 - `docs/superpowers/plans/2026-12-12-s15-international-us.md` (Tasks 1–23, Parts A–D, RED proofs RF1–RF15)

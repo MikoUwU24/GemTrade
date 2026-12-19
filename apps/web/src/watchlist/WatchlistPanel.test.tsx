@@ -263,6 +263,57 @@ describe("WatchlistPanel mixed VN + US (F-31)", () => {
   });
 });
 
+const TSE_AS_OF = "2026-06-15T06:00:00Z"; // 15:00 in Tokyo
+const TSE_WATCHLIST = {
+  ...makeWatchlist(),
+  items: [
+    {
+      symbol: "7203.T",
+      position: 0,
+      tradable: true,
+      market: "tse" as const,
+      currency: "JPY" as const,
+      priceScale: 1,
+      freshness: { class: "delayed" as const, asOf: TSE_AS_OF },
+    },
+    {
+      symbol: "AAPL.US",
+      position: 1,
+      tradable: true,
+      market: "us" as const,
+      currency: "USD" as const,
+      priceScale: 2,
+      freshness: { class: "delayed" as const, asOf: AS_OF },
+    },
+  ],
+};
+
+describe("WatchlistPanel TSE row (F-31, BR-174)", () => {
+  it("shows the TSE freshness in exchange time, the price in tenths of a yen and both data sources", async () => {
+    renderSymbolWatchlist([
+      verifiedMe,
+      listRoute(TSE_WATCHLIST),
+      route("GET", "/quotes?symbols=7203.T%2CAAPL.US", () => ({
+        session: "CLOSED",
+        priceScales: { "7203.T": 1, "AAPL.US": 2 },
+        quotes: [
+          {
+            v: 1, sym: "7203.T", ts: 0, px: 28_340, ref: 28_000, ceil: 0, floor: 0,
+            open: 28_000, high: 28_400, low: 27_900, chg: 340, chgPct: 1.21, vol: 1000, bid: [], ask: [], session: "CLOSED",
+            freshness: { class: "delayed", asOf: TSE_AS_OF },
+          },
+        ],
+      })),
+    ]);
+
+    expect(await screen.findByRole("link", { name: "7203.T" })).toBeTruthy();
+    expect(screen.getByText("Trễ · giá lúc 15:00 (giờ sàn)")).toBeTruthy();
+    expect(await screen.findByText(/2\.834,0\s¥/)).toBeTruthy();
+    expect(screen.getByText("Dữ liệu: Yahoo Finance")).toBeTruthy();
+    expect(screen.getByText("Dữ liệu: Alpaca (IEX/SIP), Yahoo Finance")).toBeTruthy();
+  });
+});
+
 describe("WatchlistPanel live freshness override (BR-174)", () => {
   it("prefers live quote freshness over stale watchlist item freshness when transitioning to lost", async () => {
     const staleRealtimeList = {

@@ -5,17 +5,20 @@ import { backtestSymbolUniverseSchema } from "./backtest.js";
 import { blogPostCreateSchema } from "./blog.js";
 import { chartLayoutSchema, DEFAULT_CHART_LAYOUT } from "./chart-layout.js";
 import { foreignFlowSchema } from "./foreign.js";
-import { barsQuerySchema, instrumentsQuerySchema } from "./market.js";
+import { barsQuerySchema, instrumentsQuerySchema, quotesQuerySchema } from "./market.js";
 import { tickSchema } from "./market-data.js";
 import {
   CURRENCIES,
   CURRENCY_MINOR_DIGITS,
   FRESHNESS_CLASSES,
   freshnessSchema,
+  INTERNATIONAL_MARKETS,
+  isInternationalMarket,
   MARKET_CURRENCY,
   MARKET_SUFFIX,
   MARKET_TIME_ZONE,
   MARKETS,
+  marketOfExchange,
   marketStatusSchema,
   splitMarketSymbol,
   SYMBOL_MAX_LENGTH,
@@ -34,13 +37,20 @@ const SYMBOL_25 = "A".repeat(OVER_LENGTH);
 
 describe("markets and currencies", () => {
   it("defines supported markets, currencies, timezones and minor digits", () => {
-    expect(MARKETS).toEqual(["vn", "us"]);
+    expect(MARKETS).toEqual(["vn", "us", "xetra", "lse", "paris", "tse"]);
     expect(CURRENCIES).toEqual(["VND", "USD", "EUR", "GBP", "JPY"]);
     expect(WALLET_CURRENCIES).toEqual(["USD", "EUR", "GBP", "JPY"]);
-    expect(MARKET_CURRENCY).toEqual({ vn: "VND", us: "USD" });
-    expect(MARKET_TIME_ZONE).toEqual({ vn: "Asia/Ho_Chi_Minh", us: "America/New_York" });
+    expect(MARKET_CURRENCY).toEqual({ vn: "VND", us: "USD", xetra: "EUR", lse: "GBP", paris: "EUR", tse: "JPY" });
+    expect(MARKET_TIME_ZONE).toEqual({
+      vn: "Asia/Ho_Chi_Minh",
+      us: "America/New_York",
+      xetra: "Europe/Berlin",
+      lse: "Europe/London",
+      paris: "Europe/Paris",
+      tse: "Asia/Tokyo",
+    });
     expect(CURRENCY_MINOR_DIGITS).toEqual({ VND: 0, USD: 2, EUR: 2, GBP: 2, JPY: 0 });
-    expect(MARKET_SUFFIX).toEqual({ us: "US" });
+    expect(MARKET_SUFFIX).toEqual({ us: "US", xetra: "DE", lse: "L", paris: "PA", tse: "T" });
     expect(SYMBOL_MAX_LENGTH).toBe(VALID_LENGTH);
   });
 
@@ -162,5 +172,43 @@ describe("unified symbol length limit", () => {
     const baseOrder = { clientOrderId: "c1", side: "buy", type: "MKT", quantity: 10 };
     expect(orderPlaceBodySchema.safeParse({ ...baseOrder, symbol: SYMBOL_24 }).success).toBe(true);
     expect(orderPlaceBodySchema.safeParse({ ...baseOrder, symbol: SYMBOL_25 }).success).toBe(false);
+  });
+});
+
+describe("international market registry (D1, D3)", () => {
+  it.each([
+    ["SAP.DE", "xetra", "SAP"],
+    ["VOD.L", "lse", "VOD"],
+    ["BT-A.L", "lse", "BT-A"],
+    ["MC.PA", "paris", "MC"],
+    ["7203.T", "tse", "7203"],
+    ["BRK.B.US", "us", "BRK.B"],
+    ["FPT", "vn", "FPT"],
+  ])("splits %s into market %s", (symbol, market, root) => {
+    expect(splitMarketSymbol(symbol)).toEqual({ market, root });
+  });
+
+  it("maps each market to its currency, exchange and divisor", () => {
+    expect(INTERNATIONAL_MARKETS.lse).toMatchObject({ currency: "GBP", exchanges: ["LSE"], priceScale: 2, priceDivisor: 100 });
+    expect(INTERNATIONAL_MARKETS.tse).toMatchObject({ currency: "JPY", exchanges: ["TSE"], priceScale: 1, priceDivisor: 10 });
+    expect(INTERNATIONAL_MARKETS.xetra).toMatchObject({ currency: "EUR", exchanges: ["XETRA"], priceDivisor: 1 });
+    expect(INTERNATIONAL_MARKETS.paris).toMatchObject({ currency: "EUR", exchanges: ["EPA"], priceDivisor: 1 });
+    expect(INTERNATIONAL_MARKETS.us).toMatchObject({ currency: "USD", exchanges: ["NYSE", "NASDAQ"], priceDivisor: 1 });
+    expect(marketOfExchange("EPA")).toBe("paris");
+    expect(marketOfExchange("HOSE")).toBeNull();
+    expect(isInternationalMarket("vn")).toBe(false);
+  });
+});
+
+describe("international quote groups", () => {
+  it.each(["XETRA_UNIVERSE", "LSE_UNIVERSE", "PARIS_UNIVERSE", "TSE_UNIVERSE", "XETRA", "LSE", "EPA", "TSE"])(
+    "accepts quote group %s",
+    (group) => {
+      expect(quotesQuerySchema.safeParse({ group }).success).toBe(true);
+    },
+  );
+
+  it("rejects an unknown quote group", () => {
+    expect(quotesQuerySchema.safeParse({ group: "TSX_UNIVERSE" }).success).toBe(false);
   });
 });

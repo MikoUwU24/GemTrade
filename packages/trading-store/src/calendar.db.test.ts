@@ -16,11 +16,13 @@ const HOLIDAYS = [
 const LOCK_DAYS = 20;
 
 const US_NON_TRADING_ON_VN_TRADING_DAY = "2031-01-28";
+const TSE_BREAK_DATE = "2031-03-03";
+const TEST_DATES = [...HOLIDAYS, US_NON_TRADING_ON_VN_TRADING_DAY, TSE_BREAK_DATE];
 
 beforeAll(async () => {
   await db
     .deleteFrom("trading_calendar")
-    .where("date", "in", [...HOLIDAYS, US_NON_TRADING_ON_VN_TRADING_DAY])
+    .where("date", "in", TEST_DATES)
     .execute();
   await db
     .insertInto("trading_calendar")
@@ -35,7 +37,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db
     .deleteFrom("trading_calendar")
-    .where("date", "in", [...HOLIDAYS, US_NON_TRADING_ON_VN_TRADING_DAY])
+    .where("date", "in", TEST_DATES)
     .execute();
   await closeDb(db);
 });
@@ -71,7 +73,39 @@ describe("calendar", () => {
       date: HOLIDAYS[0],
       opensAt: earlyOpen,
       closesAt: earlyClose,
+      breakStartsAt: null,
+      breakEndsAt: null,
     });
     expect(await loadMarketSessionWindow(db, { market: "us", tradingDate: US_NON_TRADING_ON_VN_TRADING_DAY })).toBeNull();
+  });
+});
+
+describe("calendar intraday break (BR-177)", () => {
+  it("loadMarketSessionWindow returns breakStartsAt/breakEndsAt for a TSE row with a lunch break", async () => {
+    const opensAt = new Date("2031-03-03T00:00:00.000Z");
+    const breakStartsAt = new Date("2031-03-03T02:30:00.000Z");
+    const breakEndsAt = new Date("2031-03-03T03:30:00.000Z");
+    const closesAt = new Date("2031-03-03T06:30:00.000Z");
+    await db
+      .insertInto("trading_calendar")
+      .values({
+        market: "tse",
+        date: TSE_BREAK_DATE,
+        is_trading_day: true,
+        opens_at: opensAt,
+        break_starts_at: breakStartsAt,
+        break_ends_at: breakEndsAt,
+        closes_at: closesAt,
+        source: "test",
+      })
+      .execute();
+
+    expect(await loadMarketSessionWindow(db, { market: "tse", tradingDate: TSE_BREAK_DATE })).toEqual({
+      date: TSE_BREAK_DATE,
+      opensAt,
+      closesAt,
+      breakStartsAt,
+      breakEndsAt,
+    });
   });
 });

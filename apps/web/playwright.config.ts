@@ -23,7 +23,7 @@ export default defineConfig({
   testDir: "e2e",
   // Specs with their own config: trading/conditional/calendar (matcher stack), international
   // (matcher stack replaying a past US session), pwa (production preview), edge (Caddy).
-  testIgnore: [/(trading|conditional|calendar|international|pwa|edge)\.spec\.ts/, /support\//],
+  testIgnore: [/(trading|conditional|calendar|international|international-tse|pwa|edge)\.spec\.ts/, /support\//],
   workers: 1,
   use: { baseURL: WEB_ORIGIN, browserName: "chromium" },
   webServer: [

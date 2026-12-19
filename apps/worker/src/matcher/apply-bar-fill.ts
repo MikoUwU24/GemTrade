@@ -1,4 +1,4 @@
-import type { OrderSide, OrderStatus, OrderType } from "@gemtrade/contracts";
+import { type InternationalMarket, isInternationalMarket, type OrderSide, type OrderStatus, type OrderType } from "@gemtrade/contracts";
 import {
   type BarFeed,
   type BarInput,
@@ -14,6 +14,8 @@ import {
   loadPriceLimits,
   loadSettlementDate,
   loadTradableInstrument,
+  type LoadedInstrument,
+  loadTsePriceBand,
   lockAccount,
   lockOrder,
   type OrderRow,
@@ -141,6 +143,36 @@ async function notifyOrderFilled(
   });
 }
 
+/** EU/JP fills use the market's rules, fees and wallet; TSE also passes today's band (BR-186). */
+async function applyInternationalBarFill(
+  deps: MatcherDeps,
+  input: {
+    readonly orderHead: { readonly account_id: string; readonly trading_date: string };
+    readonly orderId: string;
+    readonly instrument: LoadedInstrument & { readonly market: InternationalMarket };
+    readonly bar: BarInput;
+    readonly feed: BarFeed;
+  },
+): Promise<FillTxOutcome> {
+  const { orderHead, instrument } = input;
+  const rules = await deps.rules(orderHead.trading_date);
+  const marketRules = instrument.market === "us" ? null : rules.intl[instrument.market].rules;
+  const band =
+    marketRules?.priceLimits == null
+      ? null
+      : await loadTsePriceBand(deps.db, { symbol: instrument.symbol, tradingDate: orderHead.trading_date, rules: marketRules });
+  return commitInternationalFillTransaction(deps, {
+    accountId: orderHead.account_id,
+    orderId: input.orderId,
+    rules,
+    bar: input.bar,
+    feed: input.feed,
+    market: instrument.market,
+    ftt: instrument.ftt,
+    band,
+  });
+}
+
 export async function applyBarFill(
   deps: MatcherDeps,
   input: { readonly orderId: string; readonly bar: BarInput; readonly feed?: BarFeed },
@@ -156,16 +188,15 @@ export async function applyBarFill(
   const instrument = await loadTradableInstrument(deps.db, orderHead.symbol);
   if (instrument === undefined) return "closed";
 
-  if (instrument.market === "us") {
+  if (isInternationalMarket(instrument.market)) {
     if (input.feed === undefined) {
-      deps.log.warn({ orderId: input.orderId, symbol: orderHead.symbol }, "US bar fill called without feed; skipping");
+      deps.log.warn({ orderId: input.orderId, symbol: orderHead.symbol }, "international bar fill called without feed; skipping");
       return "no_match";
     }
-    const rules = await deps.rules(orderHead.trading_date);
-    const txOutcome = await commitInternationalFillTransaction(deps, {
-      accountId: orderHead.account_id,
+    const txOutcome = await applyInternationalBarFill(deps, {
+      orderHead,
       orderId: input.orderId,
-      rules,
+      instrument: { ...instrument, market: instrument.market },
       bar: input.bar,
       feed: input.feed,
     });

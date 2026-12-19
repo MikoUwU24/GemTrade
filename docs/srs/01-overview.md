@@ -11,6 +11,7 @@
 | `processor` | `realtime/processor.py` | `md:ticks` → nến 1m, quote, pub/sub, `ohlcv_1m` | Compose profile `realtime` |
 | `archiver` | `realtime/archiver.py` | `md:ticks` → Parquet bronze | Compose profile `realtime` |
 | `us-ingestor` | `data/src/gemtrade_data/international/us_ingest.py` (`gemtrade-data ingest-us --us-realtime`) | Thị trường Mỹ (F-31): nến 15 phút trễ (Alpaca REST SIP), luồng IEX realtime cho 30 mã (`US_REALTIME`, chỉ khi có `ALPACA_API_KEY`/`ALPACA_API_SECRET` và cờ `--us-realtime`), tỷ giá Yahoo 15 phút, độ tươi `fresh:{sym}` và `market:us:status`; không đi qua `md:ticks` hay processor DNSE | Compose profile `realtime` |
+| `intl-ingestor` | `data/src/gemtrade_data/international/intl_ingest.py` (`gemtrade-data ingest-intl [--markets xetra,lse,paris,tse]`) | XETRA, LSE, Euronext Paris, TSE (F-31, P9.2): nến 15 phút trễ từ Yahoo cho cả bốn thị trường trong một tiến trình (mỗi thị trường một vòng lặp, slot phút 1/16/31/46), `fresh:{sym}`, `market:{m}:status`, `market:{m}:last_ok`, `sys:state:{m}`, `sys:session:{m}`; một thị trường lỗi không làm dừng thị trường khác; không cần khoá API | Compose profile `realtime` |
 | `dagster-webserver` | `orchestration/definitions.py` | `127.0.0.1:3070` | Compose profile `batch` |
 | `dagster-daemon` | cùng code location | chạy schedule `nightly_eod_schedule`, `preopen_reference_schedule` | Compose profile `batch` |
 | `postgres` | `timescale/timescaledb:2.17.2-pg16` | `GEMTRADE_PG_PORT`, mặc định **5433** | luôn có (không profile) |
@@ -31,7 +32,7 @@ Nguồn: `infra/docker-compose.yml`. Ba dịch vụ realtime dùng chung image D
 | (không) | `postgres`, `valkey`, `mailpit` | `pnpm db:up` |
 | `tools` | `dbmate` | `pnpm db:migrate`, `pnpm db:test:prepare` (DB `gemtrade_test`) |
 | `batch` | `dagster-webserver`, `dagster-daemon` | `pnpm batch:up` |
-| `realtime` | `ingestor`, `processor`, `archiver`, `us-ingestor` | `pnpm realtime:up` (chỉ ba dịch vụ đầu); `us-ingestor`: `docker compose -f infra/docker-compose.yml --profile realtime up -d --build us-ingestor` |
+| `realtime` | `ingestor`, `processor`, `archiver`, `us-ingestor`, `intl-ingestor` | `pnpm realtime:up` (chỉ ba dịch vụ đầu); `us-ingestor`, `intl-ingestor`: `docker compose -f infra/docker-compose.yml --profile realtime up -d --build us-ingestor intl-ingestor` |
 | `monitoring` | `prometheus`, `grafana`, `uptime-kuma` | `docker compose -f infra/docker-compose.yml --profile monitoring up -d` |
 | `edge` | `caddy` | `pnpm e2e:edge` (build api + web, bật `caddy`, chạy `playwright.edge.config.ts`; để `caddy` chạy sau khi xong) |
 
@@ -62,7 +63,7 @@ flowchart LR
 
 Hai đường: **batch** (CLI/Dagster, lịch sử ngày, chỉ báo, danh mục, giá tham chiếu; xem [02](02-data-plane.md)) và **realtime** (tick → bar/quote; xem [03](03-realtime.md)). `api` đọc Postgres cho lịch sử và Valkey cho quote/phiên; `/ws` đẩy pub/sub Valkey tới trình duyệt (xem [04](04-api-and-contracts.md)).
 
-Thị trường Mỹ (F-31) có đường thứ ba cạnh realtime VN: `us-ingestor` ghi `ohlcv_1m`/`md:bars:1m` (30 mã realtime), `ohlcv_15m_delayed`/`md:bars:15m` (các mã còn lại), `quote:{sym}`, `fresh:{sym}`, `market:us:status` và `fx_rates`, không đụng `md:ticks`; lịch Mỹ, nến ngày, `GSPC.US` và NAV USD đi theo batch (`sync-us-daily`, `international-nav`, [02](02-data-plane.md)); chi tiết khoá ở [03](03-realtime.md).
+Thị trường Mỹ (F-31) có đường thứ ba cạnh realtime VN: `us-ingestor` ghi `ohlcv_1m`/`md:bars:1m` (30 mã realtime), `ohlcv_15m_delayed`/`md:bars:15m` (các mã còn lại), `quote:{sym}`, `fresh:{sym}`, `market:us:status` và `fx_rates`, không đụng `md:ticks`; lịch Mỹ, nến ngày, `GSPC.US` và NAV USD đi theo batch (`sync-us-daily`, `international-nav`, [02](02-data-plane.md)); chi tiết khoá ở [03](03-realtime.md). XETRA, LSE, Paris và TSE (P9.2) đi theo cùng mẫu với `intl-ingestor` (chỉ nến 15 phút trễ, không có mã realtime), batch theo vùng `eu_daily_sync` và `tse_daily_sync`, và cùng tài khoản quốc tế bốn ví.
 
 ## 4. Biến môi trường (chỉ tên)
 

@@ -163,6 +163,10 @@ describe("eod jobs corporate actions", () => {
 
 const US_SYM = `${PREFIX}NV.US`;
 const SPLIT_SYM = `${PREFIX}SP.US`;
+const TSE_SYM = `${PREFIX}TY.T`;
+const TSE_HOLDER_QTY = 100;
+const TSE_DIVIDEND_RATE = 5_000; // 50 yen per share, x 100
+const TSE_DIVIDEND_YEN = 5_000;
 
 async function usHolder(email: string, symbol: string, qty: number): Promise<string> {
   const userId = await createVerifiedTestUser(db, `${email}@${DOMAIN}`);
@@ -186,6 +190,9 @@ beforeAll(async () => {
       symbol, exchange: "NASDAQ", kind: "stock", market: "us", currency: "USD", price_scale: 2,
     }).execute();
   }
+  await db.insertInto("instruments").values({
+    symbol: TSE_SYM, exchange: "TSE", kind: "stock", market: "tse", currency: "JPY", price_scale: 1,
+  }).execute();
 });
 
 describe("eod jobs US corporate actions (RF15)", () => {
@@ -225,6 +232,27 @@ describe("eod jobs US corporate actions (RF15)", () => {
     const position = await db.selectFrom("positions").select("qty_available")
       .where("account_id", "=", accountId).where("symbol", "=", SPLIT_SYM).executeTakeFirstOrThrow();
     expect(position.qty_available).toBe(US_SPLIT_QTY);
+  });
+});
+
+describe("eod jobs EU/JP corporate actions (BR-195)", () => {
+  it("apply-tse-corporate-actions pays a TSE dividend in JPY on the fallback date; the US job leaves it alone", async () => {
+    const accountId = await usHolder("tse-div", TSE_SYM, TSE_HOLDER_QTY);
+    await db.insertInto("corporate_actions").values({
+      symbol: TSE_SYM, kind: "cash_dividend", ex_date: US_EX_DATE, payment_date: null,
+      cash_per_share: TSE_DIVIDEND_RATE, cash_per_share_scale: US_RATE_SCALE, status: "single_source", source: "yahoo",
+    }).execute();
+
+    const jobs = makeJobs();
+    expect(await jobs["apply-us-corporate-actions"](US_PAY_DATE)).toMatchObject({ rows: 0 });
+    expect(await jobs["apply-eu-corporate-actions"](US_PAY_DATE)).toMatchObject({ job: "apply-eu-corporate-actions", rows: 0 });
+    expect(await jobs["apply-tse-corporate-actions"](US_PAY_DATE)).toMatchObject({
+      job: "apply-tse-corporate-actions", status: "success", rows: 1, detail: { actionsApplied: 1 },
+    });
+
+    const wallet = await db.selectFrom("wallet_balances").select("available")
+      .where("account_id", "=", accountId).where("currency", "=", "JPY").executeTakeFirstOrThrow();
+    expect(wallet.available).toBe(TSE_DIVIDEND_YEN);
   });
 });
 

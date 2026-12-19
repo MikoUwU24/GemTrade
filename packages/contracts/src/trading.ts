@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ascendingTickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
 import { walletBalanceSchema } from "./international.js";
-import { marketStatusValueSchema, SYMBOL_MAX_LENGTH } from "./markets.js";
+import { marketSchema, marketStatusValueSchema, SYMBOL_MAX_LENGTH, walletCurrencySchema } from "./markets.js";
 
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
@@ -222,7 +222,15 @@ export const internationalAccountDetailSchema = z.object({
   wallets: z.array(walletBalanceSchema),
   navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   positions: z.array(positionSchema),
+  /** US status, kept for S15 clients; `marketStatuses` carries every market (BR-176). */
   marketStatus: marketStatusValueSchema,
+  marketStatuses: z.object({
+    us: marketStatusValueSchema,
+    xetra: marketStatusValueSchema,
+    lse: marketStatusValueSchema,
+    paris: marketStatusValueSchema,
+    tse: marketStatusValueSchema,
+  }),
 });
 
 export const accountDetailSchema = z.discriminatedUnion("kind", [
@@ -271,6 +279,21 @@ export const tradingInfoSchema = z.object({
       mktHoldBps: z.int().nonnegative(),
       secFeeSellPerMillion: z.int().nonnegative(),
       refPrice: z.int().positive().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /** XETRA, LSE, Euronext Paris and TSE (S16); `band` only on TSE (D9). */
+  international: z
+    .object({
+      market: marketSchema.exclude(["vn", "us"]),
+      currency: walletCurrencySchema,
+      priceDivisor: z.int().positive(),
+      buyFeeBps: z.int().nonnegative(),
+      sellFeeBps: z.int().nonnegative(),
+      buyTaxBps: z.int().nonnegative(),
+      mktHoldBps: z.int().nonnegative(),
+      refPrice: z.int().positive().nullable(),
+      band: z.object({ ceiling: z.int().positive(), floor: z.int().positive() }).nullable(),
     })
     .nullable()
     .optional(),

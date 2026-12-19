@@ -1,15 +1,17 @@
-import { MARKET_TIME_ZONE, type OrderSide } from "@gemtrade/contracts";
+import { MARKET_TIME_ZONE, marketOfExchange, type OrderSide } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { basePolicy, internationalPolicy, tradingDateOf } from "@gemtrade/trading-core";
+import { basePolicy, internationalPolicy, intlMarketPolicyFor, tradingDateOf } from "@gemtrade/trading-core";
 import type { Transaction } from "kysely";
 
 import { postJournal } from "./journal.js";
 import type { OrderRow } from "./orders.js";
 
-const US_ORDER_MARKETS = new Set(["NYSE", "NASDAQ"]);
-
-function isUsOrderMarket(market: string): boolean {
-  return US_ORDER_MARKETS.has(market);
+/** `orders.market` holds the exchange; the release goes back to the wallet of that exchange's market. */
+function releaseContextOf(exchange: string) {
+  const market = marketOfExchange(exchange);
+  if (market === null) return { policy: basePolicy, timeZone: MARKET_TIME_ZONE.vn };
+  const policy = market === "us" ? internationalPolicy : intlMarketPolicyFor({ market });
+  return { policy, timeZone: MARKET_TIME_ZONE[market] };
 }
 
 export async function closeOrder(
@@ -22,8 +24,7 @@ export async function closeOrder(
 ): Promise<OrderRow> {
   const { order, status, now } = input;
   if (order.market !== "DERIVATIVES") {
-    const isUs = isUsOrderMarket(order.market);
-    const policy = isUs ? internationalPolicy : basePolicy;
+    const { policy, timeZone } = releaseContextOf(order.market);
     const postings = policy.releasePostings({
       accountId: order.account_id,
       symbol: order.symbol,
@@ -38,7 +39,7 @@ export async function closeOrder(
         kind: "order_release",
         refType: "order",
         refId: order.id,
-        tradingDate: tradingDateOf(now, isUs ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn),
+        tradingDate: tradingDateOf(now, timeZone),
         occurredAt: now,
         idempotencyKey: `release:${order.id}`,
         postings,

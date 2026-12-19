@@ -1,0 +1,58 @@
+{
+  "chart": {
+    "result": [
+      {
+        "meta": {
+          "symbol": "SAP.DE",
+          "currency": "EUR",
+          "exchangeTimezoneName": "Europe/Berlin",
+          "instrumentType": "EQUITY",
+          "dataGranularity": "15m"
+        },
+        "timestamp": [
+          1930291200,
+          1930292100,
+          1930293000,
+          1930293900
+        ],
+        "indicators": {
+          "quote": [
+            {
+              "open": [
+                210.55,
+                210.9,
+                211.3,
+                211.0
+              ],
+              "high": [
+                211.2,
+                211.5,
+                211.4,
+                211.9
+              ],
+              "low": [
+                210.1,
+                210.7,
+                210.8,
+                210.95
+              ],
+              "close": [
+                210.9,
+                211.3,
+                211.0,
+                211.8
+              ],
+              "volume": [
+                12000,
+                9000,
+                8000,
+                11000
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "error": null
+  }
+}

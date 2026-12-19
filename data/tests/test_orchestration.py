@@ -321,6 +321,7 @@ def test_definitions_load() -> None:
         "no_bars_on_non_trading_days",
         "rows_match_ohlcv",
         "us_calendar_freshness",
+        "international_calendar_freshness",
     }
     preopen = defs.resolve_schedule_def("preopen_reference_schedule")
     assert preopen.cron_schedule == "0 6 * * 1-5"
@@ -785,6 +786,16 @@ def test_us_calendar_asset_schedule_and_definitions_load() -> None:
     assert asset_keys.isdisjoint(job_names)
 
 
+def test_international_calendar_asset_schedule() -> None:
+    schedule = defs.resolve_schedule_def("international_calendar_sync_schedule")
+    assert schedule.cron_schedule == "10 1 1 * *"
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def("international_calendar_sync")
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        "trading_calendar_international"
+    }
+
+
 @pytest.mark.db
 def test_us_calendar_freshness_check_warns_when_under_90_days(
     db_conn: psycopg.Connection, tmp_path: Path
@@ -841,6 +852,30 @@ def test_us_daily_asset_schedule_and_definitions_load() -> None:
     assert asset_keys.isdisjoint(job_names)
 
 
+@pytest.mark.parametrize(
+    ("job_name", "bars_asset", "apply_asset", "cron"),
+    [
+        ("eu_daily_sync", "eu_ohlcv_1d", "trading_eu_corporate_actions", "30 17 * * 1-5"),
+        ("tse_daily_sync", "tse_ohlcv_1d", "trading_tse_corporate_actions", "30 7 * * 1-5"),
+    ],
+)
+def test_eu_and_tse_daily_jobs_end_with_the_nav(
+    job_name: str, bars_asset: str, apply_asset: str, cron: str
+) -> None:
+    """BR-194: each market's bars, then its corporate actions, then the NAV, after its close."""
+    schedule = defs.resolve_schedule_def(f"{job_name}_schedule")
+    assert schedule.cron_schedule == cron
+    assert schedule.execution_timezone == "UTC"
+    job = defs.resolve_job_def(job_name)
+    assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
+        bars_asset,
+        apply_asset,
+        "international_portfolio_nav",
+    }
+    graph = defs.get_repository_def().asset_graph
+    assert graph.get(AssetKey(apply_asset)).parent_keys == {AssetKey(bars_asset)}
+
+
 def test_international_nav_job_definitions_load_without_its_own_schedule() -> None:
     """I1: the NAV runs inside `us_daily_sync`; `international_nav_sync` stays for manual reruns."""
     repo = defs.get_repository_def()
@@ -868,7 +903,12 @@ def test_us_corporate_actions_sit_between_us_daily_bars_and_international_nav() 
     graph = repo.asset_graph
     apply_key = AssetKey("trading_us_corporate_actions")
     assert graph.get(apply_key).parent_keys == {AssetKey("us_ohlcv_1d")}
-    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {apply_key}
+    # S16: the EU and TSE chains also apply their actions before the NAV.
+    assert graph.get(AssetKey("international_portfolio_nav")).parent_keys == {
+        apply_key,
+        AssetKey("trading_eu_corporate_actions"),
+        AssetKey("trading_tse_corporate_actions"),
+    }
     job = defs.resolve_job_def("us_daily_sync")
     assert {key.to_user_string() for key in job.asset_layer.executable_asset_keys} == {
         "us_ohlcv_1d",

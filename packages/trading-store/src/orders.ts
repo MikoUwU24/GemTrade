@@ -109,11 +109,20 @@ export async function listOpenUsOrders(
   db: Kysely<DB>,
   throughTradingDate: string,
 ): Promise<OpenUsOrder[]> {
+  return listOpenMarketOrders(db, { market: "us", throughTradingDate });
+}
+
+/** Open orders of one international market's instruments through `throughTradingDate` (oldest first). */
+export async function listOpenMarketOrders(
+  db: Kysely<DB>,
+  input: { readonly market: Market; readonly throughTradingDate: string },
+): Promise<OpenUsOrder[]> {
+  const { throughTradingDate } = input;
   return db
     .selectFrom("orders")
     .innerJoin("instruments", "instruments.symbol", "orders.symbol")
     .select(["orders.id", "orders.symbol"])
-    .where("instruments.market", "=", "us")
+    .where("instruments.market", "=", input.market)
     .where("orders.trading_date", "<=", throughTradingDate)
     .where("orders.status", "in", [...OPEN_STATUSES])
     .orderBy("orders.placed_at", "asc")
@@ -205,6 +214,35 @@ export async function listOrders(
     .selectAll()
     .where("account_id", "=", input.accountId)
     .where("trading_date", "=", input.tradingDate)
+    .orderBy("placed_at", "desc")
+    .execute();
+}
+
+/** One exchange group's session: its orders are listed for that exchange's own trading date. */
+export interface ExchangeSession {
+  readonly exchanges: readonly string[];
+  readonly tradingDate: string;
+}
+
+/**
+ * Orders of today's session on each exchange. An international account trades New York, Europe and
+ * Tokyo, whose dates differ at the same instant (01:00 UTC is still yesterday in New York).
+ */
+export async function listOrdersBySession(
+  db: Kysely<DB>,
+  input: { readonly accountId: string; readonly sessions: readonly ExchangeSession[] },
+): Promise<OrderRow[]> {
+  return db
+    .selectFrom("orders")
+    .selectAll()
+    .where("account_id", "=", input.accountId)
+    .where((eb) =>
+      eb.or(
+        input.sessions.map((session) =>
+          eb.and([eb("market", "in", [...session.exchanges]), eb("trading_date", "=", session.tradingDate)]),
+        ),
+      ),
+    )
     .orderBy("placed_at", "desc")
     .execute();
 }

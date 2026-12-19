@@ -8,9 +8,13 @@ from conftest import DEFAULT_TEST_DATABASE_URL, SAFE_DATABASE_NAME, TRUNCATE_SQL
 
 from gemtrade_data import cli
 from gemtrade_data.jobs.calendar_markets import (
+    MARKET_CALENDAR_CODES,
     US_CALENDAR_SOURCE,
     US_MARKET,
+    MarketCalendarRow,
+    build_market_calendar,
     build_us_calendar,
+    sync_market_calendar,
     sync_us_calendar,
 )
 
@@ -168,6 +172,161 @@ def test_cli_build_calendar_us_writes_to_test_db(
             (datetime.date(2026, 11, 27),),
         ).fetchone()
         assert row == (True, datetime.datetime(2026, 11, 27, 18, 0, tzinfo=UTC))
+    finally:
+        db_conn.rollback()
+        db_name = db_conn.execute("SELECT current_database()").fetchone()
+        if db_name is not None and db_name[0] == SAFE_DATABASE_NAME:
+            db_conn.execute(TRUNCATE_SQL)
+            db_conn.commit()
+        db_conn.commit()
+
+
+def test_market_calendar_codes_cover_all_international_markets() -> None:
+    assert MARKET_CALENDAR_CODES == {
+        "us": "XNYS",
+        "xetra": "XETR",
+        "lse": "XLON",
+        "paris": "XPAR",
+        "tse": "XTKS",
+    }
+
+
+def test_build_market_calendar_tse_includes_lunch_break_and_1530_close() -> None:
+    rows = build_market_calendar("tse", datetime.date(2026, 12, 1), datetime.date(2026, 12, 4))
+    assert len(rows) == 4
+    for row in rows:
+        assert row.market == "tse"
+        assert row.is_trading_day is True
+        assert row.opens_at == datetime.datetime(2026, 12, row.date.day, 0, 0, tzinfo=UTC)
+        assert row.break_starts_at == datetime.datetime(2026, 12, row.date.day, 2, 30, tzinfo=UTC)
+        assert row.break_ends_at == datetime.datetime(2026, 12, row.date.day, 3, 30, tzinfo=UTC)
+        assert row.closes_at == datetime.datetime(2026, 12, row.date.day, 6, 30, tzinfo=UTC)
+
+
+def _rows_by_date(
+    market: str, start: datetime.date, end: datetime.date
+) -> dict[datetime.date, MarketCalendarRow]:
+    return {row.date: row for row in build_market_calendar(market, start, end)}
+
+
+def test_build_market_calendar_xetra_lse_paris_hours_and_christmas_eve() -> None:
+    xetra_rows = _rows_by_date("xetra", datetime.date(2026, 12, 1), datetime.date(2026, 12, 24))
+    xetra_dec1 = xetra_rows[datetime.date(2026, 12, 1)]
+    assert xetra_dec1.is_trading_day is True
+    assert xetra_dec1.opens_at == datetime.datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    assert xetra_dec1.closes_at == datetime.datetime(2026, 12, 1, 16, 30, tzinfo=UTC)
+    assert xetra_dec1.break_starts_at is None
+    assert xetra_dec1.break_ends_at is None
+
+    xetra_eve = xetra_rows[datetime.date(2026, 12, 24)]
+    assert xetra_eve.is_trading_day is False
+    assert xetra_eve.opens_at is None
+    assert xetra_eve.closes_at is None
+    assert xetra_eve.break_starts_at is None
+    assert xetra_eve.break_ends_at is None
+
+    lse_rows = _rows_by_date("lse", datetime.date(2026, 12, 24), datetime.date(2026, 12, 24))
+    lse_eve = lse_rows[datetime.date(2026, 12, 24)]
+    assert lse_eve.is_trading_day is True
+    assert lse_eve.opens_at == datetime.datetime(2026, 12, 24, 8, 0, tzinfo=UTC)
+    assert lse_eve.closes_at == datetime.datetime(2026, 12, 24, 12, 30, tzinfo=UTC)
+    assert lse_eve.break_starts_at is None
+    assert lse_eve.break_ends_at is None
+
+    paris_rows = _rows_by_date("paris", datetime.date(2026, 12, 1), datetime.date(2026, 12, 24))
+    paris_dec1 = paris_rows[datetime.date(2026, 12, 1)]
+    assert paris_dec1.opens_at == datetime.datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    assert paris_dec1.closes_at == datetime.datetime(2026, 12, 1, 16, 30, tzinfo=UTC)
+    assert paris_dec1.break_starts_at is None
+    paris_eve = paris_rows[datetime.date(2026, 12, 24)]
+    assert paris_eve.is_trading_day is True
+    assert paris_eve.closes_at == datetime.datetime(2026, 12, 24, 13, 5, tzinfo=UTC)
+
+
+def test_build_market_calendar_rejects_unknown_market() -> None:
+    with pytest.raises(ValueError, match="Unknown market"):
+        build_market_calendar("vn", datetime.date(2026, 12, 1), datetime.date(2026, 12, 2))
+
+
+def test_cli_build_calendar_accepts_eu_jp_markets() -> None:
+    for market in ("xetra", "lse", "paris", "tse"):
+        args = cli._parse_args(["build-calendar", "--market", market])
+        assert args.market == market
+        assert args.start is None
+
+
+@pytest.mark.db
+def test_sync_market_calendar_persists_tse_break_and_preserves_vn(
+    db_conn: psycopg.Connection,
+) -> None:
+    db_conn.execute(
+        "INSERT INTO trading_calendar (market, date, is_trading_day, source) "
+        "VALUES ('vn', %s, false, 'vn_test')",
+        (datetime.date(2026, 12, 1),),
+    )
+    outcome = sync_market_calendar(
+        db_conn,
+        "tse",
+        start=datetime.date(2026, 12, 1),
+        end=datetime.date(2026, 12, 4),
+    )
+    assert outcome.status == "success"
+    assert outcome.rows == 4
+
+    tse_row = db_conn.execute(
+        "SELECT is_trading_day, opens_at, break_starts_at, break_ends_at, closes_at, source "
+        "FROM trading_calendar WHERE market = 'tse' AND date = %s",
+        (datetime.date(2026, 12, 1),),
+    ).fetchone()
+    assert tse_row == (
+        True,
+        datetime.datetime(2026, 12, 1, 0, 0, tzinfo=UTC),
+        datetime.datetime(2026, 12, 1, 2, 30, tzinfo=UTC),
+        datetime.datetime(2026, 12, 1, 3, 30, tzinfo=UTC),
+        datetime.datetime(2026, 12, 1, 6, 30, tzinfo=UTC),
+        "exchange_calendars",
+    )
+
+    vn_row = db_conn.execute(
+        "SELECT is_trading_day, source FROM trading_calendar WHERE market = 'vn' AND date = %s",
+        (datetime.date(2026, 12, 1),),
+    ).fetchone()
+    assert vn_row == (False, "vn_test")
+
+
+@pytest.mark.db
+def test_cli_build_calendar_tse_writes_break_columns(
+    db_conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    test_url = os.environ.get("TEST_DATABASE_URL", DEFAULT_TEST_DATABASE_URL)
+    db_conn.commit()
+    monkeypatch.setenv("DATABASE_URL", test_url)
+    monkeypatch.setenv("BRONZE_URI", str(tmp_path))
+    monkeypatch.setenv("GOLD_URI", f"file://{tmp_path / 'gold'}")
+
+    try:
+        exit_code = cli.main(
+            [
+                "build-calendar",
+                "--market",
+                "tse",
+                "--start",
+                "2026-12-01",
+                "--end",
+                "2026-12-02",
+            ]
+        )
+        assert exit_code == 0
+        row = db_conn.execute(
+            "SELECT break_starts_at, break_ends_at, closes_at FROM trading_calendar "
+            "WHERE market = 'tse' AND date = %s",
+            (datetime.date(2026, 12, 1),),
+        ).fetchone()
+        assert row == (
+            datetime.datetime(2026, 12, 1, 2, 30, tzinfo=UTC),
+            datetime.datetime(2026, 12, 1, 3, 30, tzinfo=UTC),
+            datetime.datetime(2026, 12, 1, 6, 30, tzinfo=UTC),
+        )
     finally:
         db_conn.rollback()
         db_name = db_conn.execute("SELECT current_database()").fetchone()
