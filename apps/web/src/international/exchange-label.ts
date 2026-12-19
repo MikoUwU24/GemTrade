@@ -8,7 +8,12 @@ export function displaySymbolRoot(symbol: string): string {
   return splitMarketSymbol(symbol).root;
 }
 
+/** Exchange name users know (`EPA` reads `Euronext Paris`). */
+export function exchangeDisplayName(exchange: string): string {
+  return EXCHANGE_DISPLAY_NAME[exchange] ?? exchange;
+}
+
 /** Formats a symbol and exchange for display (e.g., `AAPL · NASDAQ`, `MC · Euronext Paris`). */
 export function formatSymbolExchange(symbol: string, exchange: string): string {
-  return `${displaySymbolRoot(symbol)} · ${EXCHANGE_DISPLAY_NAME[exchange] ?? exchange}`;
+  return `${displaySymbolRoot(symbol)} · ${exchangeDisplayName(exchange)}`;
 }

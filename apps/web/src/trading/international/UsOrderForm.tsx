@@ -17,7 +17,7 @@ import {
   usSecFee,
   usSellFee,
 } from "@gemtrade/trading-core";
-import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent } from "react";
+import { useCallback, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { messageForError, messageForProblemCode } from "../../auth/error-messages";
 import { formatMoney } from "../../format/money";
@@ -30,6 +30,7 @@ import {
   type TicketIdentity,
 } from "../order-ticket";
 import { useInitialSide } from "../initial-side";
+import { type InternationalOrderType, OrderTypeSelector, SideSelector } from "./order-form-parts";
 import { usePlaceOrder } from "../use-trading";
 import { parsePriceInput, parseQuantityInput } from "../vi-number-input";
 
@@ -42,9 +43,7 @@ export interface UsOrderFormProperties {
   readonly onPlaced?: (order: Order) => void;
 }
 
-type UsOrderType = "LO" | "MKT";
-
-const US_ORDER_TYPES: readonly UsOrderType[] = ["LO", "MKT"];
+type UsOrderType = InternationalOrderType;
 const US_DEFAULT_MIN_PRICE = 100;
 const US_DEFAULT_MKT_HOLD_BPS = 500;
 const US_DEFAULT_SETTLEMENT_DAYS = 1;
@@ -152,68 +151,6 @@ function computeUsEstimate(input: UsEstimateInput): UsEstimate | null {
   const fee = usSellFee(value, usFees);
   const secFee = usSecFee(value, usFees);
   return { value, fee, secFee, total: value - fee - secFee };
-}
-
-function UsSideSelector({ side, onSelect }: { readonly side: OrderSide; readonly onSelect: (next: OrderSide) => void }) {
-  const handleClick = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      const next = event.currentTarget.dataset["side"] as OrderSide | undefined;
-      if (next) onSelect(next);
-    },
-    [onSelect],
-  );
-  return (
-    <div className="grid grid-cols-2 gap-1.5">
-      {(["buy", "sell"] as const).map((option) => {
-        const active = side === option;
-        const tone = option === "buy" ? "bg-buy text-white" : "bg-sell text-white";
-        return (
-          <button
-            key={option}
-            type="button"
-            data-side={option}
-            aria-pressed={active}
-            onClick={handleClick}
-            className={`rounded-md py-1.5 text-sm font-medium ${active ? tone : "border text-muted-foreground"}`}
-          >
-            {option === "buy" ? "Mua" : "Bán"}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-function UsOrderTypeSelector({
-  orderType,
-  onSelect,
-}: {
-  readonly orderType: UsOrderType;
-  readonly onSelect: (next: UsOrderType) => void;
-}) {
-  const handleClick = useCallback(
-    (event: MouseEvent<HTMLButtonElement>) => {
-      const next = event.currentTarget.dataset["type"] as UsOrderType | undefined;
-      if (next) onSelect(next);
-    },
-    [onSelect],
-  );
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {US_ORDER_TYPES.map((option) => (
-        <button
-          key={option}
-          type="button"
-          data-type={option}
-          aria-pressed={orderType === option}
-          onClick={handleClick}
-          className={`rounded-md border px-2.5 py-1 text-xs font-medium ${orderType === option ? "border-primary bg-primary/10" : "text-muted-foreground"}`}
-        >
-          {option === "MKT" ? "Thị trường" : option}
-        </button>
-      ))}
-    </div>
-  );
 }
 
 function UsOrderInputs({
@@ -439,8 +376,8 @@ export function UsOrderForm(properties: UsOrderFormProperties) {
           {info.exchange} · Khả dụng: {formatMoney(state.usdAvailable, "USD")}
         </span>
       </div>
-      <UsSideSelector side={state.side} onSelect={state.setSide} />
-      <UsOrderTypeSelector orderType={state.orderType} onSelect={state.setOrderType} />
+      <SideSelector side={state.side} onSelect={state.setSide} />
+      <OrderTypeSelector orderType={state.orderType} onSelect={state.setOrderType} />
       <UsOrderInputs
         orderType={state.orderType}
         quantityText={state.quantityText}

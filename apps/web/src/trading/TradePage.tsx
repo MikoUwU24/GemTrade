@@ -23,6 +23,7 @@ import { DegradedBanner } from "./international/DegradedBanner";
 import { FxDialog } from "./international/FxDialog";
 import { FxOrdersList } from "./international/FxOrdersList";
 import { OpenInternationalCard } from "./international/OpenInternationalCard";
+import { EuJpOrderForm } from "./international/EuJpOrderForm";
 import { UsOrderForm } from "./international/UsOrderForm";
 import { WalletsPanel } from "./international/WalletsPanel";
 import { OrderBook } from "./OrderBook";
@@ -207,7 +208,7 @@ function inactiveTicketMessage(
   return null;
 }
 
-function ConnectedUsOrderForm({
+function ConnectedInternationalOrderForm({
   accountId,
   symbol,
   info,
@@ -219,7 +220,17 @@ function ConnectedUsOrderForm({
   readonly detail: InternationalAccountDetail;
 }) {
   const quote = useQuote(symbol, { subscribe: false });
+  if (info.international) {
+    return <EuJpOrderForm accountId={accountId} symbol={symbol} info={info} market={info.international} detail={detail} quote={quote} />;
+  }
   return <UsOrderForm accountId={accountId} symbol={symbol} info={info} detail={detail} quote={quote} />;
+}
+
+/** US keeps `marketStatus` (S15 contract); EU/JP read their entry of `marketStatuses`. */
+function TicketMarketBanner({ detail, symbol }: { readonly detail: InternationalAccountDetail; readonly symbol: string }) {
+  const market = internationalMarketOf(symbol) ?? "us";
+  const status = market === "us" ? detail.marketStatus : detail.marketStatuses[market];
+  return <DegradedBanner marketStatus={status} market={market} />;
 }
 
 function TicketColumn({
@@ -255,7 +266,7 @@ function TicketColumn({
         <SymbolPicker symbol={symbol} onChange={onSymbolChange} />
       </div>
       {canTrade && kind === "international" && detail?.kind === "international" && info ? (
-        <ConnectedUsOrderForm accountId={selectedAccount.id} symbol={symbol} info={info} detail={detail} />
+        <ConnectedInternationalOrderForm accountId={selectedAccount.id} symbol={symbol} info={info} detail={detail} />
       ) : canTrade && kind !== "international" && ticketContext ? (
         <OrderForm accountId={selectedAccount.id} accountKind={kind} symbol={symbol} context={ticketContext} onSelectSymbol={onSymbolChange} />
       ) : canTrade && infoError ? (
@@ -348,7 +359,7 @@ function TradeWorkspace({
 
   return (
     <div className="flex flex-col gap-3">
-      {detail?.kind === "international" && <DegradedBanner marketStatus={detail.marketStatus} />}
+      {detail?.kind === "international" && <TicketMarketBanner detail={detail} symbol={symbol} />}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
         <TicketColumn
           kind={kind}
