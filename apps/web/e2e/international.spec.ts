@@ -17,6 +17,7 @@ const DATABASE_URL = process.env.DATABASE_URL ?? "postgres://gemtrade:gemtrade@l
 const API_ORIGIN = "http://127.0.0.1:3008";
 const WEB_ORIGIN = "http://localhost:5177";
 const VALKEY_DB = 13;
+const MINUTE_BARS_STREAM = "md:bars:1m";
 const SESSION_DATE = "2026-06-02";
 const SESSION_OPENS_AT = "2026-06-02T13:30:00.000Z";
 const SESSION_CLOSES_AT = "2026-06-02T20:00:00.000Z";
@@ -56,11 +57,24 @@ const DELAYED_FRESH_AS_OF = "2026-06-02T14:30:00Z";
 const MARKET_QUANTITY = 5;
 const MARKET_FILL_PRICE_CENTS = 48_549;
 
+// BR-199: season status reads the wall clock while orders read the replay clock, so the season is joined while
+// it lies in the future and then opened on the replayed session after the demo (the clock only moves forward).
+const US_SEASON_ID = "e2e00000-0000-4000-8000-000000000199";
+const US_SEASON_NAME = "Giải Mỹ E2E";
+const SEASON_SESSION_DATE = "2026-06-03";
+const SEASON_UPCOMING_STARTS_ON = "2035-01-01";
+const SEASON_ENDS_ON = "2035-01-31";
+const SEASON_SESSION_OPENS_AT = "2026-06-03T13:30:00.000Z";
+const SEASON_SESSION_CLOSES_AT = "2026-06-03T20:00:00.000Z";
+const CLOCK_SEASON_ORDER = "2026-06-03T14:20:30.000Z";
+const SEASON_BAR_START = "2026-06-03T14:21:00.000Z";
+const SEASON_CASH_CENTS = 10_000_000;
+
 type Bar = { readonly open: number; readonly high: number; readonly low: number; readonly close: number; readonly volume: number };
 
 test.use({ extraHTTPHeaders: specClientHeaders(SPEC_CLIENT_ID) });
 
-const insertedRows = { calendar: false, latestPrices: [] as string[], groups: [] as string[] };
+const insertedRows = { calendars: [] as string[], latestPrices: [] as string[], groups: [] as string[] };
 
 function quoteJson(symbol: string, price: number, tsMs: number): string {
   return JSON.stringify({
@@ -80,13 +94,18 @@ async function withDatabase<T>(work: (client: pg.Client) => Promise<T>): Promise
 }
 
 async function seedUsMarket(client: pg.Client): Promise<void> {
-  const calendar = await client.query(
-    `INSERT INTO trading_calendar (market, date, is_trading_day, source, opens_at, closes_at)
-     VALUES ('us', $1, true, 'e2e', $2, $3)
-     ON CONFLICT (market, date) DO NOTHING`,
+  for (const session of [
     [SESSION_DATE, SESSION_OPENS_AT, SESSION_CLOSES_AT],
-  );
-  insertedRows.calendar = (calendar.rowCount ?? 0) > 0;
+    [SEASON_SESSION_DATE, SEASON_SESSION_OPENS_AT, SEASON_SESSION_CLOSES_AT],
+  ] as const) {
+    const calendar = await client.query(
+      `INSERT INTO trading_calendar (market, date, is_trading_day, source, opens_at, closes_at)
+       VALUES ('us', $1, true, 'e2e', $2, $3)
+       ON CONFLICT (market, date) DO NOTHING`,
+      [...session],
+    );
+    if ((calendar.rowCount ?? 0) > 0) insertedRows.calendars.push(session[0]);
+  }
   for (const [symbol, name] of [[REALTIME_SYMBOL, "Apple Inc."], [DELAYED_SYMBOL, "Microsoft Corp."]] as const) {
     await client.query(
       `INSERT INTO instruments (symbol, exchange, name, kind, price_scale, status, market, currency)
@@ -109,6 +128,19 @@ async function seedUsMarket(client: pg.Client): Promise<void> {
     );
     if ((price.rowCount ?? 0) > 0) insertedRows.latestPrices.push(symbol);
   }
+}
+
+async function seedUsSeason(client: pg.Client): Promise<void> {
+  await client.query(
+    `INSERT INTO seasons (id, name, market, starts_on, ends_on, account_kind, initial_cash, rules)
+     VALUES ($1, $2, 'us', $3, $4, 'international', $5, '{}'::jsonb)
+     ON CONFLICT (id) DO UPDATE SET starts_on = EXCLUDED.starts_on`,
+    [US_SEASON_ID, US_SEASON_NAME, SEASON_UPCOMING_STARTS_ON, SEASON_ENDS_ON, SEASON_CASH_CENTS],
+  );
+}
+
+async function startSeasonOn(client: pg.Client, date: string): Promise<void> {
+  await client.query(`UPDATE seasons SET starts_on = $2 WHERE id = $1`, [US_SEASON_ID, date]);
 }
 
 async function seedValkeyMarketData(): Promise<void> {
@@ -143,6 +175,7 @@ test.beforeAll(async () => {
       );
     }
   });
+  await withDatabase(seedUsSeason);
   await seedValkeyMarketData();
   await waitForSessionSubscribers(VALKEY_DB);
   await assertNoForeignSubscribers(VALKEY_DB);
@@ -152,6 +185,7 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await withDatabase(async (client) => {
     await client.query(`DELETE FROM fx_rates WHERE source = $1`, [FX_SOURCE]);
+    await startSeasonOn(client, SEASON_UPCOMING_STARTS_ON);
     for (const entry of insertedRows.groups) {
       const [code, symbol] = entry.split("|");
       await client.query(`DELETE FROM instrument_groups WHERE code = $1 AND symbol = $2`, [code, symbol]);
@@ -159,14 +193,14 @@ test.afterAll(async () => {
     for (const symbol of insertedRows.latestPrices) {
       await client.query(`DELETE FROM latest_prices WHERE symbol = $1`, [symbol]);
     }
-    if (insertedRows.calendar) {
-      await client.query(`DELETE FROM trading_calendar WHERE market = 'us' AND date = $1`, [SESSION_DATE]);
+    for (const date of insertedRows.calendars) {
+      await client.query(`DELETE FROM trading_calendar WHERE market = 'us' AND date = $1`, [date]);
     }
   });
   await valkeyCommands(
     [
       ["DEL", `quote:${REALTIME_SYMBOL}`, `quote:${DELAYED_SYMBOL}`, `fresh:${REALTIME_SYMBOL}`, `fresh:${DELAYED_SYMBOL}`],
-      ["DEL", "market:us:status", "market:us:last_ok", "md:bars:1m", "md:bars:15m"],
+      ["DEL", "market:us:status", "market:us:last_ok", MINUTE_BARS_STREAM, "md:bars:15m"],
     ],
     { db: VALKEY_DB },
   );
@@ -277,12 +311,12 @@ async function fillLimitOrderOnEligibleBarOnly({ page, email }: DemoContext): Pr
   await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
   expect((await usOrders(email, REALTIME_SYMBOL))[0]?.["placed_at"]).toEqual(new Date(CLOCK_LIMIT_ORDER));
 
-  await injectBar({ stream: "md:bars:1m", symbol: REALTIME_SYMBOL, start: STALE_BAR_START, bar: STALE_BAR });
-  await waitForStreamDrained(VALKEY_DB, { stream: "md:bars:1m", group: "matcher" });
+  await injectBar({ stream: MINUTE_BARS_STREAM, symbol: REALTIME_SYMBOL, start: STALE_BAR_START, bar: STALE_BAR });
+  await waitForStreamDrained(VALKEY_DB, { stream: MINUTE_BARS_STREAM, group: "matcher" });
   await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
   expect(await usOrders(email, REALTIME_SYMBOL)).toMatchObject([{ status: "open", bar_ts: null }]);
 
-  await injectBar({ stream: "md:bars:1m", symbol: REALTIME_SYMBOL, start: ELIGIBLE_BAR_START, bar: ELIGIBLE_BAR });
+  await injectBar({ stream: MINUTE_BARS_STREAM, symbol: REALTIME_SYMBOL, start: ELIGIBLE_BAR_START, bar: ELIGIBLE_BAR });
   await expect(page.getByRole("tab", { name: /Đã khớp \(1\)/ })).toBeVisible({ timeout: FILL_TIMEOUT_MS });
   const [order] = await usOrders(email, REALTIME_SYMBOL);
   expect(order).toMatchObject({ status: "filled", price: String(LIMIT_PRICE_CENTS), qty: LIMIT_QUANTITY });
@@ -338,4 +372,51 @@ test("international sprint demo: FX exchange, US limit and market fills, freshne
   await test.step("market buy on a delayed symbol fills from a 15m bar", () => fillMarketOrderOnDelayedBar(demo));
   await test.step("freshness badges and attribution are visible", () => expectFreshnessAndAttribution(page));
   await test.step("the board lists no US rows", () => expectBoardHasNoUsRows(page));
+});
+
+async function joinUsSeason(page: Page): Promise<void> {
+  await page.goto("/seasons");
+  await page.getByLabel("Lọc sàn").selectOption("us");
+  await page.getByRole("link", { name: US_SEASON_NAME }).click();
+  await expect(page.getByText(/Chỉ giao dịch mã Mỹ bằng USD/)).toBeVisible();
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await expect(page.getByText("Đã tham gia")).toBeVisible();
+}
+
+async function expectSingleUsdWallet(page: Page): Promise<void> {
+  await page.goto(`/trade?symbol=${REALTIME_SYMBOL}`);
+  await expect(page.getByRole("option", { name: `Thi đấu: ${US_SEASON_NAME}` })).toBeAttached();
+  await expect(walletCard(page, "USD")).toContainText("100.000,00");
+  await expect(walletCard(page, "EUR")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đổi tiền", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đặt lại tài khoản" })).toHaveCount(0);
+}
+
+async function tradeInSeasonSession({ page, email }: DemoContext): Promise<void> {
+  await withDatabase((client) => startSeasonOn(client, SEASON_SESSION_DATE));
+  await valkeyCommands([["SET", "market:us:last_ok", CLOCK_SEASON_ORDER]], { db: VALKEY_DB });
+  await publishReplayClock(VALKEY_DB, Date.parse(CLOCK_SEASON_ORDER));
+  await page.reload();
+  await placeUsOrder(page, { symbol: REALTIME_SYMBOL, type: "LO", quantity: LIMIT_QUANTITY, price: "338,65" });
+  await expect(page.getByRole("tab", { name: /Chờ khớp \(1\)/ })).toBeVisible();
+  await injectBar({ stream: MINUTE_BARS_STREAM, symbol: REALTIME_SYMBOL, start: SEASON_BAR_START, bar: ELIGIBLE_BAR });
+  await expect(page.getByRole("tab", { name: /Đã khớp \(1\)/ })).toBeVisible({ timeout: FILL_TIMEOUT_MS });
+  expect(await usOrders(email, REALTIME_SYMBOL)).toMatchObject([{ status: "filled", price: String(LIMIT_PRICE_CENTS) }]);
+}
+
+async function expectForeignSymbolLocked(page: Page): Promise<void> {
+  await page.getByLabel("Mã CK").fill("SAP.DE");
+  await page.getByRole("button", { name: "Tìm" }).click();
+  await expect(page.getByText(/SAP\.DE không thuộc mùa giải này/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đặt lệnh" })).toHaveCount(0);
+}
+
+test("US season: join, one USD wallet, a fill inside the season and a lock on other markets (BR-199)", async ({ page }) => {
+  const { email } = await createVerifiedUser({ prefix: "e2e-intl", apiOrigin: API_ORIGIN, webOrigin: WEB_ORIGIN, clientIp: specClientIp(SPEC_CLIENT_ID) });
+  await signInPage(page, email);
+
+  await test.step("find the season by market and join it", () => joinUsSeason(page));
+  await test.step("the account holds one USD wallet and cannot exchange or reset", () => expectSingleUsdWallet(page));
+  await test.step("a limit buy fills in the first season session", () => tradeInSeasonSession({ page, email }));
+  await test.step("a XETRA symbol locks the ticket", () => expectForeignSymbolLocked(page));
 });
