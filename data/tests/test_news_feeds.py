@@ -44,6 +44,17 @@ def test_publication_date_in_the_future_is_clamped_to_fetch_time() -> None:
     assert entries[0].published_at == datetime(2030, 3, 6, 1, 0, tzinfo=UTC)
 
 
+def test_parses_rss_1_items_and_falls_back_to_fetch_time_without_a_date() -> None:
+    entries = parse_feed(_read("rss1.xml"), fetched_at=FETCHED_AT)
+    assert [entry.url for entry in entries] == [
+        "https://example.com/news/dated",
+        "https://example.com/news/undated",
+    ]
+    assert entries[0].summary == "Short sample summary."
+    assert entries[0].published_at == datetime(2030, 3, 6, 4, 0, tzinfo=UTC)  # 13:00 Tokyo
+    assert entries[1].published_at == FETCHED_AT
+
+
 def test_parses_atom_entries() -> None:
     entries = parse_feed(_read("atom.xml"), fetched_at=FETCHED_AT)
     assert len(entries) == 1

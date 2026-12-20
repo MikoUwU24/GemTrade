@@ -1,4 +1,4 @@
-"""Fetch and parse RSS 2.0 / Atom feeds with the standard library (BR-150).
+"""Fetch and parse RSS 2.0, RSS 1.0 (RDF) and Atom feeds with the standard library (BR-150).
 
 feedparser was rejected for its PSF-licensed dependency. The parser reads only what F-29 stores
 (link, title, summary, publication time) and refuses any document type declaration, so entity
@@ -23,6 +23,9 @@ HTTP_ERROR_MIN = 400
 USER_AGENT = "GemTrade news reader (+https://github.com/gemtrade)"
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
+_RDF_ROOT = "{http://www.w3.org/1999/02/22-rdf-syntax-ns#}RDF"
+_RSS1 = "{http://purl.org/rss/1.0/}"
+_DUBLIN_CORE = "{http://purl.org/dc/elements/1.1/}"
 # news_items.url only accepts absolute web links; javascript: or relative links are skipped.
 _WEB_LINK_PREFIXES = ("https://", "http://")
 
@@ -71,6 +74,8 @@ def parse_feed(content: bytes, *, fetched_at: datetime) -> list[FeedEntry]:
         raise FeedError(f"feed is not well-formed XML: {error}") from error
     if root.tag == f"{_ATOM}feed":
         raw = [_atom_entry(node) for node in root.iter(f"{_ATOM}entry")]
+    elif root.tag == _RDF_ROOT:
+        raw = [_rss1_item(node) for node in root.iter(f"{_RSS1}item")]
     else:
         raw = [_rss_item(node) for node in root.iter("item")]
     return [
@@ -100,6 +105,15 @@ def _rss_item(node: ElementTree.Element) -> _RawItem | None:
         return None
     summary = clean_summary(_text(node, "description"))
     return _RawItem(url, title, summary, _rfc822(_text(node, "pubDate")))
+
+
+def _rss1_item(node: ElementTree.Element) -> _RawItem | None:
+    url = _text(node, f"{_RSS1}link").strip()
+    title = _title(_text(node, f"{_RSS1}title"))
+    if not url or not title:
+        return None
+    summary = clean_summary(_text(node, f"{_RSS1}description"))
+    return _RawItem(url, title, summary, _iso(_text(node, f"{_DUBLIN_CORE}date")))
 
 
 def _atom_entry(node: ElementTree.Element) -> _RawItem | None:
