@@ -41,6 +41,7 @@ import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
 import { InternationalMarketPage } from "./pages/market/InternationalMarketPage";
 import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
+import { AuthorPage } from "./pages/blog/AuthorPage";
 import { BlogListPage, type BlogListSearch } from "./pages/blog/BlogListPage";
 import { BlogPostPage } from "./pages/blog/BlogPostPage";
 import { LearnPage } from "./pages/learn/LearnPage";
@@ -73,6 +74,11 @@ const LazyAdminBlogPage = lazy(async () => {
 const LazyAdminNewsPage = lazy(async () => {
   const adminModule = await import("./pages/admin/news/AdminNewsPage");
   return { default: adminModule.AdminNewsPage };
+});
+
+const LazyMyPostsPage = lazy(async () => {
+  const myPostsModule = await import("./pages/my-posts/MyPostsPage");
+  return { default: myPostsModule.MyPostsPage };
 });
 
 function AppLayout() {
@@ -418,7 +424,11 @@ const adminBlogRoute = createRoute({
   },
 });
 
-const blogSearchSchema = z.object({ category: blogCategorySchema.optional().catch(undefined) });
+const blogSearchSchema = z.object({
+  tab: z.literal("community").optional().catch(undefined),
+  category: blogCategorySchema.optional().catch(undefined),
+  sort: z.literal("popular").optional().catch(undefined),
+});
 
 const blogRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -441,6 +451,30 @@ const blogPostRoute = createRoute({
   component: function BlogPostRoute() {
     const { slug } = blogPostRoute.useParams();
     return <BlogPostPage slug={slug} />;
+  },
+});
+
+const authorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  // Not under /blog: the edge proxy sends every /blog/* path to the SEO post page.
+  path: "/authors/$publicId",
+  component: function AuthorRoute() {
+    const { publicId } = authorRoute.useParams();
+    return <AuthorPage publicId={publicId} />;
+  },
+});
+
+const myPostsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/my-posts",
+  component: function MyPostsRoute() {
+    return (
+      <RequireAuth>
+        <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Đang tải...</p>}>
+          <LazyMyPostsPage />
+        </Suspense>
+      </RequireAuth>
+    );
   },
 });
 
@@ -507,6 +541,8 @@ const routeTree = rootRoute.addChildren([
   newsRoute,
   blogRoute,
   blogPostRoute,
+  authorRoute,
+  myPostsRoute,
   marketRoute,
   marketVnRoute,
   marketUsRoute,

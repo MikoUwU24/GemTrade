@@ -11,14 +11,21 @@ const BLOG_PAGE_SIZE = 20;
 const RELATED_POSTS_COUNT = 5;
 const HOME_POSTS_COUNT = 3;
 
-interface BlogListFilter {
-  readonly category?: BlogCategory;
+export interface BlogListFilter {
+  readonly category?: BlogCategory | undefined;
   readonly symbol?: string;
+  readonly kind?: "community" | undefined;
+  readonly sort?: "popular" | undefined;
+  /** Public id of a community author. */
+  readonly author?: string | undefined;
 }
 
-/** Query string in a fixed key order (category, symbol, limit, cursor). */
+/** Query string in a fixed key order (kind, sort, author, category, symbol, limit, cursor). */
 function blogListPath(filter: BlogListFilter, page: { readonly limit: number; readonly cursor?: string }): string {
   const params = new URLSearchParams();
+  if (filter.kind !== undefined) params.set("kind", filter.kind);
+  if (filter.sort !== undefined) params.set("sort", filter.sort);
+  if (filter.author !== undefined) params.set("author", filter.author);
   if (filter.category !== undefined) params.set("category", filter.category);
   if (filter.symbol !== undefined) params.set("symbol", filter.symbol);
   params.set("limit", String(page.limit));
@@ -26,9 +33,8 @@ function blogListPath(filter: BlogListFilter, page: { readonly limit: number; re
   return `/blog/posts?${params.toString()}`;
 }
 
-export function useBlogFeed(category: BlogCategory | undefined) {
+export function useBlogFeed(filter: BlogListFilter) {
   const api = useApi();
-  const filter = category === undefined ? {} : { category };
   return useInfiniteQuery({
     queryKey: ["blog", "feed", filter],
     queryFn: async ({ pageParam }): Promise<BlogListResponse> =>
@@ -46,6 +52,15 @@ export function useRelatedPosts(symbol: string) {
     queryKey: ["blog", "related", symbol],
     queryFn: async () =>
       blogListResponseSchema.parse(await api.send("GET", blogListPath({ symbol }, { limit: RELATED_POSTS_COUNT }))).items,
+  });
+}
+
+export function useRelatedCommunityPosts(symbol: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["blog", "related-community", symbol],
+    queryFn: async () =>
+      blogListResponseSchema.parse(await api.send("GET", blogListPath({ kind: "community", symbol }, { limit: RELATED_POSTS_COUNT }))).items,
   });
 }
 

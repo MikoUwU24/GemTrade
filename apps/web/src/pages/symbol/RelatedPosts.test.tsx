@@ -7,8 +7,11 @@ import { createFakeClient, route } from "../../auth/test-utils";
 import { summary } from "../blog/test-fixtures";
 import { RelatedPosts } from "./RelatedPosts";
 
-function renderRelated(items: unknown[]) {
-  const fake = createFakeClient([route("GET", "/blog/posts?symbol=FPT&limit=5", () => ({ items, nextCursor: null }))]);
+function renderRelated(items: unknown[], communityItems: unknown[] = []) {
+  const fake = createFakeClient([
+    route("GET", "/blog/posts?symbol=FPT&limit=5", () => ({ items, nextCursor: null })),
+    route("GET", "/blog/posts?kind=community&symbol=FPT&limit=5", () => ({ items: communityItems, nextCursor: null })),
+  ]);
   const rootRoute = createRootRoute({ component: () => <RelatedPosts symbol="FPT" /> });
   const router = createRouter({ routeTree: rootRoute, history: createMemoryHistory() });
   render(
@@ -35,5 +38,11 @@ describe("RelatedPosts (F-30)", () => {
     renderRelated([]);
     expect(await screen.findByText("Chưa có bài viết nào nhắc đến FPT.")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
+  });
+  it("keeps community posts in their own block (BR-208)", async () => {
+    renderRelated([], [summary("3", { kind: "community", symbols: ["FPT"] })]);
+    expect(await screen.findByRole("heading", { name: "Bài cộng đồng về FPT" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Bài mẫu 3" })).toBeTruthy();
+    expect(await screen.findByText("Chưa có bài viết nào nhắc đến FPT.")).toBeTruthy();
   });
 });

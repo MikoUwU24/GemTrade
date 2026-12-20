@@ -14,6 +14,7 @@ export function BlogPostCard({ post }: { readonly post: BlogPostSummary }) {
         {post.summary && <p className="line-clamp-2 text-sm text-muted-foreground">{post.summary}</p>}
         <p className="text-xs text-muted-foreground">
           {CATEGORY_LABELS[post.category]} · {formatVnDate(post.publishedAt)}
+          {post.kind === "community" && ` · ${post.author?.displayName ?? ""} · ${String(post.likeCount)} thích · ${String(post.commentCount)} bình luận`}
         </p>
       </div>
     </li>

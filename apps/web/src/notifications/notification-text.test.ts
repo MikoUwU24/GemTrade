@@ -27,39 +27,42 @@ describe("formatVnDateTime", () => {
   });
 });
 
+const SAMPLE_PAYLOADS: Record<NotificationType, Record<string, unknown>> = {
+  alert_fired: { symbol: "VNM", condition: "Giá >= 70.000" },
+  alert_expired: { symbol: "HPG" },
+  alert_disabled: { symbol: "FPT" },
+  order_filled: { symbol: "VCB", side: "MUA", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
+  margin_warning: {},
+  margin_liquidation: {},
+  futures_settled: { symbol: "VN30F2605" },
+  email_limit_reached: { limit: EMAIL_LIMIT },
+  screen_changed: {
+    screenId: "11111111-1111-4111-8111-111111111111",
+    screenName: "Cổ phiếu giá trị",
+    asOf: "2030-04-02",
+    entered: ["FPT", "VNM"],
+    exited: ["HPG"],
+    enteredCount: 2,
+    exitedCount: 1,
+  },
+  backtest_done: {
+    runId: "22222222-2222-4222-8222-222222222222",
+    status: "done",
+    tradeCount: 12,
+  },
+  conditional_triggered: { symbol: "FPT", kind: "stop_loss", quantity: 100, triggerPrice: AVG_PRICE, orderType: "MKT" },
+  conditional_rejected: { symbol: "FPT", kind: "take_profit", triggerPrice: 50_000, rejectCode: "ORDER_POSITION_INSUFFICIENT" },
+  calendar_event: { symbol: "FPT", kind: "ex_date", date: "2030-03-05", title: "FPT giao dịch không hưởng quyền" },
+  market_degraded: { market: "us", tradingDate: "2031-03-07", since: "2031-03-07T15:20:00.000Z" },
+  blog_moderated: { postSlug: "bai-viet-0a1b2c3d", postTitle: "Bài viết", outcome: "removed", reason: "Spam" },
+  blog_comment: { postSlug: "bai-viet-0a1b2c3d", postTitle: "Bài viết" },
+  blog_reply: { postSlug: "bai-viet-0a1b2c3d", postTitle: "Bài viết" },
+};
+
 describe("formatNotification", () => {
   it("produces non-empty Vietnamese copy and valid href for every NotificationType", () => {
-    const samplePayloads: Record<NotificationType, Record<string, unknown>> = {
-      alert_fired: { symbol: "VNM", condition: "Giá >= 70.000" },
-      alert_expired: { symbol: "HPG" },
-      alert_disabled: { symbol: "FPT" },
-      order_filled: { symbol: "VCB", side: "MUA", filledQty: FILLED_QTY, avgPrice: AVG_PRICE },
-      margin_warning: {},
-      margin_liquidation: {},
-      futures_settled: { symbol: "VN30F2605" },
-      email_limit_reached: { limit: EMAIL_LIMIT },
-      screen_changed: {
-        screenId: "11111111-1111-4111-8111-111111111111",
-        screenName: "Cổ phiếu giá trị",
-        asOf: "2030-04-02",
-        entered: ["FPT", "VNM"],
-        exited: ["HPG"],
-        enteredCount: 2,
-        exitedCount: 1,
-      },
-      backtest_done: {
-        runId: "22222222-2222-4222-8222-222222222222",
-        status: "done",
-        tradeCount: 12,
-      },
-      conditional_triggered: { symbol: "FPT", kind: "stop_loss", quantity: 100, triggerPrice: AVG_PRICE, orderType: "MKT" },
-      conditional_rejected: { symbol: "FPT", kind: "take_profit", triggerPrice: 50_000, rejectCode: "ORDER_POSITION_INSUFFICIENT" },
-      calendar_event: { symbol: "FPT", kind: "ex_date", date: "2030-03-05", title: "FPT giao dịch không hưởng quyền" },
-      market_degraded: { market: "us", tradingDate: "2031-03-07", since: "2031-03-07T15:20:00.000Z" },
-    };
-
     for (const type of NOTIFICATION_TYPES) {
-      const display = formatNotification({ type, payload: samplePayloads[type] });
+      const display = formatNotification({ type, payload: SAMPLE_PAYLOADS[type] });
       expect(display.title.length).toBeGreaterThan(0);
       expect(display.body.length).toBeGreaterThan(0);
       expect(display.href.startsWith("/")).toBe(true);
@@ -78,6 +81,23 @@ describe("formatNotification", () => {
     expect(formatNotification({ type: "alert_expired", payload: { symbol: "HPG" } }).href).toBe("/symbol/HPG");
     expect(formatNotification({ type: "alert_disabled", payload: { symbol: "FPT" } }).href).toBe("/symbol/FPT");
     expect(formatNotification({ type: "alert_fired", payload: {} }).href).toBe("/notifications");
+  });
+});
+
+describe("formatNotification community blog types (BR-213)", () => {
+  const payload = { postSlug: "bai-viet-0a1b2c3d", postTitle: "Bài viết" };
+
+  it("opens the post for comments, replies and restored posts", () => {
+    expect(formatNotification({ type: "blog_comment", payload }).href).toBe("/blog/bai-viet-0a1b2c3d");
+    expect(formatNotification({ type: "blog_reply", payload }).href).toBe("/blog/bai-viet-0a1b2c3d");
+    expect(formatNotification({ type: "blog_moderated", payload: { ...payload, outcome: "restored" } }).href).toBe("/blog/bai-viet-0a1b2c3d");
+  });
+
+  it("opens the writer's own list when the post is no longer public, with the reason", () => {
+    const removed = formatNotification({ type: "blog_moderated", payload: { ...payload, outcome: "removed", reason: "Khuyến nghị mua" } });
+    expect(removed.href).toBe("/my-posts");
+    expect(removed.body).toContain("Khuyến nghị mua");
+    expect(formatNotification({ type: "blog_moderated", payload: { ...payload, outcome: "auto_hidden" } }).href).toBe("/my-posts");
   });
 });
 
