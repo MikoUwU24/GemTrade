@@ -53,7 +53,7 @@ const STATUS_BY_CODE: Partial<Record<ApiError["code"], number>> = {
 export const problem = (code: ApiError["code"]) =>
   new ApiError({ status: STATUS_BY_CODE[code] ?? HTTP_BAD_REQUEST, code });
 
-export function createFakeClient(routes: readonly FakeRoute[]) {
+export function createFakeClient(routes: readonly FakeRoute[], getBars: ApiClient["getBars"] = vi.fn()) {
   const send = vi.fn(async (method: HttpMethod, path: string, options?: SendOptions) => {
     const match = routes.find((candidate) => candidate.method === method && candidate.path === path);
     if (!match) throw problem("NOT_FOUND");
@@ -68,7 +68,7 @@ export function createFakeClient(routes: readonly FakeRoute[]) {
     }
     return result as { readonly blob: Blob; readonly filename: string | null };
   });
-  const client: ApiClient = { send, sendBlob, getBars: vi.fn(), searchInstruments: vi.fn() };
+  const client: ApiClient = { send, sendBlob, getBars, searchInstruments: vi.fn() };
   return { client, send, sendBlob };
 }
 
@@ -79,9 +79,9 @@ class ResizeObserverStub {
   disconnect() {}
 }
 
-export function renderApp(url: string, routes: readonly FakeRoute[]) {
+export function renderApp(url: string, routes: readonly FakeRoute[], getBars?: ApiClient["getBars"]) {
   vi.stubGlobal("ResizeObserver", ResizeObserverStub);
-  const fake = createFakeClient(routes);
+  const fake = createFakeClient(routes, getBars);
   const router = createAppRouter({ history: createMemoryHistory({ initialEntries: [url] }) });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(

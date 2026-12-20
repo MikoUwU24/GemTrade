@@ -1,4 +1,4 @@
-import { CURRENCY_MINOR_DIGITS, MARKET_CURRENCY, type InternationalMarket, type MarketPageRow } from "@gemtrade/contracts";
+import { CURRENCY_MINOR_DIGITS, MARKET_CURRENCY, type InternationalMarket, type Market, type MarketPageRow } from "@gemtrade/contracts";
 import { formatCompact, formatSignedPercent } from "../market/format-quote";
 import { formatNumber } from "../lib/format-number";
 import type { PriceColor } from "../pages/board/price-color";
@@ -15,7 +15,7 @@ export function rowColor({ limit, changePct }: Pick<MarketPageRow, "limit" | "ch
 }
 
 /** Wallet minor units as a compact amount with its currency code ("1,2 Tr GBP"). */
-export function formatCompactMoney(amountMinor: number | null, market: InternationalMarket): string {
+export function formatCompactMoney(amountMinor: number | null, market: Market): string {
   if (amountMinor === null) return MISSING;
   const currency = MARKET_CURRENCY[market];
   return `${formatCompact(amountMinor / DECIMAL_BASE ** CURRENCY_MINOR_DIGITS[currency])} ${currency}`;

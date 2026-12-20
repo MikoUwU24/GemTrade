@@ -205,7 +205,8 @@ export function EuJpOrderForm(properties: EuJpOrderFormProperties) {
   const state = useEuJpFormState(properties);
   const isPriceLost = quote?.freshness?.class === "lost";
   const isDegraded = detail.marketStatuses[market.market] === "degraded";
-  const submitDisabled = state.isPending || isDegraded || isPriceLost || !isOnline;
+  const isClosed = detail.marketStatuses[market.market] === "closed";
+  const submitDisabled = state.isPending || isClosed || isDegraded || isPriceLost || !isOnline;
   return (
     <form onSubmit={state.handleSubmit} className="flex flex-col gap-3 panel p-4">
       <div className="flex items-center justify-between">
@@ -226,6 +227,7 @@ export function EuJpOrderForm(properties: EuJpOrderFormProperties) {
       <button type="submit" disabled={submitDisabled} className={`rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${state.side === "buy" ? "bg-buy" : "bg-sell"}`}>
         Đặt lệnh
       </button>
+      {isClosed && <p className="text-xs text-muted-foreground">Thị trường đóng cửa</p>}
     </form>
   );
 }

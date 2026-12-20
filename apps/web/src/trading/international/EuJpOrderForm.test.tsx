@@ -198,3 +198,15 @@ describe("EuJpOrderForm — LSE pence and Paris FTT (E3)", () => {
     expect(screen.getByText(/Euronext Paris · Khả dụng/u)).toBeTruthy();
   });
 });
+
+describe("EuJpOrderForm outside the session", () => {
+  it("blocks the order and says the market is closed", () => {
+    const closed = { ...DETAIL, marketStatuses: { ...DETAIL.marketStatuses, lse: "closed" as const } };
+    renderTrading(
+      <EuJpOrderForm accountId={ACCOUNT_ID} symbol="VOD.L" info={VOD_INFO} market={VOD_INFO.international!} detail={closed} quote={undefined} />,
+      [],
+    );
+    expect(screen.getByText("Thị trường đóng cửa")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: SUBMIT_LABEL }).disabled).toBe(true);
+  });
+});
