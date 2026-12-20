@@ -32,7 +32,8 @@ async function drawHorizontalLine(page: Page, point: { readonly xRatio: number; 
     { timeout: LAYOUT_SAVE_TIMEOUT_MS },
   );
   await page.getByRole("button", { name: "Đường ngang" }).click();
-  await page.mouse.click(box.x + box.width * point.xRatio, box.y + box.height * point.yRatio);
+  // A locator click scrolls the chart into view first; raw page coordinates can fall below the fold.
+  await chart.click({ position: { x: box.width * point.xRatio, y: box.height * point.yRatio } });
   await saved;
 }
 
