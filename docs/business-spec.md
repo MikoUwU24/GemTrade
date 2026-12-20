@@ -489,6 +489,8 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 | BR-120 | Cập nhật trong phiên tối đa **mỗi 5 giây**; ngoài phiên hiển thị số liệu chốt phiên gần nhất (như F-02). |
 | BR-121 | Top mã chỉ tính mã có **giá trị giao dịch ≥ ngưỡng cấu hình** (mặc định 1 tỷ đ/phiên ⚠) để loại mã thanh khoản thấp. |
 | BR-122 | Đóng góp điểm = (giá − tham chiếu) × số CP tính chỉ số × hệ số free-float / hệ số chia. Thiếu dữ liệu free-float thì **ẩn** mục này, không ước lượng. |
+| BR-200 | Mỗi thị trường quốc tế có trang toàn cảnh riêng, mở từ thanh chọn hai tầng: khu vực (VN · Mỹ · EU · Nhật), rồi sàn với EU (XETRA · LSE · Euronext Paris). Trang toàn cảnh VN giữ nguyên như F-22. |
+| BR-203 | Heatmap của thị trường quốc tế có kích thước theo **giá trị giao dịch**, không theo vốn hóa, và ghi rõ điều đó trên trang. |
 
 ### 17.4 F-23 — Khối ngoại và chi tiết khớp lệnh
 
@@ -749,6 +751,11 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 | Mã | Luật |
 |---|---|
 | BR-199 | Mỗi mùa thi đấu (BR-91) gắn với **đúng một thị trường** ở §18.1. Tài khoản thi đấu chỉ có **một ví**, đồng tiền của thị trường đó, vốn do admin đặt. Không đổi tiền. Xếp hạng theo TWR bằng đồng tiền đó (BR-93). Bảng xếp hạng cập nhật sau giờ đóng cửa của thị trường đó (thay cho mốc 16:00 của BR-94). Mỗi thị trường có bảng xếp hạng riêng. |
+| BR-201 | Số liệu thị trường và mã quốc tế lấy từ nến ngày mới nhất; trong phiên thì nến 15 phút trễ mới nhất trong ngày ghi đè. Ngoài phiên, trang ghi ngày của phiên đang hiển thị ("Chốt phiên dd/mm"). |
+| BR-202 | Top mã của một thị trường quốc tế chỉ tính mã có giá trị giao dịch **≥ ngưỡng cấu hình của thị trường đó** (mặc định 1.000.000 USD/EUR/GBP, 100.000.000 JPY) ⚠. |
+| BR-204 | Trang tổng quan mã quốc tế chỉ hiển thị số liệu tính được từ giá và sự kiện doanh nghiệp đã lưu. Số liệu thiếu lịch sử hiển thị "—", không ước lượng. |
+| BR-205 | Beta tính từ log-return ngày trong 1 năm so với chỉ số chuẩn của thị trường, cần ít nhất **200 phiên ghép cặp**; không đủ thì không hiển thị. |
+| BR-206 | Mã chưa có giá nào được lưu hiển thị "Chưa có dữ liệu giá" và không được tính vào độ rộng, top mã và heatmap. |
 
 ### 18.11 Lộ trình và điều kiện dừng
 
