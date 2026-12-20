@@ -1,6 +1,6 @@
 # Market Pages per Exchange and Symbol Overview (merged spec + plan)
 
-**Status:** Built on `feat/s17` (from `main` `84bb377`), 2026-12-20, not merged yet. Implements the market-page part of `F-22` and `F-31` (`BR-200…206`), international news tagging (`BR-161`) and the region digest (`BR-163`). `F-31` stays 🟡: P9.3 (`BR-199`) moved to the buffer. **No international news source has been enabled or fetched** (see "Not checked"). Verify names against `apps/api/src/market/{market-page-routes,basket-snapshot,session-bars,symbol-overview}.ts`, `packages/trading-core/src/{market-stats,market-basket}.ts`, `apps/web/src/pages/market/`, `apps/web/src/pages/symbol/overview/` and `data/src/gemtrade_data/news/intl_tagging.py` before relying on this doc.
+**Status:** Built on `feat/s17` (from `main` `84bb377`), 2026-12-20, not merged yet. Implements the market-page part of `F-22` and `F-31` (`BR-200…206`), international news tagging (`BR-161`) and the region digest (`BR-163`). `F-31` stays 🟡: P9.3 (`BR-199`) moved to the buffer. The owner approved the six international news sources and the mover thresholds on 2026-12-20. Verify names against `apps/api/src/market/{market-page-routes,basket-snapshot,session-bars,symbol-overview}.ts`, `packages/trading-core/src/{market-stats,market-basket}.ts`, `apps/web/src/pages/market/`, `apps/web/src/pages/symbol/overview/` and `data/src/gemtrade_data/news/intl_tagging.py` before relying on this doc.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-20-s17-market-pages-symbol-overview-design.md` (owner rulings G1–G5, design rulings H1–H12, RED proofs RFS1–RFS10)
@@ -11,7 +11,7 @@
 
 1. One overview page per international market (US, XETRA, LSE, Euronext Paris, TSE) behind a two-level selector VN · Mỹ · EU · Nhật. The VN overview stays as it was.
 2. A symbol overview on `/symbol/:symbol` with figures computed only from stored bars and corporate actions.
-3. A news digest at the bottom of both, six international sources seeded **disabled**, and automatic symbol tags for international news.
+3. A news digest at the bottom of both, six international sources (enabled by migration `20270620000005`), and automatic symbol tags for international news.
 
 Non-goals held: market cap, EPS and company profiles for international symbols (no source), P9.3.
 
@@ -25,7 +25,9 @@ Non-goals held: market cap, EPS and company profiles for international symbols (
 | US realtime symbols in session | Price comes from IEX minutes; volume is `null` and traded value is scaled by `iexVolumeFactor`, because IEX sees only a slice of the volume. |
 | Missing data (`BR-204`, `BR-206`) | A symbol without a bar on the shown session keeps its price but has no change, volume or value and is not ranked. A symbol without any price is in no breadth bucket, mover list or heatmap. Every missing figure is `null` and shows "—". |
 | Dividend yield | `null` when no dividend was **ever** stored: that cannot be told apart from missing data. A company whose last dividend is older than 12 months shows 0%. |
-| Top movers (`BR-202`) | `topMoversMinValueMinor` in each market's rule set (migration `20270620000002`); the "Giá trị lớn" list ignores the floor. |
+| Top movers (`BR-202`) | `topMoversMinValueMinor` in each market's rule set (migration `20270620000002`); the "Giá trị lớn" list ignores the floor. Owner approved 1M USD/EUR/GBP and 100M JPY. |
+| Quote currency per symbol (`BR-172`) | `CPG.L` and `IHG.L` trade in USD, `MTLN.L` in EUR. `quoteUnitsOf(symbol)` (TS) and `quote_units(symbol)` (Python), checked against one shared fixture, give currency and price divisor to every money path: holds, fills, releases, dividends, splits, NAV. Prices are stored as cents of that currency and orders use that wallet; stamp duty still applies. No price is converted. Only `tradedValueMinor` on the market page is converted to pounds, so ranking and heatmap compare like with like. |
+| `MT.PA` prices | Yahoo has no usable `MT.PA` quote; `symbols.py` asks for `MT.AS`, the same Euronext order book, in EUR. |
 | Heatmap (`BR-203`) | Sized by traded value, grouped by basket sector; the caption says so. |
 | Basket sector | `instruments.sector` (migration `20270620000001`), filled by `seed-international` from the basket CSVs. VN symbols keep `null`; their industry comes from `company_profiles`. |
 | VN symbol page | Keeps its tabs and `RelatedNews`. The overview adds performance, key stats (with P/E and P/B from the existing peers query) and trading info; peers and dividends stay in the tabs. |
@@ -41,6 +43,9 @@ Non-goals held: market cap, EPS and company profiles for international symbols (
 - `market-rules/seed.json` and the rule goldens gained one additive key; no US or VN assertion changed.
 - The dividend-yield rule above was changed after looking at real data (FPT showed 0,00% with no dividend stored).
 
+- After PR #48 opened, CI failed in `chart-tools.spec.ts`: the breadcrumb pushed the chart down and the raw click coordinate fell below the 720 px viewport. The spec now clicks through the locator.
+- `chart-trading.spec.ts` then exposed an app defect: the chart rescales one frame after new data, so order handles kept their old position and a drag started from the wrong price. `lightweight-surface.ts` now notifies listeners again after that frame (`F-21`, `BR-116`).
+
 ## Architecture / file map
 
 - Calculation: `market-stats.ts` (period returns, 52-week range, trailing yield, beta), `market-basket.ts` (breadth, movers, heatmap, in-session bar). Pure, under Stryker (new modules 88.31, threshold 73).
@@ -54,11 +59,13 @@ Golden tests for RFS1–RFS6, DB tests for RFS7, RFS9 and the cache, `test_news_
 
 ## Key gotchas
 
+- First real fetch, 2026-12-20: 8 of 8 sources answered, 195 international items, 25 symbol tags, none wrong on review. Nikkei Asia is RSS 1.0 and carries no dates, so its items take the fetch time and the first run puts 50 of them on top of the `jp` tab.
+- A new LSE symbol that Yahoo does not quote in `GBp` is refused by the unit guard (`symbols_failed`). Add it to `QUOTE_CURRENCY_BY_SYMBOL` in `markets.ts`, `_QUOTE_CURRENCY_BY_SYMBOL` in `markets.py` and the shared fixture `quote-units.json`, then reseed.
+- A handle of an order far outside the visible price range is drawn outside the chart, over the blocks below it (older than S17).
 - An existing dev DB needs `pnpm db:migrate` (revert `db/schema.sql`) and then `seed-international` for all five markets: without the rerun every sector is empty and the heatmap and peers have no groups.
 - The big price in the symbol header follows the freshness rule and stays "—" while no ingestor writes `quote:*`/`fresh:*`, even though the blocks below show the last close.
 - The E2E reads the dev DB: it seeds only what is missing and removes it again.
 
 ## Not checked
 
-- The six RSS feeds: terms of use, availability and tag quality. The owner enables them at `/admin/news` (`BR-166` asks for at least two checked sources per region).
 - In-session pages against live Yahoo or Alpaca data; tests use stored bars.

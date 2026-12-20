@@ -578,7 +578,7 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 | BR-153 | Gắn mã tự động: một mã được gắn khi xuất hiện dạng chữ in hoa đứng riêng trong tiêu đề/tóm tắt và có trong `instruments`. Có danh sách loại trừ cho các mã trùng từ thông dụng (cấu hình). Gắn sai thì admin gỡ. |
 | BR-154 | Tin chỉ để tham khảo; không tạo cảnh báo hay tín hiệu giao dịch từ tin. |
 
-**Tin theo khu vực (bổ sung 2026-12-06).** Tin chia thành bốn khu vực `vn` · `us` · `eu` · `jp`, chuẩn bị cho thị trường quốc tế (F-31, đề xuất, spec riêng). `/news` có tab theo khu vực. Trang chủ (F-22) chỉ hiện tin `vn`. Widget tin trên dashboard (F-16) có thiết lập khu vực. Làm đủ code cho bốn khu vực nhưng chỉ bật `vn`; khu vực quốc tế bật khi qua BR-166. Nguồn giá quốc tế cho F-31: `docs/superpowers/notes/international-market-sources.md`.
+**Tin theo khu vực (bổ sung 2026-12-06).** Tin chia thành bốn khu vực `vn` · `us` · `eu` · `jp`, chuẩn bị cho thị trường quốc tế (F-31, đề xuất, spec riêng). `/news` có tab theo khu vực. Trang chủ (F-22) chỉ hiện tin `vn`. Widget tin trên dashboard (F-16) có thiết lập khu vực. Khu vực quốc tế bật từ 2026-12-20, sau khi chủ dự án duyệt sáu nguồn (BR-166). Nguồn giá quốc tế cho F-31: `docs/superpowers/notes/international-market-sources.md`.
 
 | Mã | Luật |
 |---|---|
@@ -643,7 +643,7 @@ Khu vực tin F-29: `us` → `us`; `xetra`, `lse`, `paris` → `eu`; `tse` → `
 |---|---|
 | BR-170 | Mã quốc tế = mã gốc + hậu tố sàn ở bảng trên (ví dụ `AAPL.US`, `SAP.DE`, `VOD.L`, `MC.PA`, `7203.T`). Mã VN giữ nguyên nên hai nhóm không bao giờ trùng. Giao diện hiển thị mã gốc kèm nhãn sàn (`AAPL · NASDAQ`); ô tìm mã nhận cả hai dạng. |
 | BR-171 | Rổ mã nằm trong cấu hình, admin sửa được. Mã rời rổ: **không nhận lệnh mua mới**, vẫn bán được và vẫn được định giá khi còn người giữ. Mã ngừng giao dịch hoặc hủy niêm yết: xử lý như BR-50. |
-| BR-172 | Mỗi mã có `market`, `currency` và `price_scale` riêng. Giá LSE được nguồn báo bằng **pence (GBX)**; hệ thống lưu và hiển thị giá theo pence, quy ra GBP (÷ 100) khi tính tiền. |
+| BR-172 | Mỗi mã có `market`, `currency` và `price_scale` riêng. Giá LSE được nguồn báo bằng **pence (GBX)**; hệ thống lưu và hiển thị giá theo pence, quy ra GBP (÷ 100) khi tính tiền. Mã LSE niêm yết bằng đồng tiền khác (`CPG.L`, `IHG.L` bằng USD; `MTLN.L` bằng EUR) lưu giá theo cent và đặt lệnh bằng ví của đồng tiền đó. |
 
 `instruments` cần thêm cột `market` và `currency`, mở rộng `exchange` và `kind` cho các sàn mới. Mã VN mặc định `market = 'vn'`, `currency = 'VND'`.
 
@@ -752,7 +752,7 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 |---|---|
 | BR-199 | Mỗi mùa thi đấu (BR-91) gắn với **đúng một thị trường** ở §18.1. Tài khoản thi đấu chỉ có **một ví**, đồng tiền của thị trường đó, vốn do admin đặt. Không đổi tiền. Xếp hạng theo TWR bằng đồng tiền đó (BR-93). Bảng xếp hạng cập nhật sau giờ đóng cửa của thị trường đó (thay cho mốc 16:00 của BR-94). Mỗi thị trường có bảng xếp hạng riêng. |
 | BR-201 | Số liệu thị trường và mã quốc tế lấy từ nến ngày mới nhất; trong phiên thì nến 15 phút trễ mới nhất trong ngày ghi đè. Ngoài phiên, trang ghi ngày của phiên đang hiển thị ("Chốt phiên dd/mm"). |
-| BR-202 | Top mã của một thị trường quốc tế chỉ tính mã có giá trị giao dịch **≥ ngưỡng cấu hình của thị trường đó** (mặc định 1.000.000 USD/EUR/GBP, 100.000.000 JPY) ⚠. |
+| BR-202 | Top mã của một thị trường quốc tế chỉ tính mã có giá trị giao dịch **≥ ngưỡng cấu hình của thị trường đó** (mặc định 1.000.000 USD/EUR/GBP, 100.000.000 JPY; chủ dự án duyệt 2026-12-20). |
 | BR-204 | Trang tổng quan mã quốc tế chỉ hiển thị số liệu tính được từ giá và sự kiện doanh nghiệp đã lưu. Số liệu thiếu lịch sử hiển thị "—", không ước lượng. |
 | BR-205 | Beta tính từ log-return ngày trong 1 năm so với chỉ số chuẩn của thị trường, cần ít nhất **200 phiên ghép cặp**; không đủ thì không hiển thị. |
 | BR-206 | Mã chưa có giá nào được lưu hiển thị "Chưa có dữ liệu giá" và không được tính vào độ rộng, top mã và heatmap. |

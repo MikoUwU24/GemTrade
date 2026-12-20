@@ -26,7 +26,7 @@ Non-goals held: news `eu`/`jp` (E4), realtime prices for any EU/JP symbol, aucti
 | E1 | One spec, one plan, one branch, Parts A–E. | Followed; gate checks after each part (lint, type-check, depcruise, knip, contracts:check, mutation ≥ 73). |
 | E2 | Implementer writes the TSE tick and price-limit tables from the JPX pages, marked ⚠; owner checks before merge. | In `20270619000003_market_rule_sets_eu_jp.sql` and `packages/contracts/market-rules/seed.json` (tenths of a yen). **⚠ owner check pending.** |
 | E3 | UK stamp duty 0.5 % on every LSE buy; French FTT 0.4 % on flagged Paris buys; never on sells. | `buyTaxBps` + `buyTaxScope` (`all` / `ftt_flagged`) in `*_FEES`; `instruments.ftt` (migration `…04`); tax posted to `sys.tax` by `buyFillPostings`. Paris CSV has `ftt=false` for AIR, MT, ERF, ENX, STLAP, STMPA (**⚠ owner check**). |
-| E4 | News `eu`/`jp` out of S16. | Untouched; `BR-161` stays ⬜, `BR-166` 🟡. |
+| E4 | News `eu`/`jp` out of S16. | Untouched; `BR-161` and `BR-166` were done in S17. |
 | D1 | Markets, suffixes, exchanges, currencies; our symbol = Yahoo symbol; index symbols `GDAXI.DE`, `FTSE.L`, `FCHI.PA`, `N225.T`. | As designed. Yahoo mapping in `international/symbols.py` (`to_yahoo_eu_jp` / `from_yahoo_eu_jp`; the US `to_yahoo` still rejects `.T`). |
 | D2 | One registry; no US/VN assertion may change. | `INTERNATIONAL_MARKETS` (TS) and `international/markets.py` (Python): currency, time zone, suffix, exchanges, calendar code, universe group, benchmark, `priceScale`, `priceDivisor`, news region, `sourceLabel`, `displayName`. Helpers `INTERNATIONAL_MARKET_IDS`, `isInternationalMarket`, `marketOfExchange`. US assertions changed only additively (each recorded as a ruling). |
 | D3 | Price units: `price_scale` 2 (XETRA, Paris, LSE in hundredths of a penny), 1 (TSE, tenths of a yen); money in the wallet's minor unit; one `notionalMinorUnits` with divisor us/xetra/paris 1, lse 100, tse 10; buys round up, sells down. | `packages/trading-core/src/international-money.ts` and `notional_minor_units` in Python, shared fixture (RFE10). Signature is `{ quantity, price, divisor, rounding }` (plan wins over the spec's `market` argument). The Task 20 audit found and fixed three paths that skipped it (see Drift). |
@@ -60,7 +60,7 @@ Non-goals held: news `eu`/`jp` (E4), realtime prices for any EU/JP symbol, aucti
 ## Architecture / file map
 
 - **Contracts:** `markets.ts` (registry, `splitMarketSymbol` with the new suffixes), `market-rules.ts` (`intlRuleParamsSchema`, `intlFeeRuleParamsSchema`, scopes), `trading.ts` (`tradingInfo.international`, `marketStatuses`), `internal-jobs.ts` (two new job names).
-- **trading-core:** `international-money.ts`, `international-session.ts`, `international-market-policy.ts` (`intlMarketPolicyFor({ market, ftt })`), `international-matching.ts` (`matchOrderInBand`), `tse-limits.ts`, `market-health.ts`, `corporate-actions.ts` / `split-clawback.ts` (optional `priceDivisor`).
+- **trading-core:** `international-money.ts`, `international-session.ts`, `international-market-policy.ts` (`intlMarketPolicyFor({ market, symbol, ftt })`), `international-matching.ts` (`matchOrderInBand`), `tse-limits.ts`, `market-health.ts`, `corporate-actions.ts` / `split-clawback.ts` (optional `priceDivisor`).
 - **trading-store:** `tse-band.ts`, `settlement.ts` (per market), `lifecycle.ts`, `international-corporate-actions.ts`, `orders.ts` (`listOrdersBySession`).
 - **API:** `market/{queries,quotes,routes,freshness}.ts` (EU/JP are always `delayed`; `1m`/`5m` refused), `trading/{trading-info,international-market,place-order,market-phase,account-detail,international-account,routes}.ts`, `performance/international.ts`.
 - **Worker:** `matcher/{matcher,apply-international-fill,apply-bar-fill,expiry,persist-fill,us-degraded-notify,us-freshness}.ts`, `eod/jobs.ts`, `notifier/email-templates.ts`.
@@ -89,7 +89,7 @@ Non-goals held: news `eu`/`jp` (E4), realtime prices for any EU/JP symbol, aucti
 | Check | State |
 |---|---|
 | Yahoo 15-minute bar delay per market (XETRA, LSE, Paris, TSE) | chưa kiểm |
-| Yahoo daily bars and events, all four markets | **checked 2026-12-20** on a local run (`sync-international-daily`, real Yahoo): XETRA 41/41, Paris 40/41, LSE 98/101, TSE 226/226; bars to 2026-12-18. The unit guard rejected `CPG.L`, `IHG.L` (Yahoo quotes them in USD), `MTLN.L` (EUR) and `MT.PA` (no currency): those four have no prices until the owner drops them from the baskets or a per-symbol quote currency is supported |
+| Yahoo daily bars and events, all four markets | **checked 2026-12-20** on a local run (`sync-international-daily`, real Yahoo): XETRA 41/41, Paris 40/41, LSE 98/101, TSE 226/226; bars to 2026-12-18. The unit guard rejected `CPG.L`, `IHG.L` (Yahoo quotes them in USD), `MTLN.L` (EUR) and `MT.PA` (no currency): all four have prices since S17 (`quoteUnitsOf`, `MT.PA` through Yahoo `MT.AS`; see `market-pages-symbol-overview.md`) |
 | Yahoo `GBp` payloads for LSE stocks and dividends | GBp confirmed for 98 LSE stocks (run above); LSE dividends in GBp not yet seen live |
 | TSE tick and price-limit tables vs the JPX pages (E2) | ⚠ chưa kiểm |
 | Paris FTT exempt list (E3) | ⚠ chưa kiểm |
