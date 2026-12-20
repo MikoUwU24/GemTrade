@@ -1,21 +1,39 @@
-import { BLOG_CATEGORIES, type BlogCategory } from "@gemtrade/contracts";
+import { BLOG_CATEGORIES, COMMUNITY_CATEGORIES, type BlogCategory } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useCallback } from "react";
-import { messageForError } from "../../auth/error-messages";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
 import { CATEGORY_LABELS } from "./blog-labels";
-import { BlogPostCard } from "./BlogPostCard";
-import { useBlogFeed } from "./use-blog";
+import { BlogFeed } from "./BlogFeed";
 
 const ALL = "all";
 type CategoryTab = BlogCategory | typeof ALL;
-const TABS: readonly { readonly value: CategoryTab; readonly label: string }[] = [
-  { value: ALL, label: "Tất cả" },
-  ...BLOG_CATEGORIES.map((category) => ({ value: category, label: CATEGORY_LABELS[category] })),
+type KindTab = "official" | "community";
+type SortTab = "new" | "popular";
+
+const KIND_TABS: readonly { readonly value: KindTab; readonly label: string }[] = [
+  { value: "official", label: "GemTrade" },
+  { value: "community", label: "Cộng đồng" },
+];
+const SORT_TABS: readonly { readonly value: SortTab; readonly label: string }[] = [
+  { value: "new", label: "Mới nhất" },
+  { value: "popular", label: "Nổi bật 7 ngày" },
 ];
 
+function categoryTabs(categories: readonly BlogCategory[]): readonly { readonly value: CategoryTab; readonly label: string }[] {
+  return [{ value: ALL, label: "Tất cả" }, ...categories.map((category) => ({ value: category, label: CATEGORY_LABELS[category] }))];
+}
+const OFFICIAL_TABS = categoryTabs(BLOG_CATEGORIES);
+const COMMUNITY_TABS = categoryTabs(COMMUNITY_CATEGORIES);
+
 export interface BlogListSearch {
-  readonly category?: BlogCategory;
+  readonly tab?: "community" | undefined;
+  readonly category?: BlogCategory | undefined;
+  readonly sort?: "popular" | undefined;
+}
+
+interface ListProperties {
+  readonly search: BlogListSearch;
+  readonly onSearchChange: (next: BlogListSearch) => void;
 }
 
 /** R8: the knowledge tab links the trading-rules explainer that lives at /learn. */
@@ -28,31 +46,58 @@ function LearnCard() {
   );
 }
 
-/** F-30 public blog list with category tabs. */
-export function BlogListPage({ search, onSearchChange }: { readonly search: BlogListSearch; readonly onSearchChange: (next: BlogListSearch) => void }) {
-  const feed = useBlogFeed(search.category);
-  const handleTab = useCallback(
-    (tab: CategoryTab) => onSearchChange(tab === ALL ? {} : { category: tab }),
-    [onSearchChange],
+function useCategoryChange({ search, onSearchChange }: ListProperties) {
+  return useCallback(
+    (tab: CategoryTab) => onSearchChange({ ...search, category: tab === ALL ? undefined : tab }),
+    [onSearchChange, search],
   );
-  const handleMore = useCallback(() => void feed.fetchNextPage(), [feed]);
-  const posts = feed.data?.pages.flatMap((page) => page.items) ?? [];
+}
+
+function OfficialList({ search, onSearchChange }: ListProperties) {
+  const handleCategory = useCategoryChange({ search, onSearchChange });
+  return (
+    <>
+      <SegmentedTabs label="Chuyên mục" options={OFFICIAL_TABS} value={search.category ?? ALL} onChange={handleCategory} />
+      {search.category === "knowledge" && <LearnCard />}
+      <BlogFeed filter={{ category: search.category }} />
+    </>
+  );
+}
+
+function CommunityList({ search, onSearchChange }: ListProperties) {
+  const handleCategory = useCategoryChange({ search, onSearchChange });
+  const handleSort = useCallback(
+    (sort: SortTab) => onSearchChange({ ...search, sort: sort === "popular" ? sort : undefined }),
+    [onSearchChange, search],
+  );
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3">
+        <SegmentedTabs label="Sắp xếp" options={SORT_TABS} value={search.sort ?? "new"} onChange={handleSort} />
+        <Link to="/my-posts" className="ml-auto rounded bg-primary px-3 py-1.5 text-sm font-semibold text-primary-foreground">
+          Viết bài
+        </Link>
+      </div>
+      <SegmentedTabs label="Chuyên mục" options={COMMUNITY_TABS} value={search.category ?? ALL} onChange={handleCategory} />
+      <p className="text-sm text-muted-foreground">
+        Bài do người dùng viết, không phải khuyến nghị đầu tư và không thể hiện quan điểm của GemTrade.
+      </p>
+      <BlogFeed filter={{ kind: "community", sort: search.sort, category: search.category }} />
+    </>
+  );
+}
+
+/** F-30 public blog: official posts and the community tab (BR-208). */
+export function BlogListPage({ search, onSearchChange }: ListProperties) {
+  const handleKind = useCallback((kind: KindTab) => onSearchChange(kind === "community" ? { tab: kind } : {}), [onSearchChange]);
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-3 p-4">
       <h1 className="text-2xl font-semibold">Blog</h1>
-      <SegmentedTabs label="Chuyên mục" options={TABS} value={search.category ?? ALL} onChange={handleTab} />
-      {search.category === "knowledge" && <LearnCard />}
-      {feed.error && <p role="alert" className="text-sm text-destructive">{messageForError(feed.error)}</p>}
-      {feed.isSuccess && posts.length === 0 && <p className="text-sm text-muted-foreground">Chưa có bài viết.</p>}
-      {posts.length > 0 && (
-        <ul aria-label="Danh sách bài viết" className="panel divide-y">
-          {posts.map((post) => <BlogPostCard key={post.id} post={post} />)}
-        </ul>
-      )}
-      {feed.hasNextPage && (
-        <button type="button" onClick={handleMore} disabled={feed.isFetchingNextPage} className="self-center text-sm font-semibold text-primary">
-          Xem thêm
-        </button>
+      <SegmentedTabs label="Nguồn bài viết" options={KIND_TABS} value={search.tab ?? "official"} onChange={handleKind} />
+      {search.tab === "community" ? (
+        <CommunityList search={search} onSearchChange={onSearchChange} />
+      ) : (
+        <OfficialList search={search} onSearchChange={onSearchChange} />
       )}
     </main>
   );

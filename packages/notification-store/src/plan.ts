@@ -1,5 +1,6 @@
 import {
   CATEGORY_OF,
+  IN_APP_ONLY_TYPES,
   type NotificationCategory,
   type NotificationChannel,
   type NotificationSettings,
@@ -118,6 +119,7 @@ export function nextQuietEnd(now: Date, quiet: QuietHours): Date | null {
 
 /** Plans external channel deliveries for a notification applying eligibility, quiet hours (BR-71), and email cap (BR-73). */
 export function planDeliveries(input: PlanInput): Plan {
+  if (IN_APP_ONLY_TYPES.has(input.notification.type)) return { deliveries: [], emailLimitReached: false };
   const category = CATEGORY_OF[input.notification.type];
   const quietEnd =
     category === QUIET_BYPASS_CATEGORY ? null : nextQuietEnd(input.now, input.settings.quiet);

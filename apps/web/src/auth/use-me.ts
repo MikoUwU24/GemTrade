@@ -21,6 +21,9 @@ const USER_DATA_QUERY_KEYS = [
   ["seasons", "standings"],
   ["user-settings"],
   ["admin"],
+  ["my-posts"],
+  ["blog", "me"],
+  ["blog", "comments"],
 ] as const;
 const ME_STALE_MS = 60_000;
 

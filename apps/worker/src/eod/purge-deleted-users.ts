@@ -3,6 +3,7 @@ import type { DB } from "@gemtrade/db";
 import { type Kysely, sql } from "kysely";
 
 import type { MatcherDeps } from "../matcher/matcher-deps.js";
+import { purgeBlogOfDeletedUsers, purgeUnusedBlogImages } from "./purge-blog.js";
 
 const DAY_MS = 86_400_000;
 const DELETED_ACCOUNT_RETENTION_DAYS = 7;
@@ -10,6 +11,8 @@ const DELETED_ACCOUNT_RETENTION_DAYS = 7;
 interface PurgeCounts {
   readonly usersPurged: number;
   readonly standingsDropped: number;
+  readonly blogPostsDropped: number;
+  readonly blogImagesDropped: number;
 }
 
 /**
@@ -18,7 +21,7 @@ interface PurgeCounts {
  * as finished once its final standings row (date >= ends_on) exists and it was not cancelled; the
  * standings job never rewrites such a season, so its rows survive with user_id and account_id set
  * to NULL and the API shows them as "Người dùng đã xóa". Rows of any other season are deleted
- * first, so a running season never keeps an anonymous entrant.
+ * first, so a running season never keeps an anonymous entrant. Blog content follows BR-214.
  */
 async function purgeDeletedUsers(db: Kysely<DB>, now: Date): Promise<PurgeCounts> {
   const cutoff = new Date(now.getTime() - DELETED_ACCOUNT_RETENTION_DAYS * DAY_MS);
@@ -47,8 +50,15 @@ async function purgeDeletedUsers(db: Kysely<DB>, now: Date): Promise<PurgeCounts
         ),
       )
       .executeTakeFirst();
+    const blogPostsDropped = await purgeBlogOfDeletedUsers(trx, cutoff);
     const purged = await trx.deleteFrom("users").where("deleted_at", "<=", cutoff).executeTakeFirst();
-    return { usersPurged: Number(purged.numDeletedRows), standingsDropped: Number(dropped.numDeletedRows) };
+    const blogImagesDropped = await purgeUnusedBlogImages(trx, cutoff);
+    return {
+      usersPurged: Number(purged.numDeletedRows),
+      standingsDropped: Number(dropped.numDeletedRows),
+      blogPostsDropped,
+      blogImagesDropped,
+    };
   });
 }
 

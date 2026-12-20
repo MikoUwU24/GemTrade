@@ -30,12 +30,12 @@ export function blogImageUrl(id: string): string {
 /** Idempotent by content: the same bytes return the id stored first (created: false). */
 export async function storeImage(
   db: Kysely<DB>,
-  input: { readonly bytes: Buffer; readonly mime: BlogImageMime; readonly uploadedBy: string },
+  input: { readonly bytes: Buffer; readonly mime: BlogImageMime; readonly uploadedBy: string; readonly createdAt: Date },
 ): Promise<{ readonly id: string; readonly created: boolean }> {
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const inserted = await db
     .insertInto("blog_images")
-    .values({ sha256, mime: input.mime, size_bytes: input.bytes.length, bytes: input.bytes, uploaded_by: input.uploadedBy })
+    .values({ sha256, mime: input.mime, size_bytes: input.bytes.length, bytes: input.bytes, uploaded_by: input.uploadedBy, created_at: input.createdAt })
     .onConflict((oc) => oc.column("sha256").doNothing())
     .returning("id")
     .executeTakeFirst();

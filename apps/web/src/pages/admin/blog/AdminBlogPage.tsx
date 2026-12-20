@@ -2,13 +2,20 @@ import { BLOG_STATES, type BlogPostAdmin, type BlogState } from "@gemtrade/contr
 import { useCallback, useState, type ChangeEvent } from "react";
 import { messageForError } from "../../../auth/error-messages";
 import { useMe } from "../../../auth/use-me";
+import { SegmentedTabs } from "../../../components/SegmentedTabs";
 import { formatVnDate } from "../../../lib/vn-date";
 import { CATEGORY_LABELS } from "../../blog/blog-labels";
 import { BlogEditor } from "./BlogEditor";
+import { ReportsPanel } from "./ReportsPanel";
 import { useAdminPost, useAdminPosts, useDeleteDraft } from "./use-admin-blog";
 
 type ListedPost = Omit<BlogPostAdmin, "bodyMd">;
 const NEW_POST = "new";
+type AdminTab = "posts" | "reports";
+const ADMIN_TABS: readonly { readonly value: AdminTab; readonly label: string }[] = [
+  { value: "posts", label: "Bài GemTrade" },
+  { value: "reports", label: "Báo cáo" },
+];
 const STATE_LABELS: Readonly<Record<BlogState, string>> = { draft: "Nháp", scheduled: "Đã lên lịch", published: "Đã đăng", hidden: "Đã ẩn" };
 
 function DeleteDraftButton({ title, onConfirm }: { readonly title: string; readonly onConfirm: () => void }) {
@@ -51,7 +58,7 @@ function EditorPanel({ openId, onSaved }: { readonly openId: string; readonly on
   return post.data ? <BlogEditor key={post.data.id} post={post.data} onSaved={onSaved} /> : <p className="text-sm text-muted-foreground">Đang tải…</p>;
 }
 
-function AdminBlogContent() {
+function OfficialPosts() {
   const [state, setState] = useState<BlogState | undefined>();
   const [openId, setOpenId] = useState<string | null>(null);
   const posts = useAdminPosts(state);
@@ -65,9 +72,8 @@ function AdminBlogContent() {
   const handleSaved = useCallback((post: BlogPostAdmin) => setOpenId(post.id), []);
   const error = posts.error ?? remove.error;
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
+    <>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Quản lý blog</h1>
         <select aria-label="Lọc trạng thái" value={state ?? ""} onChange={handleState} className="rounded border bg-background px-2 py-1 text-sm">
           <option value="">Tất cả</option>
           {BLOG_STATES.map((value) => <option key={value} value={value}>{STATE_LABELS[value]}</option>)}
@@ -84,6 +90,17 @@ function AdminBlogContent() {
         </tbody>
       </table>
       {openId !== null && <EditorPanel openId={openId} onSaved={handleSaved} />}
+    </>
+  );
+}
+
+function AdminBlogContent() {
+  const [tab, setTab] = useState<AdminTab>("posts");
+  return (
+    <main className="mx-auto flex max-w-6xl flex-col gap-4 p-4">
+      <h1 className="text-2xl font-semibold">Quản lý blog</h1>
+      <SegmentedTabs label="Khu vực quản lý" options={ADMIN_TABS} value={tab} onChange={setTab} />
+      {tab === "posts" ? <OfficialPosts /> : <ReportsPanel />}
     </main>
   );
 }

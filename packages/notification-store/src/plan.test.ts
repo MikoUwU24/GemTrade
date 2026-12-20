@@ -247,3 +247,15 @@ describe("planDeliveries — email daily limit", () => {
     expect(plan.deliveries.map((d) => d.channel)).toEqual(["telegram", "push"]);
   });
 });
+
+describe("in-app only notifications (BR-213)", () => {
+  it.each(["blog_moderated", "blog_comment", "blog_reply"] as const)("plans no delivery and no email cap notice for %s", (type) => {
+    const plan = planDeliveries({
+      notification: { type, createdAt: VN_2026_05_10_11_59 },
+      settings: buildSettings(),
+      emailsSentToday: AT_CAP_EMAILS_SENT,
+      now: VN_2026_05_10_11_59,
+    });
+    expect(plan).toEqual({ deliveries: [], emailLimitReached: false });
+  });
+});

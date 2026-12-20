@@ -25,6 +25,7 @@ const TRADE_HREF = "/trade";
 const SCREENER_HREF = "/screener";
 const BACKTEST_HREF = "/backtest";
 const CALENDAR_HREF = "/calendar";
+const MY_POSTS_HREF = "/my-posts";
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/u;
 const CONDITIONAL_KIND_LABELS: Readonly<Record<string, string>> = {
   stop_loss: "cắt lỗ",
@@ -287,6 +288,48 @@ function formatMarketDegraded(payload: Payload): NotificationDisplay {
   };
 }
 
+function blogPostHref(payload: Payload): string {
+  const slug = readString(payload, "postSlug");
+  return slug === null ? FALLBACK_HREF : `/blog/${encodeURIComponent(slug)}`;
+}
+
+function blogPostLabel(payload: Payload): string {
+  const title = readString(payload, "postTitle");
+  return title === null ? "Bài viết của bạn" : `Bài "${title}"`;
+}
+
+function formatBlogComment(payload: Payload): NotificationDisplay {
+  return {
+    title: "Bài viết có bình luận mới",
+    body: `${blogPostLabel(payload)} vừa có bình luận mới.`,
+    href: blogPostHref(payload),
+  };
+}
+
+function formatBlogReply(payload: Payload): NotificationDisplay {
+  return {
+    title: "Bình luận của bạn có trả lời",
+    body: `${blogPostLabel(payload)}: có người vừa trả lời bình luận của bạn.`,
+    href: blogPostHref(payload),
+  };
+}
+
+function formatBlogModerated(payload: Payload): NotificationDisplay {
+  const label = blogPostLabel(payload);
+  const reason = readString(payload, "reason");
+  switch (readString(payload, "outcome")) {
+    case "restored": {
+      return { title: "Bài viết đã được khôi phục", body: `${label} đã hiển thị trở lại.`, href: blogPostHref(payload) };
+    }
+    case "auto_hidden": {
+      return { title: "Bài viết tạm bị ẩn", body: `${label} bị nhiều người báo cáo và đang chờ quản trị viên xem xét.`, href: MY_POSTS_HREF };
+    }
+    default: {
+      return { title: "Bài viết đã bị gỡ", body: `${label} đã bị gỡ${reason === null ? "" : `: ${reason}`}.`, href: MY_POSTS_HREF };
+    }
+  }
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => NotificationDisplay>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -302,6 +345,9 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Payload) => Notifi
   email_limit_reached: formatEmailLimitReached,
   screen_changed: formatScreenChanged,
   backtest_done: formatBacktestDone,
+  blog_moderated: formatBlogModerated,
+  blog_comment: formatBlogComment,
+  blog_reply: formatBlogReply,
 };
 
 export function formatNotification(notification: Pick<Notification, "type" | "payload">): NotificationDisplay {

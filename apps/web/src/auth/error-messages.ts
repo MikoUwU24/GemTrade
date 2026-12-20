@@ -1,4 +1,12 @@
-import { BACKTEST_DAILY_RUNS, CSV_EXPORTS_PER_DAY, type ProblemCode } from "@gemtrade/contracts";
+import {
+  BACKTEST_DAILY_RUNS,
+  COMMENT_EDIT_WINDOW_MINUTES,
+  COMMUNITY_COMMENTS_PER_DAY,
+  COMMUNITY_IMAGES_PER_DAY,
+  COMMUNITY_POSTS_PER_DAY,
+  CSV_EXPORTS_PER_DAY,
+  type ProblemCode,
+} from "@gemtrade/contracts";
 import { ApiError } from "../api/client";
 
 export const GENERIC_ERROR_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử lại.";
@@ -94,6 +102,17 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   BLOG_IMAGE_TYPE: "Ảnh phải có định dạng JPEG, PNG hoặc WebP và đúng loại đã khai báo.",
   BLOG_IMAGE_TOO_LARGE: "Ảnh không được vượt quá 2 MB.",
   BLOG_IMAGE_NOT_FOUND: "Không tìm thấy ảnh.",
+  BLOG_AUTHOR_BLOCKED: "Quyền viết bài và bình luận của bạn đang bị khóa.",
+  BLOG_AUTHOR_NOT_FOUND: "Không tìm thấy tác giả.",
+  BLOG_POST_LIMIT: `Bạn đã đăng đủ ${COMMUNITY_POSTS_PER_DAY} bài hôm nay, hãy quay lại vào ngày mai.`,
+  BLOG_IMAGE_LIMIT: `Bạn đã tải đủ ${COMMUNITY_IMAGES_PER_DAY} ảnh hôm nay.`,
+  BLOG_COMMENT_LIMIT: `Bạn đã gửi đủ ${COMMUNITY_COMMENTS_PER_DAY} bình luận hôm nay.`,
+  BLOG_POST_EMPTY: "Bài viết chưa có nội dung.",
+  BLOG_POST_MODERATED: "Bài đang bị ẩn hoặc đã bị gỡ nên không sửa hay đăng lại được.",
+  BLOG_OWN_CONTENT: "Không thể làm việc này với nội dung của chính bạn.",
+  BLOG_COMMENT_NOT_FOUND: "Không tìm thấy bình luận.",
+  BLOG_COMMENT_EDIT_EXPIRED: `Chỉ sửa được bình luận trong ${COMMENT_EDIT_WINDOW_MINUTES} phút đầu.`,
+  BLOG_ALREADY_REPORTED: "Bạn đã báo cáo nội dung này rồi.",
   FOREIGN_TOO_MANY_SYMBOLS: "Chỉ được xem giao dịch khối ngoại của tối đa 100 mã mỗi lần.",
   FUNDAMENTALS_NOT_FOUND: "Chưa có dữ liệu cơ bản cho mã này.",
   ORDER_MARKET_DEGRADED: "Dữ liệu thị trường hiện đang gián đoạn, chưa thể đặt lệnh.",

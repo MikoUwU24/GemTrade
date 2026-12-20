@@ -16,7 +16,7 @@
 | D3b | **Mở rộng (2026-12-06):** thêm cổ phiếu quốc tế (Mỹ, XETRA, LSE, Euronext Paris, TSE), chỉ giao dịch giả lập (F-31, §18). | Tài khoản quốc tế nhiều ví (USD/EUR/GBP/JPY); giá phần lớn trễ ~15–20 phút; nội dung tin quốc tế giữ nguyên ngôn ngữ (BR-162). |
 | D4 | **Mở rộng:** backtest, thêm chỉ báo (Bollinger, Stochastic, ATR, Volume MA), kênh Telegram + Web Push, bảng xếp hạng/thi đấu. | Thêm 2 module (Backtest, Competition), mở rộng Notification và Indicator. |
 
-**Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · mạng xã hội/bình luận · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
+**Ngoài phạm vi (non-goals):** giao dịch tiền thật hoặc kết nối lệnh tới công ty chứng khoán · ký quỹ (margin) cho cổ phiếu · bán khống cổ phiếu · quyền chọn, trái phiếu, quỹ mở · mạng xã hội (theo dõi, kết bạn, nhắn tin); riêng blog cộng đồng có bình luận và lượt thích từ 2026-12-20, §17.11 · AI dự báo/khuyến nghị · ứng dụng mobile native (web responsive là đủ) · đa ngôn ngữ (chỉ tiếng Việt).
 
 ---
 
@@ -598,11 +598,19 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 
 | Mã | Luật |
 |---|---|
-| BR-155 | Chỉ **admin** viết và đăng bài. Không có bình luận, lượt thích hay chia sẻ nội bộ (giữ non-goal mạng xã hội ở §0). |
+| BR-155 | Bài GemTrade (4 chuyên mục) chỉ do **admin** viết và đăng, không có bình luận hay lượt thích. Người dùng viết ở mục **Cộng đồng** riêng (BR-207…214; chủ dự án đổi quyết định ngày 2026-12-20). |
 | BR-156 | Bài lên lịch tự đăng đúng giờ; sửa bài đã đăng ghi lại ngày cập nhật. |
 | BR-157 | Ảnh tải lên ≤ 2 MB/ảnh, chỉ định dạng JPEG/PNG/WebP. |
 | BR-158 | Bài chuyên mục Nhận định thị trường luôn có cảnh báo: *"Nội dung mang tính học tập, không phải khuyến nghị đầu tư."* (cùng tinh thần BR-07, BR-106). |
 | BR-159 | Trang chủ, `/news`, `/blog` và từng bài có tiêu đề, mô tả, ảnh chia sẻ, và có thể truy cập không cần đăng nhập. |
+| BR-207 | Người dùng đã xác thực email và không bị chặn viết bài Cộng đồng trong hai chuyên mục Kiến thức đầu tư và Nhận định thị trường. Bài đăng công khai ngay. Tối đa **3 bài đăng mới** và **20 ảnh** mỗi ngày (giờ Việt Nam); đăng lại bài cũ không tính. |
+| BR-208 | Mọi bài Cộng đồng có nhãn "Cộng đồng" và cảnh báo BR-158, tách khỏi bài GemTrade ở danh sách, trang mã và trang chủ. Chỉ biệt danh của tác giả được hiển thị. |
+| BR-209 | Mỗi người thích một bài một lần, không tự thích bài của mình. Mục "Nổi bật" xếp theo lượt thích trong 7 ngày. |
+| BR-210 | Bình luận là chữ thuần 1–1.000 ký tự, trả lời một cấp, tối đa 30 bình luận/ngày. Người viết sửa được trong 15 phút và xóa bất cứ lúc nào; tác giả bài xóa được bình luận dưới bài của mình. |
+| BR-211 | Mỗi người báo cáo một bài hoặc bình luận một lần, kèm lý do (spam, khuyến nghị mua bán, xúc phạm, khác). Đủ **5 báo cáo** chưa xử lý thì nội dung tự ẩn chờ admin. |
+| BR-212 | Admin gỡ (bắt buộc có lý do), khôi phục, chặn và bỏ chặn người viết. Chặn áp dụng cho bài viết và bình luận, không ảnh hưởng đăng nhập hay giao dịch. Tác giả không đăng lại được bài đã bị ẩn hoặc gỡ. |
+| BR-213 | Thông báo blog (bài bị ẩn, gỡ, khôi phục; bình luận mới; trả lời) chỉ hiện trong ứng dụng, gộp mỗi bài một thông báo chưa đọc, không báo cho chính người thao tác. |
+| BR-214 | Xóa tài khoản ẩn ngay bài, bình luận và lượt thích; sau 7 ngày (BR-05) bài bị xóa hẳn và nội dung bình luận bị xóa trắng. Bình luận đã xóa còn trả lời thì hiện "Bình luận đã xóa". |
 
 ### 17.12 Quyết định (2026-11-30)
 
@@ -613,7 +621,7 @@ Lựa chọn kỹ thuật cho từng chức năng: `docs/technical-design.md`.
 
 **Thứ tự làm trong phase:** P5: F-26 → F-24 → F-28 (PWA). P6: F-21 → F-20 → F-22 → F-29 → F-27. P7: F-30 → spike rồi F-23 / F-25. P8: phần còn lại của F-28.
 
-**Không làm** (giữ non-goals §0): chia sẻ ý tưởng/mạng xã hội, bình luận, ngôn ngữ viết chỉ báo riêng (kiểu Pine Script), AI dự báo/khuyến nghị, sao chép toàn văn tin tức, đa ngôn ngữ.
+**Không làm** (giữ non-goals §0): mạng xã hội (theo dõi, kết bạn, nhắn tin), ngôn ngữ viết chỉ báo riêng (kiểu Pine Script), AI dự báo/khuyến nghị, sao chép toàn văn tin tức, đa ngôn ngữ.
 
 ---
 

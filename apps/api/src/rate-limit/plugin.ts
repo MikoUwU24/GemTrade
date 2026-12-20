@@ -15,6 +15,7 @@ const SCREENER_CAPACITY = 30;
 const ORDERS_CAPACITY = 10;
 const LOGIN_CAPACITY = 10;
 const AUTH_CAPACITY = 5;
+const BLOG_WRITE_CAPACITY = 30;
 const DEFAULT_CAPACITY = 300;
 
 interface RateLimitTier {
@@ -52,6 +53,13 @@ const AUTH_TIER: RateLimitTier = {
   keyBy: "ip",
 };
 
+const BLOG_WRITE_TIER: RateLimitTier = {
+  name: "blog",
+  capacity: BLOG_WRITE_CAPACITY,
+  refillPerSecond: BLOG_WRITE_CAPACITY / SECONDS_PER_MINUTE,
+  keyBy: "userOrIp",
+};
+
 const DEFAULT_TIER: RateLimitTier = {
   name: "default",
   capacity: DEFAULT_CAPACITY,
@@ -63,6 +71,14 @@ const ROUTE_TIERS: ReadonlyMap<string, RateLimitTier> = new Map([
   [`POST ${API_PREFIX}/screener/run`, SCREENER_TIER],
   [`POST ${API_PREFIX}/screener/export.csv`, SCREENER_TIER],
   [`POST ${API_PREFIX}/admin/blog/images`, SCREENER_TIER],
+  [`POST ${API_PREFIX}/me/blog/images`, BLOG_WRITE_TIER],
+  [`POST ${API_PREFIX}/me/blog/posts`, BLOG_WRITE_TIER],
+  [`PATCH ${API_PREFIX}/me/blog/posts/:id`, BLOG_WRITE_TIER],
+  [`PUT ${API_PREFIX}/blog/posts/:slug/like`, BLOG_WRITE_TIER],
+  [`DELETE ${API_PREFIX}/blog/posts/:slug/like`, BLOG_WRITE_TIER],
+  [`POST ${API_PREFIX}/blog/posts/:slug/comments`, BLOG_WRITE_TIER],
+  [`PATCH ${API_PREFIX}/blog/comments/:id`, BLOG_WRITE_TIER],
+  [`POST ${API_PREFIX}/blog/reports`, BLOG_WRITE_TIER],
   [`POST ${API_PREFIX}/accounts/:accountId/orders`, ORDERS_TIER],
   [`POST ${API_PREFIX}/accounts/:accountId/conditional-orders`, ORDERS_TIER],
   [`POST ${API_PREFIX}/auth/login`, LOGIN_TIER],

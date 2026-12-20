@@ -700,6 +700,9 @@ class NotificationType(StrEnum):
     backtest_done = "backtest_done"
     calendar_event = "calendar_event"
     market_degraded = "market_degraded"
+    blog_moderated = "blog_moderated"
+    blog_comment = "blog_comment"
+    blog_reply = "blog_reply"
 
 
 class BacktestStatus(StrEnum):

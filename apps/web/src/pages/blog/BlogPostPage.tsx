@@ -3,13 +3,25 @@ import { Link } from "@tanstack/react-router";
 import { messageForError } from "../../auth/error-messages";
 import { formatVnDate } from "../../lib/vn-date";
 import { CATEGORY_LABELS } from "./blog-labels";
+import { CommentSection } from "./CommentSection";
+import { PostActions } from "./PostActions";
 import { useBlogPost } from "./use-blog";
+
+function AuthorName({ author }: { readonly author: NonNullable<BlogPostPublic["author"]> }) {
+  if (author.publicId === undefined) return <span>· {author.displayName}</span>;
+  return (
+    <span>
+      · <Link to="/authors/$publicId" params={{ publicId: author.publicId }} className="text-primary hover:underline">{author.displayName}</Link>
+    </span>
+  );
+}
 
 function PostMeta({ post }: { readonly post: BlogPostPublic }) {
   return (
     <p className="flex flex-wrap gap-x-2 text-sm text-muted-foreground">
+      {post.kind === "community" && <span className="rounded bg-accent px-1.5 text-xs font-semibold text-foreground">Cộng đồng</span>}
       <span>{CATEGORY_LABELS[post.category]}</span>
-      {post.author && <span>· {post.author.displayName}</span>}
+      {post.author && <AuthorName author={post.author} />}
       <span>·</span>
       <time dateTime={post.publishedAt}>{formatVnDate(post.publishedAt)}</time>
       {post.contentUpdatedAt && <span>{`Cập nhật ${formatVnDate(post.contentUpdatedAt)}`}</span>}
@@ -48,9 +60,15 @@ export function BlogPostPage({ slug }: { readonly slug: string }) {
   const post = useBlogPost(slug);
   return (
     <main className="mx-auto flex max-w-3xl flex-col gap-3 p-4">
-      <Link to="/blog" className="text-sm text-primary hover:underline">← Blog</Link>
+      <Link to="/blog" search={post.data?.kind === "community" ? { tab: "community" } : {}} className="text-sm text-primary hover:underline">← Blog</Link>
       {post.error && <p role="alert" className="text-sm text-destructive">{messageForError(post.error)}</p>}
       {post.data && <PostArticle post={post.data} />}
+      {post.data?.kind === "community" && (
+        <>
+          <PostActions post={post.data} />
+          <CommentSection slug={slug} />
+        </>
+      )}
     </main>
   );
 }

@@ -1,7 +1,6 @@
-import type { BlogCategory, BlogPostAdmin, BlogPostCreate } from "@gemtrade/contracts";
+import { slugify, type BlogCategory, type BlogPostAdmin, type BlogPostCreate } from "@gemtrade/contracts";
 import { useCallback, useState } from "react";
 import { isoToVnLocal } from "../../../lib/vn-date";
-import { slugify } from "./slugify";
 
 export interface EditorFields {
   readonly title: string;

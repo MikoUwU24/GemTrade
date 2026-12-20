@@ -408,6 +408,10 @@ Quyết định 2026-12-20: làm phần này trước, P9.3 chuyển vào phần
 
 **Demo:** chọn EU › LSE, bấm `VOD.L` trên bảng giá, xem trang tổng quan mã và điểm tin.
 
+## Bổ sung 2026-12-20 — Blog cộng đồng (F-30)
+
+Chủ dự án yêu cầu sau S17: người dùng viết bài, thích, bình luận, báo cáo; admin gỡ sau (BR-155 viết lại, BR-207…214). Đã làm xong trên nhánh `feat/community-blog`, chờ merge. P9.3 (BR-199) làm tiếp sau phần này.
+
 ## S18 — Vận hành, triển khai, bàn giao (P8 phần cuối)
 
 | Backlog | Liên kết |

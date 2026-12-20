@@ -461,6 +461,9 @@ const NOTIFICATION_PATH: Readonly<Record<NotificationType, string>> = {
   screen_changed: "/screener",
   backtest_done: "/backtest",
   calendar_event: "/calendar",
+  blog_moderated: "/my-posts",
+  blog_comment: "/blog",
+  blog_reply: "/blog",
 };
 
 const ALERT_TYPES: ReadonlySet<NotificationType> = new Set(["alert_fired", "alert_expired", "alert_disabled"]);

@@ -1471,7 +1471,10 @@
         "screen_changed",
         "backtest_done",
         "calendar_event",
-        "market_degraded"
+        "market_degraded",
+        "blog_moderated",
+        "blog_comment",
+        "blog_reply"
       ],
       "title": "NotificationType"
     },

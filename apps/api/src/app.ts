@@ -33,6 +33,8 @@ import { screenerRoutes } from "./screener/routes.js";
 import { adminSeasonRoutes } from "./seasons/admin-routes.js";
 import { calendarRoutes } from "./calendar/routes.js";
 import { adminBlogRoutes } from "./blog/admin-routes.js";
+import { myBlogRoutes } from "./blog/community/my-routes.js";
+import { adminCommunityRoutes, communityRoutes } from "./blog/community/routes.js";
 import { blogRoutes } from "./blog/routes.js";
 import { fundamentalsRoutes } from "./fundamentals/routes.js";
 import { foreignRoutes } from "./market/foreign-routes.js";
@@ -134,6 +136,14 @@ function buildNotificationsOptions(deps: AppDeps) {
   };
 }
 
+function registerBlogRoutes(app: FastifyInstance, deps: Pick<AppDeps, "db" | "redis" | "clock">): void {
+  app.register(adminBlogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(blogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(myBlogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  app.register(communityRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+  app.register(adminCommunityRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
+}
+
 function registerHttpRoutes(
   app: FastifyInstance,
   deps: AppDeps,
@@ -170,8 +180,7 @@ function registerHttpRoutes(
   app.register(calendarRoutes, { prefix: API_PREFIX, db: deps.db });
   app.register(newsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(adminNewsRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(adminBlogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
-  app.register(blogRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
+  registerBlogRoutes(app, deps);
   app.register(seoRoutes, { prefix: API_PREFIX, db: deps.db, indexHtml: deps.indexHtml ?? null, appOrigin: deps.appOrigin, clock: deps.clock });
   app.register(adminSeasonRoutes, { prefix: API_PREFIX, db: deps.db, clock: deps.clock });
   app.register(tradingRoutes, {

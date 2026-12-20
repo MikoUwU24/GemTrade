@@ -3,6 +3,7 @@ import { z } from "zod";
 import { SYMBOL_MAX_LENGTH } from "./markets.js";
 
 export const BLOG_CATEGORIES = ["guide", "knowledge", "market_view", "product"] as const;
+export const BLOG_KINDS = ["official", "community"] as const;
 export const BLOG_STATES = ["draft", "scheduled", "published", "hidden"] as const;
 export const BLOG_MARKET_VIEW_DISCLAIMER = "Nội dung mang tính học tập, không phải khuyến nghị đầu tư.";
 export const BLOG_IMAGE_MAX_BYTES = 2_097_152;
@@ -15,6 +16,7 @@ const SUMMARY_MAX = 300;
 const BODY_MAX = 100_000;
 
 export type BlogImageMime = (typeof BLOG_IMAGE_MIME_TYPES)[number];
+export type BlogKind = (typeof BLOG_KINDS)[number];
 export type BlogCategory = (typeof BLOG_CATEGORIES)[number];
 export type BlogState = (typeof BLOG_STATES)[number];
 
@@ -62,14 +64,18 @@ export const blogPostSummarySchema = z.object({
   id: z.uuid(),
   publishedAt: z.iso.datetime(),
   cover: blogImageResponseSchema.nullable(),
-  author,
+  kind: z.enum(BLOG_KINDS),
+  /** `publicId` is set on community posts only; it addresses the author page (BR-208). */
+  author: z.object({ displayName: z.string(), publicId: z.uuid().optional() }).nullable(),
   contentUpdatedAt,
+  likeCount: z.number().int().min(0),
+  commentCount: z.number().int().min(0),
 });
 
 export const blogPostPublicSchema = blogPostSummarySchema.extend({
   html: z.string(),
   disclaimer: z.literal(BLOG_MARKET_VIEW_DISCLAIMER).nullable(),
-}).refine((post) => (post.category === "market_view") === (post.disclaimer !== null), "Invalid category disclaimer");
+}).refine((post) => (post.kind === "community" || post.category === "market_view") === (post.disclaimer !== null), "Invalid disclaimer");
 
 const nextCursor = z.string().nullable();
 export const blogListResponseSchema = z.object({ items: z.array(blogPostSummarySchema), nextCursor });

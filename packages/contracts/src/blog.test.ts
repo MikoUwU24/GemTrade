@@ -37,7 +37,7 @@ describe("blog contracts", () => {
   it("requires the exact disclaimer only for market views", () => {
     const published = {
       id: "7d1f0b2e-1111-4a4a-9a9a-000000000001", title: post.title, slug: post.slug,
-      summary: post.summary, symbols: post.symbols, author: null, cover: null, contentUpdatedAt: null,
+      summary: post.summary, symbols: post.symbols, author: null, cover: null, contentUpdatedAt: null, kind: "official", likeCount: 0, commentCount: 0,
       publishedAt: "2026-12-11T08:30:00Z", html: "<p>Bài viết</p>",
     };
     const accepts = (category: string, disclaimer: string | null) =>

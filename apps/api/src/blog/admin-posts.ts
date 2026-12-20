@@ -56,7 +56,7 @@ async function rethrowSlugTaken<T>(slug: string | undefined, write: () => Promis
   }
 }
 
-async function checkReferences(
+export async function checkReferences(
   db: Kysely<DB>,
   input: { readonly symbols?: readonly string[] | undefined; readonly coverImageId?: string | null | undefined },
 ): Promise<void> {
@@ -65,7 +65,7 @@ async function checkReferences(
     throw new ProblemError(HTTP_UNPROCESSABLE, "BLOG_UNKNOWN_SYMBOL", `Unknown symbols ${unknown.join(", ")}; tag listed instruments only.`);
   }
   if (input.coverImageId != null && !(await imageExists(db, input.coverImageId))) {
-    throw new ProblemError(HTTP_UNPROCESSABLE, "BLOG_IMAGE_NOT_FOUND", `No image ${input.coverImageId}; upload it with POST /admin/blog/images first.`);
+    throw new ProblemError(HTTP_UNPROCESSABLE, "BLOG_IMAGE_NOT_FOUND", `No image ${input.coverImageId}; upload it first.`);
   }
 }
 
