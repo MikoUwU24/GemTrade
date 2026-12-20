@@ -2,6 +2,34 @@
 
 **Status:** Shipped on `main`: `P7.4` (PR #32), `P7.5` (PR #33, 2026-12-08). `P7.4` backend (seasons schema & contracts, season registration & competition accounts, admin season management, nightly `season_standings` job/asset/CLI, public standings & top-10 post-season orders API, and opt-in personal leaderboard with Valkey cache — `BR-91…96` ✅) implemented on `feat/p7-4-seasons` (2026-12-07), and `P7.5` web UI & admin seasons (`F-18` ✅, `F-19` 🟡 seasons slice shipped) implemented on `feat/p7-5-seasons-web-admin` (2026-12-08). Verify against the files in the Architecture / File Map below before relying on this doc.
 
+**P9.3 — seasons per market (`BR-199`, `F-31`, built on `feat/p9-3` from `main` `a85a9e7`, 2026-12-20):**
+
+Goal: a season can run on the US, XETRA, LSE, Euronext Paris or TSE, in that market's currency. It supersedes the VN-only parts of Rulings 6, 8, 10 and 12 below.
+
+| Decision | As built |
+|---|---|
+| Account | Reuses `paper_accounts.kind = 'international'` with `purpose = 'competition'`. VN seasons take `base`/`derivatives`, every other market only `international`; enforced in `seasonWriteSchema` and by a DB check (migration `20270710000001`). |
+| Market facts | Currency, time zone and benchmark come from `INTERNATIONAL_MARKETS` through `seasonCurrency` and `seasonTimeZone`. Status, the registration deadline and "starts after today" use the market's calendar date, read from the wall clock. |
+| Capital | `initial_cash` is in minor units. The form suggests 100 000 USD/EUR/GBP or 15 000 000 JPY. Market, kind and capital lock after the first entry (`409 SEASON_LOCKED`). |
+| Wallet | One wallet, opened by the normal opening journal. There is no exchange and no reset: the FX routes act on the personal account only. |
+| Orders | `checkSeasonInstrument` (`packages/trading-store/src/place-base-order.ts`) runs in the order transaction and returns `422 SEASON_MARKET_MISMATCH` for another market or another quote currency. So `CPG.L`, `IHG.L` (USD) and `MTLN.L` (EUR) are refused in an LSE season. |
+| NAV | `jobs/season_nav.py` values the account in the season currency at the market's last closed session (`closes_at <= now`), with `close` of `date <= D`. TWR index = NAV ÷ initial capital, day one included. No FX rate is read. The USD job `international_nav.py` covers personal accounts only. |
+| Schedule | `us_season_standings`, `eu_season_standings`, `tse_season_standings` run after each market's corporate actions, at 00:30, 17:30 and 07:30 UTC (07:30, 00:30 and 14:30 VN). One failing EU market does not stop the other two, but the asset still fails. Manual rerun: `gemtrade-data season-standings --market <m>`. |
+| API | `GET /seasons?market=`. Account detail has `season {market, currency, navMinor}` and `navUsdCents: null`. `GET /performance` has a `season` block and uses the market's index as benchmark. |
+| Leaderboard | `/leaderboard` (`BR-96`) stays VN only (`LEADERBOARD_KINDS`). |
+
+Fixed on the way (`BR-93`): the first NAV row of a VN competition account now has `twr_index = nav / initial_cash`. A player who registered after the last batch before the start used to lose the result of day one. Personal accounts still start at 1, and finished seasons were not recomputed.
+
+Gotchas:
+- `season_nav` uses current balances, like `portfolio_nav`. Run it before the market's next session opens; an older session than the latest stored one is refused, per market.
+- The web locks the ticket with `isTradableInSeason` (`apps/web/src/pages/seasons/season-display.ts`), which mirrors the API check. Change both together.
+- Season status reads the wall clock while orders read the market clock, so a replay (E2E) must join while the season is in the future and then move `starts_on`.
+- Daily closes come from Yahoo and have not been checked against a live session, like the rest of `F-31`.
+
+Tests: `data/tests/test_season_nav.py`, `apps/api/src/seasons/market-seasons.db.test.ts`, the season describes in `apps/api/src/trading/international-eu-jp.db.test.ts`, `season-form.test.ts`, and the US season in `apps/web/e2e/international.spec.ts`. RED proofs: the quote-currency check, the `closes_at` filter, the personal-only USD NAV filter and the first-row fix each fail their test when removed.
+
+Source: `docs/superpowers/specs/2026-12-20-p9-3-season-markets-design.md`, `docs/superpowers/plans/2026-12-20-p9-3-season-markets.md`.
+
 **Drift since first write (S10 review fixes, 2026-12-08):**
 - **2026-12-15, `fix/backlog` (BR-05):** the daily purge (`purge-deleted-users`, see `accounts-and-watchlists.md`) keeps finished-season standings. Migration `20270615000001` gives `season_standings` a surrogate `id` primary key, turns `(season_id, date, user_id)` into a unique constraint and makes `user_id`/`account_id` nullable with `ON DELETE SET NULL`. `GET /seasons/:id/standings` left-joins `users` and shows such rows as `DELETED_USER_NICKNAME` ("Người dùng đã xóa"); their public orders are empty. The disqualify re-rank now updates rows by `id`, and an anonymised row sorts after named ones on a full tie.
 - **Leaderboard cache race (BR-96):** `PUT /me/settings`, `PATCH /me` and `DELETE /account` call `bumpLeaderboardGeneration` (`INCR lb:gen` + delete the 4 `lb:{kind}:{range}` keys). `GET /leaderboard` reads `lb:gen` before `computeLeaderboard`, and `writeLeaderboardCacheIfCurrent` (Lua) writes only if the generation is unchanged, so a read in flight cannot re-cache an opted-out user. The response is `Cache-Control: no-cache`. A corrupt cache payload logs a warning and is recomputed.

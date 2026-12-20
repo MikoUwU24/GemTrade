@@ -315,7 +315,7 @@ F-20…F-30 được bổ sung ngày 2026-11-30 sau khi so sánh với TradingVi
 | BR-91 | Admin tạo **mùa thi đấu**: tên, ngày bắt đầu/kết thúc (mặc định 1 tháng), loại tài sản cho phép (cơ sở / phái sinh), vốn ban đầu, luật riêng. |
 | BR-92 | Người dùng đăng ký trước khi mùa bắt đầu → được cấp **tài khoản thi đấu riêng**, tách khỏi tài khoản cá nhân; không reset được. |
 | BR-93 | Xếp hạng theo **TWR** của tài khoản thi đấu; điều kiện được xếp hạng: ≥ 5 lệnh khớp và ≥ 3 mã khác nhau trong mùa. Hòa → max drawdown nhỏ hơn đứng trên. |
-| BR-94 | Bảng xếp hạng cập nhật mỗi ngày sau 16:00; hiển thị nickname, TWR, max drawdown, số lệnh — **không hiển thị chi tiết vị thế** trong khi mùa đang diễn ra; sau khi kết thúc, top 10 công khai danh sách lệnh. |
+| BR-94 | Bảng xếp hạng cập nhật mỗi ngày sau 16:00 (mùa thị trường khác: BR-199); hiển thị nickname, TWR, max drawdown, số lệnh — **không hiển thị chi tiết vị thế** trong khi mùa đang diễn ra; sau khi kết thúc, top 10 công khai danh sách lệnh. |
 | BR-95 | Chống gian lận: 1 người 1 tài khoản (theo email đã xác thực); admin có thể loại người chơi kèm lý do. |
 | BR-96 | Bảng xếp hạng thường trực (ngoài mùa) cho tài khoản cá nhân: chỉ người dùng **chủ động bật** "công khai hiệu suất" mới xuất hiện; xếp theo TWR 1 tháng và 3 tháng. |
 
@@ -758,7 +758,7 @@ Ví dụ: lúc 10:07 (giờ sàn), người dùng đặt LO mua `SAP.DE`. Giá �
 
 | Mã | Luật |
 |---|---|
-| BR-199 | Mỗi mùa thi đấu (BR-91) gắn với **đúng một thị trường** ở §18.1. Tài khoản thi đấu chỉ có **một ví**, đồng tiền của thị trường đó, vốn do admin đặt. Không đổi tiền. Xếp hạng theo TWR bằng đồng tiền đó (BR-93). Bảng xếp hạng cập nhật sau giờ đóng cửa của thị trường đó (thay cho mốc 16:00 của BR-94). Mỗi thị trường có bảng xếp hạng riêng. |
+| BR-199 | Mỗi mùa thi đấu (BR-91) gắn với **đúng một thị trường** ở §18.1. Tài khoản thi đấu chỉ có **một ví**, đồng tiền của thị trường đó, vốn do admin đặt. Không đổi tiền. Xếp hạng theo TWR bằng đồng tiền đó (BR-93). Bảng xếp hạng cập nhật sau giờ đóng cửa của thị trường đó (thay cho mốc 16:00 của BR-94). Mỗi thị trường có bảng xếp hạng riêng. Ngày bắt đầu, kết thúc và hạn đăng ký tính theo múi giờ của sàn. Mã niêm yết bằng đồng tiền khác (`CPG.L`, `IHG.L`, `MTLN.L`) không giao dịch được trong mùa. Bảng xếp hạng thường trực (BR-96) vẫn chỉ có tài khoản VN. |
 | BR-201 | Số liệu thị trường và mã quốc tế lấy từ nến ngày mới nhất; trong phiên thì nến 15 phút trễ mới nhất trong ngày ghi đè. Ngoài phiên, trang ghi ngày của phiên đang hiển thị ("Chốt phiên dd/mm"). |
 | BR-202 | Top mã của một thị trường quốc tế chỉ tính mã có giá trị giao dịch **≥ ngưỡng cấu hình của thị trường đó** (mặc định 1.000.000 USD/EUR/GBP, 100.000.000 JPY; chủ dự án duyệt 2026-12-20). |
 | BR-204 | Trang tổng quan mã quốc tế chỉ hiển thị số liệu tính được từ giá và sự kiện doanh nghiệp đã lưu. Số liệu thiếu lịch sử hiển thị "—", không ước lượng. |

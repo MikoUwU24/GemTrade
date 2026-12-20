@@ -326,7 +326,7 @@ notification_deliveries(id, notification_id, channel, status, attempts,
 
 ### 4.10 F-18 Thi đấu
 
-- `seasons(id, name, market, starts_on, ends_on, account_kind, initial_cash, rules jsonb, status)` — `market` mặc định `'vn'`, có sẵn để F-31 thêm mùa theo thị trường (BR-199), giờ chốt bảng xếp hạng lấy theo giờ đóng cửa của `market`; `season_entries(season_id, user_id, account_id, status, disqualified_reason)`.
+- `seasons(id, name, market, starts_on, ends_on, account_kind, initial_cash, rules jsonb, status)` — `market` mặc định `'vn'`; mùa VN dùng `base`/`derivatives`, mùa ở thị trường khác dùng `international` (BR-199), NAV và bảng xếp hạng chạy sau giờ đóng cửa của `market`; `season_entries(season_id, user_id, account_id, status, disqualified_reason)`.
 - Đăng ký → tạo `paper_accounts` với `purpose = 'competition'`, `season_id`; dùng lại toàn bộ đường ống giao dịch.
 - Asset Dagster `season_standings` sau `portfolio_nav`: tính TWR, max drawdown, số lệnh khớp, số mã → `season_standings(season_id, date, user_id, rank, …)` (BR-93, 94).
 - API công khai `GET /seasons/{id}/standings` cache 5 phút qua Cloudflare; ẩn vị thế khi mùa đang chạy.
@@ -369,7 +369,7 @@ Nghiệp vụ: `business-spec.md` §18. Mã quốc tế giữ `instruments.symbo
 - Bảng "hỏng ngay" đã sửa trong P9.1a trước khi seed mã Mỹ đầu tiên: `CHANNEL_PATTERN` nhận `.` và `-` (thêm kênh `bar15:`); trigger `ledger_assert_posting_unit` thay CHECK `cash.% ⇒ VND` (`20270607000005_ledger_currency_units.sql`); `CASH_UNIT` thành tham số policy (`basePolicy`/`derivativesPolicy` truyền `VND`, golden VN không đổi); `paper_accounts.kind` thêm `international`; `trading_calendar` khoá `(market, date)` kèm `opens_at`/`closes_at`; mọi job và truy vấn VN liệt kê ở trên lọc `market = 'vn'` (cùng `portfolio_nav`, `season_standings`, `volume_profile`, `foreign_flows`, `gold_parquet`, `news/store.py`, dbt macro `vn_instruments`), mỗi job có test trong `data/tests/test_vn_market_isolation.py`.
 - Mục "mở rộng": `instruments.market`/`currency` (CHECK `vn|us`, `VND|USD`); một `SYMBOL_MAX_LENGTH = 24`, `splitMarketSymbol` tách ở dấu chấm cuối; múi giờ theo `market` qua `MARKET_TIME_ZONE` và `trading-core/src/time-zone.ts` (một số lời gọi biểu đồ mã VN còn mặc định `Asia/Ho_Chi_Minh`); matcher thêm group `matcher15` trên `md:bars:15m`; web định dạng tiền theo `currency`, nhãn sàn, nhãn độ tươi; `api/src/market/quotes.ts` nhận nhóm `US_UNIVERSE|US_REALTIME|NYSE|NASDAQ`. `pages/board/board-filters.ts` không đổi vì bảng giá chỉ liệt kê mã VN.
 - Khác với dự kiến: ví quốc tế chiếu vào bảng mới `wallet_balances` thay vì `cash_balances`; nến 5 phút của mã trễ cũng bị từ chối (không chỉ 1 phút); độ tươi đi qua REST, không có trường WS; chia tách tính trên số lượng được hưởng trước GDKHQ.
-- Chưa làm (P9.2, P9.3): XETRA, LSE (pence), Paris, TSE (lô 100, bước giá, biên độ, `BR-186`), ví EUR/GBP/JPY có sàn thật, thuế FTT/stamp duty, thi đấu theo thị trường (`BR-199`, cột `seasons.market` còn `CHECK IN ('vn')`).
+- Thi đấu theo thị trường (P9.3, BR-199) đã làm: `docs/superpowers/archive/competition.md`. Ghi chú cũ lúc S15, chưa làm (P9.2, P9.3): XETRA, LSE (pence), Paris, TSE (lô 100, bước giá, biên độ, `BR-186`), ví EUR/GBP/JPY có sàn thật, thuế FTT/stamp duty, thi đấu theo thị trường (`BR-199`, cột `seasons.market` còn `CHECK IN ('vn')`).
 
 ---
 
