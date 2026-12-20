@@ -279,6 +279,11 @@ function formatMarketDegraded(payload: Readonly<Record<string, unknown>>): Notif
   };
 }
 
+/** BR-213: blog notifications stay in the app, so this text only satisfies the exhaustive map. */
+function formatInAppOnly(): NotificationCopy {
+  return { subject: "Thông báo blog", summary: "Bạn có thông báo mới về blog trong ứng dụng." };
+}
+
 const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<string, unknown>>) => NotificationCopy>> = {
   alert_fired: formatAlertFired,
   alert_expired: formatAlertExpired,
@@ -288,6 +293,9 @@ const FORMATTERS: Readonly<Record<NotificationType, (payload: Readonly<Record<st
   conditional_rejected: formatConditionalRejected,
   calendar_event: formatCalendarEvent,
   market_degraded: formatMarketDegraded,
+  blog_moderated: formatInAppOnly,
+  blog_comment: formatInAppOnly,
+  blog_reply: formatInAppOnly,
   margin_warning: formatMarginWarning,
   margin_liquidation: formatMarginLiquidation,
   futures_settled: formatFuturesSettled,

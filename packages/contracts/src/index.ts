@@ -249,6 +249,7 @@ export {
 export {
   CATEGORY_OF,
   DEFAULT_NOTIFICATIONS_LIMIT,
+  IN_APP_ONLY_TYPES,
   MAX_NOTIFICATIONS_LIMIT,
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CHANNELS,
@@ -626,6 +627,7 @@ export {
   type JournalResponse, type OpenTrip, type OrderNote, type OrderNoteBody, type RoundTrip, type TradeSummary,
 } from "./journal.js";
 export * from "./blog.js";
+export * from "./blog-community.js";
 export * from "./foreign.js";
 export * from "./fundamentals.js";
 export * from "./board-columns.js";

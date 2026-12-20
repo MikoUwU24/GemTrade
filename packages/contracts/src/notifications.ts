@@ -18,6 +18,9 @@ export const NOTIFICATION_TYPES = [
   "backtest_done",
   "calendar_event",
   "market_degraded",
+  "blog_moderated",
+  "blog_comment",
+  "blog_reply",
 ] as const;
 
 export const NOTIFICATION_CATEGORIES = [
@@ -57,7 +60,13 @@ export const CATEGORY_OF: Readonly<Record<NotificationType, NotificationCategory
   calendar_event: "calendar",
   // BR-176: tells holders of pending US orders that the market stopped taking new ones.
   market_degraded: "orders",
+  blog_moderated: "system",
+  blog_comment: "system",
+  blog_reply: "system",
 };
+
+/** BR-213: shown in the app only, whatever the user's channel preferences say. */
+export const IN_APP_ONLY_TYPES: ReadonlySet<NotificationType> = new Set(["blog_moderated", "blog_comment", "blog_reply"]);
 
 const QUIET_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 

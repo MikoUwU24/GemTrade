@@ -19,7 +19,7 @@ import {
 
 const EXPECTED_CATEGORY_COUNT = 6;
 const EXPECTED_CHANNEL_COUNT = 3;
-const EXPECTED_TYPE_COUNT = 14;
+const EXPECTED_TYPE_COUNT = 17;
 const ZERO_UNREAD = 0;
 const POSITIVE_UNREAD = 12;
 const NEGATIVE_UNREAD = -1;
@@ -90,6 +90,9 @@ describe("notification types and CATEGORY_OF", () => {
       backtest_done: "system",
       calendar_event: "calendar",
       market_degraded: "orders",
+      blog_moderated: "system",
+      blog_comment: "system",
+      blog_reply: "system",
     });
   });
 

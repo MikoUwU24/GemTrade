@@ -29,3 +29,21 @@ const OPTIONS: sanitizeHtml.IOptions = {
 export function renderPostHtml(bodyMd: string): string {
   return sanitizeHtml(marked.parse(bodyMd, { async: false, gfm: true }), OPTIONS);
 }
+
+const COMMUNITY_OPTIONS: sanitizeHtml.IOptions = {
+  ...OPTIONS,
+  transformTags: {
+    h1: "h2",
+    a: (tagName, attribs) => ({
+      tagName,
+      attribs: EXTERNAL_LINK.test(attribs["href"] ?? "")
+        ? { ...attribs, rel: "noopener noreferrer nofollow ugc", target: "_blank" }
+        : attribs,
+    }),
+  },
+};
+
+/** The same allow-list for community posts; their external links are also marked as user content. */
+export function renderCommunityHtml(bodyMd: string): string {
+  return sanitizeHtml(marked.parse(bodyMd, { async: false, gfm: true }), COMMUNITY_OPTIONS);
+}

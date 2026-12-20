@@ -13,8 +13,11 @@ export function summary(id: string, overrides: Partial<BlogPostSummary> = {}): B
     symbols: [],
     publishedAt: "2030-03-08T03:00:00.000Z",
     cover: null,
+    kind: "official",
     author: { displayName: "Biên tập" },
     contentUpdatedAt: null,
+    likeCount: 0,
+    commentCount: 0,
     ...overrides,
   };
 }

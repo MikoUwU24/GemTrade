@@ -89,6 +89,27 @@ export interface BacktestRuns {
   warnings: Generated<string[]>;
 }
 
+export interface BlogAuthors {
+  blocked_at: Timestamp | null;
+  blocked_by: string | null;
+  blocked_reason: string | null;
+  public_id: Generated<string>;
+  user_id: string;
+}
+
+export interface BlogComments {
+  body: string;
+  created_at: Timestamp;
+  deleted_at: Timestamp | null;
+  edited_at: Timestamp | null;
+  id: Generated<string>;
+  moderation: Generated<string>;
+  moderation_reason: string | null;
+  parent_id: string | null;
+  post_id: string;
+  user_id: string | null;
+}
+
 export interface BlogImages {
   bytes: Buffer;
   created_at: Generated<Timestamp>;
@@ -99,6 +120,12 @@ export interface BlogImages {
   uploaded_by: string | null;
 }
 
+export interface BlogLikes {
+  created_at: Timestamp;
+  post_id: string;
+  user_id: string;
+}
+
 export interface BlogPosts {
   author_id: string | null;
   body_md: string;
@@ -106,7 +133,12 @@ export interface BlogPosts {
   content_updated_at: Timestamp | null;
   cover_image_id: string | null;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
+  first_published_at: Timestamp | null;
   id: Generated<string>;
+  kind: Generated<string>;
+  moderation: Generated<string>;
+  moderation_reason: string | null;
   publish_at: Timestamp | null;
   slug: string;
   status: string;
@@ -114,6 +146,17 @@ export interface BlogPosts {
   symbols: Generated<string[]>;
   title: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface BlogReports {
+  comment_id: string | null;
+  created_at: Timestamp;
+  id: Generated<string>;
+  note: Generated<string>;
+  post_id: string | null;
+  reason: string;
+  reporter_id: string;
+  resolved_at: Timestamp | null;
 }
 
 export interface CalendarRemindersSent {
@@ -831,8 +874,12 @@ export interface DB {
   auth_tokens: AuthTokens;
   backtest_results: BacktestResults;
   backtest_runs: BacktestRuns;
+  blog_authors: BlogAuthors;
+  blog_comments: BlogComments;
   blog_images: BlogImages;
+  blog_likes: BlogLikes;
   blog_posts: BlogPosts;
+  blog_reports: BlogReports;
   calendar_reminders_sent: CalendarRemindersSent;
   cash_balances: CashBalances;
   chart_layouts: ChartLayouts;

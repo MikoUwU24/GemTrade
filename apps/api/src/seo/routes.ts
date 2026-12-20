@@ -5,7 +5,6 @@ import type { Kysely } from "kysely";
 import { z } from "zod";
 
 import { findPublishedPost, publishedPostRows, toPostSummary, toPublicPost } from "../blog/queries.js";
-import { renderPostHtml } from "../blog/render.js";
 import { listNews } from "../news/queries.js";
 import { ProblemError } from "../problem.js";
 import { PUBLIC_PAGES, renderPostPage, renderPublicPage, snapshotHtml, type PublicPage } from "./page.js";
@@ -43,7 +42,7 @@ export const seoRoutes: FastifyPluginAsyncZod<SeoRoutesOptions> = async (app, op
       const news = limit === 0 ? [] : (await listNews(options.db, { region: "vn", symbols: null, cursor: null, limit })).items;
       const posts =
         page === "blog"
-          ? (await publishedPostRows(options.db, { category: undefined, symbol: undefined, cursor: null, limit: SNAPSHOT_POSTS, now: options.clock() })).map(toPostSummary)
+          ? (await publishedPostRows(options.db, { category: undefined, symbol: undefined, kind: "official", cursor: null, limit: SNAPSHOT_POSTS, now: options.clock() })).map(toPostSummary)
           : [];
       const html = renderPublicPage({ indexHtml, page, origin: options.appOrigin, snapshot: snapshotHtml({ page, news, posts }) });
       return reply.header("Cache-Control", PAGE_CACHE).type("text/html; charset=utf-8").send(html);
@@ -59,7 +58,7 @@ export const seoRoutes: FastifyPluginAsyncZod<SeoRoutesOptions> = async (app, op
       if (row === undefined) {
         throw new ProblemError(HTTP_NOT_FOUND, "BLOG_POST_NOT_FOUND", `No published post ${request.params.slug}.`);
       }
-      const post = toPublicPost(row, renderPostHtml(row.body_md));
+      const post = toPublicPost(row);
       const html = renderPostPage({ indexHtml, origin: options.appOrigin, post });
       return reply.header("Cache-Control", PAGE_CACHE).type("text/html; charset=utf-8").send(html);
     },

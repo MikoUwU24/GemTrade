@@ -1,7 +1,7 @@
-import { BLOG_SLUG_MAX } from "@gemtrade/contracts";
+import { BLOG_SLUG_MAX } from "./blog.js";
 import { describe, expect, it } from "vitest";
 
-import { slugify } from "./slugify";
+import { slugify } from "./blog-community.js";
 
 describe("slugify (F-30)", () => {
   it.each([
