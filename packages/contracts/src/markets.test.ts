@@ -12,13 +12,16 @@ import {
   CURRENCY_MINOR_DIGITS,
   FRESHNESS_CLASSES,
   freshnessSchema,
+  INTERNATIONAL_MARKET_IDS,
   INTERNATIONAL_MARKETS,
   isInternationalMarket,
   MARKET_CURRENCY,
+  MARKET_REGIONS,
   MARKET_SUFFIX,
   MARKET_TIME_ZONE,
   MARKETS,
   marketOfExchange,
+  marketPagePath,
   marketStatusSchema,
   splitMarketSymbol,
   SYMBOL_MAX_LENGTH,
@@ -210,5 +213,31 @@ describe("international quote groups", () => {
 
   it("rejects an unknown quote group", () => {
     expect(quotesQuerySchema.safeParse({ group: "TSX_UNIVERSE" }).success).toBe(false);
+  });
+});
+
+describe("market regions (BR-200)", () => {
+  it("orders regions VN, Mỹ, EU, Nhật with EU holding XETRA, LSE and Paris", () => {
+    expect(MARKET_REGIONS.map((entry) => entry.label)).toEqual(["VN", "Mỹ", "EU", "Nhật"]);
+    expect(MARKET_REGIONS.find((entry) => entry.region === "eu")?.markets).toEqual(["xetra", "lse", "paris"]);
+  });
+
+  it("builds the market page path of every market", () => {
+    expect(MARKETS.map(marketPagePath)).toEqual([
+      "/market",
+      "/market/us",
+      "/market/eu/xetra",
+      "/market/eu/lse",
+      "/market/eu/paris",
+      "/market/jp",
+    ]);
+  });
+
+  it("puts each international market in the region of its news", () => {
+    for (const market of INTERNATIONAL_MARKET_IDS) {
+      expect(MARKET_REGIONS.find((entry) => entry.markets.includes(market))?.region).toBe(
+        INTERNATIONAL_MARKETS[market].newsRegion,
+      );
+    }
   });
 });

@@ -100,7 +100,8 @@
       "mktSlippageBps": 10,
       "maxBarVolumeBps": 1000,
       "iexVolumeFactor": 31,
-      "initialCashUsdCents": 10000000
+      "initialCashUsdCents": 10000000,
+      "topMoversMinValueMinor": 100000000
     }
   },
   {
@@ -135,7 +136,8 @@
       "mktHoldBps": 500,
       "mktSlippageBps": 10,
       "maxBarVolumeBps": 1000,
-      "priceLimits": null
+      "priceLimits": null,
+      "topMoversMinValueMinor": 100000000
     }
   },
   {
@@ -163,7 +165,8 @@
       "mktHoldBps": 500,
       "mktSlippageBps": 10,
       "maxBarVolumeBps": 1000,
-      "priceLimits": null
+      "priceLimits": null,
+      "topMoversMinValueMinor": 100000000
     }
   },
   {
@@ -191,7 +194,8 @@
       "mktHoldBps": 500,
       "mktSlippageBps": 10,
       "maxBarVolumeBps": 1000,
-      "priceLimits": null
+      "priceLimits": null,
+      "topMoversMinValueMinor": 100000000
     }
   },
   {
@@ -396,7 +400,8 @@
           "belowRef": null,
           "limit": 100000000
         }
-      ]
+      ],
+      "topMoversMinValueMinor": 100000000
     }
   },
   {

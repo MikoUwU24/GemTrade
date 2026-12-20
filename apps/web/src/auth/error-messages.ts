@@ -7,6 +7,7 @@ export const GENERIC_ERROR_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử l
 const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   VALIDATION_FAILED: "Thông tin không hợp lệ, vui lòng kiểm tra lại.",
   INSTRUMENT_NOT_FOUND: "Không tìm thấy mã.",
+  MARKET_NOT_FOUND: "Không tìm thấy thị trường.",
   NOT_FOUND: "Không tìm thấy dữ liệu.",
   INTERNAL: GENERIC_ERROR_MESSAGE,
   ORIGIN_MISMATCH: "Yêu cầu bị từ chối vì nguồn truy cập không hợp lệ.",

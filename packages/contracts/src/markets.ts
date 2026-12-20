@@ -131,6 +131,46 @@ export function isInternationalMarket(market: Market): market is InternationalMa
   return market !== "vn";
 }
 
+export type MarketRegion = "vn" | InternationalMarketInfo["newsRegion"];
+
+export interface MarketRegionInfo {
+  readonly region: MarketRegion;
+  readonly label: string;
+  readonly markets: readonly Market[];
+}
+
+const REGION_LABEL: Readonly<Record<MarketRegion, string>> = { vn: "VN", us: "Mỹ", eu: "EU", jp: "Nhật" };
+const REGION_ORDER: readonly MarketRegion[] = ["vn", "us", "eu", "jp"];
+
+function marketsOfRegion(region: MarketRegion): readonly Market[] {
+  if (region === "vn") return ["vn"];
+  return INTERNATIONAL_MARKET_IDS.filter((market) => INTERNATIONAL_MARKETS[market].newsRegion === region);
+}
+
+/** Regions of the market selector in display order (BR-200). */
+export const MARKET_REGIONS: readonly MarketRegionInfo[] = REGION_ORDER.map((region) => ({
+  region,
+  label: REGION_LABEL[region],
+  markets: marketsOfRegion(region),
+}));
+
+/** Short market names of the selector and the symbol breadcrumb. */
+export const MARKET_TAB_LABEL: Readonly<Record<Market, string>> = {
+  vn: "VN",
+  us: "Mỹ",
+  xetra: "XETRA",
+  lse: "LSE",
+  paris: "Euronext Paris",
+  tse: "TSE",
+};
+
+/** Web path of a market's overview page; regions with several exchanges add the exchange segment. */
+export function marketPagePath(market: Market): string {
+  if (!isInternationalMarket(market)) return "/market";
+  const region = INTERNATIONAL_MARKETS[market].newsRegion;
+  return marketsOfRegion(region).length > 1 ? `/market/${region}/${market}` : `/market/${region}`;
+}
+
 function fromRegistry<T>(pick: (info: InternationalMarketInfo) => T): Record<InternationalMarket, T> {
   return Object.fromEntries(
     INTERNATIONAL_MARKET_IDS.map((market) => [market, pick(INTERNATIONAL_MARKETS[market])]),

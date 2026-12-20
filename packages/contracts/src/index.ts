@@ -627,3 +627,4 @@ export * from "./board-columns.js";
 export * from "./markets.js";
 export * from "./international.js";
 export * from "./fx.js";
+export * from "./market-pages.js";

@@ -143,6 +143,7 @@ export const sessionResponseSchema = z.object({
 export const problemCodeSchema = z.enum([
   "VALIDATION_FAILED",
   "INSTRUMENT_NOT_FOUND",
+  "MARKET_NOT_FOUND",
   "NOT_FOUND",
   "INTERNAL",
   "ORIGIN_MISMATCH",

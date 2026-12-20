@@ -51,6 +51,7 @@ const US_DEFAULT_MKT_SLIPPAGE_BPS = 10;
 const US_DEFAULT_MAX_BAR_VOLUME_BPS = 1000;
 const US_DEFAULT_IEX_VOLUME_FACTOR = 31;
 const US_DEFAULT_INITIAL_CASH = 10_000_000;
+const US_DEFAULT_TOP_MOVERS_MIN_VALUE = 100_000_000;
 
 interface UsEstimate {
   readonly value: number;
@@ -70,6 +71,7 @@ function buildUsRuleParams(info: TradingInfo): UsRuleParams {
     maxBarVolumeBps: US_DEFAULT_MAX_BAR_VOLUME_BPS,
     iexVolumeFactor: US_DEFAULT_IEX_VOLUME_FACTOR,
     initialCashUsdCents: US_DEFAULT_INITIAL_CASH,
+    topMoversMinValueMinor: US_DEFAULT_TOP_MOVERS_MIN_VALUE,
   };
 }
 
