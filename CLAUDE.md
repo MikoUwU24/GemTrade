@@ -51,6 +51,8 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - LSE prices are hundredths of a penny and TSE prices tenths of a yen, while wallets hold pence and yen: every `quantity × price` that becomes money goes through `notionalMinorUnits` (TS) / `notional_minor_units` (Python) with the market's `priceDivisor` (buys round up, sells and NAV down). `positions.avg_cost` is wallet minor units per share.
 - Migrations `20270619000001…04` (EU/JP markets, calendar lunch break, rule sets, `instruments.ftt`) are not applied to an existing dev DB: run `pnpm db:migrate` (revert `db/schema.sql`), then `gemtrade-data build-calendar --market {xetra,lse,paris,tse}` and `seed-international --market {xetra,lse,paris,tse}`.
 - The TSE E2E has its own stack (`pnpm --filter @gemtrade/web test:e2e:international-tse`, ports 5178/3009/8099/9467): the replay clock only moves forward and Tokyo trades before New York on the same date, so it cannot share the US international config.
+- Market pages and symbol overview (S17; read `docs/superpowers/archive/market-pages-symbol-overview.md`): an existing dev DB needs migrations `20270620000001…03` and then `seed-international` again for `us`, `xetra`, `lse`, `paris`, `tse`, because sectors (heatmap groups, peers) come from the basket CSVs. International news sources are seeded disabled.
+- Overview responses are cached in Valkey (`mkt:ov:*`, `sym:ov:*`, 15 minutes, keyed by the latest bar): after changing a calculation or backfilling older data, delete those keys before judging the page.
 
 ## Working norms with this user
 
