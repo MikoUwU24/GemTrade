@@ -7,6 +7,7 @@ export const FRESHNESS_CLASSES = ["realtime", "delayed", "lost"] as const;
 export const MARKET_STATUSES = ["open", "closed", "degraded"] as const;
 
 export const marketSchema = z.enum(MARKETS).meta({ title: "Market" });
+export const internationalMarketSchema = z.enum(MARKETS).exclude(["vn"]);
 export const currencySchema = z.enum(CURRENCIES).meta({ title: "Currency" });
 export const walletCurrencySchema = z.enum(WALLET_CURRENCIES).meta({ title: "WalletCurrency" });
 export const freshnessClassSchema = z.enum(FRESHNESS_CLASSES).meta({ title: "FreshnessClass" });

@@ -1,9 +1,9 @@
 import {
   LEADERBOARD_RANGES,
-  SEASON_ACCOUNT_KINDS,
+  LEADERBOARD_KINDS,
   type LeaderboardRange,
   type LeaderboardRow,
-  type SeasonAccountKind,
+  type LeaderboardKind,
 } from "@gemtrade/contracts";
 import { useCallback, useState } from "react";
 import { messageForError } from "../../auth/error-messages";
@@ -96,7 +96,7 @@ function LeaderboardTable({
 
 export function LeaderboardPage() {
   const [range, setRange] = useState<LeaderboardRange>("1m");
-  const [kind, setKind] = useState<SeasonAccountKind>("base");
+  const [kind, setKind] = useState<LeaderboardKind>("base");
   const query = useLeaderboard(range, kind);
 
   return (
@@ -122,7 +122,7 @@ export function LeaderboardPage() {
             ))}
           </div>
           <div role="group" aria-label="Loại tài khoản" className="flex gap-1 rounded-md border p-0.5">
-            {SEASON_ACCOUNT_KINDS.map((item) => (
+            {LEADERBOARD_KINDS.map((item) => (
               <ToggleOptionButton
                 key={item}
                 value={item}

@@ -8,13 +8,13 @@ import {
   TOP_PUBLIC_RANKS,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { tradingDateOf } from "@gemtrade/trading-core";
 import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { type Kysely, sql } from "kysely";
 import { z } from "zod";
 
 import { ProblemError } from "../problem.js";
+import { seasonToday } from "./queries.js";
 
 interface StandingsRouteDeps {
   readonly db: Kysely<DB>;
@@ -183,7 +183,7 @@ async function getPublicStandingOrders(
 
   const season = await db
     .selectFrom("seasons")
-    .select(["starts_on", "ends_on", "cancelled_at"])
+    .select(["market", "starts_on", "ends_on", "cancelled_at"])
     .where("id", "=", input.seasonId)
     .executeTakeFirst();
   if (season === undefined) {
@@ -196,7 +196,7 @@ async function getPublicStandingOrders(
       endsOn: season.ends_on,
       cancelledAt: season.cancelled_at === null ? null : season.cancelled_at.toISOString(),
     },
-    tradingDateOf(input.now),
+    seasonToday(season.market, input.now),
   );
   if (status !== "finished") {
     return undefined;

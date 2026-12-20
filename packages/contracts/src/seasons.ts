@@ -1,9 +1,14 @@
 import { z } from "zod";
 
 import { boardColumnsSchema } from "./board-columns.js";
+import { type Currency, type Market, MARKET_CURRENCY, MARKET_TIME_ZONE, MARKETS } from "./markets.js";
 
-export const SEASON_MARKETS = ["vn"] as const;
-export const SEASON_ACCOUNT_KINDS = ["base", "derivatives"] as const;
+/** BR-199: a season belongs to exactly one market. */
+export const SEASON_MARKETS = MARKETS;
+/** `international` is the only kind of a non-VN season and is never used by a VN one. */
+export const SEASON_ACCOUNT_KINDS = ["base", "derivatives", "international"] as const;
+/** BR-96: the permanent leaderboard covers VN personal accounts only. */
+export const LEADERBOARD_KINDS = ["base", "derivatives"] as const;
 export const SEASON_STATUSES = ["upcoming", "running", "finished", "cancelled"] as const;
 export const SEASON_ENTRY_STATUSES = ["active", "disqualified"] as const;
 export const SEASON_MIN_FILLS = 5;
@@ -18,12 +23,22 @@ const DISQUALIFY_REASON_MAX_LENGTH = 300;
 
 export const seasonMarketSchema = z.enum(SEASON_MARKETS);
 export const seasonAccountKindSchema = z.enum(SEASON_ACCOUNT_KINDS);
+const leaderboardKindSchema = z.enum(LEADERBOARD_KINDS);
 export const seasonStatusSchema = z.enum(SEASON_STATUSES);
 export const seasonEntryStatusSchema = z.enum(SEASON_ENTRY_STATUSES);
 export const leaderboardRangeSchema = z.enum(LEADERBOARD_RANGES);
 
+export function seasonTimeZone(market: Market): string {
+  return MARKET_TIME_ZONE[market];
+}
+
+export function seasonCurrency(market: Market): Currency {
+  return MARKET_CURRENCY[market];
+}
+
 export const seasonWriteSchema = z
   .object({
+    market: seasonMarketSchema.default("vn"),
     name: z.string().trim().min(SEASON_NAME_MIN_LENGTH).max(SEASON_NAME_MAX_LENGTH),
     startsOn: z.iso.date(),
     endsOn: z.iso.date(),
@@ -34,6 +49,10 @@ export const seasonWriteSchema = z
   .refine((value) => value.endsOn > value.startsOn, {
     message: "endsOn must be after startsOn",
     path: ["endsOn"],
+  })
+  .refine((value) => (value.market === "vn") === (value.accountKind !== "international"), {
+    message: "a VN season takes base or derivatives accounts, every other market takes international accounts",
+    path: ["accountKind"],
   });
 
 export const seasonSchema = z.object({
@@ -54,21 +73,22 @@ export const seasonListSchema = z.object({
   seasons: z.array(seasonSchema),
 });
 
+/** `today` is the calendar date in the season market's time zone (`seasonTimeZone`). */
 export function seasonStatus(
   season: {
     readonly startsOn: string;
     readonly endsOn: string;
     readonly cancelledAt: string | null;
   },
-  todayVn: string,
+  today: string,
 ): SeasonStatus {
   if (season.cancelledAt !== null) {
     return "cancelled";
   }
-  if (todayVn < season.startsOn) {
+  if (today < season.startsOn) {
     return "upcoming";
   }
-  if (todayVn > season.endsOn) {
+  if (today > season.endsOn) {
     return "finished";
   }
   return "running";
@@ -103,6 +123,7 @@ export const meSeasonEntrySchema = z.object({
 
 export const meSeasonSummarySchema = meSeasonEntrySchema.extend({
   name: z.string(),
+  market: seasonMarketSchema,
   startsOn: z.iso.date(),
   endsOn: z.iso.date(),
   accountKind: seasonAccountKindSchema,
@@ -135,7 +156,7 @@ export const disqualifyRequestSchema = z.object({
 
 export const leaderboardQuerySchema = z.object({
   range: leaderboardRangeSchema.default("1m"),
-  kind: seasonAccountKindSchema.default("base"),
+  kind: leaderboardKindSchema.default("base"),
 });
 
 export const leaderboardRowSchema = z.strictObject({
@@ -147,7 +168,7 @@ export const leaderboardRowSchema = z.strictObject({
 
 export const leaderboardResponseSchema = z.object({
   range: leaderboardRangeSchema,
-  kind: seasonAccountKindSchema,
+  kind: leaderboardKindSchema,
   asOf: z.iso.date().nullable(),
   rows: z.array(leaderboardRowSchema),
 });
@@ -175,6 +196,7 @@ export const updateUserSettingsSchema = z.object({
 export type StartPage = z.infer<typeof startPageSchema>;
 export type SeasonMarket = z.infer<typeof seasonMarketSchema>;
 export type SeasonAccountKind = z.infer<typeof seasonAccountKindSchema>;
+export type LeaderboardKind = z.infer<typeof leaderboardKindSchema>;
 export type SeasonStatus = z.infer<typeof seasonStatusSchema>;
 export type SeasonEntryStatus = z.infer<typeof seasonEntryStatusSchema>;
 export type LeaderboardRange = z.infer<typeof leaderboardRangeSchema>;

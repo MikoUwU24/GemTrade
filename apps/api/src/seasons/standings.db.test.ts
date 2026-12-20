@@ -127,6 +127,7 @@ async function seedEntryAndStanding(input: {
       userId: input.userId,
       seasonId: input.seasonId,
       kind: "base",
+      market: "vn",
       initialCash: INITIAL_CASH,
       now: new Date(UPCOMING_MS),
     }),

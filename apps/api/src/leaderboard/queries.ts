@@ -1,10 +1,10 @@
 import {
   LEADERBOARD_RANGES,
-  SEASON_ACCOUNT_KINDS,
+  LEADERBOARD_KINDS,
   type LeaderboardRange,
   type LeaderboardResponse,
   type LeaderboardRow,
-  type SeasonAccountKind,
+  type LeaderboardKind,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { tradingDateOf } from "@gemtrade/trading-core";
@@ -35,11 +35,11 @@ const YEAR_PAD = 4;
 const NAV_ACCOUNT_ID = "portfolio_nav_daily.account_id" as const;
 const NAV_DATE = "portfolio_nav_daily.date" as const;
 
-export function leaderboardCacheKey(kind: SeasonAccountKind, range: LeaderboardRange): string {
+export function leaderboardCacheKey(kind: LeaderboardKind, range: LeaderboardRange): string {
   return `lb:${kind}:${range}`;
 }
 
-const ALL_LEADERBOARD_CACHE_KEYS: readonly string[] = SEASON_ACCOUNT_KINDS.flatMap((kind) =>
+const ALL_LEADERBOARD_CACHE_KEYS: readonly string[] = LEADERBOARD_KINDS.flatMap((kind) =>
   LEADERBOARD_RANGES.map((range) => leaderboardCacheKey(kind, range)),
 );
 
@@ -69,7 +69,7 @@ export async function writeLeaderboardCacheIfCurrent(
 
 export interface ComputeLeaderboardInput {
   readonly range: LeaderboardRange;
-  readonly kind: SeasonAccountKind;
+  readonly kind: LeaderboardKind;
   readonly now: Date;
 }
 
@@ -116,7 +116,7 @@ function computeMaxDrawdown(startTwrIndex: number, series: readonly number[]): n
   return maxDrawdown;
 }
 
-function eligibleNavQuery(db: Kysely<DB>, kind: SeasonAccountKind) {
+function eligibleNavQuery(db: Kysely<DB>, kind: LeaderboardKind) {
   return db
     .selectFrom("portfolio_nav_daily")
     .innerJoin("paper_accounts", "paper_accounts.id", NAV_ACCOUNT_ID)
@@ -131,7 +131,7 @@ function eligibleNavQuery(db: Kysely<DB>, kind: SeasonAccountKind) {
 
 async function loadLatestNavDate(
   db: Kysely<DB>,
-  input: { readonly kind: SeasonAccountKind; readonly todayVn: string },
+  input: { readonly kind: LeaderboardKind; readonly todayVn: string },
 ): Promise<string | null> {
   const row = await eligibleNavQuery(db, input.kind)
     .select((eb) => eb.fn.max(NAV_DATE).as("latest_date"))
@@ -142,7 +142,7 @@ async function loadLatestNavDate(
 
 async function loadAnchorRows(
   db: Kysely<DB>,
-  input: { readonly kind: SeasonAccountKind; readonly startDate: string },
+  input: { readonly kind: LeaderboardKind; readonly startDate: string },
 ): Promise<AnchorRow[]> {
   return eligibleNavQuery(db, input.kind)
     .distinctOn(NAV_ACCOUNT_ID)
@@ -161,7 +161,7 @@ async function loadAnchorRows(
 async function loadWindowSeriesByAccount(
   db: Kysely<DB>,
   input: {
-    readonly kind: SeasonAccountKind;
+    readonly kind: LeaderboardKind;
     readonly startDate: string;
     readonly endDate: string;
   },

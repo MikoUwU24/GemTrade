@@ -1,4 +1,5 @@
 import {
+  marketSchema,
   meSeasonEntrySchema,
   meSeasonsResponseSchema,
   problemSchema,
@@ -19,7 +20,6 @@ import {
   listMySeasons,
   listSeasons,
   SeasonAlreadyJoinedError,
-  SeasonMarketUnsupportedError,
   SeasonNotFoundError,
   SeasonRegistrationClosedError,
 } from "./queries.js";
@@ -31,9 +31,9 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
 
 const seasonParamsSchema = z.object({ id: z.uuid() });
+const seasonListQuerySchema = z.object({ market: marketSchema.optional() });
 
 export interface SeasonRoutesOptions {
   readonly db: Kysely<DB>;
@@ -43,9 +43,6 @@ export interface SeasonRoutesOptions {
 function mapJoinSeasonError(error: unknown): never {
   if (error instanceof SeasonNotFoundError) {
     throw new ProblemError(HTTP_NOT_FOUND, "NOT_FOUND", error.message);
-  }
-  if (error instanceof SeasonMarketUnsupportedError) {
-    throw new ProblemError(HTTP_UNPROCESSABLE, "INSTRUMENT_MARKET_UNSUPPORTED", error.message);
   }
   if (error instanceof SeasonRegistrationClosedError) {
     throw new ProblemError(HTTP_CONFLICT, "SEASON_REGISTRATION_CLOSED", error.message);
@@ -61,8 +58,13 @@ function registerPublicSeasonRoutes(app: FastifyInstance, options: SeasonRoutesO
 
   typed.get(
     "/seasons",
-    { schema: { response: { [HTTP_OK]: seasonListSchema } } },
-    async () => ({ seasons: await listSeasons(options.db, options.clock()) }),
+    { schema: { querystring: seasonListQuerySchema, response: { [HTTP_OK]: seasonListSchema } } },
+    async (request) => ({
+      seasons: await listSeasons(options.db, {
+        now: options.clock(),
+        ...(request.query.market === undefined ? {} : { market: request.query.market }),
+      }),
+    }),
   );
 
   typed.get(
@@ -115,7 +117,6 @@ function registerUserSeasonRoutes(app: FastifyInstance, options: SeasonRoutesOpt
           [HTTP_FORBIDDEN]: problemSchema,
           [HTTP_NOT_FOUND]: problemSchema,
           [HTTP_CONFLICT]: problemSchema,
-          [HTTP_UNPROCESSABLE]: problemSchema,
         },
       },
     },

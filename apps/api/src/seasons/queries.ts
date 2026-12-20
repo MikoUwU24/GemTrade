@@ -7,6 +7,7 @@ import {
   type SeasonEntryStatus,
   type SeasonMarket,
   seasonStatus,
+  seasonTimeZone,
   type SeasonWrite,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -71,8 +72,10 @@ export class SeasonLockedError extends Error {
 }
 
 export class SeasonStartDateInvalidError extends Error {
-  constructor(startsOn: string, todayVn: string) {
-    super(`Season startsOn (${startsOn}) must be after today VN (${todayVn}) so participants can register.`);
+  constructor(input: { readonly startsOn: string; readonly today: string; readonly market: SeasonMarket }) {
+    super(
+      `Season startsOn (${input.startsOn}) must be after today (${input.today}, ${seasonTimeZone(input.market)}) so participants can register.`,
+    );
     this.name = "SeasonStartDateInvalidError";
   }
 }
@@ -81,13 +84,6 @@ export class SeasonEntryNotFoundError extends Error {
   constructor(seasonId: string, userId: string) {
     super(`Entry for user ${userId} in season ${seasonId} not found.`);
     this.name = "SeasonEntryNotFoundError";
-  }
-}
-
-export class SeasonMarketUnsupportedError extends Error {
-  constructor(readonly seasonId: string, readonly market: string) {
-    super(`Season ${seasonId} is in market "${market}"; this feature supports VN seasons only.`);
-    this.name = "SeasonMarketUnsupportedError";
   }
 }
 
@@ -106,7 +102,19 @@ function toRulesRecord(rules: unknown): Record<string, unknown> {
     : {};
 }
 
-function toSeasonDto(row: SeasonRow, todayVn: string): Season {
+/** Today's date where the season's market trades (BR-199). */
+export function seasonToday(market: string, now: Date): string {
+  return tradingDateOf(now, seasonTimeZone(market as SeasonMarket));
+}
+
+function assertStartsAfterToday(write: SeasonWrite, now: Date): void {
+  const today = seasonToday(write.market, now);
+  if (write.startsOn <= today) {
+    throw new SeasonStartDateInvalidError({ startsOn: write.startsOn, today, market: write.market });
+  }
+}
+
+function toSeasonDto(row: SeasonRow, now: Date): Season {
   const cancelledAt = row.cancelled_at === null ? null : row.cancelled_at.toISOString();
   return {
     id: row.id,
@@ -119,23 +127,26 @@ function toSeasonDto(row: SeasonRow, todayVn: string): Season {
     rules: toRulesRecord(row.rules),
     status: seasonStatus(
       { startsOn: row.starts_on, endsOn: row.ends_on, cancelledAt },
-      todayVn,
+      seasonToday(row.market, now),
     ),
     createdAt: row.created_at.toISOString(),
     cancelledAt,
   };
 }
 
-export async function listSeasons(db: Kysely<DB>, now: Date): Promise<Season[]> {
-  const todayVn = tradingDateOf(now);
+export async function listSeasons(
+  db: Kysely<DB>,
+  input: { readonly now: Date; readonly market?: SeasonMarket },
+): Promise<Season[]> {
+  const { now, market } = input;
   const rows = await db
     .selectFrom("seasons")
     .select(SEASON_COLUMNS)
-    .where("market", "=", "vn")
+    .$if(market !== undefined, (query) => query.where("market", "=", market as SeasonMarket))
     .orderBy("starts_on", "desc")
     .orderBy("created_at", "desc")
     .execute();
-  return rows.map((row) => toSeasonDto(row, todayVn));
+  return rows.map((row) => toSeasonDto(row, now));
 }
 
 export async function findSeasonById(
@@ -146,16 +157,14 @@ export async function findSeasonById(
     .selectFrom("seasons")
     .select(SEASON_COLUMNS)
     .where("id", "=", input.seasonId)
-    .where("market", "=", "vn")
     .executeTakeFirst();
-  return row === undefined ? undefined : toSeasonDto(row, tradingDateOf(input.now));
+  return row === undefined ? undefined : toSeasonDto(row, input.now);
 }
 
 export async function listMySeasons(
   db: Kysely<DB>,
   input: { readonly userId: string; readonly now: Date },
 ): Promise<MeSeasonSummary[]> {
-  const todayVn = tradingDateOf(input.now);
   const rows = await db
     .selectFrom("season_entries")
     .innerJoin("seasons", "seasons.id", "season_entries.season_id")
@@ -166,6 +175,7 @@ export async function listMySeasons(
       "season_entries.disqualified_reason as disqualifiedReason",
       "season_entries.created_at as createdAt",
       "seasons.name as name",
+      "seasons.market as market",
       "seasons.starts_on as startsOn",
       "seasons.ends_on as endsOn",
       "seasons.account_kind as accountKind",
@@ -182,6 +192,7 @@ export async function listMySeasons(
     disqualifiedReason: row.disqualifiedReason,
     createdAt: row.createdAt.toISOString(),
     name: row.name,
+    market: row.market as SeasonMarket,
     startsOn: row.startsOn,
     endsOn: row.endsOn,
     accountKind: row.accountKind as SeasonAccountKind,
@@ -191,14 +202,14 @@ export async function listMySeasons(
         endsOn: row.endsOn,
         cancelledAt: row.cancelledAt === null ? null : row.cancelledAt.toISOString(),
       },
-      todayVn,
+      seasonToday(row.market, input.now),
     ),
   }));
 }
 
 async function loadJoinableSeason(
   trx: Parameters<Parameters<ReturnType<Kysely<DB>["transaction"]>["execute"]>[0]>[0],
-  input: { readonly seasonId: string; readonly userId: string; readonly todayVn: string },
+  input: { readonly seasonId: string; readonly userId: string; readonly now: Date },
 ): Promise<SeasonRow> {
   const lockKey = `season_join:${input.seasonId}:${input.userId}`;
   await sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`.execute(trx);
@@ -212,10 +223,7 @@ async function loadJoinableSeason(
   if (season === undefined) {
     throw new SeasonNotFoundError(input.seasonId);
   }
-  if (season.market !== "vn") {
-    throw new SeasonMarketUnsupportedError(input.seasonId, season.market);
-  }
-  const status = toSeasonDto(season, input.todayVn).status;
+  const status = toSeasonDto(season, input.now).status;
   if (status !== "upcoming") {
     throw new SeasonRegistrationClosedError(input.seasonId, status);
   }
@@ -233,13 +241,14 @@ async function loadJoinableSeason(
 
 async function executeJoinSeasonTx(
   trx: Parameters<Parameters<ReturnType<Kysely<DB>["transaction"]>["execute"]>[0]>[0],
-  input: { readonly seasonId: string; readonly userId: string; readonly now: Date; readonly todayVn: string },
+  input: { readonly seasonId: string; readonly userId: string; readonly now: Date },
 ): Promise<MeSeasonEntry> {
   const season = await loadJoinableSeason(trx, input);
   const account = await createCompetitionAccount(trx, {
     userId: input.userId,
     seasonId: input.seasonId,
     kind: season.account_kind as SeasonAccountKind,
+    market: season.market as SeasonMarket,
     initialCash: season.initial_cash,
     now: input.now,
   });
@@ -269,9 +278,8 @@ export async function joinSeason(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly userId: string; readonly now: Date },
 ): Promise<MeSeasonEntry> {
-  const todayVn = tradingDateOf(input.now);
   try {
-    return await db.transaction().execute((trx) => executeJoinSeasonTx(trx, { ...input, todayVn }));
+    return await db.transaction().execute((trx) => executeJoinSeasonTx(trx, input));
   } catch (error) {
     if (isUniqueViolation(error)) {
       throw new SeasonAlreadyJoinedError(input.seasonId);
@@ -284,15 +292,12 @@ export async function createSeason(
   db: Kysely<DB>,
   input: { readonly write: SeasonWrite; readonly adminUserId: string; readonly now: Date },
 ): Promise<Season> {
-  const todayVn = tradingDateOf(input.now);
-  if (input.write.startsOn <= todayVn) {
-    throw new SeasonStartDateInvalidError(input.write.startsOn, todayVn);
-  }
+  assertStartsAfterToday(input.write, input.now);
   const row = await db
     .insertInto("seasons")
     .values({
       name: input.write.name,
-      market: "vn",
+      market: input.write.market,
       starts_on: input.write.startsOn,
       ends_on: input.write.endsOn,
       account_kind: input.write.accountKind,
@@ -304,7 +309,7 @@ export async function createSeason(
     .returning(SEASON_COLUMNS)
     .executeTakeFirstOrThrow();
 
-  return toSeasonDto(row, tradingDateOf(input.now));
+  return toSeasonDto(row, input.now);
 }
 
 async function assertAccountTermsEditable(
@@ -312,7 +317,11 @@ async function assertAccountTermsEditable(
   existing: SeasonRow,
   write: SeasonWrite,
 ): Promise<void> {
-  if (write.accountKind === existing.account_kind && write.initialCash === existing.initial_cash) {
+  if (
+    write.market === existing.market &&
+    write.accountKind === existing.account_kind &&
+    write.initialCash === existing.initial_cash
+  ) {
     return;
   }
   const existingEntry = await trx
@@ -324,7 +333,7 @@ async function assertAccountTermsEditable(
   if (existingEntry !== undefined) {
     throw new SeasonLockedError(
       existing.id,
-      "accountKind and initialCash cannot change after participants have joined",
+      "market, accountKind and initialCash cannot change after participants have joined",
     );
   }
 }
@@ -333,7 +342,6 @@ export async function updateSeason(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly write: SeasonWrite; readonly now: Date },
 ): Promise<Season> {
-  const todayVn = tradingDateOf(input.now);
   return db.transaction().execute(async (trx) => {
     const existing = await trx
       .selectFrom("seasons")
@@ -344,19 +352,18 @@ export async function updateSeason(
     if (existing === undefined) {
       throw new SeasonNotFoundError(input.seasonId);
     }
-    const currentStatus = toSeasonDto(existing, todayVn).status;
+    const currentStatus = toSeasonDto(existing, input.now).status;
     if (currentStatus !== "upcoming") {
       throw new SeasonLockedError(input.seasonId, `status is ${currentStatus}`);
     }
-    if (input.write.startsOn <= todayVn) {
-      throw new SeasonStartDateInvalidError(input.write.startsOn, todayVn);
-    }
+    assertStartsAfterToday(input.write, input.now);
     await assertAccountTermsEditable(trx, existing, input.write);
 
     const updated = await trx
       .updateTable("seasons")
       .set({
         name: input.write.name,
+        market: input.write.market,
         starts_on: input.write.startsOn,
         ends_on: input.write.endsOn,
         account_kind: input.write.accountKind,
@@ -367,7 +374,7 @@ export async function updateSeason(
       .returning(SEASON_COLUMNS)
       .executeTakeFirstOrThrow();
 
-    return toSeasonDto(updated, todayVn);
+    return toSeasonDto(updated, input.now);
   });
 }
 
@@ -375,7 +382,6 @@ export async function cancelSeason(
   db: Kysely<DB>,
   input: { readonly seasonId: string; readonly now: Date },
 ): Promise<Season> {
-  const todayVn = tradingDateOf(input.now);
   return db.transaction().execute(async (trx) => {
     const existing = await trx
       .selectFrom("seasons")
@@ -386,7 +392,7 @@ export async function cancelSeason(
     if (existing === undefined) {
       throw new SeasonNotFoundError(input.seasonId);
     }
-    const currentStatus = toSeasonDto(existing, todayVn).status;
+    const currentStatus = toSeasonDto(existing, input.now).status;
     if (currentStatus !== "upcoming") {
       throw new SeasonLockedError(input.seasonId, `status is ${currentStatus}`);
     }
@@ -398,7 +404,7 @@ export async function cancelSeason(
       .returning(SEASON_COLUMNS)
       .executeTakeFirstOrThrow();
 
-    return toSeasonDto(updated, todayVn);
+    return toSeasonDto(updated, input.now);
   });
 }
 

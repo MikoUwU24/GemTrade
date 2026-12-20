@@ -69,7 +69,7 @@ async function resolveAccountId(
   return row?.id ?? null;
 }
 
-async function loadPositionRows(db: Kysely<DB>, accountId: string): Promise<PositionValueRow[]> {
+export async function loadPositionRows(db: Kysely<DB>, accountId: string): Promise<PositionValueRow[]> {
   const { rows } = await sql<PositionValueRow>`
     SELECT p.symbol,
            (p.qty_available + p.qty_held + p.qty_pending)::int AS qty,
@@ -165,7 +165,7 @@ export function alignToUsSessions(
   return { points: kept, benchmark };
 }
 
-function dailyPnlUsdCents(points: readonly NavPoint[]): number | null {
+export function dailyPnlMinor(points: readonly NavPoint[]): number | null {
   const last = points.at(-1);
   const previous = points.at(PREVIOUS_POINT_OFFSET);
   if (last === undefined || previous === undefined) return null;
@@ -191,7 +191,7 @@ export async function buildInternationalExtras(
     benchmarkSymbol: INTERNATIONAL_BENCHMARK_SYMBOL,
     benchmarkNote: INTERNATIONAL_BENCHMARK_NOTE,
     navUsdCents: input.latestNavUsdCents,
-    dailyPnlUsdCents: dailyPnlUsdCents(input.points),
+    dailyPnlUsdCents: dailyPnlMinor(input.points),
     allocationByMarket: allocation.byMarket,
     allocationByCurrency: allocation.byCurrency,
   };

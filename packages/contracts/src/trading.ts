@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ascendingTickTableSchema } from "./market-rules.js";
 import { sessionPhaseSchema } from "./market-data.js";
 import { walletBalanceSchema } from "./international.js";
-import { marketSchema, marketStatusValueSchema, SYMBOL_MAX_LENGTH, walletCurrencySchema } from "./markets.js";
+import { internationalMarketSchema, marketSchema, marketStatusValueSchema, SYMBOL_MAX_LENGTH, walletCurrencySchema } from "./markets.js";
 
 export const ORDER_SIDES = ["buy", "sell"] as const;
 export const ORDER_TYPES = ["LO", "MKT", "ATO", "ATC"] as const;
@@ -220,7 +220,15 @@ export const internationalAccountDetailSchema = z.object({
   periodNo: z.int().min(1),
   initialCash: z.int().nonnegative(),
   wallets: z.array(walletBalanceSchema),
-  navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  /** Null on a competition account, which is valued in its season's currency instead (BR-199). */
+  navUsdCents: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  season: z
+    .object({
+      market: internationalMarketSchema,
+      currency: walletCurrencySchema,
+      navMinor: z.int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    })
+    .optional(),
   positions: z.array(positionSchema),
   /** US status, kept for S15 clients; `marketStatuses` carries every market (BR-176). */
   marketStatus: marketStatusValueSchema,

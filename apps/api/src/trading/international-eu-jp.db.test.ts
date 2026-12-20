@@ -2,6 +2,7 @@ import type { InternationalMarket, WalletCurrency } from "@gemtrade/contracts";
 import { closeDb, createDb } from "@gemtrade/db";
 import { SYSTEM_ACCOUNT_ID } from "@gemtrade/trading-core";
 import {
+  createCompetitionAccount,
   createVerifiedTestUser,
   deleteTestInstruments,
   deleteTestUsers,
@@ -15,6 +16,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { API_PREFIX, buildApp } from "../app.js";
 import { FakeMailer, inertSubscriber } from "../auth/test-support.js";
 import { hashToken } from "../auth/tokens.js";
+import { disqualifySeasonEntry } from "../seasons/queries.js";
 
 const TEST_DATABASE_URL =
   process.env["TEST_DATABASE_URL"] ??
@@ -32,7 +34,8 @@ const TSE_NO_CLOSE_SYM = `${PREFIX}E.T`;
 const XETRA_OUT_SYM = `${PREFIX}F.DE`;
 /** A real symbol: its USD quote comes from the registry, not from the prefix. */
 const LSE_USD_SYM = "CPG.L";
-const ALL_SYMBOLS = [LSE_USD_SYM, XETRA_SYM, LSE_SYM, PARIS_SYM, TSE_SYM, TSE_NO_CLOSE_SYM, XETRA_OUT_SYM];
+const LSE_INDEX = "FTSE.L";
+const ALL_SYMBOLS = [LSE_INDEX, LSE_USD_SYM, XETRA_SYM, LSE_SYM, PARIS_SYM, TSE_SYM, TSE_NO_CLOSE_SYM, XETRA_OUT_SYM];
 const TEST_SOURCE = "test-s16-api";
 const OPEN_INTL_PATH = "/trading/accounts/international";
 
@@ -67,7 +70,16 @@ const EU_QTY = 10;
 const PARIS_FTT_HOLD = 653_250;
 const XETRA_HOLD = 650_650;
 const HELD_SHARES = 5;
-const HTTP = { ok: 200, created: 201, unprocessable: 422 } as const;
+const SEASON_NAME = "IEJ season";
+const SEASON_GBP = 1_000_000;
+const SEASON_JPY = 15_000_000;
+const PENCE_DIVISOR = 100;
+const FIVE_PERCENT = 0.05;
+// eslint-disable-next-line no-magic-numbers -- closes 10 000 then 10 100, rebased to 100
+const INDEX_SERIES = [100, 101];
+const INDEX_BASE = 10_000;
+const INDEX_CLOSE = 10_100;
+const HTTP = { ok: 200, created: 201, notFound: 404, unprocessable: 422 } as const;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -137,6 +149,20 @@ async function walletHeld(account: { readonly cookie: string; readonly accountId
   return wallets.find((wallet) => wallet.currency === currency)?.held ?? Number.NaN;
 }
 
+async function openSeasonAccount(name: string, season: { readonly market: InternationalMarket; readonly initialCash: number }) {
+  const cookie = await createUserCookie(name);
+  const { id: userId } = await db.selectFrom("users").select("id").where("email", "=", `${name}@${DOMAIN}`).executeTakeFirstOrThrow();
+  const { id: seasonId } = await db
+    .insertInto("seasons")
+    .values({ name: SEASON_NAME, market: season.market, starts_on: PREVIOUS_SESSION_DATE, ends_on: "2031-03-28", account_kind: "international", initial_cash: season.initialCash })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const account = await db.transaction().execute((trx) =>
+    createCompetitionAccount(trx, { userId, seasonId, kind: "international", ...season, now: new Date(marketNowMs) }),
+  );
+  return { cookie, accountId: account.id, seasonId, userId };
+}
+
 const CALENDAR_ROWS: ReadonlyArray<{ market: InternationalMarket; opens: string; closes: string; breakStart: string | null; breakEnd: string | null }> = [
   { market: "xetra", opens: EU_OPEN, closes: EU_CLOSE, breakStart: null, breakEnd: null },
   { market: "lse", opens: EU_OPEN, closes: EU_CLOSE, breakStart: null, breakEnd: null },
@@ -171,6 +197,7 @@ async function seedInstruments(): Promise<void> {
       { ...stock, symbol: XETRA_OUT_SYM, exchange: "XETRA", name: "IEJ Out", price_scale: 2, market: "xetra", currency: "EUR" },
       { ...stock, symbol: LSE_SYM, exchange: "LSE", name: "IEJ Vodafone", price_scale: 2, market: "lse", currency: "GBP" },
       { ...stock, symbol: LSE_USD_SYM, exchange: "LSE", name: "Compass", price_scale: 2, market: "lse", currency: "USD" },
+      { kind: "index", status: "listed", symbol: LSE_INDEX, exchange: "INDEX", name: "FTSE 100", price_scale: 2, market: "lse", currency: "GBP" },
       { ...stock, symbol: PARIS_SYM, exchange: "EPA", name: "IEJ LVMH", price_scale: 2, market: "paris", currency: "EUR", ftt: true },
       { ...stock, symbol: TSE_SYM, exchange: "TSE", name: "IEJ Toyota", price_scale: 1, market: "tse", currency: "JPY" },
       { ...stock, symbol: TSE_NO_CLOSE_SYM, exchange: "TSE", name: "IEJ New", price_scale: 1, market: "tse", currency: "JPY" },
@@ -195,12 +222,14 @@ async function seedInstruments(): Promise<void> {
 
 async function cleanup(): Promise<void> {
   await deleteTestUsers(db, DOMAIN);
+  await db.deleteFrom("seasons").where("name", "=", SEASON_NAME).execute();
   await db.deleteFrom("instrument_groups").where("symbol", "in", ALL_SYMBOLS).execute();
   await db.deleteFrom("ohlcv_1d").where("symbol", "in", ALL_SYMBOLS).execute();
   await db.deleteFrom("latest_prices").where("symbol", "in", ALL_SYMBOLS).execute();
   await db.deleteFrom("trading_calendar").where("source", "=", TEST_SOURCE).execute();
   await deleteTestInstruments(db, PREFIX);
   await deleteTestInstruments(db, LSE_USD_SYM);
+  await deleteTestInstruments(db, LSE_INDEX);
 }
 
 beforeAll(async () => {
@@ -362,5 +391,97 @@ describe("LSE line that trades in USD (BR-172, BR-190)", () => {
     expect(cancelled.statusCode).toBe(HTTP.ok);
     expect(await walletHeld(account, "USD")).toBe(0);
     expect(await reconcileAccount(db, account.accountId)).toEqual([]);
+  });
+});
+
+describe("season accounts trade one market in one currency (BR-199)", () => {
+  beforeEach(() => {
+    marketNowMs = EU_MORNING_MS;
+  });
+
+  it("accepts an LSE symbol quoted in pence and returns a single GBP wallet", async () => {
+    const account = await openSeasonAccount("season-lse", { market: "lse", initialCash: SEASON_GBP });
+    const placed = await placeBuy(account, { id: "s-lse", symbol: LSE_SYM, quantity: LSE_QTY, limitPrice: LSE_PRICE });
+    expect(placed.statusCode).toBe(HTTP.created);
+    const detail = await call("GET", `/accounts/${account.accountId}`, { cookie: account.cookie });
+    expect(detail.json()).toMatchObject({
+      wallets: [{ currency: "GBP", available: SEASON_GBP - LSE_HOLD, held: LSE_HOLD }],
+      navUsdCents: null,
+      season: { market: "lse", currency: "GBP", navMinor: SEASON_GBP },
+    });
+    expect(await reconcileAccount(db, account.accountId)).toEqual([]);
+  });
+
+  it.each([
+    { name: "a symbol of another exchange", symbol: XETRA_SYM, limitPrice: EU_PRICE },
+    { name: "an LSE line quoted in USD", symbol: LSE_USD_SYM, limitPrice: LSE_USD_PRICE },
+  ])("refuses $name with SEASON_MARKET_MISMATCH", async ({ symbol, limitPrice }) => {
+    const account = await openSeasonAccount(`season-no-${symbol.toLowerCase()}`, { market: "lse", initialCash: SEASON_GBP });
+    const refused = await placeBuy(account, { id: "s-refused", symbol, quantity: 1, limitPrice });
+    expect(refused.statusCode).toBe(HTTP.unprocessable);
+    expect(refused.json()).toMatchObject({ code: "SEASON_MARKET_MISMATCH" });
+  });
+
+  it("never exchanges the money of a season account", async () => {
+    const account = await openSeasonAccount("season-fx", { market: "lse", initialCash: SEASON_GBP });
+    const exchange = await call("POST", "/trading/fx-orders", {
+      cookie: account.cookie,
+      body: { clientOrderId: "s-fx", from: "GBP", to: "USD", amount: 1000 },
+    });
+    expect(exchange.statusCode).toBe(HTTP.notFound);
+    expect(await walletHeld(account, "GBP")).toBe(0);
+  });
+
+});
+
+describe("season accounts in their own currency (BR-199)", () => {
+  beforeEach(() => {
+    marketNowMs = EU_MORNING_MS;
+  });
+
+  it("reports performance in the season currency against the market's own index", async () => {
+    const account = await openSeasonAccount("season-perf", { market: "lse", initialCash: SEASON_GBP });
+    await grant(account.accountId, { unit: LSE_SYM, bucket: "sec.available", amount: LSE_QTY });
+    const bar = { symbol: LSE_SYM, date: PREVIOUS_SESSION_DATE, open: LSE_PRICE, high: LSE_PRICE, low: LSE_PRICE, close: LSE_PRICE, volume: 1, source: TEST_SOURCE };
+    const index = { ...bar, symbol: LSE_INDEX, open: INDEX_BASE, high: INDEX_CLOSE, low: INDEX_BASE, close: INDEX_BASE };
+    await db.insertInto("ohlcv_1d").values([bar, index, { ...index, date: SESSION_DATE, close: INDEX_CLOSE }]).execute();
+    const nav = { account_id: account.accountId, currency: "GBP", market_value: "0", net_flow: "0" };
+    await db
+      .insertInto("portfolio_nav_daily")
+      .values([
+        { ...nav, date: PREVIOUS_SESSION_DATE, cash: "1000000", nav: "1000000", twr_index: "1" },
+        { ...nav, date: SESSION_DATE, cash: "1050000", nav: "1050000", twr_index: "1.05" },
+      ])
+      .execute();
+    const response = await call("GET", `/performance?range=all&accountId=${account.accountId}`, { cookie: account.cookie });
+    expect(response.statusCode).toBe(HTTP.ok);
+    const body = response.json() as { international?: unknown; series: Array<{ benchmark: number }>; metrics: { twr: number } };
+    expect(body).toMatchObject({
+      currency: "GBP",
+      season: {
+        market: "lse", currency: "GBP", benchmarkSymbol: LSE_INDEX, navMinor: 1_050_000, dailyPnlMinor: 50_000,
+        cashMinor: SEASON_GBP, positionsMinor: (LSE_QTY * LSE_PRICE) / PENCE_DIVISOR,
+      },
+    });
+    expect(body.international).toBeUndefined();
+    expect(body.metrics.twr).toBeCloseTo(FIVE_PERCENT);
+    expect(body.series.map((point) => point.benchmark)).toEqual(INDEX_SERIES);
+  });
+
+  it("holds yen for a Tokyo season and returns them when the player is disqualified (BR-95)", async () => {
+    marketNowMs = TSE_MORNING_MS;
+    const account = await openSeasonAccount("season-tse", { market: "tse", initialCash: SEASON_JPY });
+    const placed = await placeBuy(account, { id: "s-tse", symbol: TSE_SYM, quantity: TSE_LOT, limitPrice: TSE_PRICE });
+    expect(placed.statusCode).toBe(HTTP.created);
+    expect(await walletHeld(account, "JPY")).toBe(TSE_HOLD);
+
+    const { accountId, seasonId, userId } = account;
+    await db.insertInto("season_entries").values({ season_id: seasonId, user_id: userId, account_id: accountId }).execute();
+    await disqualifySeasonEntry(db, { seasonId, userId, reason: "test", now: new Date(marketNowMs) });
+    expect((await call("GET", `/accounts/${accountId}`, { cookie: account.cookie })).json()).toMatchObject({
+      status: "frozen",
+      wallets: [{ currency: "JPY", available: SEASON_JPY, held: 0 }],
+    });
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });
