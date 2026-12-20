@@ -215,7 +215,16 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
   const priceLines = new Map<string, IPriceLine>();
   let seriesMarkers = createSeriesMarkers(mainSeries);
   const viewportListeners = new Set<() => void>();
-  const notifyViewport = () => { for (const listener of viewportListeners) listener(); };
+  const runViewportListeners = () => { for (const listener of viewportListeners) listener(); };
+  let settledFrame: number | null = null;
+  // The chart rescales prices and panes in its next frame, so coordinates read now can be stale: notify again after it.
+  const notifyViewport = () => {
+    runViewportListeners();
+    settledFrame ??= requestAnimationFrame(() => {
+      settledFrame = null;
+      runViewportListeners();
+    });
+  };
   chart.timeScale().subscribeVisibleLogicalRangeChange(notifyViewport);
   const resizeObserver = new ResizeObserver(notifyViewport);
   resizeObserver.observe(container);
@@ -287,6 +296,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
       drawnIndicators = series;
       for (const drawnSeries of indicatorSeries) chart.removeSeries(drawnSeries);
       indicatorSeries = drawIndicators(chart, series, timeZone);
+      notifyViewport();
     },
     setOverlay(overlay: OverlayDrawing) {
       drawnOverlay = overlay;
@@ -318,6 +328,7 @@ export function createLightweightSurface(container: HTMLElement): ChartSurface {
     dispose() {
       drawingLayer?.port.dispose();
       resizeObserver.disconnect();
+      if (settledFrame !== null) cancelAnimationFrame(settledFrame);
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(notifyViewport);
       chart.remove();
     },
