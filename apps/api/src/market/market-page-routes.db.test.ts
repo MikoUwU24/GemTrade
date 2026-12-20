@@ -404,7 +404,9 @@ describe("GET /instruments/:symbol/overview (BR-204…206)", () => {
       breakEndsAt: `${TODAY}T03:30:00.000Z`,
     });
   });
+});
 
+describe("GET /instruments/:symbol/overview with missing data", () => {
   it("is all null for a symbol without any stored price", async () => {
     const { body } = await getJson<SymbolOverviewResponse>(`/instruments/${NOPRICE}/overview`);
     expect(body.sessionDate).toBeNull();

@@ -19,7 +19,7 @@ export const VODAFONE: MarketPageRow = {
   limit: null,
 };
 
-export const UNPRICED: MarketPageRow = {
+const UNPRICED: MarketPageRow = {
   ...VODAFONE,
   symbol: "CPG.L",
   name: "Compass",
