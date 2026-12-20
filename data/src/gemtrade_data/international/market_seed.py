@@ -44,8 +44,8 @@ INDEX_NAMES = {
 
 _UPSERT_INSTRUMENT_SQL = """
 INSERT INTO instruments
-  (symbol, exchange, name, kind, price_scale, status, market, currency, ftt)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+  (symbol, exchange, name, kind, price_scale, status, market, currency, ftt, sector)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (symbol) DO UPDATE SET
   exchange = EXCLUDED.exchange,
   name = EXCLUDED.name,
@@ -54,6 +54,7 @@ ON CONFLICT (symbol) DO UPDATE SET
   status = EXCLUDED.status,
   currency = EXCLUDED.currency,
   ftt = EXCLUDED.ftt,
+  sector = EXCLUDED.sector,
   updated_at = now()
 WHERE instruments.market = EXCLUDED.market
 """
@@ -155,13 +156,13 @@ def _instrument_payload(info: MarketInfo, rows: Sequence[BasketRow]) -> list[tup
     stocks: list[tuple[object, ...]] = [
         (
             row.symbol, row.exchange, row.name, "stock", info.price_scale, row.status,
-            info.market, info.currency, row.ftt,
+            info.market, info.currency, row.ftt, row.sector,
         )
         for row in rows
     ]  # fmt: skip
     index = (
         info.benchmark_symbol, "INDEX", INDEX_NAMES[info.market], "index", info.price_scale,
-        LISTED, info.market, info.currency, False,
+        LISTED, info.market, info.currency, False, None,
     )  # fmt: skip
     return [*stocks, index]
 

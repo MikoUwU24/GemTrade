@@ -151,6 +151,18 @@ def test_seed_us_universe_inserts_instruments_index_and_groups(
 
 
 @pytest.mark.db
+def test_seed_us_universe_stores_the_sector_and_none_for_the_index(
+    db_conn: psycopg.Connection,
+) -> None:
+    seed_international(db_conn, market="us")
+    rows = db_conn.execute(
+        "SELECT symbol, sector FROM instruments WHERE symbol IN ('AAPL.US', %s) ORDER BY symbol",
+        (US_INDEX_SYMBOL,),
+    ).fetchall()
+    assert rows == [("AAPL.US", "Information Technology"), (US_INDEX_SYMBOL, None)]
+
+
+@pytest.mark.db
 def test_seed_us_universe_rerun_removes_dropped_symbol_from_groups_but_keeps_instrument(
     db_conn: psycopg.Connection, tmp_path: Path
 ) -> None:

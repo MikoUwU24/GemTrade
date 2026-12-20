@@ -375,6 +375,7 @@ export interface Instruments {
   market: Generated<string>;
   name: string | null;
   price_scale: number;
+  sector: string | null;
   status: Generated<string>;
   symbol: string;
   updated_at: Generated<Timestamp>;
