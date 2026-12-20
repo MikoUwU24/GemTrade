@@ -1,6 +1,6 @@
 import type { Quote } from "@gemtrade/contracts";
 import { tradedValue } from "./format-quote";
-import { layoutTreemap, type TreemapTile } from "./treemap";
+import { layoutTreemap, type TreemapItem, type TreemapTile } from "./treemap";
 
 export const OTHER_INDUSTRY = "Khác";
 /** Space kept at the top of each industry block for its name. */
@@ -51,8 +51,16 @@ export function industryTreemap(input: {
     const name = groupOf(meta);
     members.set(name, [...(members.get(name) ?? []), { key: quote.sym, weight }]);
   }
+  return groupedTreemap(members, input.size);
+}
+
+/** Squarified treemap of groups, with the members of each group laid out inside it. */
+export function groupedTreemap(
+  members: ReadonlyMap<string, readonly TreemapItem[]>,
+  size: { readonly width: number; readonly height: number },
+): IndustryLayout {
   const totals = [...members].map(([name, items]) => ({ key: name, weight: items.reduce((sum, item) => sum + item.weight, 0) }));
-  const groupRects = layoutTreemap(totals, input.size);
+  const groupRects = layoutTreemap(totals, size);
   const groups = groupRects.map((rect) => ({ name: rect.key, left: rect.left, top: rect.top, width: rect.width, height: rect.height }));
   const tiles = groupRects.flatMap((rect) => {
     const inner = { width: rect.width, height: Math.max(rect.height - GROUP_HEADER_PX, 0) };

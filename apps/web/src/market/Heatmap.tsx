@@ -1,7 +1,7 @@
 import type { Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useMemo, useRef } from "react";
-import { priceColor, priceColorVariable } from "../pages/board/price-color";
+import { priceColor, priceColorVariable, type PriceColor } from "../pages/board/price-color";
 import { formatCompact, quoteTexts, tradedValue } from "./format-quote";
 import { layoutTreemap, type TreemapTile } from "./treemap";
 import { useElementSize } from "./use-element-size";
@@ -15,27 +15,26 @@ const BASE_MIX_PERCENT = 18;
 const MIX_PER_PERCENT = 7;
 const MAX_MIX_PERCENT = 56;
 
-export interface HeatmapTileProperties {
+interface HeatmapTileLinkProperties {
   readonly tile: TreemapTile;
-  readonly quote: Quote;
-  readonly priceScale: number;
+  readonly code: string;
+  readonly label: string;
+  readonly changeText: string;
+  readonly color: PriceColor;
+  readonly changePercent: number;
 }
 
-function tileColor(quote: Quote): string {
-  const strength = Math.min(MAX_MIX_PERCENT, BASE_MIX_PERCENT + Math.abs(quote.chgPct) * MIX_PER_PERCENT);
-  return `color-mix(in oklab, ${priceColorVariable(priceColor(quote.px, quote))} ${strength}%, var(--panel))`;
-}
-
-export function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) {
-  const texts = quoteTexts(quote, priceScale);
+/** One coloured rectangle linking to its symbol: the stronger the move, the stronger the colour. */
+export function HeatmapTileLink({ tile, code, label, changeText, color, changePercent }: HeatmapTileLinkProperties) {
+  const strength = Math.min(MAX_MIX_PERCENT, BASE_MIX_PERCENT + Math.abs(changePercent) * MIX_PER_PERCENT);
+  const background = `color-mix(in oklab, ${priceColorVariable(color)} ${strength}%, var(--panel))`;
   const style = useMemo(
-    () => ({ left: tile.left, top: tile.top, width: tile.width, height: tile.height, "--tile": tileColor(quote) }),
-    [tile, quote],
+    () => ({ left: tile.left, top: tile.top, width: tile.width, height: tile.height, "--tile": background }),
+    [tile, background],
   );
   const linkParameters = useMemo(() => ({ symbol: tile.key }), [tile.key]);
   const hasLabel = tile.width >= MIN_LABEL_WIDTH && tile.height >= MIN_LABEL_HEIGHT;
   const hasDetail = hasLabel && tile.height >= MIN_DETAIL_HEIGHT;
-  const label = `${tile.key}: ${texts.price}, ${texts.changePercent}, giá trị khoảng ${formatCompact(tradedValue(quote))} đ`;
   return (
     <Link
       to="/symbol/$symbol"
@@ -46,10 +45,30 @@ export function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) 
       style={style}
     >
       <span className="flex size-full flex-col items-center justify-center overflow-hidden rounded-sm bg-(--tile) text-foreground hover:ring-2 hover:ring-foreground">
-        {hasLabel && <span className={`ticker leading-tight ${tile.width >= LARGE_TILE_WIDTH ? "text-lg" : "text-xs"}`}>{tile.key}</span>}
-        {hasDetail && <span className="figures text-xs leading-tight">{texts.changePercent}</span>}
+        {hasLabel && <span className={`ticker leading-tight ${tile.width >= LARGE_TILE_WIDTH ? "text-lg" : "text-xs"}`}>{code}</span>}
+        {hasDetail && <span className="figures text-xs leading-tight">{changeText}</span>}
       </span>
     </Link>
+  );
+}
+
+interface HeatmapTileProperties {
+  readonly tile: TreemapTile;
+  readonly quote: Quote;
+  readonly priceScale: number;
+}
+
+export function HeatmapTile({ tile, quote, priceScale }: HeatmapTileProperties) {
+  const texts = quoteTexts(quote, priceScale);
+  return (
+    <HeatmapTileLink
+      tile={tile}
+      code={tile.key}
+      label={`${tile.key}: ${texts.price}, ${texts.changePercent}, giá trị khoảng ${formatCompact(tradedValue(quote))} đ`}
+      changeText={texts.changePercent}
+      color={priceColor(quote.px, quote)}
+      changePercent={quote.chgPct}
+    />
   );
 }
 

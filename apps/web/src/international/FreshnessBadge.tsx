@@ -90,6 +90,21 @@ export function FreshnessBadge({ freshness, market = "us", className, now }: Fre
   );
 }
 
+const FRESHNESS_TAG_LABEL: Readonly<Record<FreshnessClass, string>> = {
+  realtime: "Realtime",
+  delayed: "Trễ",
+  lost: "Mất dữ liệu",
+};
+
+/** Short badge for table rows, where the age of each price would not fit. */
+export function FreshnessTag({ freshness }: { readonly freshness: FreshnessClass }) {
+  return (
+    <span className={cn("rounded-sm px-1.5 py-0.5 text-xs font-medium", BADGE_TONE_CLASS[freshness])}>
+      {FRESHNESS_TAG_LABEL[freshness]}
+    </span>
+  );
+}
+
 /** Returns true only when freshness metadata exists and is not lost (BR-174). */
 export function canRenderFreshPrice(freshness: Freshness | null | undefined): freshness is Freshness {
   return freshness != null && freshness.class !== "lost";

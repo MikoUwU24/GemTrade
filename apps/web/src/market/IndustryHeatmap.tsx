@@ -1,6 +1,7 @@
 import type { Quote } from "@gemtrade/contracts";
 import { useMemo, useRef } from "react";
 import { HEATMAP_FULL_HEIGHT, HeatmapTile } from "./Heatmap";
+import { HeatmapGroups } from "./HeatmapGroups";
 import { industryTreemap, type SymbolMeta } from "./industry-treemap";
 import { useElementSize } from "./use-element-size";
 
@@ -18,15 +19,7 @@ export function IndustryHeatmap({ quotes, meta, priceScaleOf }: IndustryHeatmapP
   const layout = useMemo(() => industryTreemap({ quotes, meta, priceScaleOf, size }), [quotes, meta, priceScaleOf, size]);
   return (
     <div ref={container} className={`relative w-full ${HEATMAP_FULL_HEIGHT}`}>
-      {layout.groups.map((group) => (
-        <div
-          key={group.name}
-          className="absolute border border-background"
-          style={{ left: group.left, top: group.top, width: group.width, height: group.height }}
-        >
-          <span className="block truncate px-1 text-[11px] font-semibold text-muted-foreground">{group.name}</span>
-        </div>
-      ))}
+      <HeatmapGroups groups={layout.groups} />
       {layout.tiles.map((tile) => {
         const quote = bySymbol.get(tile.key);
         return quote ? <HeatmapTile key={tile.key} tile={tile} quote={quote} priceScale={priceScaleOf(tile.key)} /> : null;

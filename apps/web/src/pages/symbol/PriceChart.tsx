@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import type { ChartSurface, OverlayDrawing } from "../../chart/surface";
+import { useEffect, useRef } from "react";
+import type { OverlayDrawing } from "../../chart/surface";
 import { readChartPalette } from "../../chart/chart-palette";
-import { useChartSurfaceFactory } from "../../chart/surface-context";
+import { useChartSurface } from "../../chart/use-chart-surface";
 import { toHeikinAshi, type Candle, type IndicatorSeries } from "../../chart-data";
 import { MARKET_TIME_ZONE, type ChartType, type Drawing, type OrderSide, type TickTable } from "@gemtrade/contracts";
 import { useTheme } from "../../theme/theme-context";
@@ -12,24 +12,6 @@ import { useDrawingControls } from "./layout/use-drawing-controls";
 import type { LayoutUpdate } from "./layout/use-chart-layout";
 import type { CompareCandles } from "../../chart-data/compare";
 import { useCompareRendering } from "./use-compare-rendering";
-
-function useChartSurface(chartContainer: RefObject<HTMLElement | null>): ChartSurface | null {
-  const createSurface = useChartSurfaceFactory();
-  const [surface, setSurface] = useState<ChartSurface | null>(null);
-
-  useEffect(() => {
-    const container = chartContainer.current;
-    if (!container) return undefined;
-    const created = createSurface(container);
-    setSurface(created);
-    return () => {
-      created.dispose();
-      setSurface(null);
-    };
-  }, [chartContainer, createSurface]);
-
-  return surface;
-}
 
 interface PriceChartProperties {
   readonly candles: Candle[];
