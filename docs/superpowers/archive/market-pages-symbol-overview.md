@@ -50,7 +50,7 @@ Non-goals held: market cap, EPS and company profiles for international symbols (
 
 ## Tests and RED proofs
 
-Golden tests for RFS1–RFS6, DB tests for RFS7, RFS9 and the cache, `test_news_intl_tagging.py` for RFS8, `NewsDigest.test.tsx` for RFS10. Seen RED by mutation: cache read, close check, halted-symbol check, IEX scaling, longest alias first, digest fallback. E2E `apps/web/e2e/market-pages.spec.ts` (`test:e2e:market-pages`) goes from `/market` to the LSE board to `VOD.L`.
+Golden tests for RFS1–RFS6, DB tests for RFS7, RFS9 and the cache, `test_news_intl_tagging.py` for RFS8, `NewsDigest.test.tsx` for RFS10. Seen RED by mutation: cache read, close check, halted-symbol check, IEX scaling, longest alias first, digest fallback. E2E `apps/web/e2e/market-pages.spec.ts` (`test:e2e:market-pages`) goes from `/market` to the LSE board to `VOD.L`. It passes on the dev DB and on an empty migrated database, and runs in CI.
 
 ## Key gotchas
 
