@@ -2,12 +2,12 @@ import {
   leaderboardResponseSchema,
   type LeaderboardRange,
   type LeaderboardResponse,
-  type SeasonAccountKind,
+  type LeaderboardKind,
 } from "@gemtrade/contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useApi } from "../../api/context";
 
-export function useLeaderboard(range: LeaderboardRange, kind: SeasonAccountKind) {
+export function useLeaderboard(range: LeaderboardRange, kind: LeaderboardKind) {
   const api = useApi();
   return useQuery<LeaderboardResponse>({
     queryKey: ["leaderboard", range, kind],

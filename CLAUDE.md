@@ -54,6 +54,7 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - Market pages and symbol overview (S17; read `docs/superpowers/archive/market-pages-symbol-overview.md`): an existing dev DB needs migrations `20270620000001…05` and then `seed-international` again for `us`, `xetra`, `lse`, `paris`, `tse`, because sectors (heatmap groups, peers) come from the basket CSVs. International news sources are enabled; `news-fetch` reads all eight.
 - Overview responses are cached in Valkey (`mkt:ov:*`, `sym:ov:*`, 15 minutes, keyed by the latest bar): after changing a calculation or backfilling older data, delete those keys before judging the page.
 - Community blog (read `docs/superpowers/archive/community-blog.md`): an existing dev DB needs migration `20270701000001`. Any new public read of `blog_posts` must go through `publishedFilter` in `apps/api/src/blog/queries.ts`, or it shows removed posts and posts of deleted accounts.
+- Season markets (P9.3; read `docs/superpowers/archive/competition.md`): an existing dev DB needs migration `20270710000001`. Non-VN season accounts have one wallet and are valued by `season_nav`, not by `international_nav`; any new query over `kind = 'international'` accounts must decide on `purpose`.
 
 ## Working norms with this user
 

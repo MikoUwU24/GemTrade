@@ -75,7 +75,9 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   SEASON_ALREADY_JOINED: "Bạn đã tham gia mùa giải này rồi.",
   SEASON_REGISTRATION_CLOSED: "Mùa giải đã đóng đăng ký.",
   SEASON_NOT_RUNNING: "Mùa giải hiện không trong thời gian giao dịch.",
-  SEASON_LOCKED: "Không thể chỉnh sửa mùa giải đã bắt đầu hoặc đã kết thúc.",
+  SEASON_LOCKED:
+    "Không thể chỉnh sửa: mùa giải đã bắt đầu, đã kết thúc hoặc đã có người đăng ký (khóa sàn, loại tài khoản và vốn).",
+  SEASON_MARKET_MISMATCH: "Mã này không thuộc sàn hoặc đồng tiền của mùa giải.",
   RATE_LIMITED: "Bạn thao tác quá nhanh, vui lòng thử lại sau.",
   CONDITIONAL_LIMIT_REACHED: "Đã đạt tối đa 50 lệnh điều kiện đang chờ. Hủy bớt trước khi đặt thêm.",
   CONDITIONAL_ACCOUNT_KIND: "Tài khoản hoặc chiều lệnh này không hỗ trợ lệnh điều kiện.",

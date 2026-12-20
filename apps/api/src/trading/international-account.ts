@@ -116,20 +116,35 @@ export function positionMarket(symbol: string): InternationalMarket {
 }
 
 /**
- * A position's value in USD cents: the close is a quote-unit price (pence, tenths of a yen), so it
- * goes through the symbol's divisor rounding down, as the nightly NAV does (D3); `avgCost` is
- * already wallet minor units per share. Then FX to USD like a wallet of that currency.
+ * A position's value in minor units of its quote currency. The close is a quote-unit price (pence,
+ * tenths of a yen), so it goes through the symbol's divisor rounding down, as the nightly NAV does
+ * (D3); `avgCost` is already wallet minor units per share.
+ */
+export function positionValueMinor(position: {
+  readonly symbol: string;
+  readonly qty: number;
+  readonly close: number | null;
+  readonly avgCost: number;
+}): number {
+  return position.close === null
+    ? assertSafeInt(position.qty * position.avgCost, `posVal:${position.symbol}`)
+    : notionalMinorUnits({
+        quantity: position.qty,
+        price: position.close,
+        divisor: quoteUnitsOf(position.symbol).priceDivisor,
+        rounding: "down",
+      });
+}
+
+/**
+ * The value of `positionValueMinor` converted to USD cents like a wallet of that currency.
  */
 export function positionValueUsdCents(
   position: { readonly symbol: string; readonly qty: number; readonly close: number | null; readonly avgCost: number },
   input: { readonly rates: ReadonlyMap<keyof FxRates, string>; readonly accountId: string; readonly log: Pick<FastifyBaseLogger, "warn"> },
 ): number {
-  const units = quoteUnitsOf(position.symbol);
-  const valueMinor =
-    position.close === null
-      ? assertSafeInt(position.qty * position.avgCost, `posVal:${position.symbol}`)
-      : notionalMinorUnits({ quantity: position.qty, price: position.close, divisor: units.priceDivisor, rounding: "down" });
-  return walletValueUsdCents({ currency: units.currency, available: valueMinor, held: 0 }, input.rates, input);
+  const { currency } = quoteUnitsOf(position.symbol);
+  return walletValueUsdCents({ currency, available: positionValueMinor(position), held: 0 }, input.rates, input);
 }
 
 function positionsValueUsdCents(

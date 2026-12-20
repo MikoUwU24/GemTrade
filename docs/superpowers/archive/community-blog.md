@@ -1,6 +1,6 @@
 # Community Blog (merged spec + plan)
 
-**Status:** Built on `feat/community-blog` (from `main` `eceb4c6`), 2026-12-20, not merged yet. Extends `F-30` with posts, likes, comments, reports and moderation for users (`BR-155` rewritten, `BR-207…214` new). Verify names against `apps/api/src/blog/community/`, `packages/contracts/src/blog-community.ts`, `apps/worker/src/eod/purge-blog.ts` and `apps/web/src/pages/{blog,my-posts}/` before relying on them.
+**Status:** Built on `feat/community-blog` (from `main` `eceb4c6`), 2026-12-20; merged to `main` via PR #49 (merge `a85a9e7`). Extends `F-30` with posts, likes, comments, reports and moderation for users (`BR-155` rewritten, `BR-207…214` new). Verify names against `apps/api/src/blog/community/`, `packages/contracts/src/blog-community.ts`, `apps/worker/src/eod/purge-blog.ts` and `apps/web/src/pages/{blog,my-posts}/` before relying on them.
 
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-20-community-blog-design.md` (approved by the owner 2026-12-20)

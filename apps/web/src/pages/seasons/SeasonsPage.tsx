@@ -1,16 +1,16 @@
-import { SEASON_STATUSES, type Season, type SeasonStatus } from "@gemtrade/contracts";
+import { SEASON_MARKETS, SEASON_STATUSES, type Season, type SeasonStatus } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ChangeEvent } from "react";
 import { messageForError } from "../../auth/error-messages";
-import { formatNumber } from "../../lib/format-number";
+import { formatSeasonCash, SEASON_KIND_LABELS, seasonMarketLabel, type SeasonMarket } from "./season-display";
 import {
   formatIsoDateVn,
-  SEASON_KIND_LABELS,
   SEASON_STATUS_LABELS,
   useSeasons,
 } from "./use-seasons";
 
 type StatusFilter = "all" | SeasonStatus;
+type MarketFilter = "all" | SeasonMarket;
 
 const FILTER_OPTIONS: readonly { readonly value: StatusFilter; readonly label: string }[] = [
   { value: "all", label: "Tất cả" },
@@ -75,9 +75,13 @@ function SeasonCard({ season }: { readonly season: Season }) {
             <dt className="inline">Loại tài khoản: </dt>
             <dd className="inline font-medium text-foreground">{SEASON_KIND_LABELS[season.accountKind]}</dd>
           </div>
-          <div className="col-span-2">
+          <div>
+            <dt className="inline">Sàn: </dt>
+            <dd className="inline font-medium text-foreground">{seasonMarketLabel(season.market)}</dd>
+          </div>
+          <div>
             <dt className="inline">Vốn ban đầu: </dt>
-            <dd className="figures inline font-medium text-foreground">{`${formatNumber(season.initialCash)} đ`}</dd>
+            <dd className="figures inline font-medium text-foreground">{formatSeasonCash(season.initialCash, season.market)}</dd>
           </div>
         </dl>
       </div>
@@ -90,15 +94,75 @@ function SeasonCard({ season }: { readonly season: Season }) {
   );
 }
 
+function MarketFilterSelect({
+  value,
+  onSelect,
+}: {
+  readonly value: MarketFilter;
+  readonly onSelect: (next: MarketFilter) => void;
+}) {
+  const handleChange = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) => onSelect(event.target.value as MarketFilter),
+    [onSelect],
+  );
+  return (
+    <select
+      aria-label="Lọc sàn"
+      value={value}
+      onChange={handleChange}
+      className="rounded-md border bg-background px-2.5 py-1 text-xs"
+    >
+      <option value="all">Tất cả sàn</option>
+      {SEASON_MARKETS.map((market) => (
+        <option key={market} value={market}>
+          {seasonMarketLabel(market)}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function SeasonFilters({
+  status,
+  market,
+  onStatusChange,
+  onMarketChange,
+}: {
+  readonly status: StatusFilter;
+  readonly market: MarketFilter;
+  readonly onStatusChange: (next: StatusFilter) => void;
+  readonly onMarketChange: (next: MarketFilter) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <MarketFilterSelect value={market} onSelect={onMarketChange} />
+      <div role="group" aria-label="Lọc trạng thái mùa giải" className="flex flex-wrap gap-1.5">
+        {FILTER_OPTIONS.map((option) => (
+          <StatusFilterButton
+            key={option.value}
+            value={option.value}
+            label={option.label}
+            selected={status === option.value}
+            onSelect={onStatusChange}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SeasonsPage() {
   const [filter, setFilter] = useState<StatusFilter>("all");
+  const [market, setMarket] = useState<MarketFilter>("all");
   const seasonsQuery = useSeasons();
 
   const visibleSeasons = useMemo(() => {
     const items = seasonsQuery.data ?? [];
-    if (filter === "all") return items;
-    return items.filter((season) => season.status === filter);
-  }, [seasonsQuery.data, filter]);
+    return items.filter(
+      (season) =>
+        (filter === "all" || season.status === filter) && (market === "all" || season.market === market),
+    );
+  }, [seasonsQuery.data, filter, market]);
 
   return (
     <main className="mx-auto flex max-w-5xl flex-col gap-4 p-4">
@@ -109,17 +173,7 @@ export function SeasonsPage() {
             Đăng ký tham gia mùa giải giao dịch giấy và theo dõi bảng xếp hạng.
           </p>
         </div>
-        <div role="group" aria-label="Lọc trạng thái mùa giải" className="flex flex-wrap gap-1.5">
-          {FILTER_OPTIONS.map((option) => (
-            <StatusFilterButton
-              key={option.value}
-              value={option.value}
-              label={option.label}
-              selected={filter === option.value}
-              onSelect={setFilter}
-            />
-          ))}
-        </div>
+        <SeasonFilters status={filter} market={market} onStatusChange={setFilter} onMarketChange={setMarket} />
       </div>
 
       {seasonsQuery.isLoading && <p className="text-sm text-muted-foreground">Đang tải danh sách mùa giải…</p>}

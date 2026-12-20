@@ -6,11 +6,13 @@ import { useQuotesSnapshot } from "../../../market/use-quotes-snapshot";
 import { valuePosition } from "../../../trading/portfolio";
 import { useAccountDetail, useAccounts } from "../../../trading/use-trading";
 import { useScreenerApi } from "../../screener/use-screener";
+import { AllocationBarList, toAllocationSlices, type AllocationSlice } from "./AllocationBarList";
+import { SeasonAllocation } from "./SeasonAllocation";
 
-const PERCENT_SCALE = 100;
-const PERCENT_DECIMALS = 1;
 const OTHER_INDUSTRY = "Khác";
 const INDUSTRY_STALE_MS = 300_000;
+
+const formatVnd = (value: number): string => `${formatNumber(Math.round(value))} đ`;
 
 const INDUSTRY_QUERY: ScreenQuery = {
   conditions: [],
@@ -19,12 +21,6 @@ const INDUSTRY_QUERY: ScreenQuery = {
   limit: SCREEN_PAGE_MAX,
   offset: 0,
 };
-
-interface AllocationSlice {
-  readonly industry: string;
-  readonly value: number;
-  readonly sharePct: number;
-}
 
 function computeAllocationSlices(
   positions: readonly Position[],
@@ -38,7 +34,6 @@ function computeAllocationSlices(
   }
   const quoteBySymbol = new Map(quotes.map((quote) => [quote.sym, quote]));
   const totals = new Map<string, number>();
-  let grandTotal = 0;
 
   for (const position of positions) {
     const valuation = valuePosition({ position, quote: quoteBySymbol.get(position.symbol) });
@@ -46,40 +41,9 @@ function computeAllocationSlices(
     if (value <= 0) continue;
     const industry = industryBySymbol.get(position.symbol) ?? OTHER_INDUSTRY;
     totals.set(industry, (totals.get(industry) ?? 0) + value);
-    grandTotal += value;
   }
 
-  if (grandTotal <= 0) return [];
-  return [...totals.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([industry, value]) => ({
-      industry,
-      value,
-      sharePct: (value / grandTotal) * PERCENT_SCALE,
-    }));
-}
-
-function AllocationBarList({ slices }: { readonly slices: readonly AllocationSlice[] }) {
-  return (
-    <ul className="flex flex-col gap-2.5 text-xs">
-      {slices.map((slice) => (
-        <li key={slice.industry} className="flex flex-col gap-1">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate font-medium">{slice.industry}</span>
-            <span className="figures shrink-0 text-muted-foreground">
-              {slice.sharePct.toFixed(PERCENT_DECIMALS).replace(".", ",")}% ({formatNumber(Math.round(slice.value))} đ)
-            </span>
-          </div>
-          <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: `${Math.min(PERCENT_SCALE, slice.sharePct)}%` }}
-            />
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+  return toAllocationSlices(totals);
 }
 
 export function AllocationWidget({ accountId }: { readonly accountId?: string }) {
@@ -122,9 +86,10 @@ export function AllocationWidget({ accountId }: { readonly accountId?: string })
   if (targetAccount?.kind === "derivatives") {
     return <p className="text-xs text-muted-foreground">Phân bổ cổ phiếu chỉ áp dụng cho tài khoản cơ sở.</p>;
   }
+  if (targetAccount?.kind === "international") return <SeasonAllocation accountId={targetAccount.id} />;
   if (slices.length === 0) {
     return <p className="text-xs text-muted-foreground">Chưa có cổ phiếu trong danh mục.</p>;
   }
 
-  return <AllocationBarList slices={slices} />;
+  return <AllocationBarList slices={slices} formatValue={formatVnd} />;
 }

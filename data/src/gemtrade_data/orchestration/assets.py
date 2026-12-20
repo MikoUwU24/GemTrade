@@ -70,6 +70,7 @@ from gemtrade_data.jobs.portfolio_nav import compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RAW_CAPTURE_AFTER
 from gemtrade_data.jobs.screener_build import JOB_NAME as SCREENER_JOB_NAME
 from gemtrade_data.jobs.screener_build import build_screener
+from gemtrade_data.jobs.season_nav import run_market_seasons
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import seed_reference
 from gemtrade_data.jobs.us_daily import (
@@ -754,6 +755,48 @@ def international_portfolio_nav(context: AssetExecutionContext, gemtrade: Gemtra
     context.add_output_metadata(outcome_metadata(outcome, PORTFOLIO_NAV_METADATA_KEYS))
 
 
+def _snapshot_market_seasons(
+    context: AssetExecutionContext, gemtrade: Gemtrade, markets: tuple[str, ...]
+) -> None:
+    """One market's failure must not keep the others from being ranked; the asset still fails."""
+    now = gemtrade.now().astimezone(UTC)
+    metadata: dict[str, MetadataEntry] = {}
+    failures: list[str] = []
+    with gemtrade.connect() as conn:
+        for market in markets:
+            try:
+                outcome = run_market_seasons(conn, market=market, now=now, record=run_recorded)
+            except (Failure, ValueError) as exc:
+                failures.append(f"{market}: {exc}")
+                continue
+            metadata[f"status_{market}"] = to_metadata_value(outcome.status)
+            metadata[f"detail_{market}"] = to_metadata_value(outcome.detail)
+    if failures:
+        raise Failure(
+            description=f"season standings failed for {'; '.join(failures)}", metadata=metadata
+        )
+    context.add_output_metadata(metadata)
+
+
+# BR-199: each market's seasons are valued and ranked after its own close and its corporate actions.
+@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_us_corporate_actions])
+def us_season_standings(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """USD season NAV and standings for the New York session just closed."""
+    _snapshot_market_seasons(context, gemtrade, ("us",))
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_eu_corporate_actions])
+def eu_season_standings(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """EUR and GBP season NAV and standings for XETRA, LSE and Paris."""
+    _snapshot_market_seasons(context, gemtrade, EU_MARKETS)
+
+
+@asset(group_name=INTERNATIONAL_GROUP, deps=[trading_tse_corporate_actions])
+def tse_season_standings(context: AssetExecutionContext, gemtrade: Gemtrade) -> None:
+    """JPY season NAV and standings for the Tokyo session just closed."""
+    _snapshot_market_seasons(context, gemtrade, TSE_MARKETS)
+
+
 INTERNATIONAL_ASSETS = [
     trading_calendar_us,
     trading_calendar_international,
@@ -764,4 +807,7 @@ INTERNATIONAL_ASSETS = [
     trading_eu_corporate_actions,
     trading_tse_corporate_actions,
     international_portfolio_nav,
+    us_season_standings,
+    eu_season_standings,
+    tse_season_standings,
 ]

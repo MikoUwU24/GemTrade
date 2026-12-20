@@ -417,6 +417,7 @@ export {
   type PerformanceQuery,
   type PerformanceRange,
   type PerformanceResult,
+  type PerformanceSeason,
   type PerformanceSeriesPoint,
 } from "./performance.js";
 export {
@@ -493,7 +494,10 @@ export {
   seasonSchema,
   seasonStandingsResponseSchema,
   seasonStatus,
+  seasonCurrency,
   seasonStatusSchema,
+  seasonTimeZone,
+  LEADERBOARD_KINDS,
   seasonWriteSchema,
   standingRowSchema,
   TOP_PUBLIC_RANKS,
@@ -504,6 +508,7 @@ export {
   type AdminSeasonEntriesResponse,
   type AdminSeasonEntry,
   type DisqualifyRequest,
+  type LeaderboardKind,
   type LeaderboardQuery,
   type LeaderboardRange,
   type LeaderboardResponse,

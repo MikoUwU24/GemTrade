@@ -1,6 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { type OrderSide, type OrderType, type ProblemCode, seasonStatus, type SessionPhase } from "@gemtrade/contracts";
+import {
+  marketSchema,
+  type OrderSide,
+  type OrderType,
+  type ProblemCode,
+  quoteUnitsOf,
+  seasonCurrency,
+  seasonStatus,
+  type SessionPhase,
+  splitMarketSymbol,
+} from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   basePolicy,
@@ -111,6 +121,32 @@ export async function checkAccountCanTrade(
   return null;
 }
 
+/**
+ * BR-199: a season trades one market in one currency, so an LSE line quoted in USD or EUR
+ * (`CPG.L`) is refused too: the account has no wallet to pay for it.
+ */
+async function checkSeasonInstrument(
+  trx: Transaction<DB>,
+  input: { readonly account: LockedAccount; readonly symbol: string },
+): Promise<PlaceBaseOrderFailure | null> {
+  const { account, symbol } = input;
+  if (account.seasonId === null) return null;
+  const season = await trx
+    .selectFrom("seasons")
+    .select("market")
+    .where("id", "=", account.seasonId)
+    .executeTakeFirstOrThrow();
+  const seasonMarket = marketSchema.parse(season.market);
+  const currency = seasonCurrency(seasonMarket);
+  if (splitMarketSymbol(symbol).market === seasonMarket && quoteUnitsOf(symbol).currency === currency) return null;
+  return {
+    ok: false,
+    status: HTTP_UNPROCESSABLE,
+    code: "SEASON_MARKET_MISMATCH",
+    detail: `${symbol} cannot be traded in this season: it accepts only ${seasonMarket} symbols quoted in ${currency}.`,
+  };
+}
+
 async function postHoldJournal(
   trx: Transaction<DB>,
   input: {
@@ -207,6 +243,8 @@ export async function placeInternationalOrderInTx(
   const accountIssue = await checkAccountCanTrade(trx, { account, tradingDate });
   if (accountIssue !== null) return accountIssue;
   const { instrument, phase, limits, rules } = context;
+  const seasonIssue = await checkSeasonInstrument(trx, { account, symbol: instrument.symbol });
+  if (seasonIssue !== null) return seasonIssue;
   const policy = context.policy ?? internationalPolicy;
   // Read strictly the instrument's wallet currency (USD); never pool EUR/GBP/JPY (RF12).
   const balances = await readBalances(trx, {

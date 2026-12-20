@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { problemCodeSchema } from "./market.js";
 import {
   disqualifyRequestSchema,
+  LEADERBOARD_KINDS,
   LEADERBOARD_RANGES,
   leaderboardQuerySchema,
   leaderboardResponseSchema,
@@ -13,9 +14,11 @@ import {
   SEASON_MIN_FILLS,
   SEASON_MIN_SYMBOLS,
   SEASON_STATUSES,
+  seasonCurrency,
   seasonSchema,
   seasonStandingsResponseSchema,
   seasonStatus,
+  seasonTimeZone,
   seasonWriteSchema,
   standingRowSchema,
   TOP_PUBLIC_RANKS,
@@ -37,8 +40,9 @@ const TOP_PUBLIC_RANKS_EXPECTED = 10;
 
 describe("season constants", () => {
   it("exports canonical enum values and BR-95 thresholds", () => {
-    expect(SEASON_MARKETS).toEqual(["vn"]);
-    expect(SEASON_ACCOUNT_KINDS).toEqual(["base", "derivatives"]);
+    expect(SEASON_MARKETS).toEqual(["vn", "us", "xetra", "lse", "paris", "tse"]);
+    expect(SEASON_ACCOUNT_KINDS).toEqual(["base", "derivatives", "international"]);
+    expect(LEADERBOARD_KINDS).toEqual(["base", "derivatives"]);
     expect(SEASON_STATUSES).toEqual(["upcoming", "running", "finished", "cancelled"]);
     expect(SEASON_ENTRY_STATUSES).toEqual(["active", "disqualified"]);
     expect(LEADERBOARD_RANGES).toEqual(["1m", "3m"]);
@@ -77,6 +81,19 @@ describe("seasonStatus", () => {
   });
 });
 
+describe("season market facts (BR-199)", () => {
+  it("reads the currency and time zone of the season market", () => {
+    expect(seasonTimeZone("tse")).toBe("Asia/Tokyo");
+    expect(seasonCurrency("lse")).toBe("GBP");
+    expect(seasonTimeZone("vn")).toBe("Asia/Ho_Chi_Minh");
+    expect(seasonCurrency("vn")).toBe("VND");
+  });
+
+  it("keeps international accounts out of the permanent leaderboard (BR-96)", () => {
+    expect(leaderboardQuerySchema.safeParse({ kind: "international" }).success).toBe(false);
+  });
+});
+
 describe("seasonWriteSchema", () => {
   const validPayload = {
     name: "  Mùa 1 - VN30  ",
@@ -86,9 +103,25 @@ describe("seasonWriteSchema", () => {
     initialCash: INITIAL_CASH,
   };
 
+  it("defaults to the VN market so payloads written before BR-199 stay valid", () => {
+    expect(seasonWriteSchema.parse(validPayload).market).toBe("vn");
+  });
+
+  it.each([
+    ["us", "base", false],
+    ["tse", "derivatives", false],
+    ["vn", "international", false],
+    ["tse", "international", true],
+    ["lse", "international", true],
+    ["vn", "derivatives", true],
+  ] as const)("market %s with %s accounts is valid: %s (BR-199)", (market, accountKind, valid) => {
+    expect(seasonWriteSchema.safeParse({ ...validPayload, market, accountKind }).success).toBe(valid);
+  });
+
   it("accepts endsOn > startsOn, trims name, and defaults rules to {}", () => {
     const parsed = seasonWriteSchema.parse(validPayload);
     expect(parsed).toEqual({
+      market: "vn",
       name: "Mùa 1 - VN30",
       startsOn: START_DATE,
       endsOn: END_DATE,

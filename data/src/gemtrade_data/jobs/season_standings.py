@@ -1,4 +1,4 @@
-"""Nightly season standings snapshot with BR-93 eligibility and drawdown tie-breaks (F-18, P7.4)."""
+"""Season standings per market with BR-93 eligibility and drawdown tie-breaks (F-18, BR-199)."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ ONE = Decimal("1")
 _ACTIVE_SEASONS_SQL = """
 SELECT s.id::text, s.starts_on, s.ends_on
 FROM public.seasons s
-WHERE s.market = 'vn'
+WHERE s.market = %s
   AND s.cancelled_at IS NULL
   AND s.starts_on <= %s
   AND (
@@ -60,7 +60,7 @@ SELECT o.account_id::text,
        COUNT(DISTINCT o.symbol)::int AS symbol_count
 FROM public.fills f
 JOIN public.orders o ON o.id = f.order_id
-JOIN public.instruments i ON i.symbol = o.symbol AND i.market = 'vn'
+JOIN public.instruments i ON i.symbol = o.symbol AND i.market = %s
 WHERE o.account_id = ANY(%s::uuid[])
   AND o.trading_date >= %s
   AND o.trading_date <= %s
@@ -134,9 +134,11 @@ class _StandingRow:
 
 
 def _load_target_seasons(
-    conn: psycopg.Connection, trading_date: datetime.date
+    conn: psycopg.Connection, trading_date: datetime.date, market: str
 ) -> list[_SeasonWindow]:
-    rows = conn.execute(_ACTIVE_SEASONS_SQL, (trading_date, trading_date, trading_date)).fetchall()
+    rows = conn.execute(
+        _ACTIVE_SEASONS_SQL, (market, trading_date, trading_date, trading_date)
+    ).fetchall()
     return [
         _SeasonWindow(season_id=str(season_id), starts_on=starts_on, ends_on=ends_on)
         for season_id, starts_on, ends_on in rows
@@ -176,12 +178,13 @@ def _load_nav_series(
 def _load_fill_stats(
     conn: psycopg.Connection,
     account_ids: list[str],
-    starts_on: datetime.date,
-    cutoff_date: datetime.date,
+    *,
+    market: str,
+    window: tuple[datetime.date, datetime.date],
 ) -> dict[str, tuple[int, int]]:
     if not account_ids:
         return {}
-    rows = conn.execute(_FILL_STATS_SQL, (account_ids, starts_on, cutoff_date)).fetchall()
+    rows = conn.execute(_FILL_STATS_SQL, (market, account_ids, *window)).fetchall()
     return {
         str(account_id): (int(fill_count), int(symbol_count))
         for account_id, fill_count, symbol_count in rows
@@ -272,11 +275,13 @@ def _upsert_standings(conn: psycopg.Connection, rows: list[_StandingRow]) -> Non
         )
 
 
-def compute_season_standings(conn: psycopg.Connection, trading_date: datetime.date) -> JobOutcome:
-    """Compute and upsert daily standings for running and newly finished seasons (BR-93)."""
+def compute_season_standings(
+    conn: psycopg.Connection, trading_date: datetime.date, *, market: str = "vn"
+) -> JobOutcome:
+    """Upsert the standings of one market's running and newly finished seasons (BR-93, BR-199)."""
     if conn.info.transaction_status == TransactionStatus.IDLE:
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-    seasons = _load_target_seasons(conn, trading_date)
+    seasons = _load_target_seasons(conn, trading_date, market)
     if not seasons:
         return JobOutcome(
             rows=0, status="success", detail={"seasons": 0, "entries": 0, "ranked": 0}
@@ -292,7 +297,9 @@ def compute_season_standings(conn: psycopg.Connection, trading_date: datetime.da
         cutoff_date = min(trading_date, season.ends_on)
         account_ids = [entry.account_id for entry in entries]
         nav_by_account = _load_nav_series(conn, account_ids, season.starts_on, cutoff_date)
-        fills_by_account = _load_fill_stats(conn, account_ids, season.starts_on, cutoff_date)
+        fills_by_account = _load_fill_stats(
+            conn, account_ids, market=market, window=(season.starts_on, cutoff_date)
+        )
 
         drafts: list[_StandingDraft] = []
         for entry in entries:

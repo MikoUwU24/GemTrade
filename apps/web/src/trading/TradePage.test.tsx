@@ -233,6 +233,7 @@ function makeSeasonEntry(input: {
     disqualifiedReason: input.status === "disqualified" ? "Vi phạm" : null,
     createdAt: SAMPLE_CREATED_AT,
     name: input.name,
+    market: "vn",
     startsOn: "2030-01-01",
     endsOn: "2030-01-31",
     accountKind: "base" as const,

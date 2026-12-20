@@ -4,6 +4,7 @@ import type {
   FxOrder,
   FxRatesResponse,
   InternationalAccountDetail,
+  MeSeasonSummary,
   Order,
   QuoteWithFreshness,
   TradingInfo,
@@ -484,5 +485,93 @@ describe("TradePage US degraded state refreshes by itself (D2)", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+const TSE_SEASON_ACCOUNT_ID = "88888888-8888-4888-8888-888888888888";
+const TSE_SEASON_ID = "77777777-7777-4777-8777-777777777777";
+const TSE_SEASON_NAV_YEN = 15_250_000;
+
+const TSE_SEASON_SUMMARY: AccountSummary = {
+  ...INTL_SUMMARY,
+  id: TSE_SEASON_ACCOUNT_ID,
+  purpose: "competition",
+  seasonId: TSE_SEASON_ID,
+  initialCash: 15_000_000,
+};
+
+const TSE_SEASON_ENTRY: MeSeasonSummary = {
+  seasonId: TSE_SEASON_ID,
+  accountId: TSE_SEASON_ACCOUNT_ID,
+  status: "active",
+  disqualifiedReason: null,
+  createdAt: CREATED_AT,
+  name: "Giải Tokyo",
+  market: "tse",
+  startsOn: "2030-05-01",
+  endsOn: "2030-05-31",
+  accountKind: "international",
+  seasonStatus: "running",
+};
+
+const TSE_ORDER: Order = {
+  ...NY_ORDER,
+  accountId: TSE_SEASON_ACCOUNT_ID,
+  symbol: "7203.T",
+  requestedSymbol: "7203.T",
+  placedAt: "2030-05-06T01:30:00.000Z", // 10:30:00 in Tokyo
+};
+
+function renderTseSeason(initialSymbol: string) {
+  return renderTradePageIntl(
+    [
+      route("GET", "/accounts", () => ({ accounts: [BASE_SUMMARY, INTL_SUMMARY, TSE_SEASON_SUMMARY] })),
+      route("GET", "/me/seasons", () => ({ entries: [TSE_SEASON_ENTRY] })),
+      route("GET", `/accounts/${INTL_ID}`, () => INTL_DETAIL),
+      route("GET", `/accounts/${TSE_SEASON_ACCOUNT_ID}`, () => ({
+        ...INTL_DETAIL,
+        id: TSE_SEASON_ACCOUNT_ID,
+        wallets: [{ currency: "JPY", available: 15_000_000, held: 0 }],
+        navUsdCents: null,
+        season: { market: "tse", currency: "JPY", navMinor: TSE_SEASON_NAV_YEN },
+      })),
+      route("GET", `/accounts/${TSE_SEASON_ACCOUNT_ID}/orders`, () => ({ orders: [TSE_ORDER] })),
+      route("GET", FX_ORDERS_ROUTE, () => ({ orders: [] as FxOrder[] })),
+      route("GET", "/instruments/7203.T/trading-info", () => TOYOTA_INFO),
+      route("GET", "/quotes?symbols=7203.T", () => ({ quotes: [], session: "CONT" })),
+    ],
+    initialSymbol,
+  );
+}
+
+async function selectTseSeason() {
+  const option = await screen.findByRole("option", { name: "Thi đấu: Giải Tokyo" });
+  fireEvent.change(option.closest("select")!, { target: { value: TSE_SEASON_ACCOUNT_ID } });
+}
+
+describe("TradePage season account of one market (BR-199)", () => {
+  it("shows one wallet and the yen NAV, opens on a Tokyo symbol, and offers no exchange or reset", async () => {
+    renderTseSeason("AAPL.US");
+    expect(await screen.findByRole("button", { name: "Đổi tiền" })).toBeTruthy();
+    await selectTseSeason();
+
+    expect(await screen.findByLabelText("Giá (¥)")).toBeTruthy();
+    expect(screen.getByText(moneyText(TSE_SEASON_NAV_YEN, "JPY"))).toBeTruthy();
+    expect(screen.queryByText("EUR")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Đổi tiền" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Đặt lại tài khoản" })).toBeNull();
+    expect(await screen.findByText("10:30:00")).toBeTruthy();
+  });
+
+  it("locks the ticket on a symbol of another market and says why", async () => {
+    renderTseSeason("AAPL.US");
+    await selectTseSeason();
+    expect(await screen.findByRole("button", { name: "Đặt lệnh" })).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Mã CK"), { target: { value: "AAPL.US" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tìm" }));
+
+    expect(await screen.findByText(/AAPL\.US không thuộc mùa giải này\. Chỉ giao dịch mã Nhật \(TSE\) bằng JPY/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Đặt lệnh" })).toBeNull();
   });
 });

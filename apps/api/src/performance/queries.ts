@@ -1,5 +1,7 @@
 import {
   INTERNATIONAL_BENCHMARK_SYMBOL,
+  INTERNATIONAL_MARKETS,
+  type InternationalMarket,
   RISK_FREE_RATE_ANNUAL,
   type BenchmarkSymbol,
   type PerformanceAccount,
@@ -8,6 +10,7 @@ import {
   type PerformanceQuery,
   type PerformanceRange,
   type PerformanceResult,
+  type PerformanceSeason,
   type PerformanceSeriesPoint,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -21,6 +24,7 @@ import type { FastifyBaseLogger } from "fastify";
 import { type Kysely, sql } from "kysely";
 
 import { alignToUsSessions, buildInternationalExtras, isInternationalScope } from "./international.js";
+import { buildSeasonExtras, fetchSeasonBenchmark, findSeasonMarket } from "./season.js";
 
 const PG_UNDEFINED_TABLE_CODE = "42P01";
 const DEFAULT_CURRENCY = "VND";
@@ -335,7 +339,28 @@ interface PerformanceScope {
   readonly currency: string;
   readonly points: readonly NavPoint[];
   readonly aligned: ReturnType<typeof alignToUsSessions> | null;
-  readonly extras: { readonly international?: PerformanceInternational };
+  readonly extras: { readonly international?: PerformanceInternational; readonly season?: PerformanceSeason };
+}
+
+async function loadSeasonScope(
+  db: Kysely<DB>,
+  input: { readonly userId: string; readonly accountId: string; readonly query: PerformanceQuery; readonly market: InternationalMarket },
+): Promise<PerformanceScope> {
+  const { userId, accountId, query, market } = input;
+  const { points } = await fetchUserNavSeries(db, userId, { account: query.account, accountId });
+  const first = points[0];
+  const last = points.at(LAST_INDEX);
+  const benchmark =
+    first === undefined || last === undefined
+      ? []
+      : await fetchSeasonBenchmark(db, { market, from: first.date, to: last.date });
+  return {
+    international: true,
+    currency: INTERNATIONAL_MARKETS[market].currency,
+    points,
+    aligned: { points: [...points], benchmark: [...benchmark] },
+    extras: { season: await buildSeasonExtras(db, { market, accountId, points }) },
+  };
 }
 
 async function loadScope(
@@ -344,6 +369,10 @@ async function loadScope(
   query: PerformanceQuery,
 ): Promise<PerformanceScope> {
   const { db, log } = deps;
+  const seasonMarket = await findSeasonMarket(db, { userId, accountId: query.accountId });
+  if (seasonMarket !== null && query.accountId !== undefined) {
+    return loadSeasonScope(db, { userId, accountId: query.accountId, query, market: seasonMarket });
+  }
   const international = await isInternationalScope(db, userId, query);
   const { currency: storedCurrency, points: rawPoints } = await fetchUserNavSeries(db, userId, {
     account: query.account,

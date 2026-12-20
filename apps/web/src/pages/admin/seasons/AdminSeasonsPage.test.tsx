@@ -202,11 +202,44 @@ describe("AdminSeasonsPage — create season", () => {
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith("POST", ADMIN_SEASONS_PATH, {
         body: {
+          market: "vn",
           name: "Giải Mùa Đông",
           startsOn: "2030-01-31",
           endsOn: "2030-02-28",
           accountKind: "derivatives",
           initialCash: CREATED_INITIAL_CASH,
+          rules: {},
+        },
+      }),
+    );
+  });
+});
+
+describe("AdminSeasonsPage — season of another market (BR-199)", () => {
+  it("hides the account kind, switches the currency and sends minor units", async () => {
+    const { send } = renderApp(
+      ADMIN_SEASONS_PATH,
+      adminRoutes([route("POST", ADMIN_SEASONS_PATH, () => UPCOMING_SEASON)]),
+    );
+    fireEvent.change(await screen.findByLabelText("Sàn"), { target: { value: "lse" } });
+    expect(screen.queryByLabelText("Loại tài khoản")).toBeNull();
+    const cash = screen.getByLabelText("Vốn ban đầu (GBP)") as HTMLInputElement;
+    expect(cash.value).toBe("100.000");
+
+    fireEvent.change(cash, { target: { value: "50.000,50" } });
+    fireEvent.change(screen.getByLabelText("Tên mùa giải"), { target: { value: "Giải London" } });
+    fireEvent.change(screen.getByLabelText("Ngày bắt đầu"), { target: { value: "2030-06-01" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tạo mùa giải" }));
+
+    await waitFor(() =>
+      expect(send).toHaveBeenCalledWith("POST", ADMIN_SEASONS_PATH, {
+        body: {
+          market: "lse",
+          name: "Giải London",
+          startsOn: "2030-06-01",
+          endsOn: "2030-07-01",
+          accountKind: "international",
+          initialCash: 5_000_050,
           rules: {},
         },
       }),
@@ -254,6 +287,7 @@ describe("AdminSeasonsPage — edit upcoming", () => {
     await waitFor(() =>
       expect(send).toHaveBeenCalledWith("PUT", `${ADMIN_SEASONS_PATH}/${SEASON_UPCOMING_ID}`, {
         body: {
+          market: "vn",
           name: "Giải Mùa Thu Sửa",
           startsOn: UPCOMING_SEASON.startsOn,
           endsOn: UPCOMING_SEASON.endsOn,

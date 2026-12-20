@@ -71,6 +71,7 @@ async function enterWithStanding(input: { readonly seasonId: string; readonly us
       userId: input.userId,
       seasonId: input.seasonId,
       kind: "base",
+      market: "vn",
       initialCash: INITIAL_CASH,
       now: NOW,
     }),

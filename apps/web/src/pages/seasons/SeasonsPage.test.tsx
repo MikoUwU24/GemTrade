@@ -132,6 +132,45 @@ describe("SeasonsPage (/seasons)", () => {
   });
 });
 
+const LSE_SEASON: Season = {
+  ...UPCOMING_SEASON,
+  id: "10000000-0000-4000-8000-000000000004",
+  name: "Giải London",
+  market: "lse",
+  accountKind: "international",
+  initialCash: 10_000_000,
+};
+
+describe("Seasons of other markets (BR-199)", () => {
+  it("combines the market filter with the status filter and shows the capital in the season currency", async () => {
+    renderApp("/seasons", [
+      route("GET", "/seasons", () => ({ seasons: [UPCOMING_SEASON, RUNNING_SEASON, LSE_SEASON] })),
+      ...baseRoutes(),
+    ]);
+    const card = (await screen.findByText(LSE_SEASON.name)).closest("article")!;
+    expect(within(card).getByText("Anh (LSE)")).toBeTruthy();
+    expect(within(card).getByText(/100\.000,00\s£/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Lọc sàn"), { target: { value: "lse" } });
+    expect(screen.queryByText(UPCOMING_NAME)).toBeNull();
+    expect(screen.getByText(LSE_SEASON.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Đang diễn ra" }));
+    expect(screen.queryByText(LSE_SEASON.name)).toBeNull();
+  });
+
+  it("explains the scope, the excluded lines and the update time on the season page", async () => {
+    renderApp(
+      `/seasons/${LSE_SEASON.id}`,
+      baseRoutes([
+        route("GET", `/seasons/${LSE_SEASON.id}`, () => LSE_SEASON),
+        emptyStandingsRoute(LSE_SEASON.id),
+      ]),
+    );
+    expect(await screen.findByText(/Chỉ giao dịch mã Anh \(LSE\) bằng GBP.*Europe\/London.*CPG\.L, IHG\.L và MTLN\.L/)).toBeTruthy();
+    expect(screen.getByText(/khoảng 00:30 \(giờ VN\)/)).toBeTruthy();
+  });
+});
+
 const JOINED_ENTRY: MeSeasonSummary = {
   seasonId: SEASON_UPCOMING_ID,
   accountId: ACCOUNT_COMP_ID,
@@ -139,6 +178,7 @@ const JOINED_ENTRY: MeSeasonSummary = {
   disqualifiedReason: null,
   createdAt: "2030-05-15T00:00:00.000Z",
   name: UPCOMING_NAME,
+  market: "vn",
   startsOn: UPCOMING_SEASON.startsOn,
   endsOn: UPCOMING_SEASON.endsOn,
   accountKind: UPCOMING_SEASON.accountKind,

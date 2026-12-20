@@ -3,6 +3,8 @@ import {
   type AccountDetail,
   type AccountSummary,
   type DashboardLayout,
+  type InternationalAccountDetail,
+  type MeSeasonSummary,
   type PerformanceResult,
 } from "@gemtrade/contracts";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -307,6 +309,7 @@ function competitionDashboardRoutes() {
           disqualifiedReason: null,
           createdAt: "2026-12-01T00:00:00.000Z",
           name: "Giải Mùa Đông",
+          market: "vn",
           startsOn: "2026-12-01",
           endsOn: "2026-12-31",
           accountKind: "base",
@@ -402,5 +405,104 @@ describe("DashboardPage — international performance (BR-198)", () => {
       expect(drawn.some((data) => (data[1] as { value: number }).value === INTL_PORTFOLIO_DAY2)).toBe(true);
       expect(drawn.some((data) => (data[1] as { value: number }).value === INTL_BENCHMARK_DAY2)).toBe(true);
     });
+  });
+});
+
+const LSE_ACCOUNT_ID = "66666666-6666-4666-8666-666666666666";
+const LSE_SEASON_ID = "77777777-7777-4777-8777-777777777777";
+const LSE_SEASON_NAME = "Giải London";
+const LSE_PERFORMANCE_PATH = `/performance?account=base&range=1m&benchmark=VNINDEX&accountId=${LSE_ACCOUNT_ID}`;
+
+const LSE_DETAIL: InternationalAccountDetail = {
+  kind: "international",
+  id: LSE_ACCOUNT_ID,
+  status: "active",
+  periodNo: 1,
+  initialCash: 1_000_000,
+  wallets: [{ currency: "GBP", available: 600_000, held: 100_000 }],
+  navUsdCents: null,
+  season: { market: "lse", currency: "GBP", navMinor: 1_050_000 },
+  positions: [
+    {
+      symbol: "VOD.L",
+      kind: "stock",
+      instrumentStatus: "listed",
+      available: 1000,
+      held: 0,
+      pending: 0,
+      pendingLots: [],
+      avgCost: 300,
+      lastClose: 35_000,
+      lastTradingDate: null,
+    },
+  ],
+  marketStatus: "open",
+  marketStatuses: { us: "open", xetra: "open", lse: "open", paris: "open", tse: "open" },
+};
+
+function lseSeasonRoutes() {
+  const account: AccountSummary = {
+    ...SAMPLE_ACCOUNTS[0]!,
+    id: LSE_ACCOUNT_ID,
+    kind: "international",
+    purpose: "competition",
+    seasonId: LSE_SEASON_ID,
+  };
+  const entry: MeSeasonSummary = {
+    seasonId: LSE_SEASON_ID,
+    accountId: LSE_ACCOUNT_ID,
+    status: "active",
+    disqualifiedReason: null,
+    createdAt: "2026-12-01T00:00:00.000Z",
+    name: LSE_SEASON_NAME,
+    market: "lse",
+    startsOn: "2026-12-01",
+    endsOn: "2026-12-31",
+    accountKind: "international",
+    seasonStatus: "running",
+  };
+  const performance: PerformanceResult = {
+    ...INTL_PERFORMANCE,
+    currency: "GBP",
+    international: undefined,
+    season: {
+      market: "lse",
+      currency: "GBP",
+      benchmarkSymbol: "FTSE.L",
+      navMinor: 1_050_000,
+      dailyPnlMinor: 12_345,
+      cashMinor: 700_000,
+      positionsMinor: 350_000,
+    },
+  };
+  return [
+    route("GET", ACCOUNTS_PATH, () => ({ accounts: [SAMPLE_ACCOUNTS[0]!, account] })),
+    route("GET", "/me/seasons", () => ({ entries: [entry] })),
+    route("GET", `/accounts/${LSE_ACCOUNT_ID}`, () => LSE_DETAIL),
+    route("GET", "/quotes?symbols=VOD.L", () => ({ session: "CONT", quotes: [] })),
+    route("GET", LSE_PERFORMANCE_PATH, () => performance),
+    ...dashboardRoutes(),
+  ];
+}
+
+describe("DashboardPage — season account of another market (BR-199)", () => {
+  it("values the overview, allocation and performance in the season currency", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as never);
+    renderApp(DASHBOARD_PATH, lseSeasonRoutes());
+    expect(await screen.findByRole("option", { name: `Thi đấu: ${LSE_SEASON_NAME}` })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Tài khoản"), { target: { value: LSE_ACCOUNT_ID } });
+
+    const overview = screen.getByRole("region", { name: "Tổng quan tài khoản" });
+    expect(await within(overview).findByText(/10\.500,00\s£/)).toBeTruthy();
+    expect(within(overview).getByText(/\+500,00\s£ \(\+5,00%\)/)).toBeTruthy();
+
+    const allocation = screen.getByRole("region", { name: "Phân bổ ngành" });
+    expect(await within(allocation).findByText(/66,7% \(7\.000,00\s£\)/)).toBeTruthy();
+    expect(within(allocation).getByText(/33,3% \(3\.500,00\s£\)/)).toBeTruthy();
+
+    const performance = screen.getByRole("region", { name: "Hiệu suất đầu tư" });
+    expect(await within(performance).findByText("FTSE 100")).toBeTruthy();
+    expect(within(performance).getByText(/\+123,45\s£/)).toBeTruthy();
+    expect(within(performance).queryByLabelText("Chỉ số so sánh")).toBeNull();
   });
 });

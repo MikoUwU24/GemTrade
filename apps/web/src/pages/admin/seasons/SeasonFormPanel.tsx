@@ -1,12 +1,20 @@
-import { SEASON_ACCOUNT_KINDS, type Season, type SeasonAccountKind, type SeasonWrite } from "@gemtrade/contracts";
+import {
+  LEADERBOARD_KINDS,
+  SEASON_MARKETS,
+  seasonCurrency,
+  type Season,
+  type SeasonAccountKind,
+  type SeasonWrite,
+} from "@gemtrade/contracts";
 import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { messageForError } from "../../../auth/error-messages";
-import { SEASON_KIND_LABELS } from "../../seasons/use-seasons";
+import { SEASON_KIND_LABELS, seasonMarketLabel, type SeasonMarket } from "../../seasons/season-display";
 import {
   applyAccountKindChange,
+  applyMarketChange,
   applyStartsOnChange,
   createDefaultSeasonForm,
   parseSeasonFormPayload,
@@ -16,6 +24,9 @@ import {
 
 const SELECT_CLASS =
   "h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm shadow-xs focus-visible:border-ring focus-visible:outline-none";
+
+/** A non-VN season always uses the international account, so only VN offers a choice. */
+const VN_ACCOUNT_KINDS = LEADERBOARD_KINDS;
 
 interface SeasonFormPanelProperties {
   readonly editingSeason: Season | null;
@@ -51,7 +62,7 @@ interface FormFieldsProperties {
   readonly setForm: React.Dispatch<React.SetStateAction<SeasonFormState>>;
 }
 
-function SeasonDateAndKindFields({ form, setForm }: FormFieldsProperties) {
+function SeasonDateFields({ form, setForm }: FormFieldsProperties) {
   const handleStartsOn = useCallback(
     (event: ChangeEvent<HTMLInputElement>) =>
       setForm((current) => applyStartsOnChange(current, event.target.value)),
@@ -62,14 +73,9 @@ function SeasonDateAndKindFields({ form, setForm }: FormFieldsProperties) {
       setForm((current) => ({ ...current, endsOn: event.target.value, endsOnEdited: true })),
     [setForm],
   );
-  const handleAccountKind = useCallback(
-    (event: ChangeEvent<HTMLSelectElement>) =>
-      setForm((current) => applyAccountKindChange(current, event.target.value as SeasonAccountKind)),
-    [setForm],
-  );
 
   return (
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1">
         <Label htmlFor="admin-season-starts-on">Ngày bắt đầu</Label>
         <Input id="admin-season-starts-on" type="date" value={form.startsOn} onChange={handleStartsOn} />
@@ -78,21 +84,50 @@ function SeasonDateAndKindFields({ form, setForm }: FormFieldsProperties) {
         <Label htmlFor="admin-season-ends-on">Ngày kết thúc</Label>
         <Input id="admin-season-ends-on" type="date" value={form.endsOn} onChange={handleEndsOn} />
       </div>
+    </div>
+  );
+}
+
+function SeasonMarketAndKindFields({ form, setForm }: FormFieldsProperties) {
+  const handleMarket = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) =>
+      setForm((current) => applyMarketChange(current, event.target.value as SeasonMarket)),
+    [setForm],
+  );
+  const handleAccountKind = useCallback(
+    (event: ChangeEvent<HTMLSelectElement>) =>
+      setForm((current) => applyAccountKindChange(current, event.target.value as SeasonAccountKind)),
+    [setForm],
+  );
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1">
-        <Label htmlFor="admin-season-account-kind">Loại tài khoản</Label>
-        <select
-          id="admin-season-account-kind"
-          value={form.accountKind}
-          onChange={handleAccountKind}
-          className={SELECT_CLASS}
-        >
-          {SEASON_ACCOUNT_KINDS.map((kind) => (
-            <option key={kind} value={kind}>
-              {SEASON_KIND_LABELS[kind]}
+        <Label htmlFor="admin-season-market">Sàn</Label>
+        <select id="admin-season-market" value={form.market} onChange={handleMarket} className={SELECT_CLASS}>
+          {SEASON_MARKETS.map((market) => (
+            <option key={market} value={market}>
+              {seasonMarketLabel(market)}
             </option>
           ))}
         </select>
       </div>
+      {form.market === "vn" && (
+        <div className="space-y-1">
+          <Label htmlFor="admin-season-account-kind">Loại tài khoản</Label>
+          <select
+            id="admin-season-account-kind"
+            value={form.accountKind}
+            onChange={handleAccountKind}
+            className={SELECT_CLASS}
+          >
+            {VN_ACCOUNT_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {SEASON_KIND_LABELS[kind]}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
     </div>
   );
 }
@@ -121,16 +156,17 @@ function SeasonPrimaryFields({ form, setForm }: FormFieldsProperties) {
           <Input id="admin-season-name" value={form.name} onChange={handleName} placeholder="VD: Giải Mùa Hè 2030" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="admin-season-initial-cash">Vốn ban đầu (đ)</Label>
+          <Label htmlFor="admin-season-initial-cash">Vốn ban đầu ({form.market === "vn" ? "đ" : seasonCurrency(form.market)})</Label>
           <Input
             id="admin-season-initial-cash"
-            inputMode="numeric"
+            inputMode="decimal"
             value={form.initialCashText}
             onChange={handleInitialCash}
           />
         </div>
       </div>
-      <SeasonDateAndKindFields form={form} setForm={setForm} />
+      <SeasonMarketAndKindFields form={form} setForm={setForm} />
+      <SeasonDateFields form={form} setForm={setForm} />
       <div className="space-y-1">
         <Label htmlFor="admin-season-rules">Thể lệ (JSON, tùy chọn)</Label>
         <textarea

@@ -170,7 +170,7 @@ Per-task counts from the execution ledger (Task 23 owns the final totals):
 - **Basket edits need a restart.** `us-ingestor` reads `US_UNIVERSE` and `US_REALTIME` once at start; only the held-symbol set is re-read each delayed cycle. Restart `us-ingestor` after `seed-international`.
 - **After-hours IEX trades still update `quote:{sym}`.** Bars are filtered to the regular session; trades and quotes are not.
 - **SEC fee is 0** until the owner adds a future-dated `US_FEES` row; **no withholding tax** on dividends.
-- **P9.2 (XETRA, LSE, Paris, TSE) and P9.3 (per-market competitions, `BR-199`) not started.** `BR-161` and the market-specific part of `BR-163` stay open; `BR-186` is TSE only.
+- **P9.2 (XETRA, LSE, Paris, TSE) and P9.3 (per-market competitions, `BR-199`) not started at S15.** Both shipped later: `international-eu-jp.md`, `competition.md`. `BR-161` and the market-specific part of `BR-163` stay open; `BR-186` is TSE only.
 - Owner items from the spec: rotate the Alpaca key that was pasted in chat on 2026-12-12 and update `infra/.env` yourself.
 
 ## Deferred (reviewer minors left open)

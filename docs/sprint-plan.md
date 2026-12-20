@@ -404,13 +404,13 @@ Quyết định 2026-12-20: làm phần này trước, P9.3 chuyển vào phần
 | Trang thị trường cho Mỹ, XETRA, LSE, Euronext Paris, TSE với thanh chọn sàn hai tầng | F-22, F-31, BR-200…203, BR-206 |
 | Trang tổng quan mã: hiệu suất, chỉ số chính, thông tin giao dịch, cổ tức và chia tách, mã cùng ngành | F-31, BR-201, BR-204…206 |
 | Điểm tin ở cuối hai trang; nguồn tin quốc tế (seed ở trạng thái tắt) và gắn mã quốc tế | F-29, BR-161, BR-163, BR-166 |
-| Đệm: P9.3, mùa thi đấu gắn thị trường, nếu không kịp thì đầu S18 (**bỏ nếu F-18 bị cắt**) | BR-199 |
+| Đệm: P9.3, mùa thi đấu gắn thị trường. Xong trên nhánh `feat/p9-3`, 2026-12-20 | BR-199 |
 
 **Demo:** chọn EU › LSE, bấm `VOD.L` trên bảng giá, xem trang tổng quan mã và điểm tin.
 
 ## Bổ sung 2026-12-20 — Blog cộng đồng (F-30)
 
-Chủ dự án yêu cầu sau S17: người dùng viết bài, thích, bình luận, báo cáo; admin gỡ sau (BR-155 viết lại, BR-207…214). Đã làm xong trên nhánh `feat/community-blog`, chờ merge. P9.3 (BR-199) làm tiếp sau phần này.
+Chủ dự án yêu cầu sau S17: người dùng viết bài, thích, bình luận, báo cáo; admin gỡ sau (BR-155 viết lại, BR-207…214). Đã merge vào `main` qua PR #49 (merge `a85a9e7`, 2026-12-20). P9.3 (BR-199) làm ngay sau phần này.
 
 ## S18 — Vận hành, triển khai, bàn giao (P8 phần cuối)
 

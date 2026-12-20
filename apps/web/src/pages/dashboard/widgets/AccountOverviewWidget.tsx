@@ -1,6 +1,7 @@
-import type { BaseAccountDetail, DerivativesAccountDetail, Quote } from "@gemtrade/contracts";
+import type { BaseAccountDetail, DerivativesAccountDetail, InternationalAccountDetail, Quote } from "@gemtrade/contracts";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
+import { formatMoney } from "../../../format/money";
 import { formatNumber } from "../../../lib/format-number";
 import { useQuotesSnapshot } from "../../../market/use-quotes-snapshot";
 import { useSeedQuotes } from "../../../market/use-seed-quotes";
@@ -144,6 +145,51 @@ function DerivativesOverviewBody({ detail }: { readonly detail: DerivativesAccou
   );
 }
 
+type SeasonValuation = NonNullable<InternationalAccountDetail["season"]>;
+
+/** BR-199: a season account is valued in its own currency, never converted to VND. */
+function SeasonOverviewBody({
+  detail,
+  season,
+}: {
+  readonly detail: InternationalAccountDetail;
+  readonly season: SeasonValuation;
+}) {
+  const totalPnl = season.navMinor - detail.initialCash;
+  const cash = detail.wallets.reduce((total, wallet) => total + wallet.available + wallet.held, 0);
+  const sign = totalPnl > 0 ? "+" : "";
+  return (
+    <div className="flex flex-col gap-3 text-xs">
+      <div className="flex items-baseline justify-between">
+        <span className="text-muted-foreground">NAV ({season.currency})</span>
+        <span className="figures text-base font-semibold">{formatMoney(season.navMinor, season.currency)}</span>
+      </div>
+      <dl className="grid grid-cols-2 gap-2 border-t pt-2">
+        <div>
+          <dt className="text-muted-foreground">Lãi/lỗ tổng</dt>
+          <dd className={`figures font-medium ${pnlColorClass(totalPnl)}`}>
+            {`${sign}${formatMoney(totalPnl, season.currency)}`}
+            {formatSignedPct((totalPnl / detail.initialCash) * PERCENT_SCALE)}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Tiền mặt</dt>
+          <dd className="figures font-medium">{formatMoney(cash, season.currency)}</dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground">Vị thế mở</dt>
+          <dd className="figures font-medium">{detail.positions.length} mã</dd>
+        </div>
+      </dl>
+      <div className="mt-auto border-t pt-2 text-right">
+        <Link to="/trade" className="text-primary hover:underline">
+          Mở giao dịch →
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function useOverviewData(accountId?: string) {
   const accountsQuery = useAccounts();
   const selectedAccount = useMemo(
@@ -171,12 +217,13 @@ function useOverviewData(accountId?: string) {
     isError: accountsQuery.isError || selectedDetailQuery.isError,
     baseDetail: selectedDetailQuery.data?.kind === "base" ? selectedDetailQuery.data : undefined,
     selectedDerivatives: selectedDetailQuery.data?.kind === "derivatives" ? selectedDetailQuery.data : undefined,
+    internationalDetail: selectedDetailQuery.data?.kind === "international" ? selectedDetailQuery.data : undefined,
     personalDerivatives: derivativesDetailQuery.data?.kind === "derivatives" ? derivativesDetailQuery.data : undefined,
   };
 }
 
 export function AccountOverviewWidget({ accountId }: { readonly accountId?: string }) {
-  const { isLoading, isError, baseDetail, selectedDerivatives, personalDerivatives } = useOverviewData(accountId);
+  const { isLoading, isError, baseDetail, selectedDerivatives, internationalDetail, personalDerivatives } = useOverviewData(accountId);
   const symbols = useMemo(() => baseDetail?.positions.map((pos) => pos.symbol) ?? [], [baseDetail]);
   const quotesBySymbol = useSubscribedPositionQuotes(symbols);
   const overview = useMemo(
@@ -187,6 +234,9 @@ export function AccountOverviewWidget({ accountId }: { readonly accountId?: stri
   if (isLoading) return <p className="text-xs text-muted-foreground">Đang tải thông tin tài khoản…</p>;
   if (isError) return <p role="alert" className="text-xs text-destructive">Không tải được thông tin tài khoản.</p>;
   if (selectedDerivatives) return <DerivativesOverviewBody detail={selectedDerivatives} />;
+  if (internationalDetail?.season) {
+    return <SeasonOverviewBody detail={internationalDetail} season={internationalDetail.season} />;
+  }
   if (!overview) return <p className="text-xs text-muted-foreground">Chưa có tài khoản giao dịch.</p>;
 
   return (

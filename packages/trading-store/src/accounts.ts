@@ -4,6 +4,7 @@ import {
   type Currency,
   DERIVATIVES_INITIAL_CASH,
   INITIAL_CASH_BY_KIND,
+  type Market,
   MARKET_CURRENCY,
   MARKET_TIME_ZONE,
   type WalletCurrency,
@@ -142,16 +143,17 @@ export async function lockAccount(
   }
 }
 
-function openingPostingsForKind(
-  accountId: string,
-  kind: AccountKind,
-  initialCash: number,
-) {
-  if (kind === "derivatives") {
+function openingPostingsFor(input: {
+  readonly accountId: string;
+  readonly kind: AccountKind;
+  readonly market: Market;
+  readonly initialCash: number;
+}) {
+  const { accountId, initialCash } = input;
+  if (input.kind === "derivatives") {
     return derivativesPolicy.openingPostings({ accountId, initialCash });
   }
-  const cashUnit = kind === "international" ? MARKET_CURRENCY.us : basePolicy.cashUnit;
-  return openingPostings({ accountId, initialCash, cashUnit });
+  return openingPostings({ accountId, initialCash, cashUnit: MARKET_CURRENCY[input.market] });
 }
 
 async function postAccountOpeningJournal(
@@ -159,20 +161,21 @@ async function postAccountOpeningJournal(
   input: {
     readonly accountId: string;
     readonly kind: AccountKind;
+    /** Decides the wallet that receives the opening cash and the time zone of its trading date. */
+    readonly market: Market;
     readonly initialCash: number;
     readonly now: Date;
   },
 ): Promise<void> {
-  const timeZone = input.kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
   await postJournal(trx, {
     accountId: input.accountId,
     kind: "account_open",
     refType: "account",
     refId: input.accountId,
-    tradingDate: tradingDateOf(input.now, timeZone),
+    tradingDate: tradingDateOf(input.now, MARKET_TIME_ZONE[input.market]),
     occurredAt: input.now,
     idempotencyKey: `open:${input.accountId}`,
-    postings: openingPostingsForKind(input.accountId, input.kind, input.initialCash),
+    postings: openingPostingsFor(input),
   });
 }
 
@@ -205,6 +208,7 @@ async function ensurePersonalAccountKind(
     await postAccountOpeningJournal(trx, {
       accountId: inserted.id,
       kind: input.kind,
+      market: "vn",
       initialCash,
       now: input.now,
     });
@@ -228,7 +232,9 @@ export async function createCompetitionAccount(
   input: {
     readonly userId: string;
     readonly seasonId: string;
-    readonly kind: "base" | "derivatives";
+    readonly kind: AccountKind;
+    /** Market of the season (BR-199): the account holds only that market's currency. */
+    readonly market: Market;
     readonly initialCash: number;
     readonly now: Date;
   },
@@ -251,6 +257,7 @@ export async function createCompetitionAccount(
   await postAccountOpeningJournal(trx, {
     accountId: inserted.id,
     kind: input.kind,
+    market: input.market,
     initialCash: input.initialCash,
     now: input.now,
   });
@@ -320,6 +327,7 @@ export async function openInternationalAccount(
     await postAccountOpeningJournal(trx, {
       accountId: inserted.id,
       kind: "international",
+      market: "us",
       initialCash: input.initialCash,
       now: input.now,
     });
@@ -473,6 +481,7 @@ export async function resetAccount(
     await postAccountOpeningJournal(trx, {
       accountId: nextPeriod.id,
       kind: current.kind,
+      market: current.kind === "international" ? "us" : "vn",
       initialCash,
       now: input.now,
     });

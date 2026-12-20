@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { internationalMarketSchema, walletCurrencySchema } from "./markets.js";
+
 // ⚠ cấu hình được sau
 export const RISK_FREE_RATE_ANNUAL = 0.05;
 
@@ -52,6 +54,17 @@ const performanceInternationalSchema = z.object({
   allocationByCurrency: z.array(performanceAllocationItemSchema),
 });
 
+/** Extras of an international competition account, in minor units of the season currency (BR-199). */
+const performanceSeasonSchema = z.object({
+  market: internationalMarketSchema,
+  currency: walletCurrencySchema,
+  benchmarkSymbol: z.string(),
+  navMinor: z.number().int().nullable(),
+  dailyPnlMinor: z.number().int().nullable(),
+  cashMinor: z.number().int().nonnegative(),
+  positionsMinor: z.number().int().nonnegative(),
+});
+
 export const performanceResultSchema = z.object({
   currency: z.string(),
   range: performanceRangeSchema,
@@ -60,6 +73,7 @@ export const performanceResultSchema = z.object({
   series: z.array(performanceSeriesPointSchema),
   metrics: performanceMetricsSchema,
   international: performanceInternationalSchema.optional(),
+  season: performanceSeasonSchema.optional(),
 });
 
 export type PerformanceRange = z.infer<typeof performanceRangeSchema>;
@@ -69,4 +83,5 @@ export type PerformanceQuery = z.infer<typeof performanceQuerySchema>;
 export type PerformanceMetrics = z.infer<typeof performanceMetricsSchema>;
 export type PerformanceSeriesPoint = z.infer<typeof performanceSeriesPointSchema>;
 export type PerformanceResult = z.infer<typeof performanceResultSchema>;
+export type PerformanceSeason = z.infer<typeof performanceSeasonSchema>;
 export type PerformanceInternational = z.infer<typeof performanceInternationalSchema>;

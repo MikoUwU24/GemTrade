@@ -3,13 +3,16 @@ import {
   type InstrumentKind,
   type InstrumentStatus,
   INTERNATIONAL_MARKET_IDS,
+  INTERNATIONAL_MARKETS,
   type InternationalMarket,
   MARKET_TIME_ZONE,
   type MarketStatusValue,
+  internationalMarketSchema,
   type Position,
+  type WalletBalance,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
-import { marginSnapshot, tradingDateOf } from "@gemtrade/trading-core";
+import { assertSafeInt, marginSnapshot, tradingDateOf } from "@gemtrade/trading-core";
 import {
   listPendingLots,
   loadLastTradingDate,
@@ -23,7 +26,7 @@ import type { Redis } from "ioredis";
 import type { Kysely } from "kysely";
 
 import { readMarketStatus } from "../market/freshness.js";
-import { computeInternationalNavUsdCents } from "./international-account.js";
+import { computeInternationalNavUsdCents, positionValueMinor } from "./international-account.js";
 import { listOpenFuturesSymbols, readFuturesMarks } from "./marks.js";
 
 async function loadLatestClose(
@@ -124,6 +127,33 @@ async function loadBaseDetail(
   };
 }
 
+/** An international competition account is one wallet in its season's currency (BR-199). */
+async function loadSeasonMarket(db: Kysely<DB>, seasonId: string): Promise<InternationalMarket> {
+  const season = await db.selectFrom("seasons").select("market").where("id", "=", seasonId).executeTakeFirstOrThrow();
+  return internationalMarketSchema.parse(season.market);
+}
+
+function seasonValuation(
+  market: InternationalMarket,
+  input: { readonly wallets: readonly WalletBalance[]; readonly positions: readonly Position[] },
+) {
+  const { currency } = INTERNATIONAL_MARKETS[market];
+  const wallets = input.wallets.filter((wallet) => wallet.currency === currency);
+  const cash = wallets.reduce((total, wallet) => total + wallet.available + wallet.held, 0);
+  const navMinor = input.positions.reduce(
+    (total, position) =>
+      total +
+      positionValueMinor({
+        symbol: position.symbol,
+        qty: position.available + position.held + position.pending,
+        close: position.lastClose,
+        avgCost: position.avgCost,
+      }),
+    cash,
+  );
+  return { wallets, season: { market, currency, navMinor: assertSafeInt(navMinor, "seasonNavMinor") } };
+}
+
 async function loadInternationalDetail(
   deps: {
     readonly db: Kysely<DB>;
@@ -139,18 +169,23 @@ async function loadInternationalDetail(
     loadEquityPositions({ db: deps.db, tradingDate, preferLatestPrices: true }, account.id),
     readAllMarketStatuses(deps),
   ]);
-  const navUsdCents = await computeInternationalNavUsdCents(
-    { db: deps.db, log: deps.log },
-    { accountId: account.id, wallets, positions },
-  );
+  const valuation =
+    account.seasonId === null
+      ? {
+          wallets,
+          navUsdCents: await computeInternationalNavUsdCents(
+            { db: deps.db, log: deps.log },
+            { accountId: account.id, wallets, positions },
+          ),
+        }
+      : { navUsdCents: null, ...seasonValuation(await loadSeasonMarket(deps.db, account.seasonId), { wallets, positions }) };
   return {
     kind: "international",
     id: account.id,
     status: account.status,
     periodNo: account.periodNo,
     initialCash: account.initialCash,
-    wallets,
-    navUsdCents,
+    ...valuation,
     positions,
     marketStatus: marketStatuses.us,
     marketStatuses,
