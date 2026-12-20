@@ -5,12 +5,16 @@ import {
   type MarketPageRow,
   marketPageRowSchema,
   periodReturnsSchema,
+  quoteUnitsOf,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
+  applyFx,
   changePctOf,
   type DailyBar,
   effectiveBar,
+  fxQuote,
+  type FxRates,
   notionalMinorUnits,
   periodReturns,
   type RuleSet,
@@ -20,6 +24,7 @@ import {
 import { type Kysely, sql } from "kysely";
 import { z } from "zod";
 
+import { loadLatestFxRateMap } from "../trading/international-account.js";
 import {
   loadLatestBarStart,
   loadOpenSession,
@@ -135,6 +140,7 @@ interface RowContext {
   readonly version: BasketVersion;
   readonly sessionBars: SessionBars;
   readonly rules: RuleSet;
+  readonly rates: ReadonlyMap<keyof FxRates, string>;
 }
 
 /** Only a market with a daily price-limit table (TSE) has limit-up and limit-down symbols. */
@@ -166,6 +172,23 @@ function sessionVolume(
     : { shown: bar.volume, forValue: bar.volume };
 }
 
+/**
+ * Traded value in the market's currency: the floor, the ranking and the heatmap compare symbols, so
+ * a line quoted in USD or EUR on the LSE is converted. Without the rates it has no value to rank.
+ */
+function tradedValueOf(
+  trade: { readonly symbol: string; readonly volume: number; readonly close: number },
+  { version, rates }: RowContext,
+): number | null {
+  const { currency: from, priceDivisor } = quoteUnitsOf(trade.symbol);
+  const value = notionalMinorUnits({ quantity: trade.volume, price: trade.close, divisor: priceDivisor, rounding: "down" });
+  const to = INTERNATIONAL_MARKETS[version.market].currency;
+  if (from === to) return value;
+  const [EURUSD, GBPUSD, USDJPY] = [rates.get("EURUSD"), rates.get("GBPUSD"), rates.get("USDJPY")];
+  if (EURUSD === undefined || GBPUSD === undefined || USDJPY === undefined) return null;
+  return applyFx({ amountFromMinor: value, from, to, rate: fxQuote(from, to, { EURUSD, GBPUSD, USDJPY }), spreadBps: 0 });
+}
+
 const NO_SESSION_FIGURES = {
   previousClose: null,
   change: null,
@@ -193,12 +216,7 @@ function toRow(member: BasketMember, context: RowContext): MarketPageRow {
     change: previousClose === null ? null : bar.close - previousClose,
     changePct: changePctOf({ price: bar.close, previousClose }),
     volume: volume.shown,
-    tradedValueMinor: notionalMinorUnits({
-      quantity: volume.forValue,
-      price: bar.close,
-      divisor: INTERNATIONAL_MARKETS[version.market].priceDivisor,
-      rounding: "down",
-    }),
+    tradedValueMinor: tradedValueOf({ symbol, volume: volume.forValue, close: bar.close }, context),
     limit: limitOf({ close: bar.close, previousClose }, context),
   };
 }
@@ -233,11 +251,12 @@ export async function loadBasketSnapshot(
   const { version, now, rules } = input;
   const { market, liveSession, sessionDate } = version;
   const [members, index] = await Promise.all([loadMembers(db, { market, now }), loadIndex(db, { market, now })]);
-  const sessionBars = await loadSessionBars(db, {
-    symbols: members.map((member) => member.symbol),
-    market,
-    session: liveSession,
-  });
-  const rows = members.map((member) => toRow(member, { version, sessionBars, rules }));
+  const symbols = members.map((member) => member.symbol);
+  const needsRates = symbols.some((symbol) => quoteUnitsOf(symbol).currency !== INTERNATIONAL_MARKETS[market].currency);
+  const [sessionBars, rates] = await Promise.all([
+    loadSessionBars(db, { symbols, market, session: liveSession }),
+    needsRates ? loadLatestFxRateMap(db) : new Map<keyof FxRates, string>(),
+  ]);
+  const rows = members.map((member) => toRow(member, { version, sessionBars, rules, rates }));
   return { sessionDate, inSession: liveSession !== null, index, rows };
 }

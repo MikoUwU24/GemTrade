@@ -41,12 +41,12 @@ function input(overrides: Partial<IntlMarketOrderCheckInput> & { type?: OrderTyp
   };
 }
 
-const xetra = intlMarketPolicyFor({ market: "xetra" });
+const xetra = intlMarketPolicyFor({ market: "xetra", symbol: "SAP.DE" });
 
 describe("EU/TSE policy guards", () => {
   it("is an international policy in the market's currency that allows stocks and ETFs only", () => {
     expect(xetra).toMatchObject({ kind: "international", cashUnit: "EUR" });
-    expect(intlMarketPolicyFor({ market: "tse" }).cashUnit).toBe("JPY");
+    expect(intlMarketPolicyFor({ market: "tse", symbol: "7203.T" }).cashUnit).toBe("JPY");
     expect(xetra.allowsInstrument("etf")).toBe(true);
     expect(xetra.allowsInstrument("cw")).toBe(false);
   });
@@ -159,7 +159,7 @@ describe("EU/TSE fill rounding and currency", () => {
   };
 
   it("sell proceeds round down to the minor unit", () => {
-    const lse = intlMarketPolicyFor({ market: "lse" });
+    const lse = intlMarketPolicyFor({ market: "lse", symbol: "VOD.L" });
     const outcome = lse.fillPostings({
       ...baseFill,
       side: "sell",
@@ -181,7 +181,7 @@ describe("EU/TSE fill rounding and currency", () => {
   });
 
   it("FTT is not charged when the flag is absent", () => {
-    const paris = intlMarketPolicyFor({ market: "paris" });
+    const paris = intlMarketPolicyFor({ market: "paris", symbol: "MC.PA" });
     const outcome = paris.fillPostings({
       ...baseFill,
       symbol: "MC.PA",

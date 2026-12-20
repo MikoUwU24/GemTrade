@@ -18,7 +18,7 @@ from gemtrade_data.adapters.base import SourceSymbolError, SourceUnavailable
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus
 from gemtrade_data.db.repo import upsert_daily_bars
 from gemtrade_data.domain import DailyBar
-from gemtrade_data.international.markets import EU_JP_MARKETS, INTERNATIONAL_MARKETS
+from gemtrade_data.international.markets import EU_JP_MARKETS, quote_units
 from gemtrade_data.international.symbols import to_yahoo_eu_jp
 from gemtrade_data.international.yahoo_client import YAHOO_PACE_S, YahooChart
 from gemtrade_data.jobs.us_corporate_actions import (
@@ -33,7 +33,6 @@ YAHOO_DAILY_SOURCE = "yahoo"
 DAILY_BACKFILL_YEARS = 5
 EU_MARKETS: tuple[str, ...] = ("xetra", "lse", "paris")
 TSE_MARKETS: tuple[str, ...] = ("tse",)
-_PENCE_CURRENCY = "GBp"
 
 
 def international_daily_job_name(market: str) -> str:
@@ -129,12 +128,12 @@ class _Tally:
     failures: dict[str, str] = field(default_factory=dict)
 
 
-def _check_stock_currency(market: str, symbol: str, chart_currency: str | None) -> None:
+def _check_stock_currency(symbol: str, chart_currency: str | None) -> None:
     """LSE prices are hundredths of a penny, so a pound-quoted `.L` chart would be off by 100 (D3).
 
     Index charts are points, not money, so their currency is not checked.
     """
-    expected = _PENCE_CURRENCY if market == "lse" else INTERNATIONAL_MARKETS[market].currency
+    expected = quote_units(symbol).yahoo_currency
     if chart_currency != expected:
         raise ValueError(f"Yahoo quoted {symbol} in {chart_currency!r}, expected {expected}")
 
@@ -149,7 +148,7 @@ def _sync_one(
 ) -> int | None:
     """Writes one symbol's bars (and stock events) in one transaction; None when Yahoo had none."""
     if inst.kind != "index":
-        _check_stock_currency(market, inst.symbol, chart.currency)
+        _check_stock_currency(inst.symbol, chart.currency)
     daily_bars = _to_daily_bars(inst, chart, start_date=start_date)
     if not daily_bars:
         return None

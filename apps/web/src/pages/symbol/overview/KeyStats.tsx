@@ -7,7 +7,7 @@ import { formatNumber } from "../../../lib/format-number";
 import { FactList, type Fact } from "./FactList";
 import { createOverviewPriceFormatter, MISSING } from "./overview-format";
 
-type Overview = Pick<SymbolOverviewResponse, "market" | "priceScale" | "stats">;
+type Overview = Pick<SymbolOverviewResponse, "symbol" | "market" | "currency" | "priceScale" | "stats">;
 
 const TWO_DECIMALS = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -17,8 +17,9 @@ function splitText(split: Overview["stats"]["lastSplit"]): string {
   return split === null ? MISSING : `${String(split.numerator)}:${String(split.denominator)} (${formatIsoDate(split.exDate)})`;
 }
 
-function statFacts({ market, priceScale, stats }: Overview): Fact[] {
-  const price = createOverviewPriceFormatter(market, priceScale);
+function statFacts(overview: Overview): Fact[] {
+  const { currency, stats } = overview;
+  const price = createOverviewPriceFormatter(overview);
   const range = (low: number | null, high: number | null) => (low === null || high === null ? MISSING : `${price(low)} – ${price(high)}`);
   return [
     ["Biên độ 52 tuần", range(stats.low52w, stats.high52w)],
@@ -27,7 +28,7 @@ function statFacts({ market, priceScale, stats }: Overview): Fact[] {
     ["Đóng cửa phiên trước", price(stats.previousClose)],
     ["Khối lượng", numberOrMissing(stats.volume)],
     ["KL trung bình 20 phiên", numberOrMissing(stats.avgVolume20)],
-    ["GTGD trung bình 20 phiên", formatCompactMoney(stats.avgTradedValue20Minor, market)],
+    ["GTGD trung bình 20 phiên", formatCompactMoney(stats.avgTradedValue20Minor, currency)],
     ["Tỷ suất cổ tức 12 tháng", stats.dividendYieldTtmPct === null ? MISSING : `${TWO_DECIMALS.format(stats.dividendYieldTtmPct)}%`],
     ["Chia tách gần nhất", splitText(stats.lastSplit)],
     ["Beta 1 năm", stats.beta1y === null ? MISSING : TWO_DECIMALS.format(stats.beta1y)],

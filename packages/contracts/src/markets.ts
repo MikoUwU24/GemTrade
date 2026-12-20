@@ -234,6 +234,35 @@ export function splitMarketSymbol(symbol: string): MarketSymbolParts {
   return { root: symbol.slice(0, dotIndex), market };
 }
 
+export interface QuoteUnits {
+  /** Currency the symbol trades in, so also the wallet its orders use. */
+  readonly currency: WalletCurrency;
+  /** Price units per currency minor unit (D3). */
+  readonly priceDivisor: number;
+}
+
+/**
+ * LSE lines that trade in another currency than pence. Their stored prices are cents, so both the
+ * wallet and the divisor differ from the market's. Mirrored in `international/markets.py`.
+ */
+const QUOTE_CURRENCY_BY_SYMBOL: ReadonlyMap<string, WalletCurrency> = new Map([
+  ["CPG.L", "USD"],
+  ["IHG.L", "USD"],
+  ["MTLN.L", "EUR"],
+]);
+
+/** Currency and price unit of an international symbol; money code reads this, never the market's defaults. */
+export function quoteUnitsOf(symbol: string): QuoteUnits {
+  const { market } = splitMarketSymbol(symbol);
+  if (!isInternationalMarket(market)) {
+    throw new RangeError(`${symbol} has no international market suffix; quote units exist only for non-VN symbols.`);
+  }
+  const currency = QUOTE_CURRENCY_BY_SYMBOL.get(symbol.toUpperCase());
+  if (currency !== undefined) return { currency, priceDivisor: UNIT_DIVISOR };
+  const info = INTERNATIONAL_MARKETS[market];
+  return { currency: info.currency, priceDivisor: info.priceDivisor };
+}
+
 export const freshnessSchema = z
   .object({
     class: freshnessClassSchema,

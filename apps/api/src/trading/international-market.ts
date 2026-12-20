@@ -40,12 +40,13 @@ export function asIntlRuleMarket(market: Market): IntlRuleMarket | null {
 }
 
 export function policyForInternationalInstrument(instrument: {
+  readonly symbol: string;
   readonly market: InternationalMarket;
   readonly ftt: boolean;
 }): AnyInternationalPolicy {
   const ruleMarket = asIntlRuleMarket(instrument.market);
   if (ruleMarket === null) return internationalPolicyFor(INTERNATIONAL_MARKETS.us.currency);
-  return intlMarketPolicyFor({ market: ruleMarket, ftt: instrument.ftt });
+  return intlMarketPolicyFor({ market: ruleMarket, symbol: instrument.symbol, ftt: instrument.ftt });
 }
 
 /**

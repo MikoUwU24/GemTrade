@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { freshnessClassSchema, marketSchema } from "./markets.js";
+import { currencySchema, freshnessClassSchema, marketSchema } from "./markets.js";
 
 export const PERIOD_KEYS = ["1D", "5D", "1M", "3M", "6M", "YTD", "1Y", "5Y", "ALL"] as const;
 export const periodKeySchema = z.enum(PERIOD_KEYS);
@@ -88,7 +88,7 @@ export const symbolOverviewResponseSchema = z
     market: marketSchema,
     exchange: z.string(),
     sector: z.string().nullable(),
-    currency: z.string(),
+    currency: currencySchema,
     priceScale: z.int(),
     sessionDate: z.iso.date().nullable(),
     inSession: z.boolean(),

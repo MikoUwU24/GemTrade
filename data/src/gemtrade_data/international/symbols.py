@@ -76,20 +76,24 @@ def from_yahoo(symbol: str, market: str = US_MARKET) -> str:
     return f"{root}{US_SUFFIX}"
 
 
-def _eu_jp_index_maps() -> tuple[dict[str, str], dict[str, str]]:
+# Yahoo carries some Euronext lines only under another city of the same order book.
+_STOCK_TO_YAHOO: dict[str, str] = {"MT.PA": "MT.AS"}
+
+
+def _eu_jp_vendor_maps() -> tuple[dict[str, str], dict[str, str]]:
     to_vendor = {
         INTERNATIONAL_MARKETS[m].benchmark_symbol: INTERNATIONAL_MARKETS[m].benchmark_yahoo
         for m in EU_JP_MARKETS
-    }
+    } | _STOCK_TO_YAHOO
     return to_vendor, {vendor: internal for internal, vendor in to_vendor.items()}
 
 
 def to_yahoo_eu_jp(symbol: str) -> str:
-    """Internal EU/TSE symbol to Yahoo: stocks are identical (`SAP.DE`), indexes map (`^GDAXI`)."""
+    """Internal EU/TSE symbol to Yahoo: stocks keep their name but for `_STOCK_TO_YAHOO`."""
     clean = symbol.strip().upper()
     if market_of_symbol(clean) not in EU_JP_MARKETS:
         raise ValueError(f"expected an XETRA, LSE, Paris or TSE symbol, got {symbol!r}")
-    to_vendor, _ = _eu_jp_index_maps()
+    to_vendor, _ = _eu_jp_vendor_maps()
     return to_vendor.get(clean, clean)
 
 
@@ -98,7 +102,7 @@ def from_yahoo_eu_jp(symbol: str, market: str) -> str:
     if market not in EU_JP_MARKETS:
         raise ValueError(f"unsupported market {market!r}; expected one of {EU_JP_MARKETS}")
     clean = symbol.strip().upper()
-    _, from_vendor = _eu_jp_index_maps()
+    _, from_vendor = _eu_jp_vendor_maps()
     internal = from_vendor.get(clean, clean)
     if market_of_symbol(internal) != market:
         raise ValueError(f"Yahoo symbol {symbol!r} does not belong to market {market!r}")

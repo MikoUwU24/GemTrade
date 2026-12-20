@@ -43,9 +43,8 @@ function TickTable({ ticks, price }: { readonly ticks: TradingInfo["tickSizes"];
 
 /** Where, when and in what steps the symbol trades. An index has no trading rules, so that part is absent. */
 export function TradingInfoCard({ overview }: { readonly overview: Overview }) {
-  const { symbol, market, priceScale } = overview;
-  const { data: info } = useTradingInfo(symbol);
-  const price = useMemo(() => createOverviewPriceFormatter(market, priceScale), [market, priceScale]);
+  const { data: info } = useTradingInfo(overview.symbol);
+  const price = useMemo(() => createOverviewPriceFormatter(overview), [overview]);
   return (
     <section aria-label="Thông tin giao dịch" className="panel">
       <h2 className="border-b px-3 py-2 text-sm font-semibold">Thông tin giao dịch</h2>

@@ -1,4 +1,4 @@
-import { INTERNATIONAL_MARKETS, type InternationalMarket, MARKET_CURRENCY } from "@gemtrade/contracts";
+import { type InternationalMarket, type QuoteUnits, quoteUnitsOf } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
   averageCostAfterSplit,
@@ -68,15 +68,16 @@ function addCalendarDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * MS_PER_DAY).toISOString().slice(0, ISO_DATE_LENGTH);
 }
 
-/** Money side of one market's actions: the wallet unit and the price units per minor unit (D3). */
-interface MarketMoney {
+/** Money side of one action: the wallet its symbol trades in and the price units per minor unit (D3). */
+interface ActionMoney {
   readonly market: InternationalMarket;
-  readonly cashUnit: (typeof MARKET_CURRENCY)[InternationalMarket];
+  readonly cashUnit: QuoteUnits["currency"];
   readonly priceDivisor: number;
 }
 
-function marketMoneyOf(market: InternationalMarket): MarketMoney {
-  return { market, cashUnit: MARKET_CURRENCY[market], priceDivisor: INTERNATIONAL_MARKETS[market].priceDivisor };
+function actionMoneyOf(action: Pick<ActionRow, "symbol">, market: InternationalMarket): ActionMoney {
+  const { currency, priceDivisor } = quoteUnitsOf(action.symbol);
+  return { market, cashUnit: currency, priceDivisor };
 }
 
 /** US actions follow `CORPORATE_US`; XETRA, LSE, Paris and TSE follow `CORPORATE_INTL`. */
@@ -172,12 +173,11 @@ async function priceShortfall(
     readonly shortfall: number;
     readonly fractionalCash: number;
     readonly exDateClose: number | null;
-    readonly money: MarketMoney;
+    readonly money: ActionMoney;
   },
 ): Promise<SplitClawback | null> {
   if (input.shortfall === 0 || input.exDateClose === null) return null;
-  const currency = INTERNATIONAL_MARKETS[input.money.market].currency;
-  const available = await readWalletAvailable(trx, { accountId: input.accountId, currency });
+  const available = await readWalletAvailable(trx, { accountId: input.accountId, currency: input.money.cashUnit });
   return splitClawback({
     shortfall: input.shortfall,
     exDateClose: input.exDateClose,
@@ -225,7 +225,7 @@ function splitJournalPostings(input: {
   readonly symbol: string;
   readonly splitInput: Parameters<typeof splitOutcome>[0];
   readonly clawback: SplitClawback | null;
-  readonly cashUnit: MarketMoney["cashUnit"];
+  readonly cashUnit: ActionMoney["cashUnit"];
 }): readonly PostingDraft[] {
   const { accountId, cashUnit } = input;
   return [
@@ -263,7 +263,7 @@ async function applySplitToAccount(
     readonly action: ActionRow;
     readonly holding: Holding;
     readonly prices: SplitPrices;
-    readonly money: MarketMoney;
+    readonly money: ActionMoney;
     readonly tradingDate: string;
     readonly now: Date;
   },
@@ -317,7 +317,7 @@ interface DueOutcome {
 interface ApplyContext {
   readonly tradingDate: string;
   readonly now: Date;
-  readonly money: MarketMoney;
+  readonly money: ActionMoney;
 }
 
 async function applySplit(db: Kysely<DB>, action: ActionRow, input: ApplyContext): Promise<DueOutcome> {
@@ -388,7 +388,7 @@ export async function applyUsCorporateActions(
 
 /**
  * Applies one market's due `corporate_actions` (splits and cash dividends) to international accounts
- * in that market's wallet; split cash uses the market's price divisor (D3). A split first cancels
+ * in the wallet each symbol trades in; split cash uses that symbol's price divisor (D3). A split first cancels
  * every open order of the symbol so holds are released. An action that fails stays unapplied and is
  * reported; the others still run.
  */
@@ -396,7 +396,6 @@ export async function applyInternationalCorporateActions(
   db: Kysely<DB>,
   input: CorporateActionRunInput & { readonly market: InternationalMarket },
 ): Promise<InternationalCorporateActionRun> {
-  const money = marketMoneyOf(input.market);
   const unapplied = await db
     .selectFrom("corporate_actions")
     .innerJoin("instruments", "instruments.symbol", "corporate_actions.symbol")
@@ -425,6 +424,7 @@ export async function applyInternationalCorporateActions(
         actionsWaiting += 1;
         continue;
       }
+      const money = actionMoneyOf(action, input.market);
       const outcome = await applyDueAction(db, action, { tradingDate: input.tradingDate, now: input.now, money });
       journalsPosted += outcome.journalsPosted;
       cancelledOrders.push(...outcome.cancelled);

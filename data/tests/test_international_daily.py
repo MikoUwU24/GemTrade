@@ -203,6 +203,39 @@ def test_lse_pence_close_and_dividend_land_in_hundredths_of_a_penny(
 
 
 @pytest.mark.db
+def test_lse_line_quoted_in_dollars_stores_cents_and_a_cent_dividend(
+    db_conn: psycopg.Connection,
+) -> None:
+    compass = _chart(
+        symbol="CPG.L",
+        currency="USD",
+        tz="Europe/London",
+        closes={date(2031, 3, 4): 36.33},
+        events={
+            "dividends": {
+                "1": {"amount": 0.255, "date": _ts(date(2031, 3, 4), "Europe/London")},
+            }
+        },
+    )
+    _seed(db_conn, [("CPG.L", "LSE", "stock", 2, "lse", "USD")])
+    with _client({"CPG.L": compass}, []) as yahoo:
+        outcome = sync_international_daily(
+            db_conn, market="lse", yahoo=yahoo, now=RUN_NOW, sleep=NO_SLEEP.append
+        )
+
+    assert outcome.status == "success"
+    assert db_conn.execute("SELECT close FROM ohlcv_1d WHERE symbol = 'CPG.L'").fetchone() == (
+        3_633,
+    )
+    dividend = db_conn.execute(
+        "SELECT cash_per_share::numeric / 10 ^ cash_per_share_scale"
+        " FROM corporate_actions WHERE symbol = 'CPG.L'"
+    ).fetchone()
+    assert dividend is not None
+    assert float(dividend[0]) == 25.5
+
+
+@pytest.mark.db
 def test_tse_split_and_yen_dividend_are_recorded(db_conn: psycopg.Connection) -> None:
     _seed(db_conn, [("7203.T", "TSE", "stock", 1, "tse", "JPY")])
     with _client({"7203.T": TOYOTA}, []) as yahoo:

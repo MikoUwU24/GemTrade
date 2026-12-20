@@ -25,6 +25,8 @@ const VOD = `${PREFIX}VOD.L`;
 const BTA = `${PREFIX}BTA.L`;
 const HSBA = `${PREFIX}HSBA.L`;
 const NOPRICE = `${PREFIX}NONE.L`;
+/** A real symbol: its USD quote comes from the registry, not from the prefix. */
+const COMPASS = "CPG.L";
 const HALTED = `${PREFIX}HALT.L`;
 const TSE_LIMIT = `${PREFIX}LIM.T`;
 const IEX = `${PREFIX}IEX.US`;
@@ -72,7 +74,15 @@ async function clearCache(): Promise<void> {
   }
 }
 
+async function cleanupCompass(): Promise<void> {
+  await db.deleteFrom("instrument_groups").where("symbol", "=", COMPASS).execute();
+  await db.deleteFrom("ohlcv_1d").where("symbol", "=", COMPASS).execute();
+  await db.deleteFrom("instruments").where("symbol", "=", COMPASS).execute();
+  await db.deleteFrom("fx_rates").where("source", "=", CALENDAR_SOURCE).execute();
+}
+
 async function cleanup(): Promise<void> {
+  await cleanupCompass();
   const symbols = [...SYMBOLS, ...BENCHMARKS.map((benchmark) => benchmark.symbol)];
   await db.deleteFrom("trading_calendar").where("source", "=", CALENDAR_SOURCE).execute();
   await db.deleteFrom("instrument_groups").where("symbol", "in", SYMBOLS).execute();
@@ -421,5 +431,37 @@ describe("GET /instruments/:symbol/overview with missing data", () => {
     const unknown = await getJson(`/instruments/${PREFIX}NOPE/overview`);
     expect(unknown.status).toBe(HTTP.notFound);
     expect(unknown.body).toMatchObject({ code: "INSTRUMENT_NOT_FOUND" });
+  });
+});
+
+describe("LSE line that trades in USD (BR-172, BR-202)", () => {
+  const COMPASS_CLOSE = 3_600;
+  const COMPASS_VOLUME = 100_000;
+  /** 100,000 x 36.00 $ = 360,000,000 cents; at 1.25 $ per pound that is 288,000,000 pence. */
+  const COMPASS_VALUE_PENCE = 288_000_000;
+
+  it("ranks the symbol by its value in pence and prices its overview in USD", async () => {
+    await db
+      .insertInto("instruments")
+      .values({ symbol: COMPASS, name: "Compass", kind: "stock", status: "listed", exchange: "LSE", price_scale: 2, market: "lse", currency: "USD", sector: "Food" })
+      .execute();
+    await db.insertInto("instrument_groups").values({ code: "LSE_UNIVERSE", symbol: COMPASS }).execute();
+    await db
+      .insertInto("ohlcv_1d")
+      .values([BEFORE_LAST, LAST_SESSION].map((date) => dailyRow({ symbol: COMPASS, date, close: COMPASS_CLOSE, volume: COMPASS_VOLUME })))
+      .execute();
+    const rates = { EURUSD: "1.10000000", GBPUSD: "1.25000000", USDJPY: "150.00000000" };
+    await db
+      .insertInto("fx_rates")
+      .values(Object.entries(rates).map(([pair, rate]) => ({ pair, rate, ts: WEEKEND, source: CALENDAR_SOURCE })))
+      .execute();
+    try {
+      const { body } = await getJson<MarketOverviewResponse>(LSE_OVERVIEW);
+      expect(ownRow(body.movers.value, COMPASS)).toMatchObject({ price: COMPASS_CLOSE, tradedValueMinor: COMPASS_VALUE_PENCE });
+      const overview = await getJson<SymbolOverviewResponse>(`/instruments/${COMPASS}/overview`);
+      expect(overview.body).toMatchObject({ currency: "USD", market: "lse" });
+    } finally {
+      await cleanupCompass();
+    }
   });
 });

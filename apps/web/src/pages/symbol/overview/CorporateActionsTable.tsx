@@ -3,7 +3,7 @@ import { formatIsoDate } from "../../../fundamentals/format";
 import { corporateActionText, MISSING } from "./overview-format";
 
 /** Dividends and splits, newest first. */
-export function CorporateActionsTable({ market, corporateActions }: Pick<SymbolOverviewResponse, "market" | "corporateActions">) {
+export function CorporateActionsTable({ currency, corporateActions }: Pick<SymbolOverviewResponse, "currency" | "corporateActions">) {
   return (
     <section aria-label="Cổ tức và chia tách" className="panel">
       <h2 className="border-b px-3 py-2 text-sm font-semibold">Cổ tức và chia tách</h2>
@@ -19,7 +19,7 @@ export function CorporateActionsTable({ market, corporateActions }: Pick<SymbolO
               {corporateActions.map((action) => (
                 <tr key={`${action.kind}-${action.exDate}`} className="border-t">
                   <td className="px-3 py-1">{formatIsoDate(action.exDate)}</td>
-                  <td className="px-3 py-1">{corporateActionText(action, market)}</td>
+                  <td className="px-3 py-1">{corporateActionText(action, currency)}</td>
                   <td className="px-3 py-1">{action.paymentDate === null ? MISSING : formatIsoDate(action.paymentDate)}</td>
                 </tr>
               ))}

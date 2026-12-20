@@ -30,6 +30,12 @@ const SPLIT_SYM = `${PREFIX}A.DE`;
 const TSE_SYM = `${PREFIX}T.T`;
 const LSE_DIV_SYM = `${PREFIX}D.L`;
 const LSE_SPLIT_SYM = `${PREFIX}S.L`;
+/** A real symbol: its USD quote comes from the registry, not from the prefix. */
+const LSE_USD_SYM = "CPG.L";
+const CENT_RATE = 2_550; // 25.5 cents per share, x 100
+const CENTS_PAID = 178; // floor(7 x 2550 / 100) = floor(178.5)
+const USD_PREVIOUS_CLOSE = 3_633;
+const USD_FRACTION_CENTS = 1_817; // half a share at 36.33 $ = 1816.5 cents, half-up
 const RATE_SCALE = 2;
 const AVG_COST = 10_000;
 const HOLDING = 10;
@@ -53,12 +59,19 @@ const INSTRUMENTS = [
   { symbol: TSE_SYM, exchange: "TSE", market: "tse", currency: "JPY", price_scale: 1 },
   { symbol: LSE_DIV_SYM, exchange: "LSE", market: "lse", currency: "GBP", price_scale: 2 },
   { symbol: LSE_SPLIT_SYM, exchange: "LSE", market: "lse", currency: "GBP", price_scale: 2 },
+  { symbol: LSE_USD_SYM, exchange: "LSE", market: "lse", currency: "USD", price_scale: 2 },
 ] as const;
+
+async function cleanInstruments(): Promise<void> {
+  await db.deleteFrom("ohlcv_1d").where("symbol", "like", `${PREFIX}%`).execute();
+  await db.deleteFrom("ohlcv_1d").where("symbol", "=", LSE_USD_SYM).execute();
+  await deleteTestInstruments(db, PREFIX);
+  await deleteTestInstruments(db, LSE_USD_SYM);
+}
 
 beforeAll(async () => {
   await deleteTestUsers(db, DOMAIN);
-  await db.deleteFrom("ohlcv_1d").where("symbol", "like", `${PREFIX}%`).execute();
-  await deleteTestInstruments(db, PREFIX);
+  await cleanInstruments();
   for (const instrument of INSTRUMENTS) {
     await db.insertInto("instruments").values({ ...instrument, kind: "stock" }).execute();
   }
@@ -66,8 +79,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await deleteTestUsers(db, DOMAIN);
-  await db.deleteFrom("ohlcv_1d").where("symbol", "like", `${PREFIX}%`).execute();
-  await deleteTestInstruments(db, PREFIX);
+  await cleanInstruments();
   await closeDb(db);
 });
 
@@ -205,6 +217,26 @@ describe("LSE split cash in pence (BR-194, D3)", () => {
     expect(await run("lse", EX_DATE)).toMatchObject({ actionsApplied: 1, actionsFailed: [] });
     expect((await position(accountId, LSE_SPLIT_SYM)).qty_available).toBe(LSE_SPLIT_HOLDING + 1);
     expect(await walletAvailable(accountId, "GBP")).toBe(LSE_FRACTION_PENCE);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+});
+
+describe("LSE line that trades in USD (BR-172, BR-194, BR-195)", () => {
+  it("pays dividend and split cash into the USD wallet, at cents per share", async () => {
+    const accountId = await openAccount("lse-usd");
+    await giveShares({ accountId, symbol: LSE_USD_SYM, qty: LSE_HOLDING });
+    await addAction({ symbol: LSE_USD_SYM, kind: "cash_dividend", rate: CENT_RATE });
+    expect(await run("lse", FALLBACK_PAY_DATE)).toMatchObject({ actionsApplied: 1, actionsFailed: [] });
+    expect(await walletAvailable(accountId, "USD")).toBe(INITIAL_USD + CENTS_PAID);
+
+    await db.insertInto("ohlcv_1d").values({
+      symbol: LSE_USD_SYM, date: PREVIOUS_DAY, open: USD_PREVIOUS_CLOSE, high: USD_PREVIOUS_CLOSE,
+      low: USD_PREVIOUS_CLOSE, close: USD_PREVIOUS_CLOSE, volume: 1, source: "yahoo",
+    }).execute();
+    await addAction({ symbol: LSE_USD_SYM, kind: "split", ratio: [THREE, TWO] });
+    expect(await run("lse", EX_DATE)).toMatchObject({ actionsApplied: 1, actionsFailed: [] });
+    expect(await walletAvailable(accountId, "USD")).toBe(INITIAL_USD + CENTS_PAID + USD_FRACTION_CENTS);
+    expect(await walletAvailable(accountId, "GBP")).toBe(0);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 });

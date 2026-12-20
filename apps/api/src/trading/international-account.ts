@@ -1,13 +1,13 @@
 import {
   type AccountKind,
-  INTERNATIONAL_MARKETS,
   type InternationalMarket,
   isInternationalMarket,
   MARKET_TIME_ZONE,
   type OpenInternationalAccountResponse,
   type Position,
-  type WalletBalance,
+  quoteUnitsOf,
   splitMarketSymbol,
+  type WalletBalance,
   type WalletCurrency,
   walletCurrencySchema,
 } from "@gemtrade/contracts";
@@ -117,19 +117,19 @@ export function positionMarket(symbol: string): InternationalMarket {
 
 /**
  * A position's value in USD cents: the close is a quote-unit price (pence, tenths of a yen), so it
- * goes through the market's divisor rounding down, as the nightly NAV does (D3); `avgCost` is
+ * goes through the symbol's divisor rounding down, as the nightly NAV does (D3); `avgCost` is
  * already wallet minor units per share. Then FX to USD like a wallet of that currency.
  */
 export function positionValueUsdCents(
   position: { readonly symbol: string; readonly qty: number; readonly close: number | null; readonly avgCost: number },
   input: { readonly rates: ReadonlyMap<keyof FxRates, string>; readonly accountId: string; readonly log: Pick<FastifyBaseLogger, "warn"> },
 ): number {
-  const info = INTERNATIONAL_MARKETS[positionMarket(position.symbol)];
+  const units = quoteUnitsOf(position.symbol);
   const valueMinor =
     position.close === null
       ? assertSafeInt(position.qty * position.avgCost, `posVal:${position.symbol}`)
-      : notionalMinorUnits({ quantity: position.qty, price: position.close, divisor: info.priceDivisor, rounding: "down" });
-  return walletValueUsdCents({ currency: info.currency, available: valueMinor, held: 0 }, input.rates, input);
+      : notionalMinorUnits({ quantity: position.qty, price: position.close, divisor: units.priceDivisor, rounding: "down" });
+  return walletValueUsdCents({ currency: units.currency, available: valueMinor, held: 0 }, input.rates, input);
 }
 
 function positionsValueUsdCents(

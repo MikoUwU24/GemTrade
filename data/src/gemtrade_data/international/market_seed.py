@@ -2,7 +2,7 @@
 
 Each CSV holds `symbol,name,exchange,sector,status` (Paris adds `ftt`). Lines starting with `#`
 carry the source and access date and are skipped. Market, currency and price scale come from
-`INTERNATIONAL_MARKETS`, never from the CSV.
+the market registry (`markets.py`), never from the CSV.
 """
 
 import csv
@@ -20,6 +20,7 @@ from gemtrade_data.international.markets import (
     MarketInfo,
     market_info,
     market_of_symbol,
+    quote_units,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -156,7 +157,7 @@ def _instrument_payload(info: MarketInfo, rows: Sequence[BasketRow]) -> list[tup
     stocks: list[tuple[object, ...]] = [
         (
             row.symbol, row.exchange, row.name, "stock", info.price_scale, row.status,
-            info.market, info.currency, row.ftt, row.sector,
+            info.market, quote_units(row.symbol).currency, row.ftt, row.sector,
         )
         for row in rows
     ]  # fmt: skip

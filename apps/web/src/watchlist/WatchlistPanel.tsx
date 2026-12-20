@@ -13,7 +13,7 @@ import { useCallback, useState, type ChangeEvent, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FreshnessBadge, FreshPrice } from "../international/FreshnessBadge";
-import { createInternationalPriceFormatter } from "../international/market-display";
+import { createSymbolPriceFormatter } from "../international/market-display";
 import { SourceAttribution } from "../international/SourceAttribution";
 import { createScaledPriceFormatter } from "../lib/format-number";
 import { useSeedQuotes } from "../market/use-seed-quotes";
@@ -62,7 +62,7 @@ function WatchlistRow({ watchlist, item }: WatchlistRowProperties) {
           <FreshPrice
             price={quote.px > 0 ? quote.px : null}
             freshness={freshness}
-            formatPrice={createInternationalPriceFormatter(market)}
+            formatPrice={createSymbolPriceFormatter(item.symbol)}
             className="text-xs font-medium"
           />
         )}

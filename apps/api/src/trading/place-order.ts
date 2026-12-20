@@ -8,6 +8,7 @@ import {
   type OrderPlaceBody,
   type OrderSide,
   type OrderType,
+  quoteUnitsOf,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import {
@@ -271,7 +272,7 @@ export async function loadOrderContext(
   assertAccountMarketCompatibility(input.accountKind, instrument);
 
   const policy = policyForAccount(input.accountKind, {
-    currency: isInternationalMarket(instrument.market) ? INTERNATIONAL_MARKETS[instrument.market].currency : "VND",
+    currency: isInternationalMarket(instrument.market) ? quoteUnitsOf(instrument.symbol).currency : "VND",
   });
   const lastTradingDate = await loadLastTradingDate(deps.db, instrument.symbol);
   const pastLastTradingDate = lastTradingDate !== null && input.tradingDate > lastTradingDate;

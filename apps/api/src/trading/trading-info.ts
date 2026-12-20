@@ -1,8 +1,9 @@
 import {
-  INTERNATIONAL_MARKETS,
   type InstrumentKind,
   type InstrumentStatus,
+  INTERNATIONAL_MARKETS,
   MARKET_TIME_ZONE,
+  quoteUnitsOf,
   type TradingInfo,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
@@ -196,8 +197,7 @@ async function buildIntlTradingInfo(deps: TradingInfoDeps, input: IntlTradingInf
     futures: null,
     international: {
       market,
-      currency: info.currency,
-      priceDivisor: info.priceDivisor,
+      ...quoteUnitsOf(contractSymbol),
       buyFeeBps: fees.buyFeeBps,
       sellFeeBps: fees.sellFeeBps,
       buyTaxBps,

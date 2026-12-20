@@ -5,7 +5,7 @@ and positions use the latest `ohlcv_1d` close with `date < D`, so a late rerun o
 the identical row. Rows are written with `currency = 'USD'`. Money is kept in integer
 USD cents: wallets are converted with the latest `fx_rates` (exact Decimal math, ROUND_HALF_UP
 to cents) and positions are valued at the latest `ohlcv_1d` close: `notional_minor_units` in the
-market's wallet currency (LSE pence, TSE yen), then converted to USD cents rounding down.
+symbol's wallet currency (LSE pence, TSE yen), then converted to USD cents rounding down.
 FX exchanges (journals `fx_hold`/`fx_fill`/`fx_release`) only move money between wallets, so
 they are never an external flow: `net_flow` is the initial cash on day one and 0 afterwards,
 and `twr_index` reuses the BR-90 path in `portfolio_nav`.
@@ -21,7 +21,7 @@ from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, localcontext
 import psycopg
 
 from gemtrade_data.db.job_runs import JobOutcome, JobStatus
-from gemtrade_data.international.markets import market_info, notional_minor_units
+from gemtrade_data.international.markets import notional_minor_units, quote_units
 from gemtrade_data.jobs.portfolio_nav import (
     ONE,
     TEN,
@@ -68,8 +68,7 @@ ORDER BY account_id, currency
 _POSITIONS_SQL = """
 SELECT p.account_id::text,
        p.symbol,
-       (p.qty_available + p.qty_held + p.qty_pending) AS total_qty,
-       i.market
+       (p.qty_available + p.qty_held + p.qty_pending) AS total_qty
 FROM public.positions p
 JOIN public.instruments i ON i.symbol = p.symbol
 WHERE p.account_id = ANY(%s::uuid[])
@@ -97,7 +96,6 @@ _PAIR_FOR_CURRENCY: dict[str, tuple[str, bool]] = {
 class _Position:
     symbol: str
     total_qty: int
-    market: str
 
 
 def _to_usd_cents(
@@ -126,11 +124,10 @@ def wallet_value_usd_cents(
 
 
 def position_value_usd_cents(
-    market: str, notional_minor: int, rates: dict[str, Decimal]
-) -> tuple[str, int | None]:
-    """A position's notional in USD cents (rounded down) and the wallet currency it was in."""
-    currency = market_info(market).currency
-    return currency, _to_usd_cents(currency, notional_minor, rates, ROUND_DOWN)
+    currency: str, notional_minor: int, rates: dict[str, Decimal]
+) -> int | None:
+    """A position's notional in USD cents, rounded down; None when the FX rate is missing."""
+    return _to_usd_cents(currency, notional_minor, rates, ROUND_DOWN)
 
 
 def _load_accounts(conn: psycopg.Connection) -> list[_AccountRow]:
@@ -156,12 +153,8 @@ def _load_wallets(
 
 def _load_positions(conn: psycopg.Connection, account_ids: list[str]) -> dict[str, list[_Position]]:
     by_account: dict[str, list[_Position]] = {}
-    for account_id, symbol, total_qty, market in conn.execute(
-        _POSITIONS_SQL, (account_ids,)
-    ).fetchall():
-        by_account.setdefault(str(account_id), []).append(
-            _Position(str(symbol), int(total_qty), str(market))
-        )
+    for account_id, symbol, total_qty in conn.execute(_POSITIONS_SQL, (account_ids,)).fetchall():
+        by_account.setdefault(str(account_id), []).append(_Position(str(symbol), int(total_qty)))
     return by_account
 
 
@@ -223,9 +216,10 @@ def _value_positions(
                 account_id,
             )
             continue
-        divisor = market_info(position.market).price_divisor
-        notional = notional_minor_units(position.total_qty, close, divisor, "down")
-        currency, cents = position_value_usd_cents(position.market, notional, rates)
+        units = quote_units(position.symbol)
+        currency = units.currency
+        notional = notional_minor_units(position.total_qty, close, units.price_divisor, "down")
+        cents = position_value_usd_cents(currency, notional, rates)
         if cents is None:
             missing.append(f"FX:{currency}")
             logger.warning(

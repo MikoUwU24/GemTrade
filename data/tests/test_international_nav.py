@@ -281,13 +281,14 @@ def test_snapshot_ignores_fx_ticks_and_bars_after_midnight_utc(
     assert first[0][3] == Decimal(18_000)
 
 
-EU_JP_SYMBOLS = ("VOD.L", "7203.T")
+EU_JP_SYMBOLS = ("VOD.L", "7203.T", "CPG.L")
 
 
 def _seed_eu_jp_position_bars(conn: psycopg.Connection) -> None:
     for symbol, exchange, scale, market, currency in (
         ("VOD.L", "LSE", 2, "lse", "GBP"),
         ("7203.T", "TSE", 1, "tse", "JPY"),
+        ("CPG.L", "LSE", 2, "lse", "USD"),
     ):
         conn.execute(
             "INSERT INTO instruments"
@@ -300,6 +301,7 @@ def _seed_eu_jp_position_bars(conn: psycopg.Connection) -> None:
         conn,
         [
             DailyBar("VOD.L", previous_day, 123_450, 123_450, 123_450, 123_450, 1, "test"),
+            DailyBar("CPG.L", previous_day, 3_633, 3_633, 3_633, 3_633, 1, "test"),
             DailyBar("7203.T", previous_day, 28_340, 28_340, 28_340, 28_340, 1, "test"),
         ],
     )
@@ -337,6 +339,30 @@ def test_lse_and_tse_positions_are_valued_in_usd_through_their_wallet_currency(
         assert outcome.status == "success"
         # 12 345 p x 1.25 = 15 431.25 cents -> 15 431; 283 400 yen / 150 = 188 933.33 -> 188 933.
         assert _nav_rows(conn, account)[0][3] == Decimal(15_431 + 188_933)
+    finally:
+        _drop_eu_jp_symbols(conn)
+
+
+def test_dollar_quoted_lse_position_needs_no_fx_rate(
+    intl_env: tuple[psycopg.Connection, str],
+) -> None:
+    """BR-172: 10 CPG.L at 36.33 USD are 36 330 cents, never divided like pence."""
+    conn, user_id = intl_env
+    try:
+        _seed_eu_jp_position_bars(conn)
+        account = _account(conn, user_id)
+        conn.execute(
+            "INSERT INTO positions"
+            " (account_id, symbol, qty_available, qty_held, qty_pending, avg_cost)"
+            " VALUES (%s, 'CPG.L', 10, 0, 0, 1)",
+            (account,),
+        )
+        conn.commit()
+
+        outcome = compute_international_nav(conn, DAY_1)
+
+        assert outcome.status == "success"
+        assert _nav_rows(conn, account)[0][3] == Decimal(36_330)
     finally:
         _drop_eu_jp_symbols(conn)
 

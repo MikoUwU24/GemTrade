@@ -16,7 +16,7 @@ from typing import Protocol
 from gemtrade_data.adapters.base import SourceRateLimited, SourceSymbolError, SourceUnavailable
 from gemtrade_data.international.alpaca_client import AlpacaBar
 from gemtrade_data.international.delayed_poller import PartialBarsError
-from gemtrade_data.international.markets import MarketInfo
+from gemtrade_data.international.markets import MarketInfo, quote_units
 from gemtrade_data.international.symbols import to_yahoo_eu_jp
 from gemtrade_data.international.yahoo_client import YAHOO_PACE_S, YahooChart
 
@@ -82,9 +82,10 @@ class YahooDelayedSource:
             price_scale=self._market.price_scale,
         )
         # LSE prices are hundredths of a penny; a pound-quoted payload would be off by 100.
-        if self._market.market == _LSE_MARKET and not chart.is_pence:
+        expected = quote_units(symbol).yahoo_currency
+        if self._market.market == _LSE_MARKET and chart.currency != expected:
             raise SourceUnavailable(
-                f"Yahoo quoted {symbol} in {chart.currency!r}, expected GBp; bars skipped"
+                f"Yahoo quoted {symbol} in {chart.currency!r}, expected {expected}; bars skipped"
             )
         return _bars_in_window(chart, start, end)
 

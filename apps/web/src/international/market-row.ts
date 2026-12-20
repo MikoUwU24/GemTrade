@@ -1,8 +1,8 @@
-import { CURRENCY_MINOR_DIGITS, MARKET_CURRENCY, type InternationalMarket, type Market, type MarketPageRow } from "@gemtrade/contracts";
+import { CURRENCY_MINOR_DIGITS, type Currency, MARKET_CURRENCY, type InternationalMarket, type MarketPageRow } from "@gemtrade/contracts";
 import { formatCompact, formatSignedPercent } from "../market/format-quote";
 import { formatNumber } from "../lib/format-number";
 import type { PriceColor } from "../pages/board/price-color";
-import { createInternationalPriceFormatter } from "./market-display";
+import { createSymbolPriceFormatter } from "./market-display";
 
 const MISSING = "—";
 const DECIMAL_BASE = 10;
@@ -15,9 +15,8 @@ export function rowColor({ limit, changePct }: Pick<MarketPageRow, "limit" | "ch
 }
 
 /** Wallet minor units as a compact amount with its currency code ("1,2 Tr GBP"). */
-export function formatCompactMoney(amountMinor: number | null, market: Market): string {
+export function formatCompactMoney(amountMinor: number | null, currency: Currency): string {
   if (amountMinor === null) return MISSING;
-  const currency = MARKET_CURRENCY[market];
   return `${formatCompact(amountMinor / DECIMAL_BASE ** CURRENCY_MINOR_DIGITS[currency])} ${currency}`;
 }
 
@@ -34,12 +33,12 @@ export function marketRowTexts(row: MarketPageRow, market: InternationalMarket):
   if (row.price === null || row.freshness === "lost") {
     return { price: MISSING, change: MISSING, changePercent: MISSING, volume: MISSING, tradedValue: MISSING };
   }
-  const formatPrice = createInternationalPriceFormatter(market);
+  const formatPrice = createSymbolPriceFormatter(row.symbol);
   return {
     price: formatPrice(row.price),
     change: row.change === null ? MISSING : `${row.change > 0 ? "+" : ""}${formatPrice(row.change)}`,
     changePercent: row.changePct === null ? MISSING : formatSignedPercent(row.changePct),
     volume: row.volume === null ? MISSING : formatNumber(row.volume),
-    tradedValue: formatCompactMoney(row.tradedValueMinor, market),
+    tradedValue: formatCompactMoney(row.tradedValueMinor, MARKET_CURRENCY[market]),
   };
 }

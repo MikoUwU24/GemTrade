@@ -13,7 +13,7 @@ function sessionCaption({ inSession, sessionDate }: SymbolOverviewResponse): str
 
 /** H7 blocks between the chart and the tabs. VN symbols keep dividends and peers in their own tabs. */
 export function SymbolOverview({ overview }: { readonly overview: SymbolOverviewResponse }) {
-  const { market, symbol, returns, corporateActions, peers } = overview;
+  const { market, symbol, currency, returns, corporateActions, peers } = overview;
   return (
     <>
       <section aria-label="Hiệu suất giá" className="panel flex flex-col gap-2 p-3">
@@ -27,7 +27,7 @@ export function SymbolOverview({ overview }: { readonly overview: SymbolOverview
       <TradingInfoCard overview={overview} />
       {isInternationalMarket(market) && (
         <div className="grid items-start gap-3 lg:grid-cols-2">
-          <CorporateActionsTable market={market} corporateActions={corporateActions} />
+          <CorporateActionsTable currency={currency} corporateActions={corporateActions} />
           <SectorPeersTable market={market} peers={peers} />
         </div>
       )}

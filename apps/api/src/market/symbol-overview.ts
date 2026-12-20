@@ -7,6 +7,7 @@ import {
   type Market,
   MARKET_TIME_ZONE,
   type MarketPageRow,
+  quoteUnitsOf,
   type SymbolOverviewResponse,
   symbolOverviewResponseSchema,
 } from "@gemtrade/contracts";
@@ -158,8 +159,8 @@ async function loadLatestDailyDate(db: Kysely<DB>, input: { readonly symbol: str
   return row?.date ?? null;
 }
 
-function priceDivisorOf(market: Market): number {
-  return isInternationalMarket(market) ? INTERNATIONAL_MARKETS[market].priceDivisor : VN_PRICE_DIVISOR;
+function priceDivisorOf({ market, actualSymbol }: OverviewInstrument): number {
+  return isInternationalMarket(market) ? quoteUnitsOf(actualSymbol).priceDivisor : VN_PRICE_DIVISOR;
 }
 
 function benchmarkOf(market: Market): string {
@@ -193,7 +194,7 @@ function dividendYieldOf(input: FiguresInput, price: number | undefined): number
   return trailingDividendYieldPct({
     dividends,
     price,
-    priceDivisor: priceDivisorOf(instrument.market),
+    priceDivisor: priceDivisorOf(instrument),
     currencyMinorDigits: CURRENCY_MINOR_DIGITS[instrument.currency],
     asOf: today,
   });
@@ -203,7 +204,7 @@ function dividendYieldOf(input: FiguresInput, price: number | undefined): number
 function averagesOf(input: FiguresInput): Pick<Stats, "avgVolume20" | "avgTradedValue20Minor"> {
   const { instrument, today, daily } = input;
   const closed = input.session.date === null ? daily : daily.filter((bar) => bar.date < today);
-  const divisor = priceDivisorOf(instrument.market);
+  const divisor = priceDivisorOf(instrument);
   return {
     avgVolume20: averageVolume(closed, AVERAGE_SESSIONS),
     avgTradedValue20Minor: KINDS_WITHOUT_TRADED_VALUE.has(instrument.kind)

@@ -1,4 +1,4 @@
-import { INTERNATIONAL_MARKETS, isInternationalMarket, splitMarketSymbol } from "@gemtrade/contracts";
+import { isInternationalMarket, quoteUnitsOf, splitMarketSymbol } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { type FillDraft, type FillOutcome, nextAverageCost, notionalMinorUnits } from "@gemtrade/trading-core";
 import { insertFill, type OrderRow, postJournal, recordFillOnOrder } from "@gemtrade/trading-store";
@@ -40,12 +40,12 @@ async function updateBuyAverageCost(
 
 /**
  * What the fill debited for the shares, in the wallet's minor unit: LSE prices are hundredths of a
- * penny and TSE tenths of a yen, so they go through the market's divisor rounding up, as the buy
+ * penny and TSE tenths of a yen, so they go through the symbol's divisor rounding up, as the buy
  * posting does (D3). VN and US prices are already the minor unit.
  */
 function buyCostMinorUnits(symbol: string, draft: FillDraft): number {
   const { market } = splitMarketSymbol(symbol);
-  const divisor = isInternationalMarket(market) ? INTERNATIONAL_MARKETS[market].priceDivisor : 1;
+  const divisor = isInternationalMarket(market) ? quoteUnitsOf(symbol).priceDivisor : 1;
   return notionalMinorUnits({ quantity: draft.quantity, price: draft.price, divisor, rounding: "up" });
 }
 
