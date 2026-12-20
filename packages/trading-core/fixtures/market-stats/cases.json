@@ -1,0 +1,38 @@
+{
+  "asOf": "2026-12-18",
+  "periodBars": [["2021-12-17", 5000], ["2025-12-18", 10000], ["2025-12-31", 10400], ["2026-06-18", 11200], ["2026-09-18", 11500], ["2026-11-18", 11000], ["2026-12-11", 11700], ["2026-12-14", 11750], ["2026-12-15", 11760], ["2026-12-16", 11780], ["2026-12-17", 11800], ["2026-12-18", 12100]],
+  "returns": [
+    {"name": "measures each period against the close on or before its start", "bars": "periodBars", "asOf": "2026-12-18", "expected": {"1D": 2.54, "5D": 3.42, "1M": 10, "3M": 5.22, "6M": 8.04, "YTD": 16.35, "1Y": 21, "5Y": 142, "ALL": 142}},
+    {"name": "counts periods from the last bar when asOf falls on a weekend", "bars": "periodBars", "asOf": "2026-12-20", "expected": {"1D": 2.54, "5D": 3.42, "1M": 10, "3M": 5.22, "6M": 8.04, "YTD": 16.35, "1Y": 21, "5Y": 142, "ALL": 142}},
+    {"name": "ignores bars after asOf", "bars": [["2026-12-17", 100], ["2026-12-18", 110], ["2026-12-21", 99999]], "asOf": "2026-12-18", "expected": {"1D": 10, "5D": null, "1M": null, "3M": null, "6M": null, "YTD": null, "1Y": null, "5Y": null, "ALL": 10}},
+    {"name": "is null without bars", "bars": [], "asOf": "2026-12-18", "expected": {"1D": null, "5D": null, "1M": null, "3M": null, "6M": null, "YTD": null, "1Y": null, "5Y": null, "ALL": null}},
+    {"name": "is null with one bar", "bars": [["2026-12-18", 100]], "asOf": "2026-12-18", "expected": {"1D": null, "5D": null, "1M": null, "3M": null, "6M": null, "YTD": null, "1Y": null, "5Y": null, "ALL": null}},
+    {"name": "is null against a zero base", "bars": [["2026-12-17", 0], ["2026-12-18", 100]], "asOf": "2026-12-18", "expected": {"1D": null, "5D": null, "1M": null, "3M": null, "6M": null, "YTD": null, "1Y": null, "5Y": null, "ALL": null}},
+    {"name": "clamps a month start to the last day of a shorter month", "bars": [["2026-02-27", 100], ["2026-02-28", 200], ["2026-03-01", 400], ["2026-03-31", 800]], "asOf": "2026-03-31", "expected": {"1D": 100, "5D": null, "1M": 300, "3M": null, "6M": null, "YTD": null, "1Y": null, "5Y": null, "ALL": 700}}
+  ],
+  "range": [
+    {"name": "ignores bars older than 365 days and after asOf, and uses high and low", "asOf": "2026-12-18", "bars": [["2025-12-17", 100, 99999, 1], ["2026-06-01", 100, 150, 90], ["2026-12-18", 120, 125, 80], ["2026-12-21", 120, 88888, 2]], "expected": {"high": 150, "low": 80}},
+    {"name": "is null without a bar in the window", "asOf": "2026-12-18", "bars": [["2024-01-02", 100, 100, 100]], "expected": null}
+  ],
+  "averageVolume": [
+    {"volumes": [900, 100, 201], "sessions": 2, "expected": 151},
+    {"volumes": [900, 100, 201], "sessions": 3, "expected": 400},
+    {"volumes": [900, 100, 201], "sessions": 4, "expected": null}
+  ],
+  "averageTradedValue": [
+    {"market": "tse", "volume": 100, "close": 33145, "sessions": 1, "expected": 331450},
+    {"market": "lse", "volume": 7, "close": 12445, "sessions": 1, "expected": 871},
+    {"market": "us", "volume": 7, "close": 18720, "sessions": 1, "expected": 131040},
+    {"market": "lse", "volume": 7, "close": 12445, "sessions": 2, "expected": null}
+  ],
+  "dividendYield": [
+    {"name": "sums ex-dates of the last 365 days: 4.50 p on 124.45 p", "market": "lse", "price": 12445, "dividends": [["2025-11-01", 450, 2], ["2026-06-01", 450, 2], ["2027-01-04", 450, 2]], "expected": 3.62},
+    {"name": "adds two dividends of the year", "market": "lse", "price": 12445, "dividends": [["2026-06-01", 450, 2], ["2026-11-01", 450, 2]], "expected": 7.23},
+    {"name": "reads 45 yen on 3,314.0 yen", "market": "tse", "price": 33140, "dividends": [["2026-09-29", 4500, 2]], "expected": 1.36},
+    {"name": "reads 0.2675 USD on 187.20 USD", "market": "us", "price": 18720, "dividends": [["2026-11-10", 2675, 2]], "expected": 0.14},
+    {"name": "is 0 without dividends", "market": "lse", "price": 12445, "dividends": [], "expected": 0},
+    {"name": "is null without a price", "market": "lse", "price": 0, "dividends": [["2026-06-01", 450, 2]], "expected": null}
+  ],
+  "beta": {"upLogReturn": 0.01, "downLogReturn": -0.005, "startPrice": 1000000000, "cases": [{"name": "twice the benchmark", "assetSessions": 250, "assetFactor": 2, "expected": 2}, {"name": "the mirror of the benchmark", "assetSessions": 250, "assetFactor": -1, "expected": -1}, {"name": "199 paired returns", "assetSessions": 200, "assetFactor": 2, "expected": null}, {"name": "200 paired returns", "assetSessions": 201, "assetFactor": 2, "expected": 2}], "benchmarkSessions": 250},
+  "session": {"sessionDate": "2026-12-18", "daily": [["2026-12-16", 100], ["2026-12-17", 110], ["2026-12-18", 120]], "intraday": [{"open": 111, "high": 115, "low": 109, "close": 112, "volume": 10}, {"open": 112, "high": 119, "low": 112, "close": 118, "volume": 20}, {"open": 118, "high": 118, "low": 105, "close": 107, "volume": 30}], "merged": {"open": 111, "high": 119, "low": 105, "close": 107, "volume": 60}, "previousClose": 110}
+}

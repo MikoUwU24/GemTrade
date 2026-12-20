@@ -70,6 +70,18 @@ export {
   type IntlMarketRuleSet,
 } from "./international-market-policy.js";
 export { type MinorRounding, notionalMinorUnits } from "./international-money.js";
+export { type BasketRow, breadth, changePctOf, sectorHeatmap, topMovers } from "./market-basket.js";
+export {
+  averageTradedValueMinor,
+  averageVolume,
+  beta,
+  type CashDividend,
+  type DailyBar,
+  effectiveBar,
+  periodReturns,
+  range52w,
+  trailingDividendYieldPct,
+} from "./market-stats.js";
 export { type PriceBand, priceLimitAt, tsePriceBand } from "./tse-limits.js";
 export { isInSession, sessionMsBetween, type SessionWindow } from "./international-session.js";
 export {
