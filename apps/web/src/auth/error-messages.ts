@@ -85,6 +85,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   CALENDAR_RANGE_INVALID: "Khoảng ngày không hợp lệ (tối đa 62 ngày).",
   NEWS_CURSOR_INVALID: "Danh sách tin đã thay đổi, vui lòng tải lại trang.",
   NEWS_SOURCE_NOT_FOUND: "Không tìm thấy nguồn tin.",
+  NEWS_ALIAS_NOT_FOUND: "Không tìm thấy tên gọi này của mã.",
   NEWS_TAG_NOT_FOUND: "Tin này không gắn mã đó.",
   BLOG_POST_NOT_FOUND: "Không tìm thấy bài viết.",
   BLOG_SLUG_TAKEN: "Đường dẫn này đã có bài viết khác sử dụng.",

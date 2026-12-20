@@ -9,8 +9,10 @@ from gemtrade_data.news.store import (
     NewsSource,
     TagVocabulary,
     insert_entries,
+    load_tag_vocabulary,
     record_failure,
     record_success,
+    refresh_aliases,
 )
 
 NOW = datetime(2030, 3, 6, 5, 0, tzinfo=UTC)
@@ -93,3 +95,83 @@ def test_failure_counter_counts_in_a_row_and_resets_on_success(
         (VN.id,),
     ).fetchone()
     assert row == (0, None, NOW)
+
+
+EU = NewsSource("test-eu", "eu", "https://feed.test/eu.rss", "en", 0)
+INTL_INSTRUMENTS = (
+    ("VOD.L", "LSE", "Vodafone Group", "lse", "GBP"),
+    ("SHEL.L", "LSE", "Shell plc", "lse", "GBP"),
+    ("AAPL.US", "NASDAQ", "Apple Inc.", "us", "USD"),
+    ("FPT", "HOSE", "FPT", "vn", "VND"),
+)
+
+
+@pytest.fixture
+def intl_conn(news_conn: psycopg.Connection) -> psycopg.Connection:
+    news_conn.execute(
+        "INSERT INTO news_sources (id, name, region, feed_url, language)"
+        " VALUES (%s, %s, %s, %s, %s)",
+        (EU.id, EU.id, EU.region, EU.feed_url, EU.language),
+    )
+    for symbol, exchange, name, market, currency in INTL_INSTRUMENTS:
+        news_conn.execute(
+            "INSERT INTO instruments (symbol, exchange, kind, name, price_scale, market, currency)"
+            " VALUES (%s, %s, 'stock', %s, 2, %s, %s)",
+            (symbol, exchange, name, market, currency),
+        )
+    return news_conn
+
+
+def _insert_with_stored_vocabulary(
+    conn: psycopg.Connection, source: NewsSource, entry: FeedEntry
+) -> None:
+    vocabulary = load_tag_vocabulary(conn)
+    insert_entries(conn, source, [entry], vocabulary=vocabulary, fetched_at=NOW)
+
+
+def _tags(conn: psycopg.Connection) -> list[tuple[str, str]]:
+    return conn.execute(
+        "SELECT i.url, s.symbol FROM news_item_symbols s JOIN news_items i ON i.id = s.news_id"
+        " ORDER BY i.url, s.symbol"
+    ).fetchall()
+
+
+@pytest.mark.db
+def test_refresh_aliases_disables_common_words_and_keeps_admin_edits(
+    intl_conn: psycopg.Connection,
+) -> None:
+    assert refresh_aliases(intl_conn) == 3
+    query = "SELECT symbol, alias, enabled FROM news_symbol_aliases ORDER BY symbol"
+    assert intl_conn.execute(query).fetchall() == [
+        ("AAPL.US", "Apple", True),
+        ("SHEL.L", "Shell", False),
+        ("VOD.L", "Vodafone", True),
+    ]
+    intl_conn.execute("UPDATE news_symbol_aliases SET enabled = NOT enabled")
+    assert refresh_aliases(intl_conn) == 0
+    assert [row[2] for row in intl_conn.execute(query).fetchall()] == [False, True, False]
+
+
+@pytest.mark.db
+def test_each_region_tags_only_its_own_symbols(intl_conn: psycopg.Connection) -> None:
+    refresh_aliases(intl_conn)
+    text = "FPT, Vodafone and Apple sign a deal with a shell company"
+    for source in (VN, US, EU):
+        entry = _entry(f"https://feed.test/{source.region}", text, NOW)
+        _insert_with_stored_vocabulary(intl_conn, source, entry)
+    assert _tags(intl_conn) == [
+        ("https://feed.test/eu", "VOD.L"),
+        ("https://feed.test/us", "AAPL.US"),
+        ("https://feed.test/vn", "FPT"),
+    ]
+
+
+@pytest.mark.db
+def test_stored_news_is_not_tagged_again_when_an_alias_appears(
+    intl_conn: psycopg.Connection,
+) -> None:
+    entry = _entry("https://feed.test/old", "Vodafone beats forecasts", NOW)
+    _insert_with_stored_vocabulary(intl_conn, EU, entry)
+    refresh_aliases(intl_conn)
+    _insert_with_stored_vocabulary(intl_conn, EU, entry)
+    assert _tags(intl_conn) == []

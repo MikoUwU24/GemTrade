@@ -52,6 +52,11 @@ INTERNATIONAL_MARKETS: Mapping[str, MarketInfo] = MappingProxyType(
     }
 )  # fmt: skip
 
+# Markets whose symbols the news of a region can tag (BR-161), mirrored from MARKET_REGIONS.
+NEWS_REGION_MARKETS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"us": ("us",), "eu": ("xetra", "lse", "paris"), "jp": ("tse",)}
+)
+
 EU_JP_MARKETS: tuple[str, ...] = ("xetra", "lse", "paris", "tse")
 
 _SUFFIX_TO_MARKET: Mapping[str, str] = {

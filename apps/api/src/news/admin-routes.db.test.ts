@@ -162,4 +162,22 @@ describe("admin news routes (F-29, BR-150, BR-153)", () => {
     expect((await call("/news")).json<NewsListResponse>().items.map((news) => news.symbols)).toEqual([[]]);
     expect((await call(`/admin/news/${id}/symbols/OTHER`, admin, { method: "DELETE" })).statusCode).toBe(HTTP.notFound);
   });
+
+  it("lists and toggles the names that tag international news (BR-161)", async () => {
+    const admin = await signedIn("alias", [], true);
+    const symbol = `${PREFIX}A`;
+    await db.insertInto("news_symbol_aliases").values({ symbol, alias: "Marks & Spencer" }).execute();
+    const listed = await call(`/admin/news/aliases?symbol=${symbol}`, admin);
+    expect(listed.json()).toEqual({ aliases: [{ symbol, alias: "Marks & Spencer", enabled: true }] });
+
+    const url = `/admin/news/aliases/${symbol}/${encodeURIComponent("Marks & Spencer")}`;
+    const toggled = await call(url, admin, { method: "PATCH", body: { enabled: false } });
+    expect(toggled.statusCode).toBe(HTTP.ok);
+    expect(toggled.json()).toMatchObject({ enabled: false });
+
+    const unknown = await call(`/admin/news/aliases/${symbol}/Nobody`, admin, { method: "PATCH", body: { enabled: false } });
+    expect(unknown.statusCode).toBe(HTTP.notFound);
+    expect(unknown.json()).toMatchObject({ code: "NEWS_ALIAS_NOT_FOUND" });
+    expect((await call(`/admin/news/aliases?symbol=${symbol}`)).statusCode).toBe(HTTP.unauthorized);
+  });
 });

@@ -1,8 +1,13 @@
 import {
+  newsAliasesQuerySchema,
+  newsAliasesResponseSchema,
+  newsAliasSchema,
+  newsAliasUpdateSchema,
   newsSourceSchema,
   newsSourcesResponseSchema,
   newsSourceUpdateSchema,
   problemSchema,
+  type NewsAlias,
   type NewsLanguage,
   type NewsRegion,
   type NewsSource,
@@ -72,9 +77,64 @@ async function removeTag(
   }
 }
 
-/** F-29 admin: toggle sources (BR-150) and remove a wrong tag (BR-153). */
+async function setAliasEnabled(db: Kysely<DB>, { symbol, alias, enabled }: NewsAlias): Promise<NewsAlias> {
+  const row = await db
+    .updateTable("news_symbol_aliases")
+    .set({ enabled })
+    .where("symbol", "=", symbol)
+    .where("alias", "=", alias)
+    .returning(["symbol", "alias", "enabled"])
+    .executeTakeFirst();
+  if (row === undefined) {
+    throw new ProblemError(
+      HTTP_NOT_FOUND,
+      "NEWS_ALIAS_NOT_FOUND",
+      `${symbol} has no alias ${alias}; list them with GET /admin/news/aliases?symbol=${symbol}.`,
+    );
+  }
+  return row;
+}
+
+type AdminNewsApp = Parameters<FastifyPluginAsyncZod<AdminNewsRoutesOptions>>[0];
+
+/** BR-161: names the news job generated for a symbol; an alias turned off stays off. */
+function registerAliasRoutes(app: AdminNewsApp, db: Kysely<DB>): void {
+  app.get(
+    "/admin/news/aliases",
+    {
+      schema: {
+        querystring: newsAliasesQuerySchema,
+        response: { [HTTP_OK]: newsAliasesResponseSchema, ...PROBLEMS },
+      },
+    },
+    async (request) => {
+      const aliases = await db
+        .selectFrom("news_symbol_aliases")
+        .select(["symbol", "alias", "enabled"])
+        .where("symbol", "=", request.query.symbol)
+        .orderBy("alias")
+        .execute();
+      return { aliases };
+    },
+  );
+
+  app.patch(
+    "/admin/news/aliases/:symbol/:alias",
+    {
+      schema: {
+        params: z.object({ symbol: z.string().trim().toUpperCase().min(1), alias: z.string().min(1) }),
+        body: newsAliasUpdateSchema,
+        response: { [HTTP_OK]: newsAliasSchema, ...PROBLEMS },
+      },
+    },
+    async (request) => setAliasEnabled(db, { ...request.params, enabled: request.body.enabled }),
+  );
+}
+
+/** F-29 admin: toggle sources (BR-150) remove a wrong tag (BR-153), toggle aliases (BR-161). */
 export const adminNewsRoutes: FastifyPluginAsyncZod<AdminNewsRoutesOptions> = async (app, { db, clock }) => {
   app.addHook("preValidation", requireAdmin);
+  registerAliasRoutes(app, db);
 
   app.get(
     "/admin/news/sources",

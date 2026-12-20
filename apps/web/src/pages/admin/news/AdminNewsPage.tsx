@@ -3,6 +3,7 @@ import { useCallback } from "react";
 import { messageForError } from "../../../auth/error-messages";
 import { useMe } from "../../../auth/use-me";
 import { useLatestNews } from "../../../news/news-api";
+import { NewsAliasPanel } from "./NewsAliasPanel";
 import { useNewsSources, useRemoveNewsTag, useToggleNewsSource } from "./use-admin-news";
 
 const RECENT_COUNT = 20;
@@ -62,6 +63,7 @@ function AdminNewsContent() {
           ))}
         </tbody>
       </table>
+      <NewsAliasPanel />
       <h2 className="text-lg font-medium">Gỡ mã gắn sai (tin Việt Nam gần nhất)</h2>
       <ul className="panel divide-y">
         {(recent.data?.items ?? []).map((item) => (
@@ -79,7 +81,7 @@ function AdminNewsContent() {
   );
 }
 
-/** F-29 admin (BR-150 toggles, BR-153 tag removal). */
+/** F-29 admin (BR-150 toggles, BR-153 tag removal, BR-161 aliases). */
 export function AdminNewsPage() {
   const { me } = useMe();
   if (me?.role !== "admin") {
