@@ -1,8 +1,10 @@
 import { Link } from "@tanstack/react-router";
+import { Fragment } from "react";
 import { useMe } from "../auth/use-me";
 import { NotificationBell } from "../notifications/NotificationBell";
 import { SymbolSearch } from "../search/SymbolSearch";
 import { ThemeToggle } from "../theme/ThemeToggle";
+import { MarketMenu } from "./MarketMenu";
 import { UserMenu } from "./UserMenu";
 
 const NAV_CLASS =
@@ -32,9 +34,12 @@ export function AppHeader() {
       <span className="ticker text-base">GemTrade</span>
       <nav aria-label="Trang chính" className="flex gap-4">
         {NAV_LINKS.map((link) => (
-          <Link key={link.to} to={link.to} className={NAV_CLASS}>
-            {link.label}
-          </Link>
+          <Fragment key={link.to}>
+            <Link to={link.to} className={NAV_CLASS}>
+              {link.label}
+            </Link>
+            {link.to === "/market" && <MarketMenu />}
+          </Fragment>
         ))}
         {me?.role === "admin" && (
           <Link to="/admin/seasons" className={NAV_CLASS}>

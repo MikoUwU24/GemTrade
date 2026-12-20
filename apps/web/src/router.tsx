@@ -3,15 +3,18 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  notFound,
   Outlet,
+  redirect,
   stripSearchParams,
   type RouterHistory,
 } from "@tanstack/react-router";
 import { z } from "zod";
-import { timeframeSchema } from "@gemtrade/contracts";
+import { INTERNATIONAL_MARKET_IDS, INTERNATIONAL_MARKETS, timeframeSchema } from "@gemtrade/contracts";
 import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
 import { ToastProvider } from "./components/Toaster";
+import { NotFoundPage } from "./components/NotFoundPage";
 import { VerifyEmailBanner } from "./components/VerifyEmailBanner";
 import { OnboardingTour } from "./onboarding/OnboardingTour";
 import { OnboardingProvider } from "./onboarding/use-onboarding";
@@ -35,6 +38,7 @@ import { blogCategorySchema, calendarScopeSchema, newsRegionSchema } from "@gemt
 import { DashboardPage } from "./pages/dashboard/DashboardPage";
 import { JournalPage } from "./pages/journal/JournalPage";
 import { LeaderboardPage } from "./pages/leaderboard/LeaderboardPage";
+import { InternationalMarketPage } from "./pages/market/InternationalMarketPage";
 import { MarketPage } from "./pages/market/MarketPage";
 import { NewsPage } from "./pages/news/NewsPage";
 import { BlogListPage, type BlogListSearch } from "./pages/blog/BlogListPage";
@@ -105,6 +109,50 @@ const marketRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/market",
   component: MarketPage,
+});
+
+const marketVnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market/vn",
+  beforeLoad: () => {
+    throw redirect({ to: "/market", replace: true });
+  },
+});
+
+const marketUsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market/us",
+  component: () => <InternationalMarketPage market="us" />,
+});
+
+const marketJpRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market/jp",
+  component: () => <InternationalMarketPage market="tse" />,
+});
+
+const marketEuIndexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market/eu",
+  beforeLoad: () => {
+    throw redirect({ to: "/market/eu/$exchange", params: { exchange: "xetra" }, replace: true });
+  },
+});
+
+const EU_MARKETS = INTERNATIONAL_MARKET_IDS.filter((market) => INTERNATIONAL_MARKETS[market].newsRegion === "eu");
+
+const marketEuRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/market/eu/$exchange",
+  beforeLoad: ({ params }) => {
+    if (!EU_MARKETS.some((market) => market === params.exchange)) throw notFound();
+  },
+  component: function MarketEuRoute() {
+    const { exchange } = marketEuRoute.useParams();
+    const market = EU_MARKETS.find((candidate) => candidate === exchange);
+    // Keyed so sort, filter and page of one exchange never carry over to the next.
+    return market === undefined ? null : <InternationalMarketPage key={market} market={market} />;
+  },
 });
 
 const dashboardRoute = createRoute({
@@ -460,6 +508,11 @@ const routeTree = rootRoute.addChildren([
   blogRoute,
   blogPostRoute,
   marketRoute,
+  marketVnRoute,
+  marketUsRoute,
+  marketJpRoute,
+  marketEuIndexRoute,
+  marketEuRoute,
   dashboardRoute,
   boardRoute,
   screenerRoute,
@@ -488,7 +541,7 @@ const routeTree = rootRoute.addChildren([
 ]);
 
 export function createAppRouter(options: { history?: RouterHistory } = {}) {
-  return createRouter({ routeTree, history: options.history });
+  return createRouter({ routeTree, history: options.history, defaultNotFoundComponent: NotFoundPage });
 }
 
 export const router = createAppRouter();
