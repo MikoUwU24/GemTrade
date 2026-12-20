@@ -91,6 +91,17 @@ export const symbolOverviewResponseSchema = z
     currency: z.string(),
     priceScale: z.int(),
     sessionDate: z.iso.date().nullable(),
+    inSession: z.boolean(),
+    /** Hours of the current or next trading session; null for VN or without calendar rows. */
+    sessionHours: z
+      .object({
+        date: z.iso.date(),
+        opensAt: z.iso.datetime(),
+        closesAt: z.iso.datetime(),
+        breakStartsAt: z.iso.datetime().nullable(),
+        breakEndsAt: z.iso.datetime().nullable(),
+      })
+      .nullable(),
     returns: periodReturnsSchema,
     stats: z.object({
       high52w: z.int().nullable(),

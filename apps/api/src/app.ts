@@ -21,6 +21,7 @@ import type { TrustProxySetting } from "./client-ip.js";
 import type { Mailer } from "@gemtrade/mailer";
 import { dashboardRoutes } from "./dashboard/routes.js";
 import { leaderboardRoutes } from "./leaderboard/routes.js";
+import { marketPageRoutes } from "./market/market-page-routes.js";
 import { marketOverviewRoutes } from "./market/overview-routes.js";
 import { marketRoutes } from "./market/routes.js";
 import { createApiMetrics, type ApiMetrics, type WsMetricsHooks } from "./metrics/registry.js";
@@ -140,6 +141,12 @@ function registerHttpRoutes(
 ): void {
   app.register(marketRoutes, { prefix: API_PREFIX, db: deps.db, redis: deps.redis, clock: deps.clock });
   app.register(marketOverviewRoutes, {
+    prefix: API_PREFIX,
+    db: deps.db,
+    redis: deps.redis,
+    marketClock: deps.marketClock ?? deps.clock,
+  });
+  app.register(marketPageRoutes, {
     prefix: API_PREFIX,
     db: deps.db,
     redis: deps.redis,
