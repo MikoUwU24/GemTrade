@@ -13,6 +13,7 @@
     "test:e2e:trading": "playwright test -c playwright.trading.config.ts",
     "test:e2e:international": "playwright test -c playwright.international.config.ts",
     "test:e2e:international-tse": "playwright test -c playwright.international-tse.config.ts",
+    "test:e2e:market-pages": "playwright test -c playwright.market-pages.config.ts",
     "test:e2e:pwa": "playwright test -c playwright.pwa.config.ts"
   },
   "dependencies": {

@@ -388,6 +388,12 @@ describe("GET /instruments/:symbol/overview (BR-204…206)", () => {
     expect(body.peers.map((row) => row.symbol)).toEqual([BTA]);
   });
 
+  it("leaves the dividend yield empty when no dividend was ever stored, instead of claiming 0%", async () => {
+    const { body } = await getJson<SymbolOverviewResponse>(`/instruments/${BTA}/overview`);
+    expect(body.stats.previousClose).toBe(SEED.vodPrevious);
+    expect(body.stats.dividendYieldTtmPct).toBeNull();
+  });
+
   it("gives the next session with the TSE lunch break", async () => {
     const { body } = await getJson<SymbolOverviewResponse>(`/instruments/${TSE_LIMIT}/overview`);
     expect(body.sessionHours).toEqual({

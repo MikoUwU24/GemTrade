@@ -183,13 +183,15 @@ function lastSplitOf(actions: readonly CorporateAction[], today: string): Stats[
   return { exDate: split.exDate, numerator: split.ratioNumerator, denominator: split.ratioDenominator };
 }
 
+/** Without any stored dividend we cannot tell a company that pays none from missing data, so no figure. */
 function dividendYieldOf(input: FiguresInput, price: number | undefined): number | null {
   const { instrument, actions, today } = input;
-  if (price === undefined || instrument.kind !== "stock") return null;
+  const dividends = actions.flatMap(({ kind, exDate, cashPerShare, cashPerShareScale }) =>
+    kind === "cash_dividend" && cashPerShare !== null ? [{ exDate, cashPerShare, cashPerShareScale }] : [],
+  );
+  if (price === undefined || instrument.kind !== "stock" || dividends.length === 0) return null;
   return trailingDividendYieldPct({
-    dividends: actions.flatMap(({ kind, exDate, cashPerShare, cashPerShareScale }) =>
-      kind === "cash_dividend" && cashPerShare !== null ? [{ exDate, cashPerShare, cashPerShareScale }] : [],
-    ),
+    dividends,
     price,
     priceDivisor: priceDivisorOf(instrument.market),
     currencyMinorDigits: CURRENCY_MINOR_DIGITS[instrument.currency],
