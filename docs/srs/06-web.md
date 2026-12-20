@@ -20,7 +20,9 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 | `/screener` | `ScreenerPage` | `c` (chuỗi JSON điều kiện, mặc định rỗng), `sort` (mặc định `market_cap`), `dir` (mặc định `desc`), `limit` (mặc định `50`), `offset` (mặc định `0`); bỏ khỏi URL khi bằng `SCREENER_SEARCH_DEFAULTS` |
 | `/symbol/$symbol` | `SymbolPage` | `tf` (`timeframeSchema`, mặc định `1D`), `ind` (chuỗi, mặc định rỗng) |
 | `/trade` | `TradePage` (trong `RequireAuth`) | `symbol` (chuỗi tuỳ chọn; đổi mã cơ sở trong phiếu lệnh ghi lại `?symbol=` bằng `replace`), `side` `buy`\|`sell` (tuỳ chọn, phím B/S trên trang mã; `InitialSideContext` đặt bên mặc định của phiếu lệnh) |
-| `/blog` | `BlogListPage` (`src/pages/blog/`, F-30) | `category` (tuỳ chọn) |
+| `/blog` | `BlogListPage` (`src/pages/blog/`, F-30) | `tab` (`community`), `category`, `sort` (`popular`), đều tuỳ chọn |
+| `/authors/$publicId` | `AuthorPage`: bài cộng đồng của một tác giả (ngoài `/blog/*` vì Caddy đưa nhánh đó tới trang SEO) | |
+| `/my-posts` | `MyPostsPage` (nạp chậm, trong `RequireAuth`; BR-207) | |
 | `/blog/$slug` | `BlogPostPage`: ngày đăng, ngày cập nhật (BR-156), cảnh báo `market_view` phía trên thân (BR-158), chip mã; thân là HTML đã lọc từ API (`dangerouslySetInnerHTML`, R9) | |
 | `/admin/blog` | `AdminBlogPage` (nạp chậm, trong `RequireAuth`; người không phải admin thấy `Không có quyền`) | |
 | `/learn` | `LearnPage` (`src/pages/learn/`, F-28): mục `#t2`, `#bien-do`, `#buoc-gia`, `#ato-atc`, `#ky-quy`, mỗi mục ghi mã BR; số liệu đọc từ `@gemtrade/contracts/market-rules/seed.json` qua `marketRulesSeedSchema` (`market-rules.ts`), không gõ lại | |
@@ -109,7 +111,8 @@ React 19 + Vite 7, TanStack Router/Query/Table/Virtual, Tailwind 4, shadcn (`src
 ## 6m. Blog (`src/pages/blog/`, `src/pages/admin/blog/`, `src/pages/symbol/RelatedPosts.tsx`, F-30, BR-155…159)
 
 - `/blog`: danh sách theo chuyên mục (Hướng dẫn, Kiến thức, Nhận định thị trường, Sản phẩm), thẻ liên kết tới `/learn` ở tab Kiến thức; `GET /blog/posts` phân trang bằng `nextCursor`.
-- `/admin/blog`: lọc trạng thái, "Bài mới", xoá nháp; `BlogEditor`: slug tự sinh từ tiêu đề tới khi sửa tay (`slugify.ts`), xem trước Markdown qua `POST /admin/blog/preview` sau 400 ms, ảnh bìa và ảnh trong bài (gửi thân thô `rawBody`; ảnh > 2 MiB bị chặn ngay trên trình duyệt với thông báo "Ảnh không được vượt quá 2 MB." vì proxy có thể cắt kết nối thay vì trả 413), "Lên lịch" theo giờ VN (`datetime-local` có giây, `vnLocalToIso`; trống thì báo "Chọn thời điểm đăng trước khi lên lịch." và không gửi gì), "Đăng ngay", "Ẩn", "Về nháp". Bài mới + hành động khác "Lưu nháp" = `POST` nháp rồi `PATCH` hành động.
+- `/admin/blog`: lọc trạng thái, "Bài mới", xoá nháp; `BlogEditor`: slug tự sinh từ tiêu đề tới khi sửa tay (`slugify` trong `@gemtrade/contracts`), xem trước Markdown qua `POST /admin/blog/preview` sau 400 ms, ảnh bìa và ảnh trong bài (gửi thân thô `rawBody`; ảnh > 2 MiB bị chặn ngay trên trình duyệt với thông báo "Ảnh không được vượt quá 2 MB." vì proxy có thể cắt kết nối thay vì trả 413), "Lên lịch" theo giờ VN (`datetime-local` có giây, `vnLocalToIso`; trống thì báo "Chọn thời điểm đăng trước khi lên lịch." và không gửi gì), "Đăng ngay", "Ẩn", "Về nháp". Bài mới + hành động khác "Lưu nháp" = `POST` nháp rồi `PATCH` hành động.
+- **Cộng đồng (BR-207…213)**: tab "Cộng đồng" ở `/blog` (Mới nhất, Nổi bật 7 ngày, nút "Viết bài"); trang bài thêm nhãn, tên tác giả, `PostActions` (thích, sao chép link, Facebook/X/Telegram là link thường, báo cáo) và `CommentSection` (nội dung là text node). Khách bấm thích, báo cáo hoặc bình luận thì tới `/login?next=`. `MyPostEditor` lưu bài trước rồi mới đăng, nên đăng bị từ chối không mất chữ; `reencodeImage` vẽ lại ảnh bằng canvas (cạnh dài ≤ 1920 px) để bỏ EXIF trước khi tải lên. Trang mã có khối "Bài cộng đồng về {mã}", ẩn khi trống. `/admin/blog` có tab "Báo cáo" (`ReportsPanel`): gỡ, khôi phục, chặn, bỏ chặn.
 
 ## 6k. Nhật ký giao dịch `/journal` (`src/pages/journal/`, F-27, BR-140…142)
 

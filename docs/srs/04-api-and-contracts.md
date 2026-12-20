@@ -21,6 +21,7 @@ Tầng giới hạn tần suất (`apps/api/src/rate-limit/plugin.ts`, khoá Val
 - `POST /api/v1/accounts/:accountId/orders`: **10 / giây**, khoá theo `user:{userId}` nếu đã xác thực, ngược lại `ip:{clientIp}`.
 - `POST /api/v1/auth/login`: **10 / phút**, chỉ theo `ip:{clientIp}` (tầng riêng `login` để chặn credential stuffing theo IP mà vẫn giữ nguyên luồng `login-limiter.ts` 5 lần sai → `429 LOGIN_LOCKED`).
 - `POST /api/v1/auth/register`, `POST /api/v1/auth/forgot-password`, `POST /api/v1/auth/resend-verification`: **5 / phút**, chỉ theo `ip:{clientIp}`.
+- Route ghi của blog cộng đồng (tạo/sửa bài, ảnh, thích, bình luận, báo cáo): **30 / phút** chung một tầng `blog`, khoá theo người dùng (hoặc IP với khách).
 - Các route còn lại: **300 / phút**, chỉ theo `ip:{clientIp}`.
 
 ## 2. Route HTTP
@@ -75,6 +76,25 @@ Bài công khai khi `status = 'scheduled' AND publish_at <= now()` (đăng lúc 
 | `GET /blog/posts` | G | `category?`, `symbol?`, `cursor?`, `limit` 1–30 (mặc định 20) | `{ items: BlogPostSummary[], nextCursor }` theo `publish_at` giảm dần, tie-break `id`; cursor lạ → `400 VALIDATION_FAILED` | `public, max-age=60` |
 | `GET /blog/posts/:slug` | G | | `BlogPostPublic` (`html`, `disclaimer`, `publishedAt`, `contentUpdatedAt`, `symbols`, `cover`) | `public, max-age=60`; chưa đăng → `404 BLOG_POST_NOT_FOUND` |
 | `GET /blog/images/:id` | G | | bytes ảnh với `Content-Type` đã lưu | `public, max-age=31536000, immutable`; `404 BLOG_IMAGE_NOT_FOUND` |
+
+### Blog cộng đồng (`apps/api/src/blog/community/`, F-30, BR-207…214)
+
+Dùng chung bảng `blog_posts` (`kind = 'community'`), renderer và ảnh với blog GemTrade. `publishedFilter` còn đòi `moderation = 'none'`, `deleted_at IS NULL` và tác giả bài cộng đồng chưa xóa tài khoản. `GET /blog/posts` nhận thêm `kind` (`official` mặc định\|`community`), `sort` (`new`\|`popular`: lượt thích 7 ngày, tối đa 30 bài, không cursor), `author` (`publicId`). HTML bài cộng đồng thêm `ugc` vào `rel` của link. Route ghi dùng tier `blog`.
+
+| Route | Auth | Hành vi | Lỗi chính |
+|---|---|---|---|
+| `GET /blog/authors/:publicId` | G | `{ publicId, displayName, postCount }` | 404 `BLOG_AUTHOR_NOT_FOUND` khi không còn bài công khai |
+| `GET /blog/posts/:slug/comments` | G | 20 bình luận gốc mỗi trang, cũ trước, kèm trả lời; cờ `isMine`, `canEdit`, `canDelete` theo người xem; `private, no-store` | 404 |
+| `GET /blog/posts/:slug/me` | V | `{ liked, isAuthor, likeCount }`, `private, no-store` | 404 |
+| `PUT`, `DELETE /blog/posts/:slug/like` | V | idempotent, trả trạng thái như trên | 409 `BLOG_OWN_CONTENT` |
+| `POST /blog/posts/:slug/comments` | V | `{ body, parentId }` → 201 `{ id }` | 403 `BLOG_AUTHOR_BLOCKED`, 429 `BLOG_COMMENT_LIMIT` |
+| `PATCH`, `DELETE /blog/comments/:id` | V | sửa trong 15 phút; xoá bởi người viết hoặc tác giả bài | 404, 409 `BLOG_COMMENT_EDIT_EXPIRED` |
+| `POST /blog/reports` | V | `{ target, id, reason, note }` → 204; báo cáo mở thứ 5 đặt `auto_hidden` | 409 `BLOG_ALREADY_REPORTED`, `BLOG_OWN_CONTENT` |
+| `/me/blog/posts[/:id]` | V | CRUD bài của mình; `PATCH` nhận `action` `save`\|`publish`\|`unpublish`; danh sách kèm `blocked` | 403, 409 `BLOG_POST_MODERATED`, 422 `BLOG_POST_EMPTY`, 429 `BLOG_POST_LIMIT` |
+| `POST /me/blog/preview`, `POST /me/blog/images` | V | cùng renderer và kiểm tra ảnh với admin | 429 `BLOG_IMAGE_LIMIT` |
+| `GET /admin/blog/reports` | admin | nội dung có báo cáo mở hoặc đã bị ẩn/gỡ (100 bài, 100 bình luận), người viết bị chặn | |
+| `POST /admin/blog/moderation` | admin | `remove` (cần `reason`) hoặc `restore`; đóng mọi báo cáo đang mở | 404 |
+| `PUT`, `DELETE /admin/blog/authors/:publicId/block` | admin | chặn (cần `reason`), bỏ chặn → 204 | 404 `BLOG_AUTHOR_NOT_FOUND` |
 
 ### Quản trị blog (`apps/api/src/blog/{admin-routes,admin-posts}.ts`, hook `requireAdmin` ở `onRequest`, BR-155, BR-156, BR-157)
 
@@ -351,6 +371,15 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `BLOG_IMAGE_TYPE` | 415 | ảnh không phải JPEG/PNG/WebP hoặc magic bytes lệch `Content-Type` |
 | `BLOG_IMAGE_TOO_LARGE` | 413 | ảnh > 2 MiB (BR-157) |
 | `BLOG_IMAGE_NOT_FOUND` | 404 / 422 | `GET /blog/images/:id` không có; `coverImageId` không tồn tại khi lưu bài |
+| `BLOG_AUTHOR_BLOCKED` | 403 | người viết bị admin chặn (BR-212) |
+| `BLOG_AUTHOR_NOT_FOUND` | 404 | `publicId` không có, hoặc không còn bài công khai |
+| `BLOG_POST_LIMIT`, `BLOG_IMAGE_LIMIT`, `BLOG_COMMENT_LIMIT` | 429 | hết 3 bài mới, 20 ảnh, 30 bình luận trong ngày VN (BR-207, BR-210) |
+| `BLOG_POST_EMPTY` | 422 | đăng bài chưa có nội dung |
+| `BLOG_POST_MODERATED` | 409 | sửa hoặc đăng lại bài đã bị ẩn/gỡ (BR-212) |
+| `BLOG_OWN_CONTENT` | 409 | tự thích hoặc tự báo cáo |
+| `BLOG_COMMENT_NOT_FOUND` | 404 | bình luận không có, không thuộc quyền, hoặc trả lời quá một cấp |
+| `BLOG_COMMENT_EDIT_EXPIRED` | 409 | quá 15 phút (BR-210) |
+| `BLOG_ALREADY_REPORTED` | 409 | đã báo cáo nội dung này (BR-211) |
 | `FOREIGN_TOO_MANY_SYMBOLS` | 400 | `GET /market/foreign/latest` quá 100 mã |
 | `FUNDAMENTALS_NOT_FOUND` | 404 | `/fundamentals/:symbol/*` cho mã chưa có dữ liệu |
 | `CHART_LAYOUT_NOT_FOUND` | 404 | `GET /chart-layouts/:symbol` chưa có bản lưu |
@@ -477,7 +506,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `market-rules.ts` | `RULE_SCOPES`, `tickTableSchema`, `ruleSetRecordSchema`, `marketRulesSeedSchema` (`market-rules/seed.json`) |
 | `trading.ts` | `ACCOUNT_PURPOSES`, `accountPurposeSchema`, `orderPlaceBodySchema`, `orderSchema`, `orderDetailSchema`, `accountSummarySchema` (gồm `purpose`, `seasonId`), `accountDetailSchema`, `tradeOrderEventSchema`, `BASE_INITIAL_CASH = 1_000_000_000` |
 | `internal-jobs.ts` | `INTERNAL_JOB_NAMES` (`settle-t2`, `apply-corporate-actions`, `expire-instruments`, `mark-to-market`, `reconcile-ledger`, `screen-diff`, `expire-conditional-orders`, `calendar-reminders`, `apply-us-corporate-actions`, `apply-eu-corporate-actions`, `apply-tse-corporate-actions`, `purge-deleted-users`), `internalJobNameSchema`, `internalJobRequestSchema` (`{ tradingDate }`), `internalJobResultSchema` |
-| `notifications.ts` | `NOTIFICATION_TYPES` (gồm `screen_changed` nhóm `alerts`, `backtest_done` nhóm `system`, `conditional_triggered` / `conditional_rejected` nhóm `orders`, `calendar_event` nhóm `calendar`, `market_degraded` nhóm `orders` (BR-176) — nhóm `calendar` mặc định tắt ở email/Telegram/Web Push, chỉ bật khi người dùng có hàng `notification_preferences` bật, `isDefaultOffCategory` trong `packages/notification-store/src/settings.ts`), `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
+| `notifications.ts` | `NOTIFICATION_TYPES` (gồm `screen_changed` nhóm `alerts`, `backtest_done` nhóm `system`, `conditional_triggered` / `conditional_rejected` nhóm `orders`, `calendar_event` nhóm `calendar`, `market_degraded` nhóm `orders` (BR-176), `blog_moderated` / `blog_comment` / `blog_reply` nhóm `system` và thuộc `IN_APP_ONLY_TYPES` nên không bao giờ gửi ra kênh ngoài (BR-213) — nhóm `calendar` mặc định tắt ở email/Telegram/Web Push, chỉ bật khi người dùng có hàng `notification_preferences` bật, `isDefaultOffCategory` trong `packages/notification-store/src/settings.ts`), `NOTIFICATION_CATEGORIES`, `NOTIFICATION_CHANNELS`, `CATEGORY_OF`, `notificationTypeSchema`, `notificationSchema`, `notificationListSchema`, `notificationsQuerySchema`, `unreadCountSchema`, `notificationSettingsSchema`, `notificationSettingsUpdateSchema`, `telegramLinkResponseSchema`, `pushKeyResponseSchema`, `pushSubscribeRequestSchema`, `pushUnsubscribeRequestSchema`, `DEFAULT_NOTIFICATIONS_LIMIT = 20`, `MAX_NOTIFICATIONS_LIMIT = 100` |
 | `conditional-orders.ts` | `CONDITIONAL_ORDERS_ACTIVE_MAX = 50`, `CONDITIONAL_ORDER_TTL_SESSIONS = 30`, `CONDITIONAL_KINDS`, `CONDITIONAL_STATUSES`, `CONDITIONAL_CANCEL_REASONS`, `conditionalOrderCreateBodySchema`, `conditionalOrderSchema` (gồm `side: orderSideSchema`), `conditionalOrdersResponseSchema`; `trading.ts` thêm `CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-"`, `conditionalLegSchema`, `orderExitsSchema` (`exits` trên `orderPlaceBodySchema`), `exitConditionalOrderIds` trên `orderSchema`; `chart-overlay.ts` có `side` trên `conditionalOrders` |
 | `calendar.ts` | `CALENDAR_EVENT_KINDS`, `CALENDAR_SCOPES`, `CALENDAR_MAX_SPAN_DAYS = 62`, `calendarQuerySchema`, `calendarEventSchema`, `calendarEventsResponseSchema`, `calendarSpanDays`, `isCalendarRangeValid` |
 | `news.ts` | `NEWS_REGIONS` (`vn`, `us`, `eu`, `jp`), `NEWS_LANGUAGES`, `NEWS_PAGE_LIMIT_DEFAULT = 20`, `NEWS_PAGE_LIMIT_MAX = 50`, `NEWS_RETENTION_DAYS = 90`, `NEWS_REGION_ACTIVE_DAYS = 7`, `newsListQuerySchema`, `newsItemSchema`, `newsListResponseSchema`, `newsRegionsResponseSchema`, `newsSourceSchema`, `newsSourcesResponseSchema`, `newsSourceUpdateSchema` |
@@ -514,7 +543,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API / Worker, trading | `market_rule_sets`, `paper_accounts` (thêm `season_id`, `paper_accounts_competition_season_check`, `paper_accounts_season_id_idx`), `orders`, `fills`, `cash_balances`, `positions`, `futures_balances`, `futures_positions`, `corporate_actions`, `corporate_action_observations`, `instrument_settlements`, `ledger_journals`, `ledger_postings` | `20270118000001_market_rule_sets.sql`, `20270118000002_paper_trading.sql`, `20270118000003_ledger.sql`, `20270201000001..004_*.sql`, `20270503000001_seasons.sql` |
 | Data plane, batch | `financial_items`, `financial_statements`, `company_profiles`, `financial_fetch_state` | `20270308000001_financial_statements.sql` |
 | Data plane, batch | `portfolio_nav_daily` (`PK (account_id, date)`, `ON DELETE CASCADE` theo `paper_accounts`, index `portfolio_nav_daily_date_idx`) | `20270412000001_portfolio_nav_daily.sql` |
-| API / Worker, notifications | `notifications` (`dispatched_at`, `UNIQUE (user_id, dedupe_key)`, partial index `WHERE dispatched_at IS NULL`, `notifications_type_check` gồm `screen_changed`, `backtest_done`, `conditional_triggered`, `conditional_rejected`, `calendar_event`, `market_degraded` (migration `20270615000002`); `notification_preferences` nhận nhóm `calendar`), `notification_preferences`, `notification_settings`, `notification_deliveries`, `telegram_links`, `telegram_chats`, `push_subscriptions` | `20270222000001_notifications.sql`, `20270308000002_notification_delivery.sql`, `20270405000002_notification_screen_changed.sql`, `20270426000002_notification_backtest_done.sql`, `20270510000002_notifications_s11.sql` |
+| API / Worker, notifications | `notifications` (`dispatched_at`, `UNIQUE (user_id, dedupe_key)`, partial index `WHERE dispatched_at IS NULL`, `notifications_type_check` gồm `screen_changed`, `backtest_done`, `conditional_triggered`, `conditional_rejected`, `calendar_event`, `market_degraded` (migration `20270615000002`), `blog_moderated`, `blog_comment`, `blog_reply` (migration `20270701000001`); `notification_preferences` nhận nhóm `calendar`), `notification_preferences`, `notification_settings`, `notification_deliveries`, `telegram_links`, `telegram_chats`, `push_subscriptions` | `20270222000001_notifications.sql`, `20270308000002_notification_delivery.sql`, `20270405000002_notification_screen_changed.sql`, `20270426000002_notification_backtest_done.sql`, `20270510000002_notifications_s11.sql` |
 | API / Data worker, backtest | `backtest_runs` (`status`, `spec jsonb`, `resolved_symbols text[]`, `warnings text[]`, index `(status, created_at)` và `(user_id, created_at DESC)`), `backtest_results` (`run_id PK FK ON DELETE CASCADE`, `equity/trades/metrics jsonb`) | `20270426000001_backtests.sql` |
 | API, screener | `saved_screens` (`UNIQUE (user_id, name)`, `CHECK (char_length(name) BETWEEN 1 AND 80)`, `saved_screens_user_updated_idx`) | `20270405000001_saved_screens.sql` |
 | API, dashboard & settings | `user_settings` (`user_id uuid PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE`, `dashboard_layout jsonb`, `public_performance boolean NOT NULL DEFAULT false`, `updated_at`) | `20270419000001_user_settings.sql`, `20270503000002_user_settings_public_performance.sql` |
@@ -527,6 +556,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | API, biểu đồ (S13) | `chart_layouts` (PK `(user_id, symbol)`, `version`, `layout` jsonb, `drawing_count` 0–200, `instrument_symbol` FK) | `20270524000001_chart_layouts.sql`, `20270524000003_chart_layout_aliases.sql` |
 | API, nhật ký (S13) | `order_journal_notes` (PK `order_id`, `reason`/`exit_plan` ≤ 2.000, `tag` ≤ 40) | `20270524000002_order_journal_notes.sql` |
 | API, blog (S14) | `blog_images` (bytes ảnh, MIME, kích thước ≤ 2 MiB), `blog_posts` (`slug` duy nhất, `status` ∈ `draft`/`scheduled`/`hidden`, `publish_at`, `content_updated_at`, `symbols text[]` GIN, `cover_image_id`, `author_id` `ON DELETE SET NULL`; "đã đăng" = `scheduled` và `publish_at <= now()`) | `20270531000001_blog.sql` |
+| API / Worker, blog cộng đồng | `blog_posts` thêm `kind`, `moderation` (`none`/`auto_hidden`/`removed`), `moderation_reason`, `first_published_at`, `deleted_at`; `blog_authors` (`public_id`, `blocked_at`, `blocked_reason`), `blog_likes`, `blog_comments`, `blog_reports` (duy nhất theo người báo cáo và đối tượng). Worker `purge-deleted-users` dọn cùng các bảng này (`apps/worker/src/eod/purge-blog.ts`, BR-214) | `20270701000001_community_blog.sql` |
 | Data plane, batch (S14) | `foreign_flows_daily` (PK `(symbol, date)`, VND), `company_shareholders` (PK `(symbol, owner_name, public_date)`, `percentage` 0–1) | `20270531000002_foreign_flows_daily.sql`, `20270531000003_company_shareholders.sql` |
 | API, settings (S14) | `user_settings.board_columns jsonb NULL`, `user_settings.onboarding_done boolean NOT NULL DEFAULT false` | `20270531000004_user_settings_board_onboarding.sql` |
 | Data plane / API, quốc tế (S15) | `instruments.market`/`currency` (CHECK `vn\|us`, `VND\|USD`; `exchange` thêm `NYSE`, `NASDAQ`), `orders.market` thêm `NYSE`/`NASDAQ`, `trading_calendar` thêm `market`, `opens_at`, `closes_at`, khoá `(market, date)` | `20270607000001_instruments_market.sql`, `20270607000002_orders_market_us.sql`, `20270607000003_trading_calendar_market.sql`; CHECK `currency` theo `market` (VND cho `vn`, USD cho `us`): `20270607000012_instruments_market_consistency.sql` |

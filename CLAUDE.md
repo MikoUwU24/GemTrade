@@ -53,6 +53,7 @@ _TODO — add per-app conventions as they emerge (routing, data fetching, state,
 - The TSE E2E has its own stack (`pnpm --filter @gemtrade/web test:e2e:international-tse`, ports 5178/3009/8099/9467): the replay clock only moves forward and Tokyo trades before New York on the same date, so it cannot share the US international config. It expects the `7203.T` close it seeds for 2026-06-01, so it fails on a dev DB holding real Yahoo bars: point `DATABASE_URL` at a freshly migrated scratch database. CI does not run it.
 - Market pages and symbol overview (S17; read `docs/superpowers/archive/market-pages-symbol-overview.md`): an existing dev DB needs migrations `20270620000001…05` and then `seed-international` again for `us`, `xetra`, `lse`, `paris`, `tse`, because sectors (heatmap groups, peers) come from the basket CSVs. International news sources are enabled; `news-fetch` reads all eight.
 - Overview responses are cached in Valkey (`mkt:ov:*`, `sym:ov:*`, 15 minutes, keyed by the latest bar): after changing a calculation or backfilling older data, delete those keys before judging the page.
+- Community blog (read `docs/superpowers/archive/community-blog.md`): an existing dev DB needs migration `20270701000001`. Any new public read of `blog_posts` must go through `publishedFilter` in `apps/api/src/blog/queries.ts`, or it shows removed posts and posts of deleted accounts.
 
 ## Working norms with this user
 

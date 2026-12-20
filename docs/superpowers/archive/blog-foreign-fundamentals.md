@@ -2,6 +2,8 @@
 
 **Status:** Built on `feat/s14` (from `main` 1e0f36d), 2026-12-12; merged to `main` via PR #40 (merge `7be518b`, 2026-12-12, all five CI jobs green). `F-30` ✅, `F-28` ✅ (S11 PWA + S14 shortcuts, board columns, onboarding tour, `/learn`), `F-23` 🟡 (the `foreign.G1` frame is mapped from the SDK and the spike, not yet seen in a live session), `F-25` 🟡 (the Vietcap shareholder fixture is synthetic; a real `sync-financials` run has not been compared). Verify against `apps/api/src/{blog,fundamentals,seo,settings}/`, `apps/api/src/market/{foreign-routes,foreign-queries,trades-routes}.ts`, `data/src/gemtrade_data/realtime/{dnse_foreign,foreign_store,foreign_poller,processor,universe,dnse_stream}.py`, `data/src/gemtrade_data/jobs/{foreign_flows,financials_sync}.py`, `apps/web/src/{shortcuts,onboarding,foreign,fundamentals}/` and `apps/web/src/pages/{blog,admin/blog,learn,board,symbol/tabs}/` before relying on it.
 
+**Drift since first write:** 2026-12-20: users write posts too, in a separate "Cộng đồng" tab with likes and comments (`BR-155` rewritten, `BR-207…214`); see [`community-blog.md`](community-blog.md). `slugify` moved to `@gemtrade/contracts`.
+
 **Source files merged:**
 - `docs/superpowers/specs/2026-12-12-s14-blog-foreign-fundamentals-design.md` (rulings R1–R10, RED proofs RF1–RF12)
 - `docs/superpowers/plans/2026-12-12-s14-blog-foreign-fundamentals.md` (Tasks 1–20, Parts A–D)
