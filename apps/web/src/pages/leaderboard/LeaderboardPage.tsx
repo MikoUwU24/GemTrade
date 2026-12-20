@@ -7,11 +7,11 @@ import {
 } from "@gemtrade/contracts";
 import { useCallback, useState } from "react";
 import { messageForError } from "../../auth/error-messages";
+import { SEASON_KIND_LABELS } from "../seasons/season-display";
 import {
   formatIsoDateVn,
   formatPercentVn,
   formatSignedPercentVn,
-  SEASON_KIND_LABELS,
 } from "../seasons/use-seasons";
 import { useLeaderboard } from "./use-leaderboard";
 

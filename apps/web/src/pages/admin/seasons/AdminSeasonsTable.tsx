@@ -1,8 +1,8 @@
 import type { Season } from "@gemtrade/contracts";
 import { useCallback } from "react";
 import { Button } from "@/components/ui/button";
-import { formatNumber } from "../../../lib/format-number";
-import { formatIsoDateVn, SEASON_KIND_LABELS, SEASON_STATUS_LABELS } from "../../seasons/use-seasons";
+import { formatSeasonCash, SEASON_KIND_LABELS, seasonMarketLabel } from "../../seasons/season-display";
+import { formatIsoDateVn, SEASON_STATUS_LABELS } from "../../seasons/use-seasons";
 
 interface SeasonRowProperties {
   readonly season: Season;
@@ -79,12 +79,13 @@ function AdminSeasonRow({
   return (
     <tr className="border-b last:border-b-0">
       <td className="px-3 py-2 font-medium">{season.name}</td>
+      <td className="px-3 py-2">{seasonMarketLabel(season.market)}</td>
       <td className="px-3 py-2">{SEASON_STATUS_LABELS[season.status]}</td>
       <td className="figures px-3 py-2">
         {formatIsoDateVn(season.startsOn)} – {formatIsoDateVn(season.endsOn)}
       </td>
       <td className="px-3 py-2">{SEASON_KIND_LABELS[season.accountKind]}</td>
-      <td className="figures px-3 py-2 text-right">{`${formatNumber(season.initialCash)} đ`}</td>
+      <td className="figures px-3 py-2 text-right">{formatSeasonCash(season.initialCash, season.market)}</td>
       <td className="px-3 py-2">
         <div className="flex flex-wrap items-center justify-end gap-1.5">
           <Button type="button" variant={isSelected ? "default" : "outline"} size="sm" onClick={handleSelect}>
@@ -114,6 +115,7 @@ function SeasonsTableHeader() {
     <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
       <tr>
         <th scope="col" className="px-3 py-2 text-left font-medium">Tên mùa giải</th>
+        <th scope="col" className="px-3 py-2 text-left font-medium">Sàn</th>
         <th scope="col" className="px-3 py-2 text-left font-medium">Trạng thái</th>
         <th scope="col" className="px-3 py-2 text-left font-medium">Thời gian</th>
         <th scope="col" className="px-3 py-2 text-left font-medium">Loại TK</th>

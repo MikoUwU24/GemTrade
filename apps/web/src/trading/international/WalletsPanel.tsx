@@ -21,11 +21,20 @@ export interface WalletsPanelProperties {
   readonly onOpenFx?: () => void;
 }
 
-function resolveWallets(wallets: readonly WalletBalance[]): readonly WalletBalance[] {
+/** A season account holds one wallet, in the season currency (BR-199); a personal one shows all four. */
+function resolveWallets(
+  wallets: readonly WalletBalance[],
+  currencies: readonly WalletCurrency[],
+): readonly WalletBalance[] {
   const byCurrency = new Map<WalletCurrency, WalletBalance>(wallets.map((wallet) => [wallet.currency, wallet]));
-  return WALLET_CURRENCIES.map(
+  return currencies.map(
     (currency) => byCurrency.get(currency) ?? { currency, available: 0, held: 0 },
   );
+}
+
+function formatAccountNav(account: InternationalAccountDetail): string {
+  if (account.season) return formatMoney(account.season.navMinor, account.season.currency);
+  return account.navUsdCents === null ? "—" : formatMoney(account.navUsdCents, "USD");
 }
 
 function WalletCard({ wallet }: { readonly wallet: WalletBalance }) {
@@ -110,7 +119,10 @@ export function WalletsPanel({ account, onOpenFx }: WalletsPanelProperties) {
     [account.positions],
   );
   useSeedQuotes(positionSymbols);
-  const wallets = useMemo(() => resolveWallets(account.wallets), [account.wallets]);
+  const wallets = useMemo(
+    () => resolveWallets(account.wallets, account.season ? [account.season.currency] : WALLET_CURRENCIES),
+    [account.wallets, account.season],
+  );
 
   return (
     <section className="panel flex flex-col gap-3 p-4">
@@ -118,7 +130,7 @@ export function WalletsPanel({ account, onOpenFx }: WalletsPanelProperties) {
         <div className="flex flex-wrap items-baseline gap-3">
           <h2 className="text-sm font-semibold">Ví ngoại tệ &amp; Danh mục</h2>
           <span className="text-xs text-muted-foreground">
-            Tổng tài sản (NAV): <strong className="text-foreground">{formatMoney(account.navUsdCents, "USD")}</strong>
+            Tổng tài sản (NAV): <strong className="text-foreground">{formatAccountNav(account)}</strong>
           </span>
         </div>
         {onOpenFx && (

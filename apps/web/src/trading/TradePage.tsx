@@ -1,9 +1,12 @@
 import {
+  isInternationalMarket,
   MARKET_TIME_ZONE,
   type AccountDetail,
   type AccountKind,
   type AccountSummary,
   type InternationalAccountDetail,
+  type InternationalMarket,
+  type MeSeasonSummary,
   type Order,
   type OrderSide,
   type TradingInfo,
@@ -14,6 +17,11 @@ import { messageForError } from "../auth/error-messages";
 import { useMe } from "../auth/use-me";
 import { internationalMarketOf } from "../international/market-display";
 import { SourceAttribution } from "../international/SourceAttribution";
+import {
+  isTradableInSeason,
+  seasonDefaultSymbol,
+  seasonScopeNote,
+} from "../pages/seasons/season-display";
 import { useMySeasons } from "../pages/seasons/use-seasons";
 import { useQuote } from "../realtime/use-quote";
 import { ConditionalOrdersPanel } from "./ConditionalOrdersPanel";
@@ -208,6 +216,27 @@ function inactiveTicketMessage(
   return null;
 }
 
+type SelectedSeason = Pick<MeSeasonSummary, "market" | "seasonStatus">;
+
+function seasonInternationalMarket(season: SelectedSeason | undefined): InternationalMarket | undefined {
+  return season && isInternationalMarket(season.market) ? season.market : undefined;
+}
+
+/** BR-199: a season account trades one market in one currency, so other symbols lock the ticket. */
+function outsideSeasonMessage(symbol: string, season: SelectedSeason | undefined): string | null {
+  const market = seasonInternationalMarket(season);
+  if (market === undefined || isTradableInSeason(symbol, market)) return null;
+  return `${symbol} không thuộc mùa giải này. ${seasonScopeNote(market) ?? ""}`.trim();
+}
+
+function ticketBlockedMessage(
+  account: AccountSummary,
+  season: SelectedSeason | undefined,
+  symbol: string,
+): string | null {
+  return inactiveTicketMessage(account, season?.seasonStatus) ?? outsideSeasonMessage(symbol, season);
+}
+
 function ConnectedInternationalOrderForm({
   accountId,
   symbol,
@@ -238,7 +267,7 @@ function TicketColumn({
   symbol,
   onSymbolChange,
   selectedAccount,
-  selectedSeasonStatus,
+  selectedSeason,
   detail,
   info,
   infoError,
@@ -247,12 +276,12 @@ function TicketColumn({
   readonly symbol: string;
   readonly onSymbolChange: (nextSymbol: string) => void;
   readonly selectedAccount: AccountSummary;
-  readonly selectedSeasonStatus?: string;
+  readonly selectedSeason?: SelectedSeason;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
   readonly infoError: Error | null;
 }) {
-  const blockedMessage = inactiveTicketMessage(selectedAccount, selectedSeasonStatus);
+  const blockedMessage = ticketBlockedMessage(selectedAccount, selectedSeason, symbol);
   const canTrade = blockedMessage === null;
   const ticketContext = useMemo(
     () => (detail && info ? buildTicketContext(detail, info, symbol) : null),
@@ -322,10 +351,21 @@ function InternationalOverview({
   );
 }
 
+/** A season has a single wallet, so it offers no exchange and no exchange history (BR-199). */
+function InternationalPanel({
+  detail,
+  canTrade,
+}: {
+  readonly detail: InternationalAccountDetail;
+  readonly canTrade: boolean;
+}) {
+  return detail.season ? <WalletsPanel account={detail} /> : <InternationalOverview detail={detail} canTrade={canTrade} />;
+}
+
 function AccountPanel({ kind, detail, canTrade }: { readonly kind: AccountKind; readonly detail: AccountDetail | undefined; readonly canTrade: boolean }) {
   if (kind === "derivatives") return detail?.kind === "derivatives" ? <DerivativesPanel account={detail} canTrade={canTrade} /> : null;
   if (kind === "international") {
-    return detail?.kind === "international" ? <InternationalOverview detail={detail} canTrade={canTrade} /> : null;
+    return detail?.kind === "international" ? <InternationalPanel detail={detail} canTrade={canTrade} /> : null;
   }
   return detail?.kind === "base" ? <Portfolio account={detail} canTrade={canTrade} /> : null;
 }
@@ -335,7 +375,7 @@ interface TradeWorkspaceProperties {
   readonly symbol: string;
   readonly onSymbolChange: (nextSymbol: string) => void;
   readonly selectedAccount: AccountSummary;
-  readonly selectedSeasonStatus?: string;
+  readonly selectedSeason?: SelectedSeason;
   readonly detail: AccountDetail | undefined;
   readonly info: TradingInfo | undefined;
   readonly infoError: Error | null;
@@ -346,16 +386,16 @@ function TradeWorkspace({
   symbol,
   onSymbolChange,
   selectedAccount,
-  selectedSeasonStatus,
+  selectedSeason,
   detail,
   info,
   infoError,
 }: TradeWorkspaceProperties) {
   const ordersQuery = useOrders(selectedAccount.id);
-  const isActive = inactiveTicketMessage(selectedAccount, selectedSeasonStatus) === null;
+  const isActive = inactiveTicketMessage(selectedAccount, selectedSeason?.seasonStatus) === null;
   const orders = ordersQuery.data ?? [];
   const conditionalTab = conditionalTabFor({ kind, accountId: selectedAccount.id, orders, canCancel: isActive });
-  const orderBookTimeZone = kind === "international" ? MARKET_TIME_ZONE.us : MARKET_TIME_ZONE.vn;
+  const orderBookTimeZone = kind === "international" ? MARKET_TIME_ZONE[selectedSeason?.market ?? "us"] : MARKET_TIME_ZONE.vn;
 
   return (
     <div className="flex flex-col gap-3">
@@ -366,7 +406,7 @@ function TradeWorkspace({
           symbol={symbol}
           onSymbolChange={onSymbolChange}
           selectedAccount={selectedAccount}
-          selectedSeasonStatus={selectedSeasonStatus}
+          selectedSeason={selectedSeason}
           detail={detail}
           info={info}
           infoError={infoError}
@@ -414,16 +454,16 @@ function useAccountSelection(kind: AccountKind) {
     () => new Map((mySeasonsQuery.data ?? []).map((entry) => [entry.seasonId, entry.name])),
     [mySeasonsQuery.data],
   );
-  const selectedSeasonStatus = useMemo(() => {
+  const selectedSeason = useMemo(() => {
     const seasonId = selectedAccount?.seasonId;
     if (!seasonId) return undefined;
-    return mySeasonsQuery.data?.find((entry) => entry.seasonId === seasonId)?.seasonStatus;
+    return mySeasonsQuery.data?.find((entry) => entry.seasonId === seasonId);
   }, [mySeasonsQuery.data, selectedAccount?.seasonId]);
   const selectPeriod = useCallback(
     (accountId: string) => setSelectedPeriodIds((previous) => ({ ...previous, [kind]: accountId })),
     [kind],
   );
-  return { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod };
+  return { accountsQuery, kindAccounts, selectedAccount, selectedSeason, seasonNamesById, selectPeriod };
 }
 
 /** The account kind whose ticket trades `symbol`: every international symbol goes to the international account (D1). */
@@ -432,18 +472,23 @@ function accountKindForSymbol(symbol: string | undefined): AccountKind {
 }
 
 /**
+ * The international slot stays empty until the user picks a symbol, so a season account can open on a
+ * symbol of its own market.
+ */
+type TicketSymbols = Readonly<Record<Exclude<AccountKind, "international">, string> & { international?: string }>;
+
+/**
  * One ticket symbol per account kind. `initialSymbol` (from `?symbol=`) seeds the slot of its own
  * market; the base slot also writes back `?symbol=`.
  */
 function useTicketSymbol(
   kind: AccountKind,
   { initialSymbol, onBaseSymbolChange }: TradePageProperties,
-): readonly [string, (nextSymbol: string) => void] {
-  const [symbols, setSymbols] = useState<Readonly<Record<AccountKind, string>>>(() => {
+): readonly [string | undefined, (nextSymbol: string | undefined) => void] {
+  const [symbols, setSymbols] = useState<TicketSymbols>(() => {
     const defaults = {
       base: DEFAULT_BASE_SYMBOL,
       derivatives: DEFAULT_DERIVATIVES_SYMBOL,
-      international: DEFAULT_INTERNATIONAL_SYMBOL,
     };
     return initialSymbol ? { ...defaults, [accountKindForSymbol(initialSymbol)]: initialSymbol } : defaults;
   });
@@ -453,13 +498,30 @@ function useTicketSymbol(
     setSymbols((previous) => (previous[slot] === initialSymbol ? previous : { ...previous, [slot]: initialSymbol }));
   }, [initialSymbol]);
   const setSymbol = useCallback(
-    (nextSymbol: string) => {
+    (nextSymbol: string | undefined) => {
       setSymbols((previous) => ({ ...previous, [kind]: nextSymbol }));
-      if (kind === "base") onBaseSymbolChange?.(nextSymbol);
+      if (kind === "base" && nextSymbol !== undefined) onBaseSymbolChange?.(nextSymbol);
     },
     [kind, onBaseSymbolChange],
   );
   return [symbols[kind], setSymbol];
+}
+
+/** The selected account and the ticket symbol; an unset symbol falls back to one the account can trade. */
+function useTradeSelection(kind: AccountKind, properties: TradePageProperties) {
+  const selection = useAccountSelection(kind);
+  const { selectPeriod: selectAccount } = selection;
+  const [chosenSymbol, setSymbol] = useTicketSymbol(kind, properties);
+  const seasonMarket = seasonInternationalMarket(selection.selectedSeason);
+  const defaultSymbol = seasonMarket ? seasonDefaultSymbol(seasonMarket) : DEFAULT_INTERNATIONAL_SYMBOL;
+  const selectPeriod = useCallback(
+    (accountId: string) => {
+      if (kind === "international") setSymbol(undefined);
+      selectAccount(accountId);
+    },
+    [kind, selectAccount, setSymbol],
+  );
+  return { ...selection, selectPeriod, symbol: chosenSymbol ?? defaultSymbol, setSymbol };
 }
 
 function MissingAccountView({
@@ -507,9 +569,8 @@ export function TradePage(properties: TradePageProperties) {
   useEffect(() => {
     if (properties.initialSymbol) setKind(accountKindForSymbol(properties.initialSymbol));
   }, [properties.initialSymbol]);
-  const [symbol, setSymbol] = useTicketSymbol(kind, properties);
-  const { accountsQuery, kindAccounts, selectedAccount, selectedSeasonStatus, seasonNamesById, selectPeriod } =
-    useAccountSelection(kind);
+  const { accountsQuery, kindAccounts, selectedAccount, selectedSeason, seasonNamesById, selectPeriod, symbol, setSymbol } =
+    useTradeSelection(kind, properties);
   const detailQuery = useAccountDetail(selectedAccount?.id);
   const infoQuery = useTradingInfo(selectedAccount ? symbol : undefined);
 
@@ -543,7 +604,7 @@ export function TradePage(properties: TradePageProperties) {
         symbol={symbol}
         onSymbolChange={setSymbol}
         selectedAccount={selectedAccount}
-        selectedSeasonStatus={selectedSeasonStatus}
+        selectedSeason={selectedSeason}
         detail={detailQuery.data}
         info={infoQuery.data}
         infoError={infoQuery.error}

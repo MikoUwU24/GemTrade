@@ -7,6 +7,8 @@ import {
   type PerformanceInternational,
   type PerformanceMetrics,
   type PerformanceRange,
+  type PerformanceSeason,
+  type PerformanceResult,
   type PerformanceSeriesPoint,
 } from "@gemtrade/contracts";
 import { ColorType, createChart, LineSeries, type IChartApi, type UTCTimestamp } from "lightweight-charts";
@@ -15,6 +17,7 @@ import { readChartPalette } from "../../../chart/chart-palette";
 import { useTheme } from "../../../theme/theme-context";
 import { usePerformance } from "../use-dashboard";
 import { InternationalPerformanceSummary } from "./InternationalPerformanceSummary";
+import { SeasonPerformanceSummary } from "./SeasonPerformanceSummary";
 
 const PERCENT_SCALE = 100;
 const DECIMALS = 2;
@@ -42,6 +45,23 @@ const ACCOUNT_LABELS: Readonly<Record<PerformanceAccount, string>> = {
 };
 
 const SP500_LABEL = "S&P 500";
+
+const SEASON_BENCHMARK_LABELS: Readonly<Record<string, string>> = {
+  "GSPC.US": SP500_LABEL,
+  "GDAXI.DE": "DAX",
+  "FTSE.L": "FTSE 100",
+  "FCHI.PA": "CAC 40",
+  "N225.T": "Nikkei 225",
+};
+
+/** International accounts have one fixed benchmark, so the VN index selector is hidden for them. */
+function fixedBenchmarkLabel(
+  account: PerformanceAccount,
+  result: Pick<PerformanceResult, "international" | "season"> | undefined,
+): string | undefined {
+  if (result?.season) return SEASON_BENCHMARK_LABELS[result.season.benchmarkSymbol] ?? result.season.benchmarkSymbol;
+  return account === "international" || result?.international !== undefined ? SP500_LABEL : undefined;
+}
 
 function formatPercentMetric(value: number | null): string {
   if (value === null) return NULL_DISPLAY;
@@ -181,7 +201,7 @@ interface PerformanceControlsProperties {
   readonly benchmark: BenchmarkSymbol;
   readonly account: PerformanceAccount;
   readonly showAccountSelector: boolean;
-  readonly showBenchmarkSelector: boolean;
+  readonly fixedBenchmark: string | undefined;
   readonly onRangeChange: (next: PerformanceRange) => void;
   readonly onBenchmarkChange: (event: ChangeEvent<HTMLSelectElement>) => void;
   readonly onAccountChange: (event: ChangeEvent<HTMLSelectElement>) => void;
@@ -207,7 +227,7 @@ function PerformanceControls({
   benchmark,
   account,
   showAccountSelector,
-  showBenchmarkSelector,
+  fixedBenchmark,
   onRangeChange,
   onBenchmarkChange,
   onAccountChange,
@@ -219,7 +239,7 @@ function PerformanceControls({
           <RangeButton key={item} item={item} selected={range === item} onSelect={onRangeChange} />
         ))}
       </div>
-      {showBenchmarkSelector && (
+      {fixedBenchmark === undefined && (
         <select aria-label="Chỉ số so sánh" value={benchmark} onChange={onBenchmarkChange} className="rounded border bg-panel px-2 py-0.5 text-xs">
           {BENCHMARK_SYMBOLS.map((symbol) => (
             <option key={symbol} value={symbol}>
@@ -237,7 +257,7 @@ function PerformanceControls({
           ))}
         </select>
       )}
-      <PerformanceLegend benchmarkLabel={showBenchmarkSelector ? benchmark : SP500_LABEL} />
+      <PerformanceLegend benchmarkLabel={fixedBenchmark ?? benchmark} />
     </div>
   );
 }
@@ -248,12 +268,14 @@ function PerformanceBody({
   series,
   metrics,
   international,
+  season,
 }: {
   readonly isLoading: boolean;
   readonly isError: boolean;
   readonly series: readonly PerformanceSeriesPoint[];
   readonly metrics: PerformanceMetrics | undefined;
   readonly international: PerformanceInternational | undefined;
+  readonly season: PerformanceSeason | undefined;
 }) {
   if (isLoading) return <p className="py-8 text-center text-muted-foreground">Đang tải hiệu suất…</p>;
   if (isError) {
@@ -277,6 +299,7 @@ function PerformanceBody({
         </dl>
       )}
       {international && <InternationalPerformanceSummary summary={international} />}
+      {season && <SeasonPerformanceSummary season={season} />}
     </>
   );
 }
@@ -307,7 +330,7 @@ export function PerformanceWidget({ accountId }: { readonly accountId?: string }
         benchmark={benchmark}
         account={account}
         showAccountSelector={accountId === undefined}
-        showBenchmarkSelector={account !== "international" && query.data?.international === undefined}
+        fixedBenchmark={fixedBenchmarkLabel(account, query.data)}
         onRangeChange={setRange}
         onBenchmarkChange={handleBenchmarkChange}
         onAccountChange={handleAccountChange}
@@ -318,6 +341,7 @@ export function PerformanceWidget({ accountId }: { readonly accountId?: string }
         series={query.data?.series ?? []}
         metrics={query.data?.metrics}
         international={query.data?.international}
+        season={query.data?.season}
       />
     </div>
   );

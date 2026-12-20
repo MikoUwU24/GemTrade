@@ -13,10 +13,17 @@ import { messageForError } from "../../auth/error-messages";
 import { useMe } from "../../auth/use-me";
 import { createScaledPriceFormatter, formatNumber } from "../../lib/format-number";
 import {
+  formatSeasonCash,
+  SEASON_KIND_LABELS,
+  seasonMarketLabel,
+  seasonScopeNote,
+  standingsUpdateNote,
+  type SeasonMarket,
+} from "./season-display";
+import {
   formatIsoDateVn,
   formatPercentVn,
   formatSignedPercentVn,
-  SEASON_KIND_LABELS,
   SEASON_STATUS_LABELS,
   useJoinSeason,
   useMySeasons,
@@ -340,6 +347,7 @@ function TopOrdersPanel({
 
 function SeasonHeaderCard(properties: SeasonJoinActionProperties) {
   const { season } = properties;
+  const scopeNote = seasonScopeNote(season.market);
   return (
     <section className="panel space-y-3 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -351,7 +359,11 @@ function SeasonHeaderCard(properties: SeasonJoinActionProperties) {
         </div>
         <SeasonJoinAction {...properties} />
       </div>
-      <dl className="grid grid-cols-1 gap-2 border-t pt-3 text-xs sm:grid-cols-3">
+      <dl className="grid grid-cols-1 gap-2 border-t pt-3 text-xs sm:grid-cols-4">
+        <div>
+          <dt className="text-muted-foreground">Sàn</dt>
+          <dd className="font-medium">{seasonMarketLabel(season.market)}</dd>
+        </div>
         <div>
           <dt className="text-muted-foreground">Thời gian thi đấu</dt>
           <dd className="font-medium">
@@ -364,20 +376,23 @@ function SeasonHeaderCard(properties: SeasonJoinActionProperties) {
         </div>
         <div>
           <dt className="text-muted-foreground">Vốn ban đầu</dt>
-          <dd className="figures font-medium">{`${formatNumber(season.initialCash)} đ`}</dd>
+          <dd className="figures font-medium">{formatSeasonCash(season.initialCash, season.market)}</dd>
         </div>
       </dl>
+      {scopeNote !== null && <p className="text-xs text-muted-foreground">{scopeNote}</p>}
       <SeasonRulesBox rules={season.rules} />
     </section>
   );
 }
 
 function StandingsSection({
+  market,
   standingsQuery,
   isFinished,
   selectedRank,
   onSelectRank,
 }: {
+  readonly market: SeasonMarket;
   readonly standingsQuery: ReturnType<typeof useSeasonStandings>;
   readonly isFinished: boolean;
   readonly selectedRank: number | null;
@@ -386,6 +401,7 @@ function StandingsSection({
   return (
     <section aria-label="Bảng xếp hạng mùa giải" className="space-y-2">
       <h2 className="text-base font-semibold">Bảng xếp hạng</h2>
+      <p className="text-xs text-muted-foreground">{standingsUpdateNote(market)}</p>
       {standingsQuery.isLoading && <p className="text-sm text-muted-foreground">Đang tải bảng xếp hạng…</p>}
       {standingsQuery.isError && (
         <p role="alert" className="text-sm text-destructive">{messageForError(standingsQuery.error)}</p>
@@ -443,6 +459,7 @@ export function SeasonDetailPage({ id }: { readonly id: string }) {
         onJoin={handleJoin}
       />
       <StandingsSection
+        market={seasonQuery.data.market}
         standingsQuery={standingsQuery}
         isFinished={seasonQuery.data.status === "finished"}
         selectedRank={selectedRank}

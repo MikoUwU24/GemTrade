@@ -7,7 +7,6 @@ import {
   type MeSeasonEntry,
   type MeSeasonSummary,
   type Season,
-  type SeasonAccountKind,
   type SeasonStandingsResponse,
   type SeasonStatus,
 } from "@gemtrade/contracts";
@@ -58,11 +57,6 @@ export const SEASON_STATUS_LABELS: Readonly<Record<SeasonStatus, string>> = {
   running: "Đang diễn ra",
   finished: "Đã kết thúc",
   cancelled: "Đã hủy",
-};
-
-export const SEASON_KIND_LABELS: Readonly<Record<SeasonAccountKind, string>> = {
-  base: "Cơ sở",
-  derivatives: "Phái sinh",
 };
 
 const SEASONS_QUERY_KEYS = {
