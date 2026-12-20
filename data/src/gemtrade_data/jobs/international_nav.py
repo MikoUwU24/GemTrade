@@ -1,4 +1,6 @@
-"""Nightly international account NAV in USD cents and TWR index (F-31, BR-192, BR-198).
+"""Nightly personal international account NAV in USD cents and TWR index (F-31, BR-192, BR-198).
+
+Competition accounts are valued in their season's currency by `season_nav` instead (BR-199).
 
 The row dated D is the snapshot at D 00:00:00 UTC: FX uses the latest rate with `ts <= D 00:00`
 and positions use the latest `ohlcv_1d` close with `date < D`, so a late rerun or backfill gives
@@ -47,12 +49,14 @@ _LATEST_INTERNATIONAL_NAV_DATE_SQL = """
 SELECT max(n.date) FROM public.portfolio_nav_daily n
 JOIN public.paper_accounts a ON a.id = n.account_id
 WHERE a.kind = 'international'
+  AND a.purpose = 'personal'
 """
 
 _ACCOUNTS_SQL = """
 SELECT pa.id::text, pa.initial_cash
 FROM public.paper_accounts pa
 WHERE pa.kind = 'international'
+  AND pa.purpose = 'personal'
   AND pa.status <> 'closed'
 ORDER BY pa.id
 """

@@ -528,3 +528,23 @@ def test_drawdown_includes_day1_loss_and_bankrupt_nav_and_logs_missing_nav(
     assert rows[u_bankrupt][2] == Decimal("1")
     assert rows[u_no_nav][1] == Decimal("0")
     assert any(acc_no_nav in rec.message for rec in caplog.records)
+
+
+@pytest.mark.db
+def test_first_nav_row_of_a_late_registration_counts_towards_twr(
+    standings_env: psycopg.Connection,
+) -> None:
+    """BR-93: registering after the last batch before the start must not lose day 1's result."""
+    conn = standings_env
+    season_id = _create_season(conn, "late-registration")
+    user_id = _create_user(conn, "late")
+    account_id = _create_entry(conn, season_id, user_id)
+    conn.execute(
+        "UPDATE cash_balances SET available = 110000000 WHERE account_id = %s", (account_id,)
+    )
+    conn.commit()
+
+    compute_portfolio_nav(conn, DAY_1)
+    compute_season_standings(conn, DAY_1)
+
+    assert _fetch_standings(conn, season_id, DAY_1)[user_id][1] == Decimal("0.1")

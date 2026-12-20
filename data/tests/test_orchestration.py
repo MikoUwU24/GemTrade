@@ -3,11 +3,12 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import nullcontext
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import psycopg
 import pytest
 from conftest import DEFAULT_TEST_DATABASE_URL, TRUNCATE_SQL, RangedFakeSource
-from dagster import AssetKey, ExecuteInProcessResult, materialize
+from dagster import AssetKey, ExecuteInProcessResult, Failure, materialize
 
 from gemtrade_data.adapters.base import HistoricalSource, RawRecord, SourceAuthError
 from gemtrade_data.adapters.corporate_events import CorporateEventSource
@@ -871,9 +872,12 @@ def test_eu_and_tse_daily_jobs_end_with_the_nav(
         bars_asset,
         apply_asset,
         "international_portfolio_nav",
+        job_name.replace("_daily_sync", "_season_standings"),
     }
     graph = defs.get_repository_def().asset_graph
     assert graph.get(AssetKey(apply_asset)).parent_keys == {AssetKey(bars_asset)}
+    standings = AssetKey(job_name.replace("_daily_sync", "_season_standings"))
+    assert graph.get(standings).parent_keys == {AssetKey(apply_asset)}
 
 
 def test_international_nav_job_definitions_load_without_its_own_schedule() -> None:
@@ -914,6 +918,7 @@ def test_us_corporate_actions_sit_between_us_daily_bars_and_international_nav() 
         "us_ohlcv_1d",
         "trading_us_corporate_actions",
         "international_portfolio_nav",
+        "us_season_standings",
     }
     preopen = defs.resolve_job_def("preopen_reference")
     preopen_keys = {key.to_user_string() for key in preopen.asset_layer.executable_asset_keys}
@@ -1070,3 +1075,24 @@ def test_deleted_users_purge_asset_calls_the_purge_job(
     assert jobs.calls == [("purge-deleted-users", RUN_TIME.date())]
     recorded = {row[0] for row in db_conn.execute("SELECT job FROM job_runs").fetchall()}
     assert "trading_purge_deleted_users" in recorded
+
+
+def test_one_failing_market_does_not_keep_the_others_from_being_ranked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BR-199: LSE fails, XETRA and Paris are still ranked, and the asset reports LSE."""
+    ranked: list[str] = []
+
+    def fake_run(_conn: object, *, market: str, now: object, record: object) -> JobOutcome:
+        if market == "lse":
+            raise ValueError("no LSE session")
+        ranked.append(market)
+        return JobOutcome(rows=1, status="success", detail={})
+
+    monkeypatch.setattr(assets_module, "run_market_seasons", fake_run)
+    gemtrade = MagicMock()
+    gemtrade.now.return_value = RUN_TIME
+
+    with pytest.raises(Failure, match="lse: no LSE session"):
+        assets_module._snapshot_market_seasons(MagicMock(), gemtrade, ("xetra", "lse", "paris"))
+    assert ranked == ["xetra", "paris"]

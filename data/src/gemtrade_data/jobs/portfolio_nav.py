@@ -40,6 +40,7 @@ WHERE a.kind IN ('base', 'derivatives')
 _ACCOUNTS_SQL = """
 SELECT pa.id::text,
        pa.kind,
+       pa.purpose,
        pa.initial_cash,
        COALESCE(cb.available, 0) + COALESCE(cb.held, 0) AS base_cash,
        COALESCE(fb.cash, 0) AS futures_cash
@@ -118,6 +119,7 @@ class _AccountRow:
     kind: str
     initial_cash: Decimal
     cash: Decimal
+    is_competition: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,7 +160,7 @@ class _NavRow:
 def _load_accounts(conn: psycopg.Connection) -> list[_AccountRow]:
     rows = conn.execute(_ACCOUNTS_SQL).fetchall()
     result: list[_AccountRow] = []
-    for account_id, kind, initial_cash, base_cash, futures_cash in rows:
+    for account_id, kind, purpose, initial_cash, base_cash, futures_cash in rows:
         cash = Decimal(base_cash) if kind == "base" else Decimal(futures_cash)
         result.append(
             _AccountRow(
@@ -166,6 +168,7 @@ def _load_accounts(conn: psycopg.Connection) -> list[_AccountRow]:
                 kind=str(kind),
                 initial_cash=Decimal(initial_cash),
                 cash=cash,
+                is_competition=purpose == "competition",
             )
         )
     return result
@@ -274,7 +277,10 @@ def _compute_twr(
     account: _AccountRow, nav: Decimal, prior: _PriorNav | None
 ) -> tuple[Decimal, Decimal] | None:
     if prior is None:
-        return account.initial_cash, ONE
+        # A player who registers after the last batch before the season starts gets the first NAV
+        # row on the first competition day, whose result must count (BR-93).
+        first_index = nav / account.initial_cash if account.is_competition else ONE
+        return account.initial_cash, first_index
     if prior.nav <= ZERO:
         return None
     net_flow = ZERO

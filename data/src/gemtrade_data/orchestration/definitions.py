@@ -27,6 +27,7 @@ from gemtrade_data.orchestration.assets import (
     SCREENER_ASSETS,
     SCREENER_GROUP,
     eu_ohlcv_1d,
+    eu_season_standings,
     international_portfolio_nav,
     news_items,
     news_retention,
@@ -36,7 +37,9 @@ from gemtrade_data.orchestration.assets import (
     trading_tse_corporate_actions,
     trading_us_corporate_actions,
     tse_ohlcv_1d,
+    tse_season_standings,
     us_ohlcv_1d,
+    us_season_standings,
 )
 from gemtrade_data.orchestration.checks import EOD_CHECKS, INTERNATIONAL_CHECKS
 from gemtrade_data.orchestration.resources import GemtradeResource
@@ -158,7 +161,10 @@ international_calendar_sync_schedule = ScheduleDefinition(
 us_daily_sync = define_asset_job(
     "us_daily_sync",
     selection=AssetSelection.assets(
-        us_ohlcv_1d, trading_us_corporate_actions, international_portfolio_nav
+        us_ohlcv_1d,
+        trading_us_corporate_actions,
+        international_portfolio_nav,
+        us_season_standings,
     ),
 )
 
@@ -175,7 +181,10 @@ us_daily_sync_schedule = ScheduleDefinition(
 eu_daily_sync = define_asset_job(
     "eu_daily_sync",
     selection=AssetSelection.assets(
-        eu_ohlcv_1d, trading_eu_corporate_actions, international_portfolio_nav
+        eu_ohlcv_1d,
+        trading_eu_corporate_actions,
+        international_portfolio_nav,
+        eu_season_standings,
     ),
 )
 
@@ -190,7 +199,10 @@ eu_daily_sync_schedule = ScheduleDefinition(
 tse_daily_sync = define_asset_job(
     "tse_daily_sync",
     selection=AssetSelection.assets(
-        tse_ohlcv_1d, trading_tse_corporate_actions, international_portfolio_nav
+        tse_ohlcv_1d,
+        trading_tse_corporate_actions,
+        international_portfolio_nav,
+        tse_season_standings,
     ),
 )
 

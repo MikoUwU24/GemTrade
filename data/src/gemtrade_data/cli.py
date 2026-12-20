@@ -42,7 +42,12 @@ from gemtrade_data.international.intl_ingest import (
     load_market_symbols,
     run_intl_ingest,
 )
-from gemtrade_data.international.markets import EU_JP_MARKETS, market_info, market_of_symbol
+from gemtrade_data.international.markets import (
+    EU_JP_MARKETS,
+    INTERNATIONAL_MARKETS,
+    market_info,
+    market_of_symbol,
+)
 from gemtrade_data.international.seed import seed_international
 from gemtrade_data.international.symbols import US_MARKET
 from gemtrade_data.international.us_bars_repo import UsBarsRepo
@@ -114,6 +119,7 @@ from gemtrade_data.jobs.news_retention import purge_news
 from gemtrade_data.jobs.portfolio_nav import PortfolioNavDateError, compute_portfolio_nav
 from gemtrade_data.jobs.refresh_daily import RefreshReport
 from gemtrade_data.jobs.screener_build import build_screener
+from gemtrade_data.jobs.season_nav import run_market_seasons
 from gemtrade_data.jobs.season_standings import compute_season_standings
 from gemtrade_data.jobs.seed_reference import build_secdefs, seed_reference
 from gemtrade_data.jobs.us_daily import (
@@ -306,7 +312,13 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
         help="snapshot daily season standings for running and newly finished seasons",
     )
     season_standings.add_argument(
-        "--date", type=date.fromisoformat, default=None, help="trading date; default VN today"
+        "--market",
+        choices=("vn", *INTERNATIONAL_MARKETS),
+        default="vn",
+        help="season market (BR-199); a non-VN market also writes the season NAV first",
+    )
+    season_standings.add_argument(
+        "--date", type=date.fromisoformat, default=None, help="VN only: trading date; default today"
     )
 
     commands.add_parser("news-fetch", help="fetch every enabled RSS news source (F-29)")
@@ -1558,6 +1570,16 @@ def _portfolio_nav(conn: psycopg.Connection, args: argparse.Namespace) -> JobOut
 
 
 def _season_standings(conn: psycopg.Connection, args: argparse.Namespace) -> JobOutcome:
+    if args.market != "vn":
+        if args.date is not None:
+            raise SystemExit(
+                "--date works for --market vn only: others use the last closed session"
+            )
+        outcome = run_market_seasons(
+            conn, market=args.market, now=datetime.now(UTC), record=run_job
+        )
+        print(f"season-standings {args.market}: {outcome.status}, {outcome.detail}")
+        return outcome
     trading_date = args.date or vn_today()
     outcome = run_job(
         conn,
