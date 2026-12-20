@@ -1,4 +1,4 @@
-"""F-29: fetch every enabled RSS source (BR-150, BR-151, BR-153, BR-166).
+"""F-29: fetch every enabled RSS source (BR-150, BR-151, BR-153, BR-161, BR-166).
 
 Each source runs in its own transaction, so one failing feed never rolls back or blocks another.
 A source failing NEWS_SOURCE_ALERT_FAILURES times in a row is listed under `alerting` in the
@@ -19,6 +19,7 @@ from gemtrade_data.news.store import (
     load_tag_vocabulary,
     record_failure,
     record_success,
+    refresh_aliases,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,7 @@ NEWS_SOURCE_ALERT_FAILURES = 4
 
 def fetch_news(conn: psycopg.Connection, *, client: httpx.Client, now: datetime) -> JobOutcome:
     sources = load_enabled_sources(conn)
+    refresh_aliases(conn)
     vocabulary = load_tag_vocabulary(conn)
     conn.commit()
     inserted = 0

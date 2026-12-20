@@ -118,6 +118,8 @@ export const usRuleParamsSchema = z.object({
   maxBarVolumeBps: z.int().positive().max(MAX_BPS),
   iexVolumeFactor: z.int().positive(),
   initialCashUsdCents: z.int().nonnegative(),
+  /** Liquidity floor of top movers, in wallet minor units (BR-202). */
+  topMoversMinValueMinor: z.int().positive(),
 });
 
 export const usFeeRuleParamsSchema = z.object({
@@ -164,6 +166,8 @@ export const intlRuleParamsSchema = z.object({
   mktSlippageBps: z.int().nonnegative().max(MAX_BPS),
   maxBarVolumeBps: z.int().positive().max(MAX_BPS),
   priceLimits: priceLimitTableSchema.nullable(),
+  /** Liquidity floor of top movers, in wallet minor units (BR-202). */
+  topMoversMinValueMinor: z.int().positive(),
 });
 
 export const BUY_TAX_SCOPES = ["none", "all", "ftt_flagged"] as const;

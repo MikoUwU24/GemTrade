@@ -131,6 +131,46 @@ export function isInternationalMarket(market: Market): market is InternationalMa
   return market !== "vn";
 }
 
+export type MarketRegion = "vn" | InternationalMarketInfo["newsRegion"];
+
+export interface MarketRegionInfo {
+  readonly region: MarketRegion;
+  readonly label: string;
+  readonly markets: readonly Market[];
+}
+
+const REGION_LABEL: Readonly<Record<MarketRegion, string>> = { vn: "VN", us: "Mỹ", eu: "EU", jp: "Nhật" };
+const REGION_ORDER: readonly MarketRegion[] = ["vn", "us", "eu", "jp"];
+
+function marketsOfRegion(region: MarketRegion): readonly Market[] {
+  if (region === "vn") return ["vn"];
+  return INTERNATIONAL_MARKET_IDS.filter((market) => INTERNATIONAL_MARKETS[market].newsRegion === region);
+}
+
+/** Regions of the market selector in display order (BR-200). */
+export const MARKET_REGIONS: readonly MarketRegionInfo[] = REGION_ORDER.map((region) => ({
+  region,
+  label: REGION_LABEL[region],
+  markets: marketsOfRegion(region),
+}));
+
+/** Short market names of the selector and the symbol breadcrumb. */
+export const MARKET_TAB_LABEL: Readonly<Record<Market, string>> = {
+  vn: "VN",
+  us: "Mỹ",
+  xetra: "XETRA",
+  lse: "LSE",
+  paris: "Euronext Paris",
+  tse: "TSE",
+};
+
+/** Web path of a market's overview page; regions with several exchanges add the exchange segment. */
+export function marketPagePath(market: Market): string {
+  if (!isInternationalMarket(market)) return "/market";
+  const region = INTERNATIONAL_MARKETS[market].newsRegion;
+  return marketsOfRegion(region).length > 1 ? `/market/${region}/${market}` : `/market/${region}`;
+}
+
 function fromRegistry<T>(pick: (info: InternationalMarketInfo) => T): Record<InternationalMarket, T> {
   return Object.fromEntries(
     INTERNATIONAL_MARKET_IDS.map((market) => [market, pick(INTERNATIONAL_MARKETS[market])]),
@@ -192,6 +232,35 @@ export function splitMarketSymbol(symbol: string): MarketSymbolParts {
     return { root: symbol, market: "vn" };
   }
   return { root: symbol.slice(0, dotIndex), market };
+}
+
+export interface QuoteUnits {
+  /** Currency the symbol trades in, so also the wallet its orders use. */
+  readonly currency: WalletCurrency;
+  /** Price units per currency minor unit (D3). */
+  readonly priceDivisor: number;
+}
+
+/**
+ * LSE lines that trade in another currency than pence. Their stored prices are cents, so both the
+ * wallet and the divisor differ from the market's. Mirrored in `international/markets.py`.
+ */
+const QUOTE_CURRENCY_BY_SYMBOL: ReadonlyMap<string, WalletCurrency> = new Map([
+  ["CPG.L", "USD"],
+  ["IHG.L", "USD"],
+  ["MTLN.L", "EUR"],
+]);
+
+/** Currency and price unit of an international symbol; money code reads this, never the market's defaults. */
+export function quoteUnitsOf(symbol: string): QuoteUnits {
+  const { market } = splitMarketSymbol(symbol);
+  if (!isInternationalMarket(market)) {
+    throw new RangeError(`${symbol} has no international market suffix; quote units exist only for non-VN symbols.`);
+  }
+  const currency = QUOTE_CURRENCY_BY_SYMBOL.get(symbol.toUpperCase());
+  if (currency !== undefined) return { currency, priceDivisor: UNIT_DIVISOR };
+  const info = INTERNATIONAL_MARKETS[market];
+  return { currency: info.currency, priceDivisor: info.priceDivisor };
 }
 
 export const freshnessSchema = z

@@ -32,7 +32,9 @@ const TSE_SYM = `${PREFIX}D.T`;
 const LSE_SYM = `${PREFIX}B.L`;
 const XETRA_SYM = `${PREFIX}A.DE`;
 const US_PENDING_SYM = `${PREFIX}X.US`;
-const ALL_SYMBOLS = [TSE_SYM, LSE_SYM, XETRA_SYM];
+/** A real symbol: its USD quote comes from the registry, not from the prefix. */
+const LSE_USD_SYM = "CPG.L";
+const ALL_SYMBOLS = [TSE_SYM, LSE_SYM, XETRA_SYM, LSE_USD_SYM];
 const CALENDAR_SOURCE = "test-wk-s16";
 const KEY_PREFIX = "test:wk-s16:";
 
@@ -68,6 +70,9 @@ const LSE_QTY = 10;
 const LSE_DEBIT = 12_420;
 const LSE_AVG_COST_PENCE = 1_242; // (12 345 + 13 fee + 62 stamp duty) / 10 shares
 const TSE_AVG_COST_YEN = 2_837; // (283 400 + 284 fee) / 100 shares, half-up
+const LSE_USD_PRICE = 3_633;
+const LSE_USD_DEBIT = 36_549; // 36 330 + 37 fee + 182 stamp duty cents
+const LSE_USD_AVG_COST = 3_655;
 const EU_PRICE = 65_000;
 const HIGH_VOLUME = 1_000_000;
 const MATCHER_BLOCK_MS = 50;
@@ -131,6 +136,7 @@ async function cleanup(): Promise<void> {
   await db.deleteFrom("ohlcv_1d").where("symbol", "in", ALL_SYMBOLS).execute();
   await db.deleteFrom("trading_calendar").where("source", "=", CALENDAR_SOURCE).execute();
   await deleteTestInstruments(db, PREFIX);
+  await deleteTestInstruments(db, LSE_USD_SYM);
 }
 
 async function openFundedAccount(now: Date): Promise<string> {
@@ -157,7 +163,7 @@ async function openFundedAccount(now: Date): Promise<string> {
   return account.id;
 }
 
-const MARKET_OF: Readonly<Record<string, "tse" | "lse" | "xetra">> = { [TSE_SYM]: "tse", [LSE_SYM]: "lse", [XETRA_SYM]: "xetra" };
+const MARKET_OF: Readonly<Record<string, "tse" | "lse" | "xetra">> = { [TSE_SYM]: "tse", [LSE_SYM]: "lse", [XETRA_SYM]: "xetra", [LSE_USD_SYM]: "lse" };
 
 async function placeBuy(input: {
   readonly accountId: string;
@@ -175,7 +181,7 @@ async function placeBuy(input: {
     placeInternationalOrderInTx(trx, {
       account: await lockAccount(trx, input.accountId),
       draft,
-      context: { instrument, phase: "CONT", limits: input.limits, rules, policy: intlMarketPolicyFor({ market, ftt: instrument.ftt }) },
+      context: { instrument, phase: "CONT", limits: input.limits, rules, policy: intlMarketPolicyFor({ market, symbol: input.symbol, ftt: instrument.ftt }) },
       fingerprint: orderRequestFingerprint({ symbol: input.symbol, side: "buy", type: "LO", quantity: input.quantity, limitPrice: input.limitPrice }),
       now: input.placedAt,
       tradingDate: TRADE_DATE,
@@ -236,6 +242,7 @@ beforeAll(async () => {
     .values([
       { ...stock, symbol: TSE_SYM, exchange: "TSE", name: "WEJ Toyota", price_scale: 1, market: "tse", currency: "JPY" },
       { ...stock, symbol: LSE_SYM, exchange: "LSE", name: "WEJ Vodafone", price_scale: 2, market: "lse", currency: "GBP" },
+      { ...stock, symbol: LSE_USD_SYM, exchange: "LSE", name: "Compass", price_scale: 2, market: "lse", currency: "USD" },
       { ...stock, symbol: XETRA_SYM, exchange: "XETRA", name: "WEJ SAP", price_scale: 2, market: "xetra", currency: "EUR" },
       { ...stock, symbol: US_PENDING_SYM, exchange: "NASDAQ", name: "WEJ US lot", price_scale: 2, market: "us", currency: "USD" },
     ])
@@ -361,6 +368,17 @@ describe("EU matching and close expiry (BR-181, BR-176, BR-187)", () => {
     expect(await applyBarFill({ ...deps, now: () => EU_PLACED_AT }, { orderId, bar: touching, feed: "sip" })).toBe("filled");
     expect(await wallet(accountId, "GBP")).toEqual({ currency: "GBP", available: GBP_GRANT - LSE_DEBIT, held: 0 });
     expect(await averageCost(accountId, LSE_SYM)).toBe(LSE_AVG_COST_PENCE);
+    expect(await reconcileAccount(db, accountId)).toEqual([]);
+  });
+
+  it("debits the USD wallet for an LSE line that trades in dollars (BR-172)", async () => {
+    const accountId = await openFundedAccount(EU_PLACED_AT);
+    const orderId = await placeBuy({ accountId, symbol: LSE_USD_SYM, quantity: LSE_QTY, limitPrice: LSE_USD_PRICE, placedAt: EU_PLACED_AT, limits: { ref: LSE_USD_PRICE } });
+    const touching = bar({ startMs: EU_BAR_09_15_MS, open: LSE_USD_PRICE, high: LSE_USD_PRICE, low: LSE_USD_PRICE - PRICE_STEP });
+    expect(await applyBarFill({ ...deps, now: () => EU_PLACED_AT }, { orderId, bar: touching, feed: "sip" })).toBe("filled");
+    expect(await wallet(accountId, "USD")).toEqual({ currency: "USD", available: USD_OPENING_CASH - LSE_USD_DEBIT, held: 0 });
+    expect(await wallet(accountId, "GBP")).toEqual({ currency: "GBP", available: GBP_GRANT, held: 0 });
+    expect(await averageCost(accountId, LSE_USD_SYM)).toBe(LSE_USD_AVG_COST);
     expect(await reconcileAccount(db, accountId)).toEqual([]);
   });
 

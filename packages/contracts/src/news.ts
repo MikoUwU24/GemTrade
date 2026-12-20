@@ -67,6 +67,22 @@ export const newsSourcesResponseSchema = z.object({ sources: z.array(newsSourceS
 
 export const newsSourceUpdateSchema = z.object({ enabled: z.boolean() });
 
+/** BR-161: a company name that tags international news with its symbol. */
+export const newsAliasSchema = z.object({
+  symbol: z.string(),
+  alias: z.string(),
+  enabled: z.boolean(),
+});
+
+export const newsAliasesQuerySchema = z.object({
+  symbol: z.string().trim().toUpperCase().pipe(marketSymbolSchema),
+});
+
+export const newsAliasesResponseSchema = z.object({ aliases: z.array(newsAliasSchema) });
+
+export const newsAliasUpdateSchema = z.object({ enabled: z.boolean() });
+
+export type NewsAlias = z.infer<typeof newsAliasSchema>;
 export type NewsRegion = z.infer<typeof newsRegionSchema>;
 export type NewsLanguage = z.infer<typeof newsLanguageSchema>;
 export type NewsListQuery = z.infer<typeof newsListQuerySchema>;

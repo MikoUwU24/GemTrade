@@ -88,7 +88,7 @@ interface MarketFillRules {
 }
 
 /** Fees, lot size, settlement days and wallet of the order's market (US keeps the S15 policy). */
-function marketFillRules(input: { readonly rules: RuleSet; readonly market: IntlRuleMarket | null; readonly ftt: boolean }): MarketFillRules {
+function marketFillRules(input: { readonly rules: RuleSet; readonly market: IntlRuleMarket | null; readonly symbol: string; readonly ftt: boolean }): MarketFillRules {
   const { rules, market } = input;
   if (market === null) {
     return {
@@ -96,7 +96,7 @@ function marketFillRules(input: { readonly rules: RuleSet; readonly market: Intl
       fillPostings: (fill) => internationalPolicy.fillPostings({ ...fill, fees: rules.usFees, lotSize: rules.us.lotSize }),
     };
   }
-  const policy = intlMarketPolicyFor({ market, ftt: input.ftt });
+  const policy = intlMarketPolicyFor({ market, symbol: input.symbol, ftt: input.ftt });
   const marketRules = rules.intl[market];
   return {
     settlementDays: marketRules.rules.settlementDays,
@@ -186,7 +186,7 @@ export async function commitInternationalFillTransaction(
       matched,
       barStartMs: input.bar.startMs,
       market,
-      fillRules: marketFillRules({ rules: input.rules, market: ruleMarket, ftt: input.ftt ?? false }),
+      fillRules: marketFillRules({ rules: input.rules, market: ruleMarket, symbol: order.symbol, ftt: input.ftt ?? false }),
       now,
     });
   });

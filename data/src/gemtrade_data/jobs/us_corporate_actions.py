@@ -13,7 +13,12 @@ from decimal import ROUND_DOWN, Decimal
 
 import psycopg
 
-from gemtrade_data.international.markets import EU_JP_MARKETS, INTERNATIONAL_MARKETS
+from gemtrade_data.international.markets import (
+    EU_JP_MARKETS,
+    INTERNATIONAL_MARKETS,
+    PENCE_CURRENCY,
+    quote_units,
+)
 from gemtrade_data.international.yahoo_client import YahooChart, YahooDividend, YahooSplit
 
 logger = logging.getLogger(__name__)
@@ -25,9 +30,8 @@ _RATE_UNITS_PER_MINOR_UNIT = 100
 US_DIVIDEND_RATE_SCALE = 2
 _CORPORATE_US_SCOPE = "CORPORATE_US"
 _CORPORATE_INTL_SCOPE = "CORPORATE_INTL"
-_PENCE_CURRENCY = "GBp"
 # Yen has no minor unit, and a pence quote is already in minor units.
-_MINOR_UNIT_QUOTES = frozenset({"JPY", _PENCE_CURRENCY})
+_MINOR_UNIT_QUOTES = frozenset({"JPY", PENCE_CURRENCY})
 _MINOR_UNITS_PER_MAJOR = 100
 
 _FALLBACK_DAYS_SQL = """
@@ -91,12 +95,17 @@ def _payment_fallback_days(conn: psycopg.Connection, ex_date: date, scope: str) 
     return int(row[0])
 
 
-def market_dividend_units(market: str, chart_currency: str | None) -> DividendUnits:
-    """Dividend units of an XETRA/LSE/Paris/TSE chart; `.L` charts may quote pence (`GBp`)."""
+def market_dividend_units(
+    market: str, chart_currency: str | None, *, wallet_currency: str | None = None
+) -> DividendUnits:
+    """Dividend units of an XETRA/LSE/Paris/TSE chart; `.L` charts may quote pence (`GBp`).
+
+    `wallet_currency` is the symbol's own currency; it defaults to the market's.
+    """
     if market not in EU_JP_MARKETS:
         raise ValueError(f"unsupported market {market!r}; expected one of {EU_JP_MARKETS}")
-    wallet_currency = INTERNATIONAL_MARKETS[market].currency
-    accepted = {wallet_currency, _PENCE_CURRENCY} if wallet_currency == "GBP" else {wallet_currency}
+    wallet_currency = wallet_currency or INTERNATIONAL_MARKETS[market].currency
+    accepted = {wallet_currency, PENCE_CURRENCY} if wallet_currency == "GBP" else {wallet_currency}
     if chart_currency not in accepted:
         raise ValueError(
             f"Yahoo chart currency {chart_currency!r} does not match the {market} wallet "
@@ -192,7 +201,9 @@ def ingest_market_corporate_actions(
     conn: psycopg.Connection, *, market: str, symbol: str, chart: YahooChart
 ) -> UsCorporateActionsOutcome:
     """XETRA/LSE/Paris/TSE events; payment falls back on `CORPORATE_INTL` days (BR-194, BR-195)."""
-    units = market_dividend_units(market, chart.currency)
+    units = market_dividend_units(
+        market, chart.currency, wallet_currency=quote_units(symbol).currency
+    )
     return _ingest_events(conn, symbol=symbol, chart=chart, units=units)
 
 

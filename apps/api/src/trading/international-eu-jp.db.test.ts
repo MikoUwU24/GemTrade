@@ -30,7 +30,9 @@ const PARIS_SYM = `${PREFIX}C.PA`;
 const TSE_SYM = `${PREFIX}D.T`;
 const TSE_NO_CLOSE_SYM = `${PREFIX}E.T`;
 const XETRA_OUT_SYM = `${PREFIX}F.DE`;
-const ALL_SYMBOLS = [XETRA_SYM, LSE_SYM, PARIS_SYM, TSE_SYM, TSE_NO_CLOSE_SYM, XETRA_OUT_SYM];
+/** A real symbol: its USD quote comes from the registry, not from the prefix. */
+const LSE_USD_SYM = "CPG.L";
+const ALL_SYMBOLS = [LSE_USD_SYM, XETRA_SYM, LSE_SYM, PARIS_SYM, TSE_SYM, TSE_NO_CLOSE_SYM, XETRA_OUT_SYM];
 const TEST_SOURCE = "test-s16-api";
 const OPEN_INTL_PATH = "/trading/accounts/international";
 
@@ -58,12 +60,14 @@ const TSE_HOLD = 283_684;
 const LSE_PRICE = 123_450;
 const LSE_QTY = 10;
 const LSE_HOLD = 12_440;
+const LSE_USD_PRICE = 3_633;
+const LSE_USD_HOLD = 36_560; // 10 x (3 633 + 4 fee + 19 stamp duty) cents
 const EU_PRICE = 65_000;
 const EU_QTY = 10;
 const PARIS_FTT_HOLD = 653_250;
 const XETRA_HOLD = 650_650;
 const HELD_SHARES = 5;
-const HTTP = { created: 201, unprocessable: 422 } as const;
+const HTTP = { ok: 200, created: 201, unprocessable: 422 } as const;
 
 const db = createDb(TEST_DATABASE_URL);
 const redis = new Redis(TEST_VALKEY_URL);
@@ -166,6 +170,7 @@ async function seedInstruments(): Promise<void> {
       { ...stock, symbol: XETRA_SYM, exchange: "XETRA", name: "IEJ SAP", price_scale: 2, market: "xetra", currency: "EUR" },
       { ...stock, symbol: XETRA_OUT_SYM, exchange: "XETRA", name: "IEJ Out", price_scale: 2, market: "xetra", currency: "EUR" },
       { ...stock, symbol: LSE_SYM, exchange: "LSE", name: "IEJ Vodafone", price_scale: 2, market: "lse", currency: "GBP" },
+      { ...stock, symbol: LSE_USD_SYM, exchange: "LSE", name: "Compass", price_scale: 2, market: "lse", currency: "USD" },
       { ...stock, symbol: PARIS_SYM, exchange: "EPA", name: "IEJ LVMH", price_scale: 2, market: "paris", currency: "EUR", ftt: true },
       { ...stock, symbol: TSE_SYM, exchange: "TSE", name: "IEJ Toyota", price_scale: 1, market: "tse", currency: "JPY" },
       { ...stock, symbol: TSE_NO_CLOSE_SYM, exchange: "TSE", name: "IEJ New", price_scale: 1, market: "tse", currency: "JPY" },
@@ -176,6 +181,7 @@ async function seedInstruments(): Promise<void> {
     .values([
       { code: "XETRA_UNIVERSE", symbol: XETRA_SYM },
       { code: "LSE_UNIVERSE", symbol: LSE_SYM },
+      { code: "LSE_UNIVERSE", symbol: LSE_USD_SYM },
       { code: "PARIS_UNIVERSE", symbol: PARIS_SYM },
       { code: "TSE_UNIVERSE", symbol: TSE_SYM },
       { code: "TSE_UNIVERSE", symbol: TSE_NO_CLOSE_SYM },
@@ -194,6 +200,7 @@ async function cleanup(): Promise<void> {
   await db.deleteFrom("latest_prices").where("symbol", "in", ALL_SYMBOLS).execute();
   await db.deleteFrom("trading_calendar").where("source", "=", TEST_SOURCE).execute();
   await deleteTestInstruments(db, PREFIX);
+  await deleteTestInstruments(db, LSE_USD_SYM);
 }
 
 beforeAll(async () => {
@@ -331,5 +338,29 @@ describe("EU wallet and basket guards (BR-171, BR-190)", () => {
       body: { clientOrderId: "out-sell", symbol: XETRA_OUT_SYM, side: "sell", type: "LO", quantity: HELD_SHARES, limitPrice: EU_PRICE },
     });
     expect(sell.statusCode).toBe(HTTP.created);
+  });
+});
+
+describe("LSE line that trades in USD (BR-172, BR-190)", () => {
+  beforeEach(() => {
+    marketNowMs = EU_MORNING_MS;
+  });
+
+  it("names USD in the trading info, holds cents in the USD wallet and releases them on cancel", async () => {
+    const account = await openFundedAccount("lse-usd");
+    const info = await call("GET", `/instruments/${LSE_USD_SYM}/trading-info`, { cookie: account.cookie });
+    expect(info.statusCode).toBe(HTTP.ok);
+    expect(info.json()).toMatchObject({ international: { market: "lse", currency: "USD", priceDivisor: 1 } });
+
+    const placed = await placeBuy(account, { id: "lse-usd-1", symbol: LSE_USD_SYM, quantity: LSE_QTY, limitPrice: LSE_USD_PRICE });
+    expect(placed.statusCode).toBe(HTTP.created);
+    expect(await walletHeld(account, "USD")).toBe(LSE_USD_HOLD);
+    expect(await walletHeld(account, "GBP")).toBe(0);
+
+    const orderId = (placed.json() as { id: string }).id;
+    const cancelled = await call("POST", `/accounts/${account.accountId}/orders/${orderId}/cancel`, { cookie: account.cookie });
+    expect(cancelled.statusCode).toBe(HTTP.ok);
+    expect(await walletHeld(account, "USD")).toBe(0);
+    expect(await reconcileAccount(db, account.accountId)).toEqual([]);
   });
 });

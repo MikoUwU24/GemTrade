@@ -55,6 +55,24 @@ describe("AdminNewsPage (/admin/news, BR-150, BR-153)", () => {
     await waitFor(() => expect(send).toHaveBeenCalledWith("DELETE", "/admin/news/42/symbols/VND"));
   });
 
+  it("turns off a name that tags wrong news (BR-161)", async () => {
+    const alias = { symbol: "SAP.DE", alias: "SAP", enabled: true };
+    const { send } = renderApp("/admin/news", [
+      route("GET", "/auth/me", () => ADMIN),
+      route("GET", "/notifications/unread-count", () => ({ count: 0 })),
+      route("GET", INDEX_QUOTES, () => ({ session: "closed", quotes: [] })),
+      route("GET", "/admin/news/sources", () => ({ sources: [] })),
+      route("GET", "/news?region=vn&limit=20", () => ({ items: [], nextCursor: null })),
+      route("GET", "/admin/news/aliases?symbol=SAP.DE", () => ({ aliases: [alias] })),
+      route("PATCH", "/admin/news/aliases/SAP.DE/SAP", () => ({ ...alias, enabled: false })),
+    ]);
+
+    fireEvent.change(await screen.findByLabelText("Mã quốc tế"), { target: { value: " sap.de " } });
+    fireEvent.click(screen.getByRole("button", { name: "Xem tên gọi" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Dùng tên SAP cho SAP.DE" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("PATCH", "/admin/news/aliases/SAP.DE/SAP", { body: { enabled: false } }));
+  });
+
   it("refuses non-admins", async () => {
     renderApp("/admin/news", [
       route("GET", "/auth/me", () => SAMPLE_ME),

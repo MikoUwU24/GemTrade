@@ -33,8 +33,9 @@ US_DELISTED = "delisted"
 US_STATUSES = frozenset({US_LISTED, US_DELISTED})
 
 _UPSERT_US_INSTRUMENT_SQL = """
-INSERT INTO instruments (symbol, exchange, name, kind, price_scale, status, market, currency)
-VALUES (%s, %s, %s, %s, %s, %s, 'us', 'USD')
+INSERT INTO instruments
+  (symbol, exchange, name, kind, price_scale, status, sector, market, currency)
+VALUES (%s, %s, %s, %s, %s, %s, %s, 'us', 'USD')
 ON CONFLICT (symbol) DO UPDATE SET
   exchange = EXCLUDED.exchange,
   name = EXCLUDED.name,
@@ -42,6 +43,7 @@ ON CONFLICT (symbol) DO UPDATE SET
   price_scale = EXCLUDED.price_scale,
   status = EXCLUDED.status,
   currency = EXCLUDED.currency,
+  sector = EXCLUDED.sector,
   updated_at = now()
 WHERE instruments.market = 'us'
 """
@@ -169,10 +171,13 @@ def load_us_universe_csv(path: Path = DEFAULT_US_UNIVERSE_CSV) -> list[UsUnivers
 
 
 def _upsert_us_instruments(conn: psycopg.Connection, rows: Sequence[UsUniverseRow]) -> int:
-    payload: list[tuple[str, str, str, str, int, str]] = [
-        (row.symbol, row.exchange, row.name, "stock", US_PRICE_SCALE, row.status) for row in rows
+    payload: list[tuple[str, str, str, str, int, str, str | None]] = [
+        (row.symbol, row.exchange, row.name, "stock", US_PRICE_SCALE, row.status, row.sector)
+        for row in rows
     ]
-    payload.append((US_INDEX_SYMBOL, "INDEX", US_INDEX_NAME, "index", US_PRICE_SCALE, US_LISTED))
+    payload.append(
+        (US_INDEX_SYMBOL, "INDEX", US_INDEX_NAME, "index", US_PRICE_SCALE, US_LISTED, None)
+    )
     with conn.cursor() as cur:
         cur.executemany(_UPSERT_US_INSTRUMENT_SQL, payload)
     return len(payload)

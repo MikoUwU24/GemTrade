@@ -87,6 +87,25 @@ def test_seed_tse_fills_the_group_and_uses_tenths_of_a_yen(db_conn: psycopg.Conn
 
 
 @pytest.mark.db
+def test_seed_lse_uses_each_symbols_own_currency(db_conn: psycopg.Connection) -> None:
+    seed_market_universe(db_conn, "lse")
+    rows = db_conn.execute(
+        "SELECT symbol, currency FROM instruments"
+        " WHERE market = 'lse' AND currency <> 'GBP' ORDER BY symbol"
+    ).fetchall()
+    assert rows == [("CPG.L", "USD"), ("IHG.L", "USD"), ("MTLN.L", "EUR")]
+
+
+@pytest.mark.db
+def test_seed_stores_the_basket_sector_and_none_for_the_index(db_conn: psycopg.Connection) -> None:
+    seed_market_universe(db_conn, "lse")
+    rows = db_conn.execute(
+        "SELECT symbol, sector FROM instruments WHERE symbol IN ('VOD.L', 'FTSE.L') ORDER BY symbol"
+    ).fetchall()
+    assert rows == [("FTSE.L", None), ("VOD.L", "Telecommunications Service Providers")]
+
+
+@pytest.mark.db
 def test_delisted_row_leaves_the_group_but_keeps_the_instrument(
     db_conn: psycopg.Connection, tmp_path: Path
 ) -> None:

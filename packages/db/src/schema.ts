@@ -375,6 +375,7 @@ export interface Instruments {
   market: Generated<string>;
   name: string | null;
   price_scale: number;
+  sector: string | null;
   status: Generated<string>;
   symbol: string;
   updated_at: Generated<Timestamp>;
@@ -437,6 +438,10 @@ export interface MarketRuleSets {
   scope: string;
 }
 
+export interface NewsAliasStopwords {
+  word: string;
+}
+
 export interface NewsItems {
   fetched_at: Timestamp;
   id: Generated<number>;
@@ -468,6 +473,12 @@ export interface NewsSources {
   name: string;
   region: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface NewsSymbolAliases {
+  alias: string;
+  enabled: Generated<boolean>;
+  symbol: string;
 }
 
 export interface NewsTagExclusions {
@@ -851,9 +862,11 @@ export interface DB {
   ledger_journals: LedgerJournals;
   ledger_postings: LedgerPostings;
   market_rule_sets: MarketRuleSets;
+  news_alias_stopwords: NewsAliasStopwords;
   news_item_symbols: NewsItemSymbols;
   news_items: NewsItems;
   news_sources: NewsSources;
+  news_symbol_aliases: NewsSymbolAliases;
   news_tag_exclusions: NewsTagExclusions;
   notification_deliveries: NotificationDeliveries;
   notification_preferences: NotificationPreferences;

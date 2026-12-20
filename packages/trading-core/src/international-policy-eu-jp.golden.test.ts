@@ -42,13 +42,14 @@ interface CheckCase {
   readonly limits?: IntlMarketLimits;
   readonly ftt?: boolean;
   readonly cash?: number;
+  readonly instrument?: TradableInstrument;
 }
 
 function check(input: CheckCase): OrderCheckResult {
   const type = input.type ?? "LO";
-  return intlMarketPolicyFor({ market: input.market, ftt: input.ftt }).checkOrder({
+  return intlMarketPolicyFor({ market: input.market, symbol: (input.instrument ?? INSTRUMENTS[input.market]).symbol, ftt: input.ftt }).checkOrder({
     draft: { side: input.side ?? "buy", type, quantity: input.quantity, limitPrice: type === "MKT" ? null : (input.limitPrice ?? null) },
-    instrument: INSTRUMENTS[input.market],
+    instrument: input.instrument ?? INSTRUMENTS[input.market],
     phase: "CONT",
     limits: input.limits ?? { ref: input.limitPrice ?? 1 },
     rules,
@@ -56,12 +57,12 @@ function check(input: CheckCase): OrderCheckResult {
   });
 }
 
-function fill(input: { market: IntlRuleMarket; side: OrderSide; quantity: number; price: number; ftt?: boolean }) {
-  const policy = intlMarketPolicyFor({ market: input.market, ftt: input.ftt });
+function fill(input: { market: IntlRuleMarket; side: OrderSide; quantity: number; price: number; ftt?: boolean; instrument?: TradableInstrument }) {
+  const policy = intlMarketPolicyFor({ market: input.market, symbol: (input.instrument ?? INSTRUMENTS[input.market]).symbol, ftt: input.ftt });
   const { rules: marketRules, fees } = rules.intl[input.market];
   return policy.fillPostings({
     accountId: ACCOUNT,
-    symbol: INSTRUMENTS[input.market].symbol,
+    symbol: (input.instrument ?? INSTRUMENTS[input.market]).symbol,
     side: input.side,
     fill: { quantity: input.quantity, price: input.price },
     order: { quantity: input.quantity, filledQuantity: 0, holdPrice: input.price, heldCashRemaining: GENEROUS_CASH },
@@ -124,7 +125,7 @@ describe("EU holds, fees and taxes (D3, D8, E3)", () => {
   });
 
   it("rejects an instrument listed on another market's exchange", () => {
-    const result = intlMarketPolicyFor({ market: "xetra" }).checkOrder({
+    const result = intlMarketPolicyFor({ market: "xetra", symbol: "SAP.DE" }).checkOrder({
       draft: { side: "buy", type: "LO", quantity: 1, limitPrice: 100 },
       instrument: INSTRUMENTS.lse,
       phase: "CONT",
@@ -156,5 +157,24 @@ describe("EU and TSE fills (E3)", () => {
     const outcome = fill({ market: "tse", side: "buy", quantity: 100, price: 28_340 });
     expect(outcome.postings).toContainEqual(expect.objectContaining({ bucket: "sys.market", unit: "JPY", amount: 283_400 }));
     expect(outcome).toMatchObject({ fee: 284 });
+  });
+});
+
+describe("LSE lines that trade in USD or EUR (BR-172, BR-181)", () => {
+  const COMPASS: TradableInstrument = { symbol: "CPG.L", kind: "stock", exchange: "LSE", status: "listed" };
+
+  it("10 CPG.L at 36.33 $ hold 10 × (3 633 + 4 fee + 19 stamp duty) cents", () => {
+    expect(check({ market: "lse", instrument: COMPASS, quantity: 10, limitPrice: 3633 })).toEqual({ ok: true, holdPrice: 3633, holdCash: 36_560 });
+  });
+
+  it("books the fill in the USD wallet, never in pounds", () => {
+    const { postings } = fill({ market: "lse", instrument: COMPASS, side: "buy", quantity: 10, price: 3633 });
+    const units = new Set(postings.map((posting) => posting.unit));
+    expect(units).toEqual(new Set(["CPG.L", "USD"]));
+  });
+
+  it("uses the wallet of the symbol's currency", () => {
+    expect(intlMarketPolicyFor({ market: "lse", symbol: "MTLN.L" }).cashUnit).toBe("EUR");
+    expect(intlMarketPolicyFor({ market: "lse", symbol: "VOD.L" }).cashUnit).toBe("GBP");
   });
 });

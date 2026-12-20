@@ -4,6 +4,7 @@ import { useForeignLatest } from "../../foreign/use-foreign-latest";
 
 import { useMe } from "../../auth/use-me";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
+import { MarketSelector } from "../../market/MarketSelector";
 import { BreadthBar } from "../../market/BreadthBar";
 import { useWatchlists } from "../../watchlist/use-watchlists";
 import { useDebounced } from "../../search/useDebounced";
@@ -60,6 +61,7 @@ export function BoardPage({ group, onGroupChange }: BoardPageProperties) {
   return (
     <main className="flex flex-col gap-3 p-3">
       <h1 className="sr-only">Bảng giá</h1>
+      <MarketSelector current="vn" target="board" />
       <div className="panel flex flex-wrap items-center gap-x-6 gap-y-2 pr-3">
         <SegmentedTabs label="Bộ lọc bảng giá" options={options} value={group} onChange={onGroupChange} />
         <BreadthBar breadth={breadth} selected={state} onSelect={setState} />

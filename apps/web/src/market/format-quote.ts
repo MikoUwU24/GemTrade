@@ -9,7 +9,8 @@ function withSign(value: number, text: string): string {
   return value > 0 ? `+${text}` : text;
 }
 
-function formatPercent(value: number): string {
+/** "+1,23%": two decimals with an explicit plus sign. */
+export function formatSignedPercent(value: number): string {
   return `${withSign(value, PERCENT_FORMAT.format(value))}%`;
 }
 
@@ -29,7 +30,7 @@ export function quoteTexts(quote: Quote | undefined, priceScale: number): QuoteT
   return {
     price: format(quote.px),
     change: withSign(quote.chg, format(quote.chg)),
-    changePercent: formatPercent(quote.chgPct),
+    changePercent: formatSignedPercent(quote.chgPct),
   };
 }
 

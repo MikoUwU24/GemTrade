@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { INTERNATIONAL_MARKETS, type InternationalMarket } from "@gemtrade/contracts";
+import { INTERNATIONAL_MARKETS, type InternationalMarket, quoteUnitsOf } from "@gemtrade/contracts";
 import { describe, expect, it } from "vitest";
 
 import { type MinorRounding, notionalMinorUnits } from "./international-money.js";
@@ -50,5 +50,20 @@ describe("notionalMinorUnits (D3, BR-172)", () => {
 
   it("stays exact past 2^53 for the intermediate product", () => {
     expect(notionalMinorUnits({ quantity: 9_000_000, price: 9_000_000_000, divisor: 100, rounding: "down" })).toBe(LARGE_NOTIONAL_PENCE);
+  });
+});
+
+// Shared with data/tests/test_international_markets.py.
+const QUOTE_UNITS = JSON.parse(
+  readFileSync(new URL("../fixtures/international/quote-units.json", import.meta.url), "utf8"),
+) as readonly { readonly symbol: string; readonly currency: string; readonly priceDivisor: number }[];
+
+describe("quoteUnitsOf (BR-172)", () => {
+  it.each(QUOTE_UNITS)("$symbol trades in $currency with divisor $priceDivisor", ({ symbol, currency, priceDivisor }) => {
+    expect(quoteUnitsOf(symbol)).toEqual({ currency, priceDivisor });
+  });
+
+  it("refuses a VN symbol", () => {
+    expect(() => quoteUnitsOf("FPT")).toThrow(RangeError);
   });
 });

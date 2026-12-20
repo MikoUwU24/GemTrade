@@ -1,7 +1,7 @@
 import { type InternationalMarket, isInternationalMarket, type Market, type QuoteWithFreshness } from "@gemtrade/contracts";
 import { useMemo } from "react";
 import { canRenderFreshPrice, FreshnessBadge, FreshPrice } from "../../international/FreshnessBadge";
-import { createInternationalPriceFormatter } from "../../international/market-display";
+import { createSymbolPriceFormatter } from "../../international/market-display";
 import { createScaledPriceFormatter, formatNumber } from "../../lib/format-number";
 import { quoteTexts } from "../../market/format-quote";
 import { LimitScale } from "../../market/LimitScale";
@@ -51,7 +51,7 @@ function InternationalQuoteHeader({
   readonly market: InternationalMarket;
 }) {
   const fresh = canRenderFreshPrice(quote.freshness);
-  const formatPrice = useMemo(() => createInternationalPriceFormatter(market), [market]);
+  const formatPrice = useMemo(() => createSymbolPriceFormatter(quote.sym), [quote.sym]);
   const texts = quoteTexts(quote, priceScale);
   const colorClass = fresh && quote.px > 0 ? priceColorClass(priceColor(quote.px, quote)) : "";
   const price = quote.px > 0 ? quote.px : null;

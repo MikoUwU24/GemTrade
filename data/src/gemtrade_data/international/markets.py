@@ -52,11 +52,45 @@ INTERNATIONAL_MARKETS: Mapping[str, MarketInfo] = MappingProxyType(
     }
 )  # fmt: skip
 
+# Markets whose symbols the news of a region can tag (BR-161), mirrored from MARKET_REGIONS.
+NEWS_REGION_MARKETS: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {"us": ("us",), "eu": ("xetra", "lse", "paris"), "jp": ("tse",)}
+)
+
 EU_JP_MARKETS: tuple[str, ...] = ("xetra", "lse", "paris", "tse")
 
 _SUFFIX_TO_MARKET: Mapping[str, str] = {
     info.suffix: info.market for info in INTERNATIONAL_MARKETS.values()
 }
+
+
+@dataclass(frozen=True, slots=True)
+class QuoteUnits:
+    """Currency a symbol trades in, price units per minor unit, and Yahoo's name for it."""
+
+    currency: str
+    price_divisor: int
+    yahoo_currency: str
+
+
+PENCE_CURRENCY = "GBp"
+
+# LSE lines that trade in another currency than pence (mirrors QUOTE_CURRENCY_BY_SYMBOL in
+# packages/contracts/src/markets.ts); their prices are cents of that currency.
+_QUOTE_CURRENCY_BY_SYMBOL: Mapping[str, str] = MappingProxyType(
+    {"CPG.L": "USD", "IHG.L": "USD", "MTLN.L": "EUR"}
+)
+
+
+def quote_units(symbol: str) -> QuoteUnits:
+    """Currency and price unit of an international symbol (BR-172)."""
+    clean = symbol.strip().upper()
+    override = _QUOTE_CURRENCY_BY_SYMBOL.get(clean)
+    if override is not None:
+        return QuoteUnits(override, 1, override)
+    info = market_info(market_of_symbol(clean))
+    yahoo_currency = PENCE_CURRENCY if info.market == "lse" else info.currency
+    return QuoteUnits(info.currency, info.price_divisor, yahoo_currency)
 
 
 def notional_minor_units(quantity: int, price: int, divisor: int, rounding: Rounding) -> int:

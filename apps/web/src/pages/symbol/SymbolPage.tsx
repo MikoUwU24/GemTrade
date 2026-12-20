@@ -25,6 +25,7 @@ import { SourceAttribution } from "../../international/SourceAttribution";
 import { DepthLadder } from "../../market/DepthLadder";
 import { useCancelConditionalOrder, useCancelOrder, useReplaceConditional, useReplaceOrder, useTradingInfo } from "../../trading/use-trading";
 import { replacementBody } from "../../trading/trading-api";
+import { NewsDigest } from "../../news/NewsDigest";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
 import { SymbolWatchlist } from "../../watchlist/SymbolWatchlist";
@@ -40,6 +41,9 @@ import { useChartLayout } from "./layout/use-chart-layout";
 import { conditionalReplaceBody } from "./overlay/conditional-reprice";
 import { buildOverlayDrawing } from "./overlay/overlay-render";
 import { useChartOverlay } from "./overlay/use-chart-overlay";
+import { SymbolBreadcrumb } from "./overview/SymbolBreadcrumb";
+import { SymbolOverview } from "./overview/SymbolOverview";
+import { useSymbolOverview } from "./overview/use-symbol-overview";
 import { QuoteHeader } from "./QuoteHeader";
 import { SymbolDetailTabs } from "./tabs/SymbolDetailTabs";
 import { TimeframeToggle } from "./TimeframeToggle";
@@ -295,18 +299,26 @@ function SymbolChartSection(props: SymbolPageBodyProperties) {
   );
 }
 
+function SymbolNews({ symbol, market }: { readonly symbol: string; readonly market: Market }) {
+  if (!isInternationalMarket(market)) return <RelatedNews symbol={symbol} />;
+  return <NewsDigest region={INTERNATIONAL_MARKETS[market].newsRegion} symbol={symbol} />;
+}
+
 function SymbolPageBody(props: SymbolPageBodyProperties) {
   const { symbol, market, instrument, quote, error } = props;
   const liveSymbol = instrument?.liveSymbol ?? "";
+  const { data: overview } = useSymbolOverview(symbol);
   return (
     <main className="flex flex-col gap-3 p-3">
+      <SymbolBreadcrumb symbol={symbol} market={market} exchange={instrument?.exchange} sector={overview?.sector} />
       <SymbolSummary symbol={symbol} market={market} instrument={instrument} quote={quote} />
       {isInternationalMarket(market) && <SourceAttribution markets={[market]} />}
       <InstrumentInfo detail={instrument} />
       {error && <p role="status" className="text-xs text-destructive">{STALE_DATA_NOTICE}</p>}
       <SymbolChartSection {...props} />
+      {overview && <SymbolOverview overview={overview} />}
       <SymbolDetailTabs symbol={symbol} liveSymbol={liveSymbol} priceScale={instrument?.priceScale ?? 0} quote={quote} />
-      <RelatedNews symbol={symbol} />
+      <SymbolNews symbol={symbol} market={market} />
     </main>
   );
 }

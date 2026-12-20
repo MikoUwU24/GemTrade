@@ -4,6 +4,7 @@ import {
   type InternationalMarket,
   isInternationalMarket,
   type Market,
+  quoteUnitsOf,
   splitMarketSymbol,
 } from "@gemtrade/contracts";
 import { formatMoney } from "../format/money";
@@ -31,6 +32,17 @@ export function internationalMarketOf(symbol: string): InternationalMarket | und
 export function marketZoneLabel(market: Market): string {
   if (!isInternationalMarket(market)) return "VN";
   return ZONE_LABEL[market] ?? EXCHANGE_TIME_LABEL;
+}
+
+/**
+ * Formats a stored price in the quote notation of its symbol: the market's, or the currency's own for
+ * an LSE line that trades in USD or EUR.
+ */
+export function createSymbolPriceFormatter(symbol: string): (price: number) => string {
+  const market = internationalMarketOf(symbol) ?? "us";
+  const { currency } = quoteUnitsOf(symbol);
+  if (currency !== INTERNATIONAL_MARKETS[market].currency) return (price) => formatMoney(price, currency);
+  return createInternationalPriceFormatter(market);
 }
 
 /** Formats a stored price (integer at the market's price scale) in the market's quote notation. */

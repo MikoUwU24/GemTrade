@@ -581,7 +581,12 @@ export {
   newsRegionsResponseSchema,
   newsSourceSchema,
   newsSourcesResponseSchema,
+  newsAliasesQuerySchema,
+  newsAliasesResponseSchema,
+  newsAliasSchema,
+  newsAliasUpdateSchema,
   newsSourceUpdateSchema,
+  type NewsAlias,
   type NewsItem,
   type NewsLanguage,
   type NewsListQuery,
@@ -627,3 +632,4 @@ export * from "./board-columns.js";
 export * from "./markets.js";
 export * from "./international.js";
 export * from "./fx.js";
+export * from "./market-pages.js";

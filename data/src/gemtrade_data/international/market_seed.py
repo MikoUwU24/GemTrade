@@ -2,7 +2,7 @@
 
 Each CSV holds `symbol,name,exchange,sector,status` (Paris adds `ftt`). Lines starting with `#`
 carry the source and access date and are skipped. Market, currency and price scale come from
-`INTERNATIONAL_MARKETS`, never from the CSV.
+the market registry (`markets.py`), never from the CSV.
 """
 
 import csv
@@ -20,6 +20,7 @@ from gemtrade_data.international.markets import (
     MarketInfo,
     market_info,
     market_of_symbol,
+    quote_units,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,8 +45,8 @@ INDEX_NAMES = {
 
 _UPSERT_INSTRUMENT_SQL = """
 INSERT INTO instruments
-  (symbol, exchange, name, kind, price_scale, status, market, currency, ftt)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+  (symbol, exchange, name, kind, price_scale, status, market, currency, ftt, sector)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (symbol) DO UPDATE SET
   exchange = EXCLUDED.exchange,
   name = EXCLUDED.name,
@@ -54,6 +55,7 @@ ON CONFLICT (symbol) DO UPDATE SET
   status = EXCLUDED.status,
   currency = EXCLUDED.currency,
   ftt = EXCLUDED.ftt,
+  sector = EXCLUDED.sector,
   updated_at = now()
 WHERE instruments.market = EXCLUDED.market
 """
@@ -155,13 +157,13 @@ def _instrument_payload(info: MarketInfo, rows: Sequence[BasketRow]) -> list[tup
     stocks: list[tuple[object, ...]] = [
         (
             row.symbol, row.exchange, row.name, "stock", info.price_scale, row.status,
-            info.market, info.currency, row.ftt,
+            info.market, quote_units(row.symbol).currency, row.ftt, row.sector,
         )
         for row in rows
     ]  # fmt: skip
     index = (
         info.benchmark_symbol, "INDEX", INDEX_NAMES[info.market], "index", info.price_scale,
-        LISTED, info.market, info.currency, False,
+        LISTED, info.market, info.currency, False, None,
     )  # fmt: skip
     return [*stocks, index]
 

@@ -7,6 +7,7 @@ export const GENERIC_ERROR_MESSAGE = "Đã có lỗi xảy ra, vui lòng thử l
 const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   VALIDATION_FAILED: "Thông tin không hợp lệ, vui lòng kiểm tra lại.",
   INSTRUMENT_NOT_FOUND: "Không tìm thấy mã.",
+  MARKET_NOT_FOUND: "Không tìm thấy thị trường.",
   NOT_FOUND: "Không tìm thấy dữ liệu.",
   INTERNAL: GENERIC_ERROR_MESSAGE,
   ORIGIN_MISMATCH: "Yêu cầu bị từ chối vì nguồn truy cập không hợp lệ.",
@@ -84,6 +85,7 @@ const PROBLEM_MESSAGES: Record<ProblemCode, string> = {
   CALENDAR_RANGE_INVALID: "Khoảng ngày không hợp lệ (tối đa 62 ngày).",
   NEWS_CURSOR_INVALID: "Danh sách tin đã thay đổi, vui lòng tải lại trang.",
   NEWS_SOURCE_NOT_FOUND: "Không tìm thấy nguồn tin.",
+  NEWS_ALIAS_NOT_FOUND: "Không tìm thấy tên gọi này của mã.",
   NEWS_TAG_NOT_FOUND: "Tin này không gắn mã đó.",
   BLOG_POST_NOT_FOUND: "Không tìm thấy bài viết.",
   BLOG_SLUG_TAKEN: "Đường dẫn này đã có bài viết khác sử dụng.",

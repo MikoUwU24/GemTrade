@@ -1,5 +1,5 @@
 import {
-  INTERNATIONAL_MARKETS,
+  quoteUnitsOf,
   WALLET_CURRENCIES,
   type InternationalAccountDetail,
   type Position,
@@ -11,7 +11,7 @@ import { Button } from "../../components/ui/button";
 import { formatMoney } from "../../format/money";
 import { displaySymbolRoot } from "../../international/exchange-label";
 import { FreshnessBadge, FreshPrice } from "../../international/FreshnessBadge";
-import { createInternationalPriceFormatter, internationalMarketOf } from "../../international/market-display";
+import { createSymbolPriceFormatter, internationalMarketOf } from "../../international/market-display";
 import { formatNumber } from "../../lib/format-number";
 import { useSeedQuotes } from "../../market/use-seed-quotes";
 import { useQuote } from "../../realtime/use-quote";
@@ -47,8 +47,8 @@ function WalletCard({ wallet }: { readonly wallet: WalletBalance }) {
 function PositionRow({ position }: { readonly position: Position }) {
   const quote = useQuote(position.symbol);
   const market = internationalMarketOf(position.symbol) ?? "us";
-  const { currency, priceDivisor } = INTERNATIONAL_MARKETS[market];
-  const formatPrice = useMemo(() => createInternationalPriceFormatter(market), [market]);
+  const { currency, priceDivisor } = quoteUnitsOf(position.symbol);
+  const formatPrice = useMemo(() => createSymbolPriceFormatter(position.symbol), [position.symbol]);
   const formatValue = useMemo(() => (amountMinor: number) => formatMoney(amountMinor, currency), [currency]);
   const totalQuantity = position.available + position.held + position.pending;
   const marketPrice = quote && quote.px > 0 ? quote.px : null;

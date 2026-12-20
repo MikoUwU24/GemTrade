@@ -94,6 +94,21 @@ def test_lse_payload_quoted_in_pounds_is_rejected(caplog: pytest.LogCaptureFixtu
     assert "expected GBp" in caplog.text
 
 
+def test_dollar_quoted_lse_line_is_accepted_and_a_pence_payload_refused(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    payload = _payload("chart_15m_vod_l.json")
+    payload["chart"]["result"][0]["meta"]["currency"] = "USD"
+    source, _, _ = _source({"CPG.L": payload}, "lse")
+    bars = asyncio.run(source.bars(["CPG.L"], "15m", XETRA_OPEN, WINDOW_END, "sip"))
+    assert bars["CPG.L"][0].open == 7_012
+
+    source, _, _ = _source({"CPG.L": _payload("chart_15m_vod_l.json")}, "lse")
+    with pytest.raises(SourceUnavailable, match=r"every symbol: CPG\.L"):
+        asyncio.run(source.bars(["CPG.L"], "15m", XETRA_OPEN, WINDOW_END, "sip"))
+    assert "expected USD" in caplog.text
+
+
 def test_tse_bars_come_back_in_tenths_of_a_yen() -> None:
     source, fake, _ = _source({"7203.T": _payload("chart_15m_7203_t.json")}, "tse")
     tse_open = datetime(2031, 3, 3, 0, 0, tzinfo=UTC)

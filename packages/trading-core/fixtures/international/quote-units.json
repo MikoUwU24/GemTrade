@@ -1,0 +1,10 @@
+[
+  { "symbol": "VOD.L", "currency": "GBP", "priceDivisor": 100 },
+  { "symbol": "CPG.L", "currency": "USD", "priceDivisor": 1 },
+  { "symbol": "IHG.L", "currency": "USD", "priceDivisor": 1 },
+  { "symbol": "MTLN.L", "currency": "EUR", "priceDivisor": 1 },
+  { "symbol": "MT.PA", "currency": "EUR", "priceDivisor": 1 },
+  { "symbol": "SAP.DE", "currency": "EUR", "priceDivisor": 1 },
+  { "symbol": "7203.T", "currency": "JPY", "priceDivisor": 10 },
+  { "symbol": "AAPL.US", "currency": "USD", "priceDivisor": 1 }
+]

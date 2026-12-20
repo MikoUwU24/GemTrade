@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { SegmentedTabs } from "../../components/SegmentedTabs";
 import { BreadthBar } from "../../market/BreadthBar";
 import { countBreadth } from "../../market/breadth";
+import { MarketSelector } from "../../market/MarketSelector";
 import { IndustryHeatmap } from "../../market/IndustryHeatmap";
 import { MoverList } from "../../market/MoverList";
 import { liquidQuotes, topMovers, type MoverKind } from "../../market/movers";
@@ -65,6 +66,9 @@ export function MarketPage() {
   return (
     <main className="grid gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_400px]">
       <h1 className="sr-only">Toàn cảnh thị trường</h1>
+      <div className="min-w-0 lg:col-span-2">
+        <MarketSelector current="vn" />
+      </div>
       <section aria-label="Bản đồ nhiệt" className="panel min-w-0">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-b pr-3">
           <SegmentedTabs label="Nhóm cổ phiếu" options={GROUP_OPTIONS} value={group} onChange={setGroup} />

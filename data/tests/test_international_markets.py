@@ -7,6 +7,7 @@ from gemtrade_data.international.markets import (
     INTERNATIONAL_MARKETS,
     market_of_symbol,
     notional_minor_units,
+    quote_units,
 )
 from gemtrade_data.international.symbols import from_yahoo_eu_jp, to_yahoo_eu_jp
 
@@ -69,6 +70,7 @@ def test_market_of_symbol_uses_the_last_dot(symbol: str, market: str) -> None:
         ("SAP.DE", "SAP.DE", "xetra"),
         ("BT-A.L", "BT-A.L", "lse"),
         ("MC.PA", "MC.PA", "paris"),
+        ("MT.PA", "MT.AS", "paris"),
         ("7203.T", "7203.T", "tse"),
         ("GDAXI.DE", "^GDAXI", "xetra"),
         ("FTSE.L", "^FTSE", "lse"),
@@ -93,3 +95,18 @@ def test_eu_jp_mapping_rejects_other_markets() -> None:
 def test_notional_rejects_zero_divisor() -> None:
     with pytest.raises(ValueError):
         notional_minor_units(1, 1, 0, "up")
+
+
+QUOTE_UNITS_FIXTURE = NOTIONAL_FIXTURE.with_name("quote-units.json")
+
+
+@pytest.mark.parametrize("case", json.loads(QUOTE_UNITS_FIXTURE.read_text(encoding="utf-8")))
+def test_quote_units_match_the_shared_fixture(case: dict[str, object]) -> None:
+    """BR-172: `CPG.L` is priced in USD cents, `VOD.L` in hundredths of a penny, as in TS."""
+    units = quote_units(str(case["symbol"]))
+    assert (units.currency, units.price_divisor) == (case["currency"], case["priceDivisor"])
+
+
+def test_yahoo_names_pence_only_for_sterling_lse_lines() -> None:
+    assert quote_units("VOD.L").yahoo_currency == "GBp"
+    assert quote_units("CPG.L").yahoo_currency == "USD"

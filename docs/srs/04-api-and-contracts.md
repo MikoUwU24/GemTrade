@@ -38,6 +38,11 @@ Xác thực: **G** = khách được; **A** = cần phiên (`requireAuth`); **V*
 | `GET /session` | G | | `{ phase, tradingDate, source, delayMs }` | `max-age=5` |
 | `GET /market/meta` | G | `group` `HOSE`\|`HNX`\|`UPCOM`\|`VN30` | `{ symbols: [{ symbol, industry, issueShares }] }` từ `company_profiles` (null khi chưa có hồ sơ; F-22 R7) — `market/overview.ts`, `overview-routes.ts`, cache trong tiến trình 10 phút | `public, max-age=600` |
 | `GET /market/volume-spikes` | G | `group`, `k` 1–10 (mặc định `VOLUME_SPIKE_K = 2`) | `{ asOfMark, spikes: [{ symbol, ratio, volume, averageVolume }] }`: `vol` của `quote:{sym}` chia `volume_profiles.avg_cum_volume` tại mốc 5 phút hiện tại (`sessionMark`, theo đồng hồ thị trường; `null` ngoài 09:00–14:49 VN), bỏ quote không thuộc ngày VN hiện tại (cuối tuần, ngày nghỉ), giữ `ratio >= k`, tối đa `VOLUME_SPIKES_MAX = 20` (F-22 R8) — cache 5 giây (BR-120) | `public, max-age=5` |
+| `GET /market/:market/overview` | G | `market` `us`\|`xetra`\|`lse`\|`paris`\|`tse` | `MarketOverviewResponse`: `sessionDate`, `inSession`, `degraded`, `index`, `breadth`, `movers` (10 mã mỗi nhóm, ngưỡng `topMoversMinValueMinor`, BR-202; `tradedValueMinor` luôn theo đồng tiền của thị trường, mã LSE báo giá USD/EUR quy đổi bằng tỷ giá mới nhất, `null` khi thiếu tỷ giá), `heatmap` theo ngành và giá trị giao dịch (BR-203). Thị trường khác: `404 MARKET_NOT_FOUND` — `market-page-routes.ts`, `basket-snapshot.ts` (F-22, F-31) | `public, max-age=30` |
+| `GET /market/:market/board` | G | `sort` `symbol`\|`changePct`\|`volume`\|`tradedValue`, `dir`, `sector?`, `page` ≥ 1 | `MarketBoardResponse`, 50 mã một trang (`MARKET_BOARD_PAGE_SIZE`); mã thiếu số liệu luôn xếp cuối | `public, max-age=30` |
+| `GET /instruments/:symbol/overview` | G | | `SymbolOverviewResponse`: `returns`, `stats`, `sessionHours`, `corporateActions`, `peers`; thiếu dữ liệu là `null` (BR-204); áp dụng cả mã VN (không `peers`) — `symbol-overview.ts` | `public, max-age=30` |
+
+Ba route trên đọc qua Valkey (`valkey-read-through.ts`, khoá `mkt:ov:*` dùng chung cho overview và board, `sym:ov:*` cho mã; TTL 900 s, khoá đổi theo nến mới nhất); Valkey lỗi thì tính thẳng từ DB. Độ tươi đọc trực tiếp, không cache.
 
 ### Khối ngoại và time & sales (`apps/api/src/market/foreign-routes.ts`, `foreign-queries.ts`, `trades-routes.ts`, F-23, BR-125…127)
 
@@ -220,6 +225,8 @@ Mã alias `VN30F1M`/`VN30F2M` giữ khoá riêng theo mã route và cột `instr
 | `GET /admin/news/sources` | Admin | | 200 `{ sources: NewsSource[] }` (gồm `consecutiveFailures`, `lastFetchedAt`, `lastError`) | 401, 403 |
 | `PATCH /admin/news/sources/:id` | Admin | `{ enabled }` | 200 `NewsSource` (BR-150) | 401, 403, 404 `NEWS_SOURCE_NOT_FOUND` |
 | `DELETE /admin/news/:id/symbols/:symbol` | Admin | | 204; đặt `news_item_symbols.removed_at` (giữ lần gỡ đầu; lần lấy tin sau không gắn lại) (BR-153) | 401, 403, 404 `NEWS_TAG_NOT_FOUND` |
+| `GET /admin/news/aliases` | Admin | `symbol` | 200 danh sách tên gọi dùng gắn mã tin quốc tế (BR-161) | 401, 403 |
+| `PATCH /admin/news/aliases/:symbol/:alias` | Admin | `{ enabled }` | 200; job tin tức không bật lại tên đã tắt | 401, 403, 404 `NEWS_ALIAS_NOT_FOUND` |
 
 ### Trang công khai cho SEO (`apps/api/src/seo/routes.ts`, `page.ts`, `escape.ts`, BR-159)
 
@@ -315,6 +322,7 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 |---|---|---|
 | `VALIDATION_FAILED` | 400 (hoặc 4xx khác do Fastify) | validate schema, `If-Match` sai dạng, tham số `bars`/`quotes` |
 | `INSTRUMENT_NOT_FOUND` | 404 | `InstrumentNotFound` (`/bars`, `/instruments/:symbol`) |
+| `MARKET_NOT_FOUND` | 404 | `GET /market/:market/*` với thị trường không có trang |
 | `NOT_FOUND` | 404 | route lạ; watchlist không thuộc tài khoản |
 | `INTERNAL` | 500 | lỗi không lường trước (chi tiết ở log API) |
 | `ORIGIN_MISMATCH` | 403 | `origin-guard.ts` |
@@ -393,6 +401,7 @@ Danh sách đóng `problemCodeSchema` (`packages/contracts/src/market.ts`); phá
 | `NEWS_CURSOR_INVALID` | 422 | `GET /news` với `cursor` không do API cấp |
 | `NEWS_SOURCE_NOT_FOUND` | 404 | `PATCH /admin/news/sources/:id` với nguồn không tồn tại |
 | `NEWS_TAG_NOT_FOUND` | 404 | `DELETE /admin/news/:id/symbols/:symbol` khi tin không gắn mã đó |
+| `NEWS_ALIAS_NOT_FOUND` | 404 | `PATCH /admin/news/aliases/:symbol/:alias` với tên không tồn tại |
 | `SEASON_LOCKED` | 409 | sửa hoặc huỷ mùa thi đấu không còn ở trạng thái `upcoming` (`PUT /admin/seasons/:id`, `POST /admin/seasons/:id/cancel`) |
 
 Web ánh xạ mã sang thông điệp tại `apps/web/src/auth/error-messages.ts`; `ApiClient` mã hoá phản hồi không phải problem là `INTERNAL` (`apps/web/src/api/client.ts`).
@@ -472,6 +481,7 @@ Khung `evt` chỉ phát khi payload trên `user:{id}` qua `userEventSchema` (`wa
 | `conditional-orders.ts` | `CONDITIONAL_ORDERS_ACTIVE_MAX = 50`, `CONDITIONAL_ORDER_TTL_SESSIONS = 30`, `CONDITIONAL_KINDS`, `CONDITIONAL_STATUSES`, `CONDITIONAL_CANCEL_REASONS`, `conditionalOrderCreateBodySchema`, `conditionalOrderSchema` (gồm `side: orderSideSchema`), `conditionalOrdersResponseSchema`; `trading.ts` thêm `CONDITIONAL_CLIENT_ORDER_PREFIX = "cond-"`, `conditionalLegSchema`, `orderExitsSchema` (`exits` trên `orderPlaceBodySchema`), `exitConditionalOrderIds` trên `orderSchema`; `chart-overlay.ts` có `side` trên `conditionalOrders` |
 | `calendar.ts` | `CALENDAR_EVENT_KINDS`, `CALENDAR_SCOPES`, `CALENDAR_MAX_SPAN_DAYS = 62`, `calendarQuerySchema`, `calendarEventSchema`, `calendarEventsResponseSchema`, `calendarSpanDays`, `isCalendarRangeValid` |
 | `news.ts` | `NEWS_REGIONS` (`vn`, `us`, `eu`, `jp`), `NEWS_LANGUAGES`, `NEWS_PAGE_LIMIT_DEFAULT = 20`, `NEWS_PAGE_LIMIT_MAX = 50`, `NEWS_RETENTION_DAYS = 90`, `NEWS_REGION_ACTIVE_DAYS = 7`, `newsListQuerySchema`, `newsItemSchema`, `newsListResponseSchema`, `newsRegionsResponseSchema`, `newsSourceSchema`, `newsSourcesResponseSchema`, `newsSourceUpdateSchema` |
+| `market-pages.ts` | `PERIOD_KEYS`, `MARKET_BOARD_SORTS`, `MARKET_BOARD_PAGE_SIZE = 50`, `marketOverviewResponseSchema`, `marketBoardQuerySchema`, `marketBoardResponseSchema`, `symbolOverviewResponseSchema` (F-22, F-31) |
 | `market-overview.ts` | `TOP_MOVER_MIN_VALUE_VND = 1_000_000_000` (BR-121), `VOLUME_SPIKE_K = 2`, `VOLUME_SPIKE_K_MAX = 10`, `VOLUME_SPIKES_MAX = 20`, `MARKET_GROUPS`, `marketMetaQuerySchema`, `marketMetaResponseSchema`, `volumeSpikesQuerySchema`, `volumeSpikesResponseSchema` |
 | `alerts.ts` | `ALERT_OPERATORS`, `ALERT_TIMEFRAMES`, `ALERT_MODES`, `ALERT_STATUSES`, `conditionSchema`, `createAlertRequestSchema`, `updateAlertRequestSchema`, `alertSchema`, `alertListSchema`, `validateCondition`, `isTickPriceCondition`, `ALERTS_CHANGED_CHANNEL`, `ALERT_CHANGE_OPS`, `alertChangeEventSchema` (sinh `AlertChangeEvent` + `channels.json` cho Python) |
 | `screener.ts` | `SCREEN_MAX_CONDITIONS = 10`, `SCREEN_PAGE_MAX = 200`, `SCREEN_PAGE_DEFAULT = 50`, `SCREEN_EXPORT_MAX_ROWS = 2000`, `SAVED_SCREENS_MAX = 20`, `SCREENER_NUMERIC_FIELDS`, `SCREENER_ENUM_FIELDS`, `SCREENER_BOOLEAN_FIELDS`, `SCREENER_FIELD_IDS`, `screenConditionSchema`, `screenQuerySchema`, `screenRowSchema`, `screenResultSchema`, `screenerFieldInfoSchema` (TS-only), `SCREENER_PRESETS`, `derivativeScreenQuerySchema`, `derivativeScreenRowSchema`, `derivativeScreenResultSchema`, `savedScreenWriteSchema`, `savedScreenSchema` (`query` nullable, `invalidReason: string \| null`), `savedScreenListSchema` |
@@ -520,6 +530,7 @@ Migration: `db/migrations/` (dbmate); `db/schema.sql` chỉ là bản dump tham 
 | Data plane, batch (S14) | `foreign_flows_daily` (PK `(symbol, date)`, VND), `company_shareholders` (PK `(symbol, owner_name, public_date)`, `percentage` 0–1) | `20270531000002_foreign_flows_daily.sql`, `20270531000003_company_shareholders.sql` |
 | API, settings (S14) | `user_settings.board_columns jsonb NULL`, `user_settings.onboarding_done boolean NOT NULL DEFAULT false` | `20270531000004_user_settings_board_onboarding.sql` |
 | Data plane / API, quốc tế (S15) | `instruments.market`/`currency` (CHECK `vn\|us`, `VND\|USD`; `exchange` thêm `NYSE`, `NASDAQ`), `orders.market` thêm `NYSE`/`NASDAQ`, `trading_calendar` thêm `market`, `opens_at`, `closes_at`, khoá `(market, date)` | `20270607000001_instruments_market.sql`, `20270607000002_orders_market_us.sql`, `20270607000003_trading_calendar_market.sql`; CHECK `currency` theo `market` (VND cho `vn`, USD cho `us`): `20270607000012_instruments_market_consistency.sql` |
+| Data plane / API, trang thị trường (S17) | `instruments.sector` (ngành theo rổ), `topMoversMinValueMinor` trong bộ quy tắc từng thị trường, `news_symbol_aliases`, `news_alias_stopwords`, 6 nguồn tin quốc tế (bật từ `…05`), `instruments.currency` của LSE nhận `GBP`/`USD`/`EUR` | `20270620000001_instruments_sector.sql`, `20270620000002_top_movers_threshold.sql`, `20270620000003_news_international.sql`, `20270620000004_quote_currency.sql`, `20270620000005_news_international_enable.sql` |
 | API / Worker, sổ cái quốc tế (S15) | `paper_accounts.kind` thêm `international`; trigger `ledger_assert_posting_unit` (đơn vị `cash.*` theo loại tài khoản), journal kind `fx_hold`/`fx_fill`/`fx_release`, `ref_type` `fx_order`; `wallet_balances` (`PK (account_id, currency)`, `available`/`held` ≥ 0) | `20270607000004_paper_accounts_international.sql`, `20270607000005_ledger_currency_units.sql`, `20270607000009_wallet_balances.sql`; `fut.position` cũng từ chối đơn vị tiền: `20270607000013_ledger_fut_position_units.sql` |
 | API / Worker, luật Mỹ (S15) | `market_rule_sets.scope` thêm `US`, `US_FEES`, `CORPORATE_US` (dòng seed `2000-01-01`) | `20270607000006_market_rule_sets_us.sql` |
 | Data plane, `us-ingestor` (S15) | `ohlcv_15m_delayed` (hypertable chunk 7 ngày, nén sau 30 ngày, `PK (symbol, ts)`) | `20270607000007_ohlcv_15m_delayed.sql` |

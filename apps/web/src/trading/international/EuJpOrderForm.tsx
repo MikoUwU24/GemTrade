@@ -40,6 +40,11 @@ const PRICE_LABEL: Readonly<Record<EuJpMarket, string>> = {
   tse: "Giá (¥)",
 };
 
+/** An LSE line that trades in USD or EUR is typed in that currency, not in pence. */
+function priceLabelOf({ market, currency }: Pick<EuJpTradingInfo, "market" | "currency">): string {
+  return currency === INTERNATIONAL_MARKETS[market].currency ? PRICE_LABEL[market] : `Giá (${currency})`;
+}
+
 const TAX_LABEL: Readonly<Record<EuJpMarket, string>> = {
   xetra: "Thuế",
   paris: "Thuế FTT",
@@ -55,7 +60,7 @@ function taxLine(market: EuJpTradingInfo): string {
 }
 
 function PriceInputs(props: {
-  readonly market: EuJpMarket;
+  readonly priceLabel: string;
   readonly orderType: InternationalOrderType;
   readonly quantityText: string;
   readonly priceText: string;
@@ -70,7 +75,7 @@ function PriceInputs(props: {
       </label>
       {props.orderType === "LO" && (
         <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">{PRICE_LABEL[props.market]}</span>
+          <span className="text-muted-foreground">{props.priceLabel}</span>
           <input type="text" inputMode="decimal" value={props.priceText} onChange={props.onPriceChange} className="rounded-md border bg-background px-2.5 py-1.5 text-sm" />
         </label>
       )}
@@ -205,7 +210,8 @@ export function EuJpOrderForm(properties: EuJpOrderFormProperties) {
   const state = useEuJpFormState(properties);
   const isPriceLost = quote?.freshness?.class === "lost";
   const isDegraded = detail.marketStatuses[market.market] === "degraded";
-  const submitDisabled = state.isPending || isDegraded || isPriceLost || !isOnline;
+  const isClosed = detail.marketStatuses[market.market] === "closed";
+  const submitDisabled = state.isPending || isClosed || isDegraded || isPriceLost || !isOnline;
   return (
     <form onSubmit={state.handleSubmit} className="flex flex-col gap-3 panel p-4">
       <div className="flex items-center justify-between">
@@ -216,7 +222,7 @@ export function EuJpOrderForm(properties: EuJpOrderFormProperties) {
       </div>
       <SideSelector side={state.side} onSelect={state.setSide} />
       <OrderTypeSelector orderType={state.orderType} onSelect={state.setOrderType} />
-      <PriceInputs market={market.market} orderType={state.orderType} quantityText={state.quantityText} priceText={state.priceText} onQuantityChange={state.handleQuantityChange} onPriceChange={state.handlePriceChange} />
+      <PriceInputs priceLabel={priceLabelOf(market)} orderType={state.orderType} quantityText={state.quantityText} priceText={state.priceText} onQuantityChange={state.handleQuantityChange} onPriceChange={state.handlePriceChange} />
       <BandLine band={market.band} priceScale={info.priceScale} />
       <EstimateBox estimate={state.estimate} side={state.side} market={market} />
       {state.errorMessage && <p role="alert" className="text-xs text-destructive">{state.errorMessage}</p>}
@@ -226,6 +232,7 @@ export function EuJpOrderForm(properties: EuJpOrderFormProperties) {
       <button type="submit" disabled={submitDisabled} className={`rounded-md py-2.5 text-sm font-semibold text-white disabled:opacity-50 ${state.side === "buy" ? "bg-buy" : "bg-sell"}`}>
         Đặt lệnh
       </button>
+      {isClosed && <p className="text-xs text-muted-foreground">Thị trường đóng cửa</p>}
     </form>
   );
 }

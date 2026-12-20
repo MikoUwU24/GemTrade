@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns="http://purl.org/rss/1.0/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://example.com/rss"><title>Sample RSS 1.0 feed</title><link>https://example.com/</link></channel>
+  <item rdf:about="https://example.com/news/dated">
+    <title>Toyota lifts forecast (sample)</title>
+    <link>https://example.com/news/dated</link>
+    <description>Short sample summary.</description>
+    <dc:date>2030-03-06T13:00:00+09:00</dc:date>
+  </item>
+  <item rdf:about="https://example.com/news/undated">
+    <title>Nikkei closes higher (sample)</title>
+    <link>https://example.com/news/undated</link>
+  </item>
+  <item rdf:about="https://example.com/news/untitled"><link>https://example.com/news/untitled</link></item>
+</rdf:RDF>

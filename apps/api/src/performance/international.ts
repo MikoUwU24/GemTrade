@@ -1,9 +1,9 @@
 import {
   INTERNATIONAL_BENCHMARK_NOTE,
-  INTERNATIONAL_MARKETS,
   INTERNATIONAL_BENCHMARK_SYMBOL,
   type PerformanceInternational,
   type PerformanceQuery,
+  quoteUnitsOf,
 } from "@gemtrade/contracts";
 import type { DB } from "@gemtrade/db";
 import { assertSafeInt, type BenchmarkPoint, type FxRates, type NavPoint } from "@gemtrade/trading-core";
@@ -125,7 +125,7 @@ async function loadAllocation(
       { rates, accountId, log },
     );
     byMarket.set(market, assertSafeInt((byMarket.get(market) ?? 0) + value, "allocationPositionsUsdCents"));
-    const currency = INTERNATIONAL_MARKETS[market].currency;
+    const currency = quoteUnitsOf(position.symbol).currency;
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + value);
   }
   byMarket.set(MARKET_CASH, cashUsdCents);

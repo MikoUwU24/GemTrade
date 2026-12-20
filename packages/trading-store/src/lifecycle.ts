@@ -6,11 +6,11 @@ import type { Transaction } from "kysely";
 import { postJournal } from "./journal.js";
 import type { OrderRow } from "./orders.js";
 
-/** `orders.market` holds the exchange; the release goes back to the wallet of that exchange's market. */
-function releaseContextOf(exchange: string) {
-  const market = marketOfExchange(exchange);
+/** `orders.market` holds the exchange; the release goes back to the wallet the symbol trades in. */
+function releaseContextOf(order: Pick<OrderRow, "market" | "symbol">) {
+  const market = marketOfExchange(order.market);
   if (market === null) return { policy: basePolicy, timeZone: MARKET_TIME_ZONE.vn };
-  const policy = market === "us" ? internationalPolicy : intlMarketPolicyFor({ market });
+  const policy = market === "us" ? internationalPolicy : intlMarketPolicyFor({ market, symbol: order.symbol });
   return { policy, timeZone: MARKET_TIME_ZONE[market] };
 }
 
@@ -24,7 +24,7 @@ export async function closeOrder(
 ): Promise<OrderRow> {
   const { order, status, now } = input;
   if (order.market !== "DERIVATIVES") {
-    const { policy, timeZone } = releaseContextOf(order.market);
+    const { policy, timeZone } = releaseContextOf(order);
     const postings = policy.releasePostings({
       accountId: order.account_id,
       symbol: order.symbol,

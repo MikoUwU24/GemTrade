@@ -1,6 +1,6 @@
 import { displaySymbolRoot } from "../international/exchange-label";
 import { FreshnessBadge, FreshPrice } from "../international/FreshnessBadge";
-import { createInternationalPriceFormatter, internationalMarketOf } from "../international/market-display";
+import { createSymbolPriceFormatter, internationalMarketOf } from "../international/market-display";
 import { quoteTexts } from "../market/format-quote";
 import { DepthLadder } from "../market/DepthLadder";
 import { LimitScale } from "../market/LimitScale";
@@ -25,7 +25,7 @@ export function TicketQuote({ symbol, priceScale }: { readonly symbol: string; r
             <FreshPrice
               price={price}
               freshness={quote.freshness}
-              formatPrice={createInternationalPriceFormatter(market)}
+              formatPrice={createSymbolPriceFormatter(symbol)}
               className="text-2xl font-semibold"
             />
           </div>

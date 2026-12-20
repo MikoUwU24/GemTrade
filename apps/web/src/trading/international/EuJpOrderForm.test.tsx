@@ -19,6 +19,8 @@ const VOD_PRICE = 123_450; // 1 234,50 GBX in hundredths of a penny
 const VOD_VALUE_PENCE = 12_345;
 const VOD_STAMP_PENCE = 62; // ceil(0,5% of 12 345)
 
+const CPG_VALUE_CENTS = 36_330; // 10 x 36,33 $
+
 const BASE_INFO = {
   kind: "stock",
   status: "listed",
@@ -120,7 +122,7 @@ function placedOrder(overrides: Partial<Order>): Order {
 }
 
 const text = (value: string): string => value.replaceAll(" ", " ");
-const money = (amount: number, currency: "GBP" | "JPY") => text(formatMoney(amount, currency));
+const money = (amount: number, currency: "GBP" | "JPY" | "USD") => text(formatMoney(amount, currency));
 const byText = (expected: string) => (_: string, element: Element | null) => text(element?.textContent ?? "") === expected;
 
 afterEach(cleanup);
@@ -188,6 +190,20 @@ describe("EuJpOrderForm — LSE pence and Paris FTT (E3)", () => {
     expect(screen.getByText(byText(money(VOD_VALUE_PENCE + VOD_STAMP_PENCE, "GBP")))).toBeTruthy();
   });
 
+  it("prices an LSE line that trades in USD in dollars, not pence", () => {
+    const info: TradingInfo = {
+      ...VOD_INFO, symbol: "CPG.L", contractSymbol: "CPG.L",
+      international: { ...VOD_INFO.international!, currency: "USD", priceDivisor: 1, refPrice: 3_633 },
+    };
+    renderTrading(
+      <EuJpOrderForm accountId={ACCOUNT_ID} symbol="CPG.L" info={info} market={info.international!} detail={DETAIL} quote={undefined} />,
+      [],
+    );
+    fireEvent.change(screen.getByLabelText(QTY_LABEL), { target: { value: String(VOD_QTY) } });
+    fireEvent.change(screen.getByLabelText("Giá (USD)"), { target: { value: "36,33" } });
+    expect(screen.getByText(byText(money(CPG_VALUE_CENTS, "USD")))).toBeTruthy();
+  });
+
   it("labels the Paris buy tax as FTT and shows Euronext Paris", () => {
     renderTrading(
       <EuJpOrderForm accountId={ACCOUNT_ID} symbol="MC.PA" info={LVMH_INFO} market={LVMH_INFO.international!} detail={DETAIL} quote={undefined} />,
@@ -196,5 +212,17 @@ describe("EuJpOrderForm — LSE pence and Paris FTT (E3)", () => {
     fireEvent.change(screen.getByLabelText("Giá (€)"), { target: { value: "700,10" } });
     expect(screen.getByText("Thuế FTT 0,4%")).toBeTruthy();
     expect(screen.getByText(/Euronext Paris · Khả dụng/u)).toBeTruthy();
+  });
+});
+
+describe("EuJpOrderForm outside the session", () => {
+  it("blocks the order and says the market is closed", () => {
+    const closed = { ...DETAIL, marketStatuses: { ...DETAIL.marketStatuses, lse: "closed" as const } };
+    renderTrading(
+      <EuJpOrderForm accountId={ACCOUNT_ID} symbol="VOD.L" info={VOD_INFO} market={VOD_INFO.international!} detail={closed} quote={undefined} />,
+      [],
+    );
+    expect(screen.getByText("Thị trường đóng cửa")).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: SUBMIT_LABEL }).disabled).toBe(true);
   });
 });

@@ -307,6 +307,9 @@ jobs:
       - name: Run Playwright international E2E
         run: pnpm --filter @gemtrade/web test:e2e:international
 
+      - name: Run Playwright market pages E2E
+        run: pnpm --filter @gemtrade/web test:e2e:market-pages
+
       - name: Run Playwright PWA E2E
         run: pnpm --filter @gemtrade/web test:e2e:pwa
 

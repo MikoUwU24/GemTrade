@@ -1,4 +1,4 @@
-import { INTERNATIONAL_MARKETS, type IntlFeeRuleParams, type WalletCurrency } from "@gemtrade/contracts";
+import { INTERNATIONAL_MARKETS, type IntlFeeRuleParams, quoteUnitsOf, type WalletCurrency } from "@gemtrade/contracts";
 
 import { FillAboveHoldPriceError } from "./base-policy.js";
 import {
@@ -210,16 +210,22 @@ function fillSell(context: MarketContext, input: IntlMarketFillInput, cashUnit: 
   return sellFillPostings(input, cashUnit, { cost, fee: ceilBps(cost, fees.sellFeeBps), tax: 0 });
 }
 
-/** Account policy for one EU or TSE market (D3, D7–D9, E3); the US keeps `internationalPolicyFor`. */
-export function intlMarketPolicyFor(input: { readonly market: IntlRuleMarket; readonly ftt?: boolean }): IntlMarketPolicy {
-  const info = INTERNATIONAL_MARKETS[input.market];
+/**
+ * Account policy for one symbol of an EU or TSE market (D3, D7–D9, E3); the US keeps
+ * `internationalPolicyFor`. The symbol decides the wallet: some LSE lines trade in USD or EUR.
+ */
+export function intlMarketPolicyFor(input: {
+  readonly market: IntlRuleMarket;
+  readonly symbol: string;
+  readonly ftt?: boolean;
+}): IntlMarketPolicy {
+  const { currency, priceDivisor } = quoteUnitsOf(input.symbol);
   const context: MarketContext = {
     market: input.market,
     ftt: input.ftt ?? false,
-    divisor: info.priceDivisor,
-    exchanges: new Set(info.exchanges),
+    divisor: priceDivisor,
+    exchanges: new Set(INTERNATIONAL_MARKETS[input.market].exchanges),
   };
-  const currency = info.currency;
   return {
     kind: "international",
     cashUnit: currency,

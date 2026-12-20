@@ -1,12 +1,15 @@
-"""Persist feed entries: dedupe (BR-151), tag (BR-153) and track source health (BR-166)."""
+"""Persist feed entries: dedupe (BR-151), tag (BR-153, BR-161) and track source health (BR-166)."""
 
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 import psycopg
 
+from gemtrade_data.international.markets import INTERNATIONAL_MARKETS, NEWS_REGION_MARKETS
 from gemtrade_data.news.feeds import FeedEntry
+from gemtrade_data.news.intl_tagging import alias_of, tag_international
 from gemtrade_data.news.normalize import title_key
 from gemtrade_data.news.tagging import tag_symbols
 
@@ -14,6 +17,7 @@ VN_REGION = "vn"
 # Same window as the purge job (BR-152): older feed items would be inserted and purged every night.
 NEWS_RETENTION_DAYS = 90
 ERROR_MAX_CHARS = 500
+ALIAS_MIN_CHARS = 2
 
 # BR-151: one row per URL, and one per (region, title) within 24 h either side (BR-166: per region).
 _INSERT_ITEM = """
@@ -43,9 +47,18 @@ class NewsSource:
 
 
 @dataclass(frozen=True, slots=True)
+class IntlVocabulary:
+    """Symbols of one region and the enabled names (lower case) that tag them."""
+
+    known: frozenset[str]
+    aliases: Mapping[str, frozenset[str]]
+
+
+@dataclass(frozen=True, slots=True)
 class TagVocabulary:
     known: frozenset[str]
     excluded: frozenset[str]
+    international: Mapping[str, IntlVocabulary] = field(default_factory=dict)
 
 
 def load_enabled_sources(conn: psycopg.Connection) -> list[NewsSource]:
@@ -67,7 +80,57 @@ def load_tag_vocabulary(conn: psycopg.Connection) -> TagVocabulary:
     return TagVocabulary(
         known=frozenset(row[0] for row in known),
         excluded=frozenset(row[0] for row in excluded),
+        international={
+            region: load_intl_vocabulary(conn, region) for region in NEWS_REGION_MARKETS
+        },
     )
+
+
+def load_intl_vocabulary(conn: psycopg.Connection, region: str) -> IntlVocabulary:
+    """Listed stocks of the region's markets only, so a US article never tags a VN symbol."""
+    rows = conn.execute(
+        "SELECT i.symbol, a.alias FROM instruments i"
+        " LEFT JOIN news_symbol_aliases a ON a.symbol = i.symbol AND a.enabled"
+        " WHERE i.market = ANY(%s) AND i.kind = 'stock' AND i.status <> 'delisted'",
+        (list(NEWS_REGION_MARKETS[region]),),
+    ).fetchall()
+    aliases: defaultdict[str, set[str]] = defaultdict(set)
+    for symbol, alias in rows:
+        if alias is not None:
+            aliases[alias.lower()].add(symbol)
+    return IntlVocabulary(
+        known=frozenset(row[0] for row in rows),
+        aliases={alias: frozenset(symbols) for alias, symbols in aliases.items()},
+    )
+
+
+def refresh_aliases(conn: psycopg.Connection) -> int:
+    """Add the alias of every international stock that has none yet; returns how many were added.
+
+    Existing rows are left alone, so an alias an admin turned off stays off.
+    """
+    stopwords = {
+        row[0].lower() for row in conn.execute("SELECT word FROM news_alias_stopwords").fetchall()
+    }
+    names = conn.execute(
+        "SELECT i.symbol, i.name FROM instruments i"
+        " WHERE i.market = ANY(%s) AND i.kind = 'stock' AND i.status <> 'delisted'"
+        " AND i.name IS NOT NULL"
+        " ORDER BY i.symbol",
+        (list(INTERNATIONAL_MARKETS),),
+    ).fetchall()
+    rows = [
+        (symbol, alias, alias.lower() not in stopwords)
+        for symbol, name in names
+        if len(alias := alias_of(name)) >= ALIAS_MIN_CHARS
+    ]
+    with conn.cursor() as cursor:
+        cursor.executemany(
+            "INSERT INTO news_symbol_aliases (symbol, alias, enabled) VALUES (%s, %s, %s)"
+            " ON CONFLICT (symbol, alias) DO NOTHING",
+            rows,
+        )
+        return max(cursor.rowcount, 0)
 
 
 def insert_entries(
@@ -101,14 +164,20 @@ def insert_entries(
         if row is None:
             continue
         inserted += 1
-        # BR-165 / R5: only VN news is tagged until international tagging exists (F-31).
-        if source.region == VN_REGION:
-            _tag(conn, row[0], f"{entry.title} {entry.summary}", vocabulary)
+        # BR-165: only new items are tagged; a later alias never changes old news.
+        text = f"{entry.title} {entry.summary}"
+        _save_tags(conn, row[0], _symbols_in(text, source.region, vocabulary))
     return inserted
 
 
-def _tag(conn: psycopg.Connection, news_id: int, text: str, vocabulary: TagVocabulary) -> None:
-    symbols = tag_symbols(text, known=vocabulary.known, excluded=vocabulary.excluded)
+def _symbols_in(text: str, region: str, vocabulary: TagVocabulary) -> list[str]:
+    if region == VN_REGION:
+        return tag_symbols(text, known=vocabulary.known, excluded=vocabulary.excluded)
+    intl = vocabulary.international.get(region)
+    return [] if intl is None else tag_international(text, aliases=intl.aliases, known=intl.known)
+
+
+def _save_tags(conn: psycopg.Connection, news_id: int, symbols: Sequence[str]) -> None:
     for symbol in symbols:
         conn.execute(
             "INSERT INTO news_item_symbols (news_id, symbol) VALUES (%s, %s)"
